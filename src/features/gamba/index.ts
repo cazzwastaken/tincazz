@@ -22,7 +22,7 @@ export { evaluate } from './evaluate.js';
 export { assignJackpotRole, type JackpotMember } from './jackpot.js';
 export { playWager, type WagerSpin } from './play.js';
 export { addToPot } from './pot.js';
-export { showSpin } from './show.js';
+export { showButtonSpin, showSpin } from './show.js';
 export {
   type SettledSpin,
   type SpinMessages,

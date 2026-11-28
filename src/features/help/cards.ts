@@ -175,7 +175,7 @@ function gambaPage(prefix: string): Page {
         `It starts at ${coins(pot.seed)}. Bets over ${coins(pot.contributionAbove)} add ${pot.contributionPercent}% to it, and coinflip and dice feed it too.`,
         `Bets under ${coins(pot.fullShareBet)} win a proportional share of it; the rest stays for the next player.`,
       ].join('\n'),
-      `-# \`/gamba\` results have **Spin again**, which repeats your bet, and **Double**, which doubles it when you can afford twice the bet and it stays within ${coins(wager.maxBet)}. You can press your buttons as fast as you like. Each press posts its own result. The \`?gamba\` reply has no buttons.`,
+      `-# \`/gamba\` results have **Spin again**, which repeats your bet, and **Double**, which doubles it when you can afford twice the bet and it stays within ${coins(wager.maxBet)}. A press updates that card with the new result, and you can press as fast as you like. The \`?gamba\` reply has no buttons.`,
     ],
   };
 }

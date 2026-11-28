@@ -6,7 +6,7 @@ import {
   decodeSpinId,
   notYourSpin,
   type SpinButtonId,
-  showSpin,
+  showButtonSpin,
   spin,
   spinErrorText,
 } from '../features/gamba/index.js';
@@ -56,7 +56,7 @@ export class GambaButtonsHandler extends InteractionHandler {
         ),
       errorText: spinErrorText,
       reject: (text) => interaction.reply(errorReply(text)),
-      show: (messages) => showSpin(interaction, messages),
+      show: (messages) => showButtonSpin(interaction, messages),
     });
   }
 }

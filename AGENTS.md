@@ -90,7 +90,7 @@ src/
     gamba/        spin logic, odds and payouts (tuned to a ~1% house edge), the pot, bet parsing,
                   result cards and the shared `spin()` flow used by commands and buttons (every spin is a
                   wager, default 1, settled before the result is shown, with no animation). Button presses
-                  each post a new result so the same card can accept overlapping spins
+                  update their card in place, with no lock, so one card can accept overlapping spins
     poll/         reaction polls: argument parsing, bar and card rendering, the vote store (one vote
                   per person, three open polls per host), the runner (debounced edits, expiry,
                   recounts, restart recovery), `poll:close:*` custom IDs and `createPoll`, which

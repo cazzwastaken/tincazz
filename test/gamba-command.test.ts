@@ -360,29 +360,22 @@ describe('gamba', () => {
       expect(findWallet(container.db, '2', '1')?.balance).toBe(0);
     });
 
-    it('delivers the settled result with a follow-up when the answered reply fails', async () => {
+    it('announces a triple with a follow-up when Discord omits the result message', async () => {
       mockRandomInt(0);
-      vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
       vi.spyOn(client.channels, 'fetch').mockResolvedValue({
         type: 0,
         isDMBased: () => false,
         isThread: () => false,
       } as never);
-      const interaction = makeChatInput(client, {
-        commandName: 'gamba',
-        userId: '1',
-        options: { bet: '10' },
-      });
-      interaction.reply.mockRejectedValue(new Error('reply failed'));
-      const announce = vi.fn(async () => ({}));
-      const followUp = vi.fn(async () => ({ reply: announce }));
-      Object.assign(interaction, { replied: true, followUp });
+      const interaction = makeChatInput(client, { commandName: 'gamba', userId: '1' });
+      interaction.reply.mockResolvedValueOnce({ resource: { message: null } } as never);
+      const followUp = vi.fn(async (_options: unknown) => undefined);
+      Object.assign(interaction, { followUp });
       client.emit(Events.InteractionCreate, interaction as never);
-      await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1), { timeout: 2000 });
+      await vi.waitFor(() => expect(followUp).toHaveBeenCalledTimes(1), { timeout: 2000 });
 
-      expect(followUp).toHaveBeenCalledTimes(1);
-      expect(json(followUp.mock.calls[0])).toContain('Bet 10 → 100');
-      expect(findWallet(container.db, '2', '1')?.balance).toBe(1_090);
+      expect(followUp.mock.calls[0]?.[0]).toMatchObject({ allowedMentions: { users: ['1'] } });
+      expect(container.db.select().from(spins).all()).toHaveLength(1);
     });
 
     it('retries a failed reply without settling the wager twice', async () => {

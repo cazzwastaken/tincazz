@@ -32,8 +32,12 @@ the stake. The cpp triple's main prize is the pot and the jackpot role.
 `/gamba` shows a card with **Spin again** (same bet) and, when twice the bet is at most 10,000 and
 at most your balance, **Double**. Only you can use your buttons. You can press them repeatedly,
 even on an older card. Each press wagers the amount shown by that card, checks your current
-balance and posts its own result. Both `/gamba` and `?gamba` accept back-to-back spins with no
-cooldown. `?gamba` replies with the reels and no buttons.
+balance and replaces that card with the new result, so after **Double** the same card offers twice
+the new bet. Triples are still announced in a reply to the card. A refused press, such as a bet you
+cannot afford, is answered privately and leaves the card as it was. After very fast presses a card
+may show an earlier result than your latest one until you press again; every accepted press is
+still settled, and `/balance` is always current. Both `/gamba` and `?gamba` accept back-to-back
+spins with no cooldown. `?gamba` replies with the reels and no buttons.
 
 ### The pot
 
