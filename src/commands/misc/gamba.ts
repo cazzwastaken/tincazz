@@ -10,7 +10,6 @@ import {
   showSpin,
   spin,
   spinErrorText,
-  spinFrames,
 } from '../../features/gamba/index.js';
 import { spinLogEvent } from '../../features/logs/economy.js';
 import { logEconomy } from '../../features/logs/send.js';
@@ -94,7 +93,6 @@ export class GambaCommand extends Command {
     const userId = interaction.user.id;
     const member: JackpotMember | null = interaction.inCachedGuild() ? interaction.member : null;
     return runAnimatedGame({
-      // Settled before the first frame: the reels below only dress up a result already decided.
       settle: () =>
         spin(
           this.container.db,
@@ -104,7 +102,7 @@ export class GambaCommand extends Command {
         ),
       errorText: spinErrorText,
       reject: (text) => interaction.reply(errorReply(text)),
-      show: (messages) => showSpin(interaction, messages, spinFrames(userId, messages.bet)),
+      show: (messages) => showSpin(interaction, messages),
     });
   }
 

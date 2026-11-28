@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
-import { clearBudgets, setFrameDelay } from '../src/features/animation/index.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { setJackpotRole } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -70,12 +69,9 @@ describe('gamba', () => {
 
   beforeEach(() => {
     container.db = openDatabase(':memory:');
-    setFrameDelay(0);
-    clearBudgets();
   });
 
   afterEach(() => {
-    setFrameDelay(undefined);
     vi.restoreAllMocks();
     syncBuiltinESMExports();
   });
@@ -349,31 +345,24 @@ describe('gamba', () => {
       return interaction;
     }
 
-    /** Runs a settled spin through its last edit: the frame, one more frame, then the result. */
-    async function runSettled(options: Record<string, unknown> = {}) {
-      const interaction = await runSlash(options);
-      await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledTimes(2), {
-        timeout: 2000,
-      });
-      return interaction;
-    }
-
-    it('bets all of the balance and asks for the response', async () => {
+    it('replies once with the final result card and never edits it', async () => {
       mockRandomInt(0, 3, 6);
-      const interaction = await runSettled({ bet: 'all' });
+      const interaction = await runSlash({ bet: 'all' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       const [options] = interaction.reply.mock.calls[0] as unknown as [{ withResponse: boolean }];
       expect(options.withResponse).toBe(true);
-      expect(json(options)).toContain('spinning');
-      expect(json(options)).not.toContain('Bet 1,000 →');
-      expect(json(interaction.editReply.mock.calls.at(-1))).toContain('Bet 1,000 → 0 (-1,000)');
+      expect(json(options)).toContain('Bet 1,000 → 0 (-1,000)');
+      expect(json(options)).toContain('gamba:again:1:1000');
+      expect(json(options)).not.toContain('spinning');
+      expect(interaction.reply).toHaveBeenCalledTimes(1);
+      expect(interaction.editReply).not.toHaveBeenCalled();
       expect(findWallet(container.db, '2', '1')?.balance).toBe(0);
     });
 
-    it('delivers the settled result with a follow-up when the result edit fails', async () => {
-      mockRandomInt(0, 3, 6);
+    it('delivers the settled result with a follow-up when the answered reply fails', async () => {
+      mockRandomInt(0);
       vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
-      vi.spyOn(container.logger, 'warn').mockImplementation(() => undefined);
       vi.spyOn(client.channels, 'fetch').mockResolvedValue({
         type: 0,
         isDMBased: () => false,
@@ -384,13 +373,39 @@ describe('gamba', () => {
         userId: '1',
         options: { bet: '10' },
       });
-      interaction.editReply.mockRejectedValue(new Error('edit failed'));
-      const followUp = vi.fn(async () => ({}));
+      interaction.reply.mockRejectedValue(new Error('reply failed'));
+      const announce = vi.fn(async () => ({}));
+      const followUp = vi.fn(async () => ({ reply: announce }));
       Object.assign(interaction, { replied: true, followUp });
       client.emit(Events.InteractionCreate, interaction as never);
-      await vi.waitFor(() => expect(followUp).toHaveBeenCalledTimes(1), { timeout: 2000 });
+      await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1), { timeout: 2000 });
 
-      expect(json(followUp.mock.calls[0])).toContain('Bet 10');
+      expect(followUp).toHaveBeenCalledTimes(1);
+      expect(json(followUp.mock.calls[0])).toContain('Bet 10 → 100');
+      expect(findWallet(container.db, '2', '1')?.balance).toBe(1_090);
+    });
+
+    it('retries a failed reply without settling the wager twice', async () => {
+      mockRandomInt(0, 3, 6);
+      vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
+      vi.spyOn(client.channels, 'fetch').mockResolvedValue({
+        type: 0,
+        isDMBased: () => false,
+        isThread: () => false,
+      } as never);
+      const interaction = makeChatInput(client, {
+        commandName: 'gamba',
+        userId: '1',
+        options: { bet: '10' },
+      });
+      interaction.reply.mockRejectedValueOnce(new Error('reply failed'));
+      client.emit(Events.InteractionCreate, interaction as never);
+      await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(2), {
+        timeout: 2000,
+      });
+
+      expect(json(interaction.reply.mock.calls[1])).toContain('Bet 10 → 0 (-10)');
+      expect(container.db.select().from(spins).all()).toHaveLength(1);
     });
 
     it('replies ephemerally to a bad bet', async () => {
@@ -429,22 +444,21 @@ describe('gamba', () => {
       try {
         await vi.waitFor(() => expect(first.reply).toHaveBeenCalledTimes(1));
         client.emit(Events.InteractionCreate, second as never);
-        await vi.waitFor(() => expect(second.editReply).toHaveBeenCalledTimes(2), {
+        await vi.waitFor(() => expect(second.reply).toHaveBeenCalledTimes(1), {
           timeout: 2000,
         });
-        expect(json(second.editReply.mock.calls.at(-1))).toContain('balance 980');
+        expect(json(second.reply.mock.calls[0])).toContain('balance 980');
       } finally {
         release();
       }
-      await vi.waitFor(() => expect(first.editReply).toHaveBeenCalledTimes(2), { timeout: 2000 });
 
       expect(findWallet(container.db, '2', '1')?.balance).toBe(980);
-      expect(json(first.editReply.mock.calls.at(-1))).toContain('balance 990');
+      expect(json(first.reply.mock.calls[0])).toContain('balance 990');
     });
 
     it('announces a default-bet triple with a winner-only ping', async () => {
       mockRandomInt(0);
-      const interaction = await runSettled();
+      const interaction = await runSlash();
       await vi.waitFor(() => expect(interaction.announce).toHaveBeenCalledTimes(1), {
         timeout: 2000,
       });

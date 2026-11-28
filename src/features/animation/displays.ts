@@ -20,7 +20,7 @@ export function replyDisplay(interaction: RepliableInteraction): Display {
 }
 
 /** Delivers a settled result after the edits failed: a follow-up once answered, else a reply. */
-export function replyFallback(interaction: RepliableInteraction, reply: CardReply) {
+function replyFallback(interaction: RepliableInteraction, reply: CardReply) {
   return interaction.replied || interaction.deferred
     ? interaction.followUp(reply)
     : interaction.reply(reply);

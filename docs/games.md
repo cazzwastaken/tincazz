@@ -13,8 +13,8 @@ configured mod log when a game channel is deleted, unless that log channel was d
 ## Gamba
 
 `/gamba [bet]` or `?gamba [bet]` spins three reels. A bet is `1`, `100`, `2.5k`, `all` or `half`
-(1 to 10,000 coins), or 1 coin when you give none. There are no free spins. Payouts include your
-stake:
+(1 to 10,000 coins), or 1 coin when you give none. There are no free spins. The result shows at
+once, with no spinning animation. Payouts include your stake:
 
 | Result        | Payout |
 | ------------- | ------ |

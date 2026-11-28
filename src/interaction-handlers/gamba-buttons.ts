@@ -56,7 +56,7 @@ export class GambaButtonsHandler extends InteractionHandler {
         ),
       errorText: spinErrorText,
       reject: (text) => interaction.reply(errorReply(text)),
-      show: (messages) => showSpin(interaction, messages, []),
+      show: (messages) => showSpin(interaction, messages),
     });
   }
 }
