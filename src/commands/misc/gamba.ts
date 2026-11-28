@@ -64,6 +64,8 @@ export class GambaCommand extends Command {
         const sent = await message.reply({
           content: formatGambaReply(played),
           allowedMentions: { repliedUser: true },
+          // The player may delete the command before the result is ready: post it anyway.
+          failIfNotExists: false,
         });
         const event = spinLogEvent(userId, played, roleAssigned);
         if (event) void logEconomy(message.guildId as string, event);

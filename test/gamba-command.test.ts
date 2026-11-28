@@ -251,6 +251,26 @@ describe('gamba', () => {
       }
     });
 
+    it('posts the result and the follow-up when the command message is already deleted', async () => {
+      mockRandomInt(0);
+      vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
+      const spinReply = vi.fn(async (_options: Record<string, unknown>) => ({}));
+      // Discord rejects a reply to a deleted message unless failIfNotExists is false.
+      const reply = vi.fn(async (options: Record<string, unknown>) => {
+        if (options.failIfNotExists !== false) throw new Error('Unknown message');
+        return { reply: spinReply };
+      });
+      const message = await run('?gamba 10', { reply });
+      await vi.waitFor(() => expect(spinReply).toHaveBeenCalledTimes(1), { timeout: 2000 });
+
+      expect(message.reply.mock.calls[0]?.[0]).toMatchObject({
+        content: expect.stringContaining('bet 10'),
+        failIfNotExists: false,
+        allowedMentions: { repliedUser: true },
+      });
+      expect(findWallet(container.db, '2', '1')?.balance).toBe(1_090);
+    });
+
     it('keeps the roll when the follow-up fails', async () => {
       mockRandomInt(0);
       const error = vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
