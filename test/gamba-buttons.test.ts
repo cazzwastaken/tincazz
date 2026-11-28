@@ -176,6 +176,34 @@ describe('gamba buttons', () => {
     expect(findWallet(container.db, '2', '1')?.balance).toBe(1);
   });
 
+  it('settles a second press while the reply to the first is still pending', async () => {
+    mockRandomInt(0, 3, 6, 0, 3, 6);
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = makeButton(client, { customId: 'gamba:again:1:10', userId: '1' });
+    first.reply.mockImplementationOnce(async () => {
+      await pending;
+      return { resource: { message: { reply: first.announce } } };
+    });
+    client.emit(Events.InteractionCreate, first as never);
+    try {
+      await vi.waitFor(() => expect(first.reply).toHaveBeenCalledTimes(1));
+      const second = await click('gamba:again:1:10');
+
+      expect(finalCard(first)).toContain('balance 990');
+      expect(finalCard(second)).toContain('balance 980');
+      expect(second.reply.mock.calls[0]?.[0]).toMatchObject({
+        flags: MessageFlags.IsComponentsV2,
+      });
+      expect(spinCount()).toBe(2);
+      expect(findWallet(container.db, '2', '1')?.balance).toBe(980);
+    } finally {
+      release();
+    }
+  });
+
   it('retries a failed result reply without settling the wager twice', async () => {
     mockRandomInt(0, 3, 6);
     vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);

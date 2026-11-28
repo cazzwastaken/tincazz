@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import { container } from '@sapphire/framework';
+import { container, Events as SapphireEvents } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -86,6 +86,22 @@ describe('gamba', () => {
     await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     return message;
   }
+
+  // Gamba is made for spamming: it must never be rate limited.
+  it('has no cooldown on the command or by client default', () => {
+    const command = client.stores.get('commands').get('gamba');
+    // Entries nest: an array container holds more entries.
+    const names = (entry: object): string[] =>
+      'entries' in entry
+        ? (entry.entries as object[]).flatMap(names)
+        : [(entry as { name: string }).name];
+
+    expect(command).toBeDefined();
+    expect(names(command?.preconditions as object)).not.toContain('Cooldown');
+    expect(command?.options.cooldownDelay).toBeUndefined();
+    expect(command?.options.cooldownLimit).toBeUndefined();
+    expect(client.options.defaultCooldown).toBeUndefined();
+  });
 
   describe('?gamba', () => {
     it('treats a bare ?gamba as a 1-coin bet with no follow-up on a loss', async () => {
@@ -248,6 +264,36 @@ describe('gamba', () => {
         expect(findWallet(container.db, '2', '1')?.balance).toBe(980);
       } finally {
         release();
+      }
+    });
+
+    it('settles and answers every ?gamba in a back-to-back burst', async () => {
+      const count = 8;
+      mockRandomInt(...Array.from({ length: count }, () => [0, 3, 6]).flat());
+      const denied = vi.fn();
+      client.on(SapphireEvents.MessageCommandDenied, denied);
+      try {
+        const messages = Array.from({ length: count }, () => makeMessage(client, '?gamba 10'));
+        for (const message of messages) {
+          client.emit(Events.MessageCreate, message as never);
+        }
+        await vi.waitFor(
+          () => {
+            for (const message of messages) {
+              expect(message.reply).toHaveBeenCalledTimes(1);
+            }
+          },
+          { timeout: 2000 },
+        );
+
+        for (const message of messages) {
+          expect(json(message.reply.mock.calls[0])).toContain('bet 10 → 0');
+        }
+        expect(denied).not.toHaveBeenCalled();
+        expect(container.db.select().from(spins).all()).toHaveLength(count);
+        expect(findWallet(container.db, '2', '1')?.balance).toBe(1_000 - 10 * count);
+      } finally {
+        client.off(SapphireEvents.MessageCommandDenied, denied);
       }
     });
 
