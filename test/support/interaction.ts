@@ -137,7 +137,7 @@ export function makeButton(
     inCachedGuild: () => true,
     member: { roles: { add: vi.fn(async () => undefined) } },
     message: { id: messageId, reply: announce, edit: vi.fn(async (_options: unknown) => ({})) },
-    reply: vi.fn(async (_options: unknown) => undefined),
+    reply: vi.fn(async (_options: unknown) => ({ resource: { message: { reply: announce } } })),
     update: vi.fn(async (_options: unknown) => undefined),
     editReply: vi.fn(async (_options: unknown) => undefined),
     followUp: vi.fn(async (_options: unknown) => undefined),

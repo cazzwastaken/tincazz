@@ -2,11 +2,9 @@ import { gambaOutcomes, type OutcomeKey } from './outcomes.js';
 import type { WagerSpin } from './play.js';
 import { type RandomInt, rollOutcome } from './roll.js';
 
-export { clearActiveCards, isActiveCard, setActiveCard } from './active-card.js';
 export { type BetLimits, InvalidBetError, parseBet } from './bet.js';
 export {
   announcementCard,
-  expiredSpin,
   notYourSpin,
   spinErrorText,
   tierLabels,
@@ -25,6 +23,7 @@ export { spinFrames } from './frames.js';
 export { assignJackpotRole, type JackpotMember } from './jackpot.js';
 export { playWager, type WagerSpin } from './play.js';
 export { addToPot } from './pot.js';
+export { showSpin } from './show.js';
 export {
   type SettledSpin,
   type SpinMessages,

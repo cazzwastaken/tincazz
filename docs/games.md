@@ -30,8 +30,10 @@ in the common pairs, so a balance lasts: about 36% of spins pay something, and m
 the stake. The cpp triple's main prize is the pot and the jackpot role.
 
 `/gamba` shows a card with **Spin again** (same bet) and, when twice the bet is at most 10,000 and
-at most your balance, **Double**. Only the player can press them. `?gamba` replies with the reels
-and no buttons.
+at most your balance, **Double**. Only you can use your buttons. You can press them repeatedly,
+even on an older card. Each press wagers the amount shown by that card, checks your current
+balance and posts its own result. Both `/gamba` and `?gamba` accept back-to-back spins with no
+cooldown. `?gamba` replies with the reels and no buttons.
 
 ### The pot
 

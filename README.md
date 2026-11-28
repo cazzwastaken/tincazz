@@ -16,7 +16,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 **Games** (rules and payouts in [docs/games.md](docs/games.md))
 
-- `/gamba`: slot-style spins with a progressive pot and a jackpot role
+- `/gamba`: slot-style spins with no cooldown, a progressive pot and a jackpot role
 - `/coinflip`: flip against the bot, challenge a member or open a flip anyone can take
 - `/dice`: call two dice (drawn as pictures) for high, low, seven, doubles or an exact total, then Roll again, Double or Change call
 

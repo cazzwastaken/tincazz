@@ -8,7 +8,6 @@ import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { clearBudgets, setFrameDelay } from '../src/features/animation/index.js';
 import { findWallet } from '../src/features/economy/index.js';
-import { clearActiveCards, isActiveCard } from '../src/features/gamba/index.js';
 import { setJackpotRole } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
@@ -73,7 +72,6 @@ describe('gamba', () => {
     container.db = openDatabase(':memory:');
     setFrameDelay(0);
     clearBudgets();
-    clearActiveCards();
   });
 
   afterEach(() => {
@@ -329,14 +327,6 @@ describe('gamba', () => {
       expect(json(followUp.mock.calls[0])).toContain('Bet 10');
     });
 
-    it('makes the newest card the only live one', async () => {
-      mockRandomInt(0, 3, 6);
-      await runSettled({ bet: '10' });
-
-      expect(isActiveCard('1', 'card-1')).toBe(true);
-      expect(isActiveCard('1', 'older-card')).toBe(false);
-    });
-
     it('replies ephemerally to a bad bet', async () => {
       const interaction = await runSlash({ bet: 'lol' });
 
@@ -345,7 +335,7 @@ describe('gamba', () => {
       expect(options.flags & MessageFlags.Ephemeral).toBeTruthy();
     });
 
-    it('settles overlapping /gamba spins and keeps the newest card active', async () => {
+    it('settles overlapping /gamba spins even if the first response is delayed', async () => {
       mockRandomInt(0, 3, 6, 0, 3, 6);
       vi.spyOn(client.channels, 'fetch').mockResolvedValue({
         type: 0,
@@ -384,8 +374,6 @@ describe('gamba', () => {
 
       expect(findWallet(container.db, '2', '1')?.balance).toBe(980);
       expect(json(first.editReply.mock.calls.at(-1))).toContain('balance 990');
-      expect(isActiveCard('1', newerCard)).toBe(true);
-      expect(isActiveCard('1', olderCard)).toBe(false);
     });
 
     it('announces a default-bet triple with a winner-only ping', async () => {

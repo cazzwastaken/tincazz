@@ -1,18 +1,13 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import {
-  type ChatInputCommandInteraction,
-  type ContainerBuilder,
-  InteractionContextType,
-  type Message,
-} from 'discord.js';
-import { play, replyFallback, runAnimatedGame } from '../../features/animation/index.js';
+import { type ChatInputCommandInteraction, InteractionContextType, type Message } from 'discord.js';
+import { runAnimatedGame } from '../../features/animation/index.js';
 import {
   assignJackpotRole,
   formatGambaFollowUp,
   formatGambaReply,
   type JackpotMember,
-  setActiveCard,
   settleSpin,
+  showSpin,
   spin,
   spinErrorText,
   spinFrames,
@@ -20,7 +15,7 @@ import {
 import { spinLogEvent } from '../../features/logs/economy.js';
 import { logEconomy } from '../../features/logs/send.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
-import { cardReply, errorReply } from '../../features/ui/index.js';
+import { errorReply } from '../../features/ui/index.js';
 
 export class GambaCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -107,34 +102,7 @@ export class GambaCommand extends Command {
         ),
       errorText: spinErrorText,
       reject: (text) => interaction.reply(errorReply(text)),
-      show: async (messages) => {
-        let shown: Message | undefined;
-        await play(
-          {
-            first: async (reply) => {
-              const { resource } = await interaction.reply({ ...reply, withResponse: true });
-              shown = resource?.message ?? undefined;
-              if (shown) {
-                setActiveCard(userId, shown.id);
-              }
-              return resource;
-            },
-            next: (reply) => interaction.editReply(reply),
-            // The spin has settled, so the result must arrive even when the edits keep failing.
-            fallback: (reply) => replyFallback(interaction, reply),
-          },
-          spinFrames(userId, messages.bet),
-          messages.card,
-          { channelId: interaction.channelId },
-        );
-        const { announcement } = messages;
-        await this.announce(userId, announcement !== undefined, async () => {
-          await shown?.reply({
-            ...cardReply(announcement as ContainerBuilder),
-            allowedMentions: { users: [userId] },
-          });
-        });
-      },
+      show: (messages) => showSpin(interaction, messages, spinFrames(userId, messages.bet)),
     });
   }
 

@@ -6,21 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
-import {
-  clearBudgets,
-  clearBusy,
-  end,
-  setFrameDelay,
-  stillRolling,
-  tryBegin,
-} from '../src/features/animation/index.js';
 import { debit, findWallet, getOrCreateWallet } from '../src/features/economy/index.js';
-import {
-  clearActiveCards,
-  expiredSpin,
-  notYourSpin,
-  setActiveCard,
-} from '../src/features/gamba/index.js';
+import { notYourSpin } from '../src/features/gamba/index.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 
@@ -46,15 +33,9 @@ describe('gamba buttons', () => {
 
   beforeEach(() => {
     container.db = openDatabase(':memory:');
-    clearActiveCards();
-    setFrameDelay(0);
-    clearBusy();
-    clearBudgets();
   });
 
   afterEach(() => {
-    setFrameDelay(undefined);
-    clearBusy();
     vi.restoreAllMocks();
     syncBuiltinESMExports();
   });
@@ -64,25 +45,12 @@ describe('gamba buttons', () => {
   async function click(customId: string, userId = '1', messageId = 'm1') {
     const interaction = makeButton(client, { customId, userId, messageId });
     client.emit(Events.InteractionCreate, interaction as never);
-    // Either a private refusal, or the animation through its last edit and the card update finished.
-    await vi.waitFor(
-      () => {
-        const landed =
-          interaction.update.mock.calls.length === 1 &&
-          interaction.editReply.mock.calls.length >= 2;
-        expect(interaction.reply.mock.calls.length === 1 || landed).toBe(true);
-      },
-      { timeout: 2000 },
-    );
-    await vi.waitFor(() => {
-      expect(tryBegin(interaction.message.id)).toBe(true);
-    });
-    end(interaction.message.id);
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1));
     return interaction;
   }
 
   const finalCard = (interaction: Awaited<ReturnType<typeof click>>) =>
-    json(interaction.editReply.mock.calls.at(-1));
+    json(interaction.reply.mock.calls[0]);
 
   it('ignores an old free-spin button', async () => {
     const interaction = makeButton(client, { customId: 'gamba:again:1:0', userId: '1' });
@@ -139,29 +107,13 @@ describe('gamba buttons', () => {
     expect(spinCount()).toBe(0);
   });
 
-  it('expires the buttons on a card that is not the latest', async () => {
-    setActiveCard('1', 'm2');
-    const interaction = await click('gamba:again:1:10', '1', 'm1');
-
-    expect(json(interaction.reply.mock.calls[0])).toContain(expiredSpin);
-    expect(interaction.update).not.toHaveBeenCalled();
-    expect(spinCount()).toBe(0);
-  });
-
-  it('keeps the latest card live across clicks', async () => {
-    setActiveCard('1', 'm2');
-    await click('gamba:again:1:10', '1', 'm2');
-    await click('gamba:again:1:10', '1', 'm2');
-
+  it('keeps both older and newer cards playable', async () => {
+    mockRandomInt(0, 3, 6, 0, 3, 6);
+    for (const card of ['m2', 'm1']) {
+      const interaction = await click('gamba:again:1:10', '1', card);
+      expect(finalCard(interaction)).toContain('gamba:again:1:10');
+    }
     expect(spinCount()).toBe(2);
-  });
-
-  it('adopts the first clicked card when none is tracked, then expires others', async () => {
-    await click('gamba:again:1:10', '1', 'm1');
-    const other = await click('gamba:again:1:10', '1', 'm9');
-
-    expect(json(other.reply.mock.calls[0])).toContain(expiredSpin);
-    expect(spinCount()).toBe(1);
   });
 
   it('ignores tampered and foreign custom ids', async () => {
@@ -178,6 +130,18 @@ describe('gamba buttons', () => {
     expect(spinCount()).toBe(0);
   });
 
+  it('announces a triple even if Discord omits the result message', async () => {
+    mockRandomInt(0);
+    const interaction = makeButton(client, { customId: 'gamba:again:1:100', userId: '1' });
+    interaction.reply.mockResolvedValueOnce({ resource: { message: null } } as never);
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalledTimes(1));
+    expect(interaction.followUp.mock.calls[0]?.[0]).toMatchObject({
+      allowedMentions: { users: ['1'] },
+    });
+    expect(spinCount()).toBe(1);
+  });
+
   it('logs an announcement failure and does not rethrow', async () => {
     mockRandomInt(0);
     const error = vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
@@ -186,54 +150,62 @@ describe('gamba buttons', () => {
     client.emit(Events.InteractionCreate, interaction as never);
     await vi.waitFor(() => expect(error).toHaveBeenCalled(), { timeout: 2000 });
 
-    expect(interaction.update).toHaveBeenCalledTimes(1);
-    expect(interaction.reply).not.toHaveBeenCalled();
-  });
-
-  it('refuses a press while the same card is being updated and settles nothing', async () => {
-    tryBegin('m1');
-    const interaction = makeButton(client, { customId: 'gamba:again:1:100', userId: '1' });
-    client.emit(Events.InteractionCreate, interaction as never);
-    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
-
-    expect(json(interaction.reply.mock.calls[0])).toContain(stillRolling);
+    expect(interaction.reply).toHaveBeenCalledTimes(1);
     expect(interaction.update).not.toHaveBeenCalled();
-    expect(spinCount()).toBe(0);
   });
 
-  it('rejects the second of two simultaneous presses and lands the first result', async () => {
-    setFrameDelay(40);
-    mockRandomInt(0, 3, 6);
-    const first = makeButton(client, { customId: 'gamba:again:1:100', userId: '1' });
-    const second = makeButton(client, { customId: 'gamba:double:1:200', userId: '1' });
-    client.emit(Events.InteractionCreate, first as never);
-    client.emit(Events.InteractionCreate, second as never);
-    await vi.waitFor(() => expect(first.editReply).toHaveBeenCalledTimes(2), { timeout: 2000 });
+  it('settles every rapid press on one card against the available balance', async () => {
+    mockRandomInt(0, 3, 6, 0, 3, 6);
+    const [first, second, last] = await Promise.all([
+      click('gamba:again:1:333'),
+      click('gamba:double:1:666'),
+      click('gamba:again:1:333'),
+    ]);
 
-    expect(json(second.reply.mock.calls[0])).toContain(stillRolling);
-    expect(second.update).not.toHaveBeenCalled();
-    expect(spinCount()).toBe(1);
-    expect(findWallet(container.db, '2', '1')?.balance).toBe(900);
-    expect(json(first.editReply.mock.calls.at(-1))).toContain('Bet 100 → 0 (-100)');
-    expect(json(first.editReply.mock.calls.at(-1))).toContain('balance 900');
-  });
-
-  it('shows frames without buttons or the result before the settled card', async () => {
-    mockRandomInt(0, 3, 6);
-    const interaction = await click('gamba:again:1:100');
-
-    const shown = [interaction.update.mock.calls[0], ...interaction.editReply.mock.calls];
-    for (const frame of shown.slice(0, -1)) {
-      expect(json(frame)).toContain('spinning');
-      expect(json(frame)).not.toContain('gamba:again');
-      expect(json(frame)).not.toContain('Bet 100 →');
+    expect(finalCard(first)).toContain('Bet 333 → 0 (-333)');
+    expect(finalCard(second)).toContain('Bet 666 → 0 (-666)');
+    expect(finalCard(last)).toContain('You have 1 coin');
+    for (const interaction of [first, second]) {
+      expect(interaction.reply.mock.calls[0]?.[0]).toMatchObject({
+        flags: MessageFlags.IsComponentsV2,
+      });
+      expect(interaction.update).not.toHaveBeenCalled();
+      expect(interaction.editReply).not.toHaveBeenCalled();
     }
-    expect(json(shown.at(-1))).toContain('gamba:again:1:100');
+    expect(spinCount()).toBe(2);
+    expect(findWallet(container.db, '2', '1')?.balance).toBe(1);
   });
 
-  it('lets the next press through once the roll has landed', async () => {
-    await click('gamba:again:1:10', '1', 'm1');
-    await click('gamba:again:1:10', '1', 'm1');
-    expect(spinCount()).toBe(2);
+  it('retries a failed result reply without settling the wager twice', async () => {
+    mockRandomInt(0, 3, 6);
+    vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
+    const interaction = makeButton(client, { customId: 'gamba:again:1:100', userId: '1' });
+    interaction.reply.mockRejectedValueOnce(new Error('reply failed'));
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(2));
+
+    expect(json(interaction.reply.mock.calls[1])).toContain('Bet 100 → 0 (-100)');
+    expect(spinCount()).toBe(1);
+  });
+
+  it('posts the settled card and winner announcement when the interaction has expired', async () => {
+    mockRandomInt(0);
+    vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
+    const interaction = makeButton(client, { customId: 'gamba:again:1:100', userId: '1' });
+    interaction.reply.mockRejectedValue(new Error('Unknown interaction'));
+    const announce = vi.fn();
+    interaction.message.reply.mockResolvedValue({ reply: announce });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+
+    expect(interaction.reply).toHaveBeenCalledTimes(2);
+    expect(interaction.message.reply).toHaveBeenCalledTimes(1);
+    expect(interaction.message.reply.mock.calls[0]?.[0]).toMatchObject({
+      failIfNotExists: false,
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+    expect(json(interaction.message.reply.mock.calls[0])).toContain('Bet 100 → 1,000');
+    expect(announce.mock.calls[0]?.[0]).toMatchObject({ allowedMentions: { users: ['1'] } });
+    expect(spinCount()).toBe(1);
   });
 });
