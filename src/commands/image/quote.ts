@@ -2,6 +2,7 @@ import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framewo
 import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
+  type GuildMember,
   InteractionContextType,
   type Message,
 } from 'discord.js';
@@ -20,10 +21,18 @@ import {
   quoteUsage,
   repliedMessage,
   replyWithImage,
+  writtenByPerson,
 } from '../../features/imaging/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
+
+/** Renders the poster of `target`, if a person wrote it. */
+async function quoteOf(target: Message, viewer: GuildMember | null, userId: string) {
+  if (!writtenByPerson(target)) return { error: messages.quoteNotPerson };
+  const snapshot = await messageSnapshot(target, viewer, { avatarSize: 512 });
+  return produceQuoteImage(snapshot, userId);
+}
 
 /**
  * Turns a real message into a mock inspirational quote: the replied-to message of `?quote`, a
@@ -71,8 +80,7 @@ export class QuoteCommand extends Command {
       );
       if (!target) return { error: messages.messageNotFound };
       const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      const snapshot = await messageSnapshot(target, viewer, { avatarSize: 512 });
-      return produceQuoteImage(snapshot, interaction.user.id);
+      return quoteOf(target, viewer, interaction.user.id);
     });
   }
 
@@ -86,8 +94,7 @@ export class QuoteCommand extends Command {
         return { error: messages.messageNotFound };
       }
       const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      const snapshot = await messageSnapshot(target, viewer, { avatarSize: 512 });
-      return produceQuoteImage(snapshot, interaction.user.id);
+      return quoteOf(target, viewer, interaction.user.id);
     });
   }
 
@@ -117,8 +124,7 @@ export class QuoteCommand extends Command {
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
     }
-    const snapshot = await messageSnapshot(target, message.member, { avatarSize: 512 });
-    const result = await produceQuoteImage(snapshot, message.author.id);
+    const result = await quoteOf(target, message.member, message.author.id);
     if ('file' in result) {
       return message.reply({ files: [result.file] });
     }

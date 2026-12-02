@@ -28,7 +28,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   paste its link, or right-click > Apps > Caption message)
 - `/quote` or `?quote`: turn a member's message into a mock inspirational quote GIF with their
   greyscale avatar and name (reply to it, paste its link, or right-click > Apps > Quote message).
-  Only real messages with text can be quoted; images in them are left out.
+  Only messages people wrote (not bots or webhooks) with text can be quoted; images in them are left out.
 - `/gif` or `?gif`: convert an uploaded or linked image to a downloadable GIF. You can also
   reply to an image with `?gif`.
 

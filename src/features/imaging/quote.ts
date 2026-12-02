@@ -93,11 +93,11 @@ export function quoteText(raw: string, names: MentionNames): string {
 const probeMark = '\u{E010}';
 
 /**
- * Whether `cleanMessageText` cut `raw`: a marker line appended to it survives to the end of the
+ * Whether `cleanMessageText` cut `raw`: a marker appended to it survives to the end of the
  * cleaned text only when nothing was cut. Only called when the text ends with an ellipsis.
  */
 function wasCut(raw: string, names: MentionNames): boolean {
-  return !runsText(cleanMessageText(`${raw}\n${probeMark}`, names)).endsWith(probeMark);
+  return !runsText(cleanMessageText(`${raw.trimEnd()}${probeMark}`, names)).endsWith(probeMark);
 }
 
 /** The UTC year of a timestamp, or the current one when it is not a valid time. */

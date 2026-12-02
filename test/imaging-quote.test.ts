@@ -513,3 +513,10 @@ describe('renderQuote', () => {
     expect(none).not.toHaveBeenCalled();
   }, 30_000);
 });
+
+describe('a quote ending in an ellipsis', () => {
+  it('is not mistaken for a cut one at the line cap', () => {
+    const raw = ['a', '', 'b', '', 'c', '', 'd', '', 'e', '', 'f', 'g…'].join('\n');
+    expect(quoteText(raw, noMentionNames)).toBe('a\nb\nc\nd\ne\nf\ng…');
+  });
+});

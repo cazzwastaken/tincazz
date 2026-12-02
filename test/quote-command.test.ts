@@ -1,7 +1,7 @@
 import { Collection, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { limits, messages, quoteUsage } from '../src/features/imaging/index.js';
+import { limits, messages, quoteUsage, writtenByPerson } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
@@ -501,6 +501,43 @@ describe('the Quote message context menu', () => {
     await runSlash(interaction);
 
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.messageNotFound));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('who can be quoted', () => {
+  it.each([
+    ['a bot', { bot: true }, {}],
+    ['a webhook', {}, { webhookId: '77' }],
+    ['a system notice', {}, { system: true }],
+  ])('refuses %s', (_name, author, extra) => {
+    const target = targetMessage();
+    const message = { ...target, ...extra, author: { ...target.author, ...author } };
+    expect(writtenByPerson(message as never)).toBe(false);
+  });
+
+  it('accepts a person', () => {
+    expect(writtenByPerson(targetMessage() as never)).toBe(true);
+  });
+
+  it('answers a context menu on a bot message without downloading anything', async () => {
+    const fetchMock = stubFetch();
+    const target = targetMessage();
+    const bot = { ...target, author: { ...target.author, bot: true } };
+    const quote = client.stores.get('commands').get('quote');
+    const interaction = {
+      isMessageContextMenuCommand: () => true,
+      targetMessage: bot,
+      guildId,
+      guild: guildWith(bot).guild,
+      user: { id: '50' },
+      deferReply: vi.fn(async () => undefined),
+      deleteReply: vi.fn(async () => undefined),
+      followUp: vi.fn(async () => undefined),
+      editReply: vi.fn(async () => undefined),
+    };
+    await quote?.contextMenuRun?.(interaction as never, {} as never);
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNotPerson));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

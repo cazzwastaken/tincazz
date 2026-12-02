@@ -23,6 +23,7 @@ export const messages = {
   timeout: 'That took too long. Try a smaller image.',
   emptyMessage: 'That message has no text or image I can use.',
   messageNotFound: "I can't find that message.",
+  quoteNotPerson: 'I can only quote messages people wrote, not bots, webhooks or system notices.',
   quoteNoText: 'That message has no text to quote.',
   quoteTooLong: `That message is too long to quote (over ${limits.quoteChars} characters or ${limits.quoteLines} lines).`,
   noAttachFiles: 'I need the Attach Files permission in this channel.',
