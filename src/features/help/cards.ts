@@ -19,6 +19,7 @@ import { outcomeEmoji } from '../gamba/outcomes.js';
 import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
+import { limits } from '../imaging/config.js';
 import { poll, pollDurationHint } from '../poll/config.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
@@ -59,7 +60,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'games':
       return `\`/gamba\`, \`/coinflip\`, \`/dice\` and their \`${prefix}\` forms`;
     case 'images':
-      return 'Add speech bubbles or captions, or convert images to GIF';
+      return 'Add speech bubbles or captions, quote a message, or convert images to GIF';
     case 'coins':
       return `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`;
     case 'gamba':
@@ -114,6 +115,11 @@ function images(prefix: string): Page {
         `\`/caption\` or \`${prefix}caption <text>\` adds a white caption bar above an image or GIF.`,
         `Same sources as the bubble, e.g. \`${prefix}caption when the build passes\`, or **reply** to a message with it: text becomes a screenshot under the caption.`,
         'Or right-click a message, then **Apps**, then **Caption message** (it asks for the text), or use `/caption message:<link>`.',
+      ].join('\n'),
+      [
+        '### 📜 Quote',
+        `Turns a member's message into an inspirational quote GIF, with their avatar and name. **Reply** to it with \`${prefix}quote\`, use \`${prefix}quote <link>\` or \`/quote message:<link>\`, or right-click it, then **Apps**, then **Quote message**.`,
+        `Only messages people wrote can be quoted, not bots or webhooks (up to ${limits.quoteChars} characters and ${limits.quoteLines} lines); images in them are left out.`,
       ].join('\n'),
       [
         '### Convert to GIF',

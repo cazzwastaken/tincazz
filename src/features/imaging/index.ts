@@ -8,6 +8,8 @@ export {
   parseBubbleArgs,
   parseCaptionArgs,
   parseGifArgs,
+  parseQuoteArgs,
+  quoteUsage,
   type TailSide,
 } from './args.js';
 export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './bubble.js';
@@ -29,12 +31,16 @@ export {
   messageInputs,
   messageMentionNames,
   messageSnapshot,
+  prefixContext,
   produceImage,
   produceMessageImage,
+  produceQuoteImage,
   repliedMessage,
   replyData,
   replyWithImage,
+  type SnapshotAvatarSize,
   slashUsage,
+  writtenByPerson,
 } from './discord.js';
 export { encodeGif, type GifTuning } from './encode.js';
 export { ImagingError, messages } from './errors.js';
@@ -69,6 +75,13 @@ export {
   type ScreenshotParts,
   screenshot,
 } from './message.js';
+export {
+  composeQuote,
+  type QuoteParts,
+  type QuoteResult,
+  quoteText,
+  renderQuote,
+} from './quote.js';
 export {
   type ImageOperation,
   type MeasuredEncode,

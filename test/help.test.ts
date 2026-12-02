@@ -91,8 +91,10 @@ describe('help pages', () => {
     expect(text).toContain('!dice =12 50');
     expect(text).toContain('!bubble');
     expect(text).toContain('!caption');
+    expect(text).toContain('!quote');
     expect(text).toContain('!gif');
     expect(parseTopic('gif')).toBe('images');
+    expect(parseTopic('quote')).toBe('images');
     expect(text).not.toContain('?cf');
   });
 
@@ -164,6 +166,9 @@ describe('help pages', () => {
       'Bubble message',
       'Caption message',
       '/caption message:<link>',
+      '?quote',
+      '/quote message:<link>',
+      'Quote message',
       'avatar',
     ]) {
       expect(text).toContain(entry);

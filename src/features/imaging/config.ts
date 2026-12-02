@@ -22,6 +22,9 @@ export const limits = {
   /** a message screenshot keeps this many lines and characters of text, then an ellipsis */
   messageLines: 12,
   messageChars: 600,
+  /** a quote poster holds at most this many characters and lines; longer is refused, never cut */
+  quoteChars: 280,
+  quoteLines: 8,
   jobTimeoutMs: 20_000,
   concurrency: 2,
   queueSize: 10,

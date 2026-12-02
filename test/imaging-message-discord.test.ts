@@ -4,6 +4,7 @@ import {
   canReadHistory,
   type Fetcher,
   ImageJobs,
+  messageMentionNames,
   messageSnapshot,
   messages,
   noMentionNames,
@@ -23,7 +24,7 @@ function message(over: Record<string, unknown> = {}): Msg {
   return {
     content: 'hi <@5>',
     createdTimestamp: 1000,
-    author: { id: '1', displayName: 'user', displayAvatarURL: () => avatar },
+    author: { id: '1', username: 'user1', displayName: 'user', displayAvatarURL: () => avatar },
     member: null,
     webhookId: null,
     guildId: 'g',
@@ -51,7 +52,12 @@ describe('messageSnapshot', () => {
       }),
       null,
     );
-    expect(snapshot.author).toEqual({ name: 'Member', color: '#e91e63', avatarUrl: avatar });
+    expect(snapshot.author).toStrictEqual({
+      name: 'Member',
+      username: 'user1',
+      color: '#e91e63',
+      avatarUrl: avatar,
+    });
     expect(options).toHaveBeenCalledWith({ size: 128, extension: 'png', forceStatic: true });
     expect(snapshot.names.users.get('5')).toBe('Five');
     expect(snapshot.message.content).toBe('hi <@5>');
@@ -60,7 +66,24 @@ describe('messageSnapshot', () => {
 
   it('falls back to the user when the member is gone', async () => {
     const snapshot = await messageSnapshot(message(), null);
-    expect(snapshot.author).toEqual({ name: 'user', color: null, avatarUrl: avatar });
+    expect(snapshot.author).toStrictEqual({
+      name: 'user',
+      username: 'user1',
+      color: null,
+      avatarUrl: avatar,
+    });
+  });
+
+  it('asks for a 512 px static avatar when told to (quotes)', async () => {
+    const options = vi.fn(() => avatar);
+    await messageSnapshot(
+      message({
+        member: { displayName: 'Member', displayHexColor: '#e91e63', displayAvatarURL: options },
+      }),
+      null,
+      { avatarSize: 512 },
+    );
+    expect(options).toHaveBeenCalledWith({ size: 512, extension: 'png', forceStatic: true });
   });
 
   it('does not look a webhook author up as a member', async () => {
@@ -136,7 +159,7 @@ describe('canReadHistory', () => {
 
 describe('produceMessageImage', () => {
   const snapshot = (content: string) => ({
-    author: { name: 'cazz', color: null, avatarUrl: avatar },
+    author: { name: 'cazz', username: 'cazz', color: null, avatarUrl: avatar },
     createdTimestamp: 0,
     message: { attachments: [], embeds: [], stickers: [], content },
     names: noMentionNames,
@@ -188,5 +211,30 @@ describe('produceMessageImage', () => {
     expect(second).toEqual({ error: messages.busyUser });
     release();
     expect(await first).toHaveProperty('file');
+  });
+});
+
+describe('private thread mentions', () => {
+  it('never names a private thread, whose members the permissions do not show', () => {
+    const thread = {
+      id: '5',
+      name: 'secret-appeal',
+      guildId: '2',
+      type: ChannelType.PrivateThread,
+      permissionsFor: () => ({ has: () => true }),
+    };
+    const names = messageMentionNames(
+      {
+        guildId: '2',
+        mentions: {
+          users: new Map(),
+          members: null,
+          roles: new Map(),
+          channels: new Map([['5', thread]]),
+        },
+      } as never,
+      { id: '1' } as never,
+    );
+    expect(names.channels.size).toBe(0);
   });
 });

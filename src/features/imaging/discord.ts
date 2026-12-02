@@ -23,6 +23,7 @@ import { downloadImage, type Fetcher } from './fetch.js';
 import { type ImageJobs, imageJobs } from './jobs.js';
 import { parseMessageLink } from './links.js';
 import { type MessageSnapshot, renderScreenshot } from './message.js';
+import { quoteText, renderQuote } from './quote.js';
 import { type ImageOperation, renderImage } from './render.js';
 import {
   type AttachmentData,
@@ -131,7 +132,8 @@ export function interactionInputs(interaction: ChatInputCommandInteraction): Sou
 
 /**
  * Whether `viewer` (whoever runs the command, not the message author) may see `channel`: it must
- * be in `guildId` and grant them View Channel. Without a viewer nothing is visible.
+ * be in `guildId` and grant them View Channel. Without a viewer nothing is visible. A private
+ * thread is never visible: its permissions are the parent's and say nothing about membership.
  */
 function channelVisible(
   channel: object,
@@ -140,6 +142,7 @@ function channelVisible(
 ): boolean {
   const guildChannel = channel as Partial<GuildBasedChannel>;
   if (!viewer || !guildId || guildChannel.guildId !== guildId) return false;
+  if (guildChannel.type === ChannelType.PrivateThread) return false;
   return guildChannel.permissionsFor?.(viewer)?.has(PermissionFlagsBits.ViewChannel) === true;
 }
 
@@ -191,6 +194,20 @@ export interface InteractionContext {
 }
 
 /**
+ * The lookup context of a prefix command: its guild and channel, and its author as the user, so
+ * `linkedMessage` checks the read permissions of whoever ran the command (and of the bot).
+ */
+export function prefixContext(message: Message): InteractionContext {
+  return {
+    guild: message.guild,
+    guildId: message.guildId,
+    channelId: message.channelId,
+    user: message.author,
+    client: message.client,
+  };
+}
+
+/**
  * Discord does not resolve mentions typed into a string option (or a modal field), so the IDs found in `text` are
  * looked up in the caches. Only those IDs are looked up, nothing is copied wholesale. Channels
  * are named only when the invoker can see them.
@@ -226,38 +243,54 @@ export function interactionMentionNames(
 type Produced = { file: AttachmentBuilder } | { error: string | null };
 type ProduceDeps = { fetch?: Fetcher; jobs?: ImageJobs };
 
+/** What a queued job hands back: the GIF, its size-ladder step and, when known, the input size. */
+interface JobOutput {
+  gif: Buffer;
+  step: number;
+  inputBytes?: number;
+}
+
 /**
- * Builds the input image and renders it as one queued job, so the timeout, the concurrency limit
- * and the per-user lock cover the downloads too. `ImagingError`s become their user-safe message;
- * anything unexpected is rethrown.
+ * Runs `task` (downloads and drawing) as one queued job, so the timeout, the concurrency limit and
+ * the per-user lock cover the downloads too, and attaches the GIF as `fileName`. `ImagingError`s
+ * become their user-safe message; anything unexpected is rethrown.
  */
-async function renderJob(
-  prepare: (fetcher: Fetcher, signal: AbortSignal) => Promise<Buffer>,
-  op: ImageOperation,
+async function queuedJob(
+  kind: string,
+  fileName: string,
   userId: string,
   deps: ProduceDeps,
+  task: (fetcher: Fetcher, signal: AbortSignal) => Promise<JobOutput>,
 ): Promise<Produced> {
   const fetcher = deps.fetch ?? globalThis.fetch;
   const jobs = deps.jobs ?? imageJobs;
   try {
     const started = Date.now();
-    const { rendered, inputBytes } = await jobs.run(userId, async (signal) => {
-      const buffer = await prepare(fetcher, signal);
-      const result = await renderImage(buffer, op, { signal });
-      return { rendered: result, inputBytes: buffer.length };
-    });
+    const output = await jobs.run(userId, (signal) => task(fetcher, signal));
+    const input = output.inputBytes === undefined ? '' : `${output.inputBytes} bytes in, `;
     container.logger?.debug(
-      `imaging ${op.kind}: ${Date.now() - started}ms, ${inputBytes} bytes in, ${rendered.gif.length} bytes out, ladder step ${rendered.step}`,
+      `imaging ${kind}: ${Date.now() - started}ms, ${input}${output.gif.length} bytes out, ladder step ${output.step}`,
     );
-    return {
-      file: new AttachmentBuilder(rendered.gif, {
-        name: op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`,
-      }),
-    };
+    return { file: new AttachmentBuilder(output.gif, { name: fileName }) };
   } catch (error) {
     if (error instanceof ImagingError) return { error: error.message };
     throw error;
   }
+}
+
+/** Builds the input image and renders it with `op`, as one queued job (see `queuedJob`). */
+function renderJob(
+  prepare: (fetcher: Fetcher, signal: AbortSignal) => Promise<Buffer>,
+  op: ImageOperation,
+  userId: string,
+  deps: ProduceDeps,
+): Promise<Produced> {
+  const fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`;
+  return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
+    const buffer = await prepare(fetcher, signal);
+    const rendered = await renderImage(buffer, op, { signal });
+    return { gif: rendered.gif, step: rendered.step, inputBytes: buffer.length };
+  });
 }
 
 /**
@@ -311,16 +344,41 @@ export async function produceMessageImage(
   );
 }
 
-const messageAvatarOptions = { size: 128, extension: 'png', forceStatic: true } as const;
+/**
+ * Renders a message as a quote: only its text, with the author's avatar and name (attachments,
+ * embeds and stickers are ignored). The text is checked first, so a textless or overlong message
+ * is refused without queuing; the avatar download and the drawing run as one queued job. Take
+ * the snapshot with `avatarSize: 512`.
+ */
+export async function produceQuoteImage(
+  snapshot: MessageSnapshot,
+  userId: string,
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  try {
+    quoteText(snapshot.message.content, snapshot.names);
+  } catch (error) {
+    if (error instanceof ImagingError) return { error: error.message };
+    throw error;
+  }
+  return queuedJob('quote', 'quote.gif', userId, deps, async (fetch, signal) => {
+    const quote = await renderQuote(snapshot, { fetch, signal });
+    return { gif: quote.gif, step: quote.step };
+  });
+}
+
+/** Avatar sizes a snapshot can ask for: 128 px for a screenshot, 512 px for a quote. */
+export type SnapshotAvatarSize = 128 | 512;
 
 /**
- * A message as plain data for the screenshot: the member's display name, colour and avatar when
- * they are still in the guild (fetched if uncached), else the user's. `viewer` is who runs the
- * command; channels they cannot see stay unnamed.
+ * A message as plain data for the screenshot (and the quote): the member's display name, colour
+ * and avatar when they are still in the guild (fetched if uncached), else the user's. `viewer` is
+ * who runs the command; channels they cannot see stay unnamed. The avatar is always a static PNG.
  */
 export async function messageSnapshot(
   message: Message,
   viewer: GuildMember | null,
+  options: { avatarSize?: SnapshotAvatarSize } = {},
 ): Promise<MessageSnapshot> {
   const member =
     message.member ??
@@ -328,16 +386,30 @@ export async function messageSnapshot(
       ? null
       : await message.guild?.members.fetch(message.author.id).catch(() => null)) ??
     null;
+  const avatarOptions = {
+    size: options.avatarSize ?? 128,
+    extension: 'png',
+    forceStatic: true,
+  } as const;
   return {
     author: {
       name: member?.displayName ?? message.author.displayName,
+      username: message.author.username,
       color: member?.displayHexColor ?? null,
-      avatarUrl: (member ?? message.author).displayAvatarURL(messageAvatarOptions),
+      avatarUrl: (member ?? message.author).displayAvatarURL(avatarOptions),
     },
     createdTimestamp: message.createdTimestamp,
     message: replyData(message),
     names: messageMentionNames(message, viewer),
   };
+}
+
+/**
+ * Whether a person wrote `message`. Bots and webhooks can post any text under any name, and the
+ * content of a system notice is not something its author said, so none of them are quotable.
+ */
+export function writtenByPerson(message: Message): boolean {
+  return !message.author.bot && !message.webhookId && !message.system;
 }
 
 /**
@@ -376,7 +448,8 @@ export async function canReadHistory(
 }
 
 /**
- * Resolves `/bubble message:` (also `/caption message:` and the caption modal) to a message, or `null` for anything the invoker may not see: a bad
+ * Resolves `/bubble message:` (also `/caption message:`, the caption modal, `/quote message:` and
+ * `?quote <link>` through `prefixContext`) to a message, or `null` for anything the invoker may not see: a bad
  * link, another guild, a channel outside this guild, a channel the invoker or the bot cannot read
  * the history of, or a missing message. The caller answers every `null` the same way, so the
  * reply never tells whether a message exists.

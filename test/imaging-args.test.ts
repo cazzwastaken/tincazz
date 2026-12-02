@@ -5,6 +5,8 @@ import {
   commandRemainder,
   parseBubbleArgs,
   parseCaptionArgs,
+  parseQuoteArgs,
+  quoteUsage,
 } from '../src/features/imaging/index.js';
 
 describe('parseBubbleArgs', () => {
@@ -72,6 +74,40 @@ describe('parseCaptionArgs', () => {
   });
 });
 
+describe('parseQuoteArgs', () => {
+  const link =
+    'https://discord.com/channels/200000000000000000/300000000000000000/400000000000000000';
+
+  it('takes nothing as quoting the replied-to message', () => {
+    expect(parseQuoteArgs('')).toEqual({});
+    expect(parseQuoteArgs('  \n ')).toEqual({});
+  });
+
+  it('takes one message link, channel-message pair or ID', () => {
+    expect(parseQuoteArgs(link)).toEqual({ link });
+    expect(parseQuoteArgs(`<${link}>`)).toEqual({ link: `<${link}>` });
+    expect(parseQuoteArgs(' 400000000000000000 ')).toEqual({ link: '400000000000000000' });
+    expect(parseQuoteArgs('300000000000000000-400000000000000000')).toEqual({
+      link: '300000000000000000-400000000000000000',
+    });
+  });
+
+  it('refuses free text, so nothing can be attributed to anyone', () => {
+    for (const rest of [
+      'hello',
+      'i never said this',
+      '<@123456789012345678> said this',
+      '<@123456789012345678>',
+      `${link} and text`,
+      `text ${link}`,
+      `${link} ${link}`,
+      'https://media.tenor.com/a.gif',
+    ]) {
+      expect(parseQuoteArgs(rest), rest).toEqual({ error: 'usage' });
+    }
+  });
+});
+
 describe('commandRemainder', () => {
   it('keeps newlines after the invoked name', () => {
     expect(commandRemainder('?Caption  top\nbottom', '?', 'caption')).toBe('top\nbottom');
@@ -95,6 +131,9 @@ describe('usage', () => {
     );
     expect(captionUsage('?')).toBe(
       'Usage: `?caption <text>`, with an image attached or as a reply to one. Or use `/caption`.',
+    );
+    expect(quoteUsage('!')).toBe(
+      'Usage: reply to a message with `!quote`, or `!quote <message link or ID>`. Or use `/quote`, or right-click a message > Apps > Quote message.',
     );
   });
 });
