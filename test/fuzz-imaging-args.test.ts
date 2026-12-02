@@ -5,6 +5,8 @@ import {
   parseBubbleArgs,
   parseCaptionArgs,
   parseGifArgs,
+  parseMessageLink,
+  parseQuoteArgs,
 } from '../src/features/imaging/index.js';
 
 describe('args fuzz', () => {
@@ -14,6 +16,7 @@ describe('args fuzz', () => {
         parseBubbleArgs(x);
         parseCaptionArgs(x);
         parseGifArgs(x);
+        parseQuoteArgs(x);
         commandRemainder(x, p, 'caption');
       }),
     );
@@ -74,6 +77,48 @@ describe('args fuzz', () => {
             expect(r.url).toBeUndefined();
             expect(r.userId).toBeUndefined();
           }
+        },
+      ),
+    );
+  });
+
+  it('quote yields nothing, a usage error or one token that is a message link', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary' }), (x) => {
+        const r = parseQuoteArgs(x);
+        if ('error' in r) return;
+        if (r.link === undefined) {
+          expect(x.trim()).toBe('');
+          return;
+        }
+        // Only a whole message reference passes: never free text to attribute to anyone.
+        expect(r.link).toBe(x.trim());
+        expect(r.link).not.toMatch(/\s/);
+        expect(parseMessageLink(r.link)).not.toBeNull();
+      }),
+    );
+  });
+
+  it('quote accepts every link form and rejects any extra word', () => {
+    const snowflake = fc.bigInt({ min: 10n ** 16n, max: 10n ** 19n - 1n }).map(String);
+    fc.assert(
+      fc.property(
+        snowflake,
+        snowflake,
+        snowflake,
+        fc.constantFrom('link', 'wrapped', 'pair', 'id'),
+        fc.stringMatching(/^\S{1,20}$/),
+        (guild, channel, message, form, word) => {
+          const url = `https://discord.com/channels/${guild}/${channel}/${message}`;
+          const token = {
+            link: url,
+            wrapped: `<${url}>`,
+            pair: `${channel}-${message}`,
+            id: message,
+          }[form];
+          expect(parseQuoteArgs(` ${token} `)).toEqual({ link: token });
+          expect(parseQuoteArgs(`${token} ${word}`)).toEqual({ error: 'usage' });
+          expect(parseQuoteArgs(`${word} ${token}`)).toEqual({ error: 'usage' });
         },
       ),
     );

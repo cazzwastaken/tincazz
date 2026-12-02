@@ -107,8 +107,8 @@ The economy is balanced deliberately. Changes here get extra review:
 - Image commands fetch sources only from the allowlist in `src/features/imaging/urls.ts`; never
   widen it to arbitrary hosts (SSRF).
 - Add fonts to `assets/fonts/` only if they are OFL (or similarly licensed), with their licence
-  file. The runtime image needs `fontconfig` and `assets/` to render captions and message
-  screenshots.
+  file. The runtime image needs `fontconfig` and `assets/` to render captions, message
+  screenshots and quotes.
 
 Explain the reasoning (and the numbers) in the pull request.
 

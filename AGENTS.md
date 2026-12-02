@@ -69,7 +69,9 @@ src/
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument)
     image/        `?bubble` / `/bubble` (also the "Bubble message" message context menu) and
                   `?caption` / `/caption` (also the "Caption message" context menu, which asks for
-                  the text in a modal); `?gif` / `/gif` converts an image to a downloadable GIF.
+                  the text in a modal); `?quote` / `/quote` (also the "Quote message" context menu)
+                  turns a real message's text into a mock inspirational quote GIF (never free
+                  text); `?gif` / `/gif` converts an image to a downloadable GIF.
                   All image processing is in `features/imaging/`
     misc/         games: `?gamba` / `/gamba`, `?coinflip` / `/coinflip` (aliases `?cf`, `?flip`),
                   `?dice` / `/dice` (alias `?roll`); also `?poll` / `/poll` (not a game: no coins,
@@ -112,10 +114,11 @@ src/
                   drift; `hp:*` custom IDs
     honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
                   warning card sync (debounced, re-posted when deleted), the store and copy
-    imaging/      `/bubble`, `/caption` and `/gif` logic: the URL allowlist (`urls.ts`), the capped
+    imaging/      `/bubble`, `/caption`, `/quote` and `/gif` logic: the URL allowlist (`urls.ts`), the capped
                   downloader with redirect checks, source picking (attachment, link, reply, message
                   link, avatar, sticker), message-link parsing, decode, bubble and caption
-                  rendering with sharp, the Discord-style message screenshot (`message.ts`), GIF
+                  rendering with sharp, the Discord-style message screenshot (`message.ts`), the
+                  quote card (`quote.ts`: greyscale avatar, fancy text, attribution), GIF
                   encoding with a size ladder, the job queue (timeout, concurrency, per-user lock),
                   prefix argument parsing, text sanitising, the `cap:*` caption modal custom IDs
                   and the Discord adapters
@@ -143,7 +146,7 @@ src/
                   delete events (`poll-events.ts`), Hall of Fame reactions, edits and deletes from raw
                   events (`halloffame-events.ts`),
                   and replies when a precondition denies a command, such as a cooldown)
-assets/fonts/     the OFL fonts used for image captions, each with its licence file
+assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
 docs/             `games.md` (player-facing rules), `giveaways.md`, `polls.md`, `halloffame.md` and `deploy.md` (operator guide)
@@ -272,8 +275,8 @@ prose).
   Tenor and Giphy hosts, https only, every redirect hop checked). Never widen it to arbitrary
   hosts: that is an SSRF hole.
 - Fonts in `assets/fonts/` must be OFL (or similarly licensed) and committed with their licence
-  file. The runtime image needs `fontconfig` and `assets/` (see the Dockerfile) to render captions
-  and message screenshots.
+  file. The runtime image needs `fontconfig` and `assets/` (see the Dockerfile) to render captions,
+  message screenshots and quotes.
 
 ### Tests
 

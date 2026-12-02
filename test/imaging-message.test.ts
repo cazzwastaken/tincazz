@@ -338,7 +338,7 @@ const avatarUrl = 'https://cdn.discordapp.com/avatars/1/abc.png?size=128';
 const imageUrl = 'https://cdn.discordapp.com/attachments/1/2/a.png';
 
 const snapshot = (over: Partial<MessageSnapshot['author']> = {}): MessageSnapshot => ({
-  author: { name: 'cazz', color: null, avatarUrl, ...over },
+  author: { name: 'cazz', username: 'cazz', color: null, avatarUrl, ...over },
   createdTimestamp: 0,
   message: { attachments: [], embeds: [], stickers: [], content: 'hi' },
   names: noMentionNames,

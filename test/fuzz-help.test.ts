@@ -10,6 +10,7 @@ const known: [string, HelpPage][] = [
   ['image', 'images'],
   ['bubble', 'images'],
   ['caption', 'images'],
+  ['quote', 'images'],
   ['coins', 'coins'],
   ['coin', 'coins'],
   ['economy', 'coins'],

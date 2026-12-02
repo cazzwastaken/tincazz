@@ -1,3 +1,5 @@
+import { parseMessageLink } from './links.js';
+
 export type BubbleStyle = 'transparent' | 'white';
 export type TailSide = 'left' | 'right';
 
@@ -67,6 +69,18 @@ export function parseGifArgs(rest: string): { url?: string } | { error: 'usage' 
   return url ? { url } : { error: 'usage' };
 }
 
+/**
+ * Parses the words after `?quote`: nothing (quote the replied-to message) or exactly one message
+ * link or ID. Anything else, free text included, is a usage error: only real messages are quoted,
+ * so no text can be put in someone's mouth.
+ */
+export function parseQuoteArgs(rest: string): { link?: string } | { error: 'usage' } {
+  const trimmed = rest.trim();
+  if (!trimmed) return {};
+  if (/\s/.test(trimmed) || !parseMessageLink(trimmed)) return { error: 'usage' };
+  return { link: trimmed };
+}
+
 export function gifUsage(prefix: string): string {
   return `Use \`${prefix}gif [link]\` with an image attached, an image link, or as a reply to an image. Or use \`/gif\`.`;
 }
@@ -88,4 +102,8 @@ export function bubbleUsage(prefix: string): string {
 
 export function captionUsage(prefix: string): string {
   return `Usage: \`${prefix}caption <text>\`, with an image attached or as a reply to one. Or use \`/caption\`.`;
+}
+
+export function quoteUsage(prefix: string): string {
+  return `Usage: reply to a message with \`${prefix}quote\`, or \`${prefix}quote <message link or ID>\`. Or use \`/quote\`, or right-click a message > Apps > Quote message.`;
 }

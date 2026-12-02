@@ -15,9 +15,14 @@ type Allowed = Extract<UrlCheck, { ok: true }>;
 export interface MessageSnapshot {
   author: {
     name: string;
+    /** the account's unique username (a webhook's name for a webhook message) */
+    username: string;
     /** the member's display colour as `#rrggbb`, `null` for the default */
     color: string | null;
-    /** a static PNG avatar URL; `null` (or a failed download) draws a grey circle */
+    /**
+     * a static PNG avatar URL (128 px for a screenshot, 512 px for a quote); `null` (or a failed
+     * download) draws a grey circle
+     */
     avatarUrl: string | null;
   };
   createdTimestamp: number;
