@@ -132,7 +132,8 @@ export function interactionInputs(interaction: ChatInputCommandInteraction): Sou
 
 /**
  * Whether `viewer` (whoever runs the command, not the message author) may see `channel`: it must
- * be in `guildId` and grant them View Channel. Without a viewer nothing is visible.
+ * be in `guildId` and grant them View Channel. Without a viewer nothing is visible. A private
+ * thread is never visible: its permissions are the parent's and say nothing about membership.
  */
 function channelVisible(
   channel: object,
@@ -141,6 +142,7 @@ function channelVisible(
 ): boolean {
   const guildChannel = channel as Partial<GuildBasedChannel>;
   if (!viewer || !guildId || guildChannel.guildId !== guildId) return false;
+  if (guildChannel.type === ChannelType.PrivateThread) return false;
   return guildChannel.permissionsFor?.(viewer)?.has(PermissionFlagsBits.ViewChannel) === true;
 }
 
@@ -400,6 +402,14 @@ export async function messageSnapshot(
     message: replyData(message),
     names: messageMentionNames(message, viewer),
   };
+}
+
+/**
+ * Whether a person wrote `message`. Bots and webhooks can post any text under any name, and the
+ * content of a system notice is not something its author said, so none of them are quotable.
+ */
+export function writtenByPerson(message: Message): boolean {
+  return !message.author.bot && !message.webhookId && !message.system;
 }
 
 /**

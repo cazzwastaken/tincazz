@@ -4,6 +4,7 @@ import {
   canReadHistory,
   type Fetcher,
   ImageJobs,
+  messageMentionNames,
   messageSnapshot,
   messages,
   noMentionNames,
@@ -210,5 +211,30 @@ describe('produceMessageImage', () => {
     expect(second).toEqual({ error: messages.busyUser });
     release();
     expect(await first).toHaveProperty('file');
+  });
+});
+
+describe('private thread mentions', () => {
+  it('never names a private thread, whose members the permissions do not show', () => {
+    const thread = {
+      id: '5',
+      name: 'secret-appeal',
+      guildId: '2',
+      type: ChannelType.PrivateThread,
+      permissionsFor: () => ({ has: () => true }),
+    };
+    const names = messageMentionNames(
+      {
+        guildId: '2',
+        mentions: {
+          users: new Map(),
+          members: null,
+          roles: new Map(),
+          channels: new Map([['5', thread]]),
+        },
+      } as never,
+      { id: '1' } as never,
+    );
+    expect(names.channels.size).toBe(0);
   });
 });
