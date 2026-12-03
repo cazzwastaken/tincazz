@@ -104,6 +104,41 @@ the new file too (the same `curl` as in the setup) before running `up -d`.
 
 ## Upgrade notes
 
+### Any server and user app
+
+Do these **before merging**, because a merge to `main` deploys automatically:
+
+1. In the Developer Portal, **Installation** tab, enable **User Install** with the scope
+   `applications.commands`. Keep Guild Install with `bot` and `applications.commands`: server
+   features need the bot.
+2. On the **Emojis** tab, upload the reel emojis named `gamba4head`, `gambaCry`, `gambaGrr`,
+   `gambaNails`, `gambaRaa`, `gambaSpooked`, `python` and `cpp`. Without them the reels show Unicode
+   emojis; uploading later needs a bot restart.
+3. Remove `GUILD_ID` from the server's `.env`. It is now ignored, and commands register globally.
+   Leave `DEV_GUILD_ID` unset in production.
+
+After the new version is running, clear the old commands registered to the former `GUILD_ID` server
+once, or they show up twice there. Replace the placeholders, and enter the token at the silent prompt
+so it stays out of your shell history:
+
+```sh
+read -rs TOKEN
+curl -X PUT -H "Authorization: Bot $TOKEN" -H "Content-Type: application/json" -d '[]' https://discord.com/api/v10/applications/<application-id>/guilds/<server-id>/commands
+unset TOKEN
+```
+
+Also note:
+
+- Data of a server the bot has left is now deleted 30 days after the departure is recorded,
+  including servers it left before this upgrade (counted from the first cleanup run, unless more
+  than 3 and over 20% of known servers are missing at once: see Troubleshooting). Backups are not
+  touched.
+- As the bot approaches 100 servers, Discord requires app verification, and the privileged
+  **Message Content** and **Server Members** intents need approval. Apply early: without Server
+  Members the bot cannot log in.
+
+### Jackpot role
+
 **The gamba jackpot role is no longer hard-coded.** It is now a per-guild setting, so after
 deploying this version no jackpot role is awarded until staff run `/settings jackpot set` in each
 server (with a role the bot's highest role sits above, and Manage Roles granted).
@@ -129,6 +164,15 @@ sure `DATABASE_PATH` in `.env` is unset or points inside `/app/data`.
 
 **The bot exits at startup and the log mentions disallowed intents (4014).** Enable the **Server
 Members Intent** and **Message Content Intent** in the Developer Portal (Bot tab), then restart.
+
+**The log shows `guild cleanup:` warnings.** The daily cleanup deletes nothing it is unsure about
+and retries hourly:
+
+- `... known servers are missing from the cache; marking none`: more than 3 servers and more than
+  20% of those with data are gone at once. It repeats until you find out why (for example the wrong
+  token or database). If the removals are real, nothing is marked while that stays true.
+- `the guild cache is empty, skipping`: the bot sees no servers, so nothing is deleted.
+- `could not confirm the bot left server`: the check with Discord failed, and the data is kept.
 
 ## Rolling back
 

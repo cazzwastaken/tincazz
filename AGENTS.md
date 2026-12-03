@@ -4,8 +4,9 @@ Guidance for AI coding agents and contributors working in this repository.
 
 ## Project
 
-Tincazz is a Discord bot for managing the cazzwastaken community server. It is expected to grow
-into a large, feature-rich bot, so structure and conventions matter more than speed.
+Tincazz is a Discord bot for server games, coins, images and management, in any number of servers,
+with its utility commands also usable as a user app. It is expected to grow into a large,
+feature-rich bot, so structure and conventions matter more than speed.
 
 Stack: TypeScript (strict), ESM, Node.js 24+, [discord.js](https://discord.js.org) on the
 [Sapphire framework](https://www.sapphirejs.dev), SQLite via Drizzle, [zod](https://zod.dev),
@@ -28,7 +29,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 | Task                       | Touch                                                                                                                                                                                                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a slash command        | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`), logic in `src/features/<name>/`, a test in `test/`                                                                                                                                                                                  |
+| Add a slash command        | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`, install types and contexts from `everywhere` or `serverOnly`; a utility also goes in `utilityCommands`), logic in `src/features/<name>/`, a test in `test/`                                                                          |
 | Add a prefix alias         | `aliases` in the command's constructor options                                                                                                                                                                                                                                                                            |
 | Add a game                 | `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one transactional settle using `settleStake`), a command and button handler in `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md` |
 | Change gamba or dice odds  | `src/features/gamba/config.ts` / `src/features/dice/config.ts`, then the `*-evaluate` tests, `docs/games.md`, the help cards                                                                                                                                                                                              |
@@ -36,11 +37,11 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 | Add an image source or op  | `src/features/imaging/` (`source.ts`, `render.ts`, `frames.ts`...), keep `urls.ts` allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`                                                                                                                                                                |
 | Add a help topic           | `src/features/help/topics.ts` (page, `topicInfo`, aliases), page in `cards.ts`, `test/help.test.ts` and `fuzz-help.test.ts`                                                                                                                                                                                               |
 | Add an env variable        | zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`                                                                                                                                                                                                                                                     |
-| Add a DB column or table   | `src/db/schema.ts`, then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                                                                                                                    |
+| Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                               |
 | Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`               |
 | Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                    |
 | Add a log event            | event type in `src/features/logs/events.ts`, card in `cards.ts`, emit through `sendLog` after the transaction                                                                                                                                                                                                             |
-| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded)                                                                                                                                                                                                                                                 |
+| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler`                                                                                                                                                                         |
 
 ## Before you finish
 
@@ -88,9 +89,10 @@ src/
     dice/         2d6 calls and payouts (tuned to a 99% return), the edge into the pot, the
                   single-transaction settle, `dc:*` custom IDs (Roll again, Double, Change call), the prefix
                   parser, cards, frames and the sharp-drawn dice pictures (`render.ts`, glyph fallback)
-    economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that changes balances. Faucets: daily (with
+    economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's wallets and ledger). Faucets: daily (with
                   cashback on yesterday's gambling losses), hourly collect, bailout, chat
     gamba/        spin logic, odds and payouts (tuned to a ~1% house edge), the pot, bet parsing,
+                  the reel emojis (application emojis found by name at startup, Unicode fallback),
                   result cards and the shared `spin()` flow used by commands and buttons (every spin is a
                   wager, default 1, settled before the result is shown, with no animation). Button presses
                   update their card in place, with no lock, so one card can accept overlapping spins
@@ -110,6 +112,9 @@ src/
                   runner (induct, sync edits and peak, drop posts of deleted originals, adopt or
                   release claims abandoned mid-post) and the `/settings halloffame` handlers
                   (`settings.ts`, kept out of `commands/` so Sapphire does not load them)
+    guilds/       data of departed servers: marks (`departed_guilds`), the daily cleanup job (30 day
+                  grace; marks nothing when too many servers are missing at once; asks Discord over
+                  REST before purging), `guildTables` and `purgeGuild`
     help/         the paged help card (home, games, images, coins, gamba, coinflip and dice, giveaways, polls, Hall of Fame), the
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs
@@ -121,12 +126,16 @@ src/
                   rendering with sharp, the Discord-style message screenshot (`message.ts`), the
                   quote card (`quote.ts`: greyscale avatar, fancy text, attribution), GIF
                   encoding with a size ladder, the job queue (timeout, concurrency, per-user lock),
-                  prefix argument parsing, text sanitising, the `cap:*` caption modal custom IDs
-                  and the Discord adapters
+                  prefix argument parsing, text sanitising, the `cap:*` caption modal custom IDs,
+                  pending caption snapshots (`pending-captions.ts`: the "Caption message" target
+                  where the bot has no cached guild, per user and message, 15 minutes, 500 at most,
+                  lost on restart) and the Discord adapters
+    install/      `everywhere` and `serverOnly` (install types and contexts), `utilityCommands`,
+                  `utilityHandlers`, `botMissing` and the `ServerInteractionHandler` base class
     logs/         log channels: event types and cards, fire-and-forget `sendLog`, economy events
                   (admin adjustments, jackpots and member events)
-    members/      departed-member tracking: hidden from boards and ranks, daily reconcile against
-                  the guild and purge after a 30 day grace period
+    members/      departed-member tracking: hidden from boards and ranks, a daily reconcile of each
+                  server and purge after a 30 day grace period
     presence/     the bot's rotating status (server count, spins today, command hints), started from
                   the ready listener
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
@@ -136,13 +145,15 @@ src/
                   and buttons), their cards and role assignment
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers
+  preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button)
   listeners/      one file per Discord/Sapphire event listener (member join, leave and screening,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
-                  `honeypot-card-bulk-delete.ts`), ready, a generic ephemeral reply
+                  `honeypot-card-bulk-delete.ts`), ready, server departure and return (`guild-leave.ts`,
+                  `guild-return.ts`), a generic ephemeral reply
                   when a command or handler throws, giveaway reaction refreshes and deletion handling, poll votes from raw reaction and
                   delete events (`poll-events.ts`), Hall of Fame reactions, edits and deletes from raw
                   events (`halloffame-events.ts`),
@@ -154,9 +165,9 @@ docs/             `games.md` (player-facing rules), `giveaways.md`, `polls.md`, 
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
 
-Sapphire loads every file under `commands/`, `listeners/` and `interaction-handlers/` automatically
-(and would do the same for `preconditions/` and `arguments/` if added). Do not register pieces by
-hand. Pieces export a class extending `Command`, `Listener`, etc. Button state lives in the custom
+Sapphire loads every file under `commands/`, `listeners/`, `interaction-handlers/` and
+`preconditions/` automatically (and would do the same for `arguments/` if added). Do not register
+pieces by hand. Pieces export a class extending `Command`, `Listener`, etc. Button state lives in the custom
 ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot decode.
 
 ## Database
@@ -165,6 +176,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - Change `src/db/schema.ts`, then run `pnpm db:generate --name <change>` and commit both. CI fails
   when the schema and the migrations drift apart.
 - Coin amounts and timestamps (epoch milliseconds, UTC) are integers.
+- Every table with a `guild_id` column is added to `guildTables`, so `purgeGuild` deletes it with the
+  rest of a departed server's data (`test/guild-cleanup.test.ts` checks this).
 - Tests use `openDatabase(':memory:')` and assign `container.db`.
 - `better-sqlite3` must stay `true` in `allowBuilds` in `pnpm-workspace.yaml`, or its native binary
   is never built.
@@ -176,9 +189,20 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   guards this.
 - **Mentions are suppressed by default** (`allowedMentions: { parse: [], repliedUser: false }`).
   A command that must ping someone has to opt in explicitly for that message.
-- **Slash commands register to `GUILD_ID` when it is set**, otherwise globally (global updates can
-  take up to an hour). Each command implements `registerApplicationCommands` and `chatInputRun`
+- **Slash commands register globally** (updates can take up to an hour) unless `DEV_GUILD_ID` is
+  set, which registers them to that one server and is for development only. Discord applies install
+  types and contexts to global commands only. Each command implements
+  `registerApplicationCommands` and `chatInputRun`
   (plus `contextMenuRun` for a context menu command).
+- **Every command and context menu picks `everywhere` or `serverOnly`** (`features/install`), so
+  enabling User Install cannot expose a server command by default. A new utility also goes in
+  `utilityCommands`, or the global `BotInServer` precondition refuses it in servers without the bot.
+  Utilities must not assume a cached guild or channel (`interaction.guild` can be null while
+  `guildId` is set); the image commands' `messageRun` returns early outside a guild.
+  `test/install-types.test.ts` and `test/install-guard.test.ts` check the lists and install types.
+- **Server components and modals** extend `ServerInteractionHandler` and implement `parseServer`
+  (not `parse`), which answers privately in a server without the bot. Only utility handlers skip it,
+  and they are listed in `utilityHandlers`.
 - **Intents** (`src/client.ts`): Guilds, GuildMessages, GuildMessageReactions, MessageContent and GuildMembers. Request
   only what a feature needs. `MessageContent` (prefix commands) and `GuildMembers` (joins, leaves,
   member fetches) are privileged and must be enabled in the Developer Portal (Bot tab). With

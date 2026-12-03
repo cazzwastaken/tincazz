@@ -33,11 +33,13 @@ to test with. Do not test against the production bot.
 
    ```sh
    pnpm install
-   cp .env.example .env   # set DISCORD_TOKEN, and GUILD_ID to your test server
+   cp .env.example .env   # set DISCORD_TOKEN, and DEV_GUILD_ID to your test server
    pnpm dev
    ```
 
-Setting `GUILD_ID` makes slash commands register to your test server instantly instead of globally.
+Setting `DEV_GUILD_ID` makes slash commands register to your test server instantly instead of
+globally. Discord applies install types and contexts to global commands only, so leave it empty to
+try the user app.
 The SQLite database is created under `./data/` on first start.
 
 ## Making a change
@@ -62,8 +64,14 @@ The SQLite database is created under `./data/` on first start.
 9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, the Hall of Fame
    channel and its exemptions) are per-guild
    settings in `src/features/settings/`, set by staff with `/settings`. Never hard-code role,
-   channel or server IDs in the code.
-10. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
+   channel, server or emoji IDs in the code (the reel emojis are application emojis found by name).
+10. Every command and context menu takes its install types and contexts from `everywhere` or
+    `serverOnly` (`src/features/install/`). An `everywhere` command is also listed in
+    `utilityCommands`. A server component or modal handler extends `ServerInteractionHandler`; a
+    utility one is listed in `utilityHandlers` instead.
+11. A new table with a `guild_id` column is added to `guildTables` (`src/features/guilds/purge.ts`),
+    which `purgeGuild` deletes from.
+12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
     [docs/games.md](docs/games.md) for rule or payout changes, and AGENTS.md (layout, conventions)
     plus this file when a convention changes.
 
