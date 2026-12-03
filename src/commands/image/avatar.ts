@@ -6,7 +6,8 @@ import {
   type Message,
 } from 'discord.js';
 import {
-  authorStillAvatar,
+  authorAvatar,
+  avatarById,
   avatarUrl,
   avatarUsage,
   canAttachFiles,
@@ -18,13 +19,12 @@ import {
   produceAvatarImage,
   repliedMessage,
   replyWithImage,
-  stillAvatarById,
 } from '../../features/imaging/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const avatarMenu = 'Avatar';
 
-/** Sends a user's avatar as a still GIF, so it can be saved. */
+/** Sends a user's avatar as a GIF, so it can be saved. */
 export class AvatarCommand extends Command {
   public constructor(context: Command.LoaderContext) {
     super(context, {
@@ -59,7 +59,6 @@ export class AvatarCommand extends Command {
     const url = avatarUrl(
       user ?? interaction.user,
       user ? interaction.options.getMember('user') : interaction.member,
-      { still: true },
     );
     await interaction.deferReply();
     return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
@@ -67,7 +66,7 @@ export class AvatarCommand extends Command {
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
     if (!interaction.isUserContextMenuCommand()) return;
-    const url = avatarUrl(interaction.targetUser, interaction.targetMember, { still: true });
+    const url = avatarUrl(interaction.targetUser, interaction.targetMember);
     await interaction.deferReply();
     return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
   }
@@ -84,15 +83,15 @@ export class AvatarCommand extends Command {
     // A named user wins over a reply; with neither, it is the caller's own avatar.
     let url: string;
     if (parsed.userId !== undefined) {
-      const found = await stillAvatarById(message, parsed.userId);
+      const found = await avatarById(message, parsed.userId);
       if (!found) return message.reply(messages.userNotFound);
       url = found;
     } else if (message.reference?.messageId) {
       const target = await repliedMessage(message);
       if (!target) return message.reply(messages.messageNotFound);
-      url = await authorStillAvatar(target);
+      url = await authorAvatar(target);
     } else {
-      url = await authorStillAvatar(message);
+      url = await authorAvatar(message);
     }
 
     if ('sendTyping' in message.channel) {

@@ -123,7 +123,7 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### Avatar',
-        `\`/avatar [user]\` or \`${prefix}avatar [@user]\` (alias \`${prefix}av\`) sends an avatar as a still GIF to save. **Reply** to a message with it for its author's avatar, or right-click a user, then **Apps**, then **Avatar**.`,
+        `\`/avatar [user]\` or \`${prefix}avatar [@user]\` (alias \`${prefix}av\`) sends an avatar as a GIF to save (animated avatars stay animated). **Reply** to a message with it for its author's avatar, or right-click a user, then **Apps**, then **Avatar**.`,
       ].join('\n'),
       [
         '### Convert to GIF',

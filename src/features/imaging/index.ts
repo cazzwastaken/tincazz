@@ -21,7 +21,8 @@ export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from '
 export { decodeChunkPages, decodeFrames, decodeGeometry, sourceTooLarge } from './decode.js';
 export {
   attachmentData,
-  authorStillAvatar,
+  authorAvatar,
+  avatarById,
   avatarUrl,
   canAttachFiles,
   canReadHistory,
@@ -44,7 +45,6 @@ export {
   replyWithImage,
   type SnapshotAvatarSize,
   slashUsage,
-  stillAvatarById,
   writtenByPerson,
 } from './discord.js';
 export { encodeGif, type GifTuning } from './encode.js';

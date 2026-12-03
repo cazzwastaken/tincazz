@@ -36,7 +36,6 @@ import {
 import { type MentionNames, mentionPatterns } from './text.js';
 
 const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as const;
-const stillAvatarOptions = { ...avatarOptions, forceStatic: true } as const;
 
 export function attachmentData(a: {
   url: string;
@@ -79,31 +78,29 @@ export function replyData(message: Message): ReplyData {
 export function avatarUrl(
   user: User,
   member: GuildMember | APIInteractionGuildMember | APIInteractionDataResolvedGuildMember | null,
-  options: { still?: boolean } = {},
 ): string {
-  const format = options.still ? stillAvatarOptions : avatarOptions;
   if (member && typeof (member as GuildMember).displayAvatarURL === 'function') {
-    return (member as GuildMember).displayAvatarURL(format);
+    return (member as GuildMember).displayAvatarURL(avatarOptions);
   }
-  return user.displayAvatarURL(format);
+  return user.displayAvatarURL(avatarOptions);
 }
 
-/** The still avatar of a user ID (guild avatar for a member), or `null` for an unknown user. */
-export async function stillAvatarById(message: Message, userId: string): Promise<string | null> {
+/** The avatar of a user ID (guild avatar for a member), or `null` for an unknown user. */
+export async function avatarById(message: Message, userId: string): Promise<string | null> {
   const member = await message.guild?.members.fetch(userId).catch(() => null);
-  if (member) return avatarUrl(member.user, member, { still: true });
+  if (member) return avatarUrl(member.user, member);
   const user = await message.client.users.fetch(userId).catch(() => null);
-  return user ? avatarUrl(user, null, { still: true }) : null;
+  return user ? avatarUrl(user, null) : null;
 }
 
-/** The still avatar of whoever wrote `message`. */
-export async function authorStillAvatar(message: Message): Promise<string> {
+/** The avatar of whoever wrote `message`. */
+export async function authorAvatar(message: Message): Promise<string> {
   const member =
     message.member ??
     (message.webhookId
       ? null
       : await message.guild?.members.fetch(message.author.id).catch(() => null));
-  return avatarUrl(message.author, member ?? null, { still: true });
+  return avatarUrl(message.author, member ?? null);
 }
 
 /**
@@ -335,7 +332,7 @@ export async function produceImage(
   );
 }
 
-/** An avatar (see `avatarUrl` with `still`) as `avatar.gif`. */
+/** An avatar as `avatar.gif`, animated when the avatar is. */
 export async function produceAvatarImage(
   url: string,
   userId: string,

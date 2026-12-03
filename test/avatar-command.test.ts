@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { avatarUsage, messages } from '../src/features/imaging/index.js';
 import { testEnv } from './support/env.js';
-import { makePng } from './support/images.js';
+import { makeGif, makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
 
 const other = '111111111111111111';
@@ -49,7 +49,7 @@ function stubFetch() {
   return fetchMock;
 }
 
-/** A user or member with an animated avatar: `.gif` unless a static image is asked for. */
+/** A user or member with an animated avatar: `.png` only if a static image is asked for. */
 function animated(id: string, kind = 'user') {
   return {
     id,
@@ -120,43 +120,57 @@ async function run(message: ReturnType<typeof prefixMessage>) {
   return message.reply.mock.calls[0]?.[0];
 }
 
-async function expectStillGif(options: unknown) {
+async function expectAvatarGif(options: unknown, frames = 1) {
   const { files } = options as { files: AttachmentBuilder[] };
   const [file] = files;
   expect(file?.name).toBe('avatar.gif');
   if (!Buffer.isBuffer(file?.attachment)) throw new Error('Expected GIF bytes');
   const meta = await sharp(file.attachment, { animated: true }).metadata();
   expect(meta).toMatchObject({ format: 'gif', width: 64 });
-  expect(meta.pages ?? 1).toBe(1);
+  expect(meta.pages ?? 1).toBe(frames);
 }
 
 const fetched = (mock: ReturnType<typeof stubFetch>) => String(mock.mock.calls[0]?.[0]);
 
 describe('avatar command', () => {
-  it.each(['?avatar', '?av'])('%s gives the caller their own still avatar', async (content) => {
+  it.each(['?avatar', '?av'])('%s gives the caller their own avatar', async (content) => {
     const fetchMock = stubFetch();
     const author = `5${content.length}`;
-    await expectStillGif(await run(prefixMessage(content, author)));
-    expect(fetched(fetchMock)).toBe(`${cdn}/${author}/server.png`);
+    await expectAvatarGif(await run(prefixMessage(content, author)));
+    expect(fetched(fetchMock)).toBe(`${cdn}/${author}/server.gif`);
+  });
+
+  it('keeps an animated avatar animated, with its timing', async () => {
+    const delay = [70, 120, 210];
+    const gif = await makeGif({ width: 64, height: 64, frames: 3, delay, loop: 0 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(new Uint8Array(gif))),
+    );
+    const options = await run(prefixMessage('?av', '54321'));
+    await expectAvatarGif(options, 3);
+    const { files } = options as { files: AttachmentBuilder[] };
+    const meta = await sharp(files[0]?.attachment as Buffer, { animated: true }).metadata();
+    expect(meta).toMatchObject({ delay, loop: 0 });
   });
 
   it('?av in reply to a message gives its author', async () => {
     const fetchMock = stubFetch();
-    await expectStillGif(await run(prefixMessage('?av', '61', replied)));
-    expect(fetched(fetchMock)).toBe(`${cdn}/${replied}/server.png`);
+    await expectAvatarGif(await run(prefixMessage('?av', '61', replied)));
+    expect(fetched(fetchMock)).toBe(`${cdn}/${replied}/server.gif`);
   });
 
   it('a named user wins over a reply', async () => {
     const fetchMock = stubFetch();
-    await expectStillGif(await run(prefixMessage(`?avatar <@${other}>`, '62', replied)));
-    expect(fetched(fetchMock)).toBe(`${cdn}/${other}/server.png`);
+    await expectAvatarGif(await run(prefixMessage(`?avatar <@${other}>`, '62', replied)));
+    expect(fetched(fetchMock)).toBe(`${cdn}/${other}/server.gif`);
   });
 
   it('uses the account avatar of someone who is not a member', async () => {
     const fetchMock = stubFetch();
     vi.spyOn(client.users, 'fetch').mockResolvedValue(animated(unknown) as never);
-    await expectStillGif(await run(prefixMessage(`?avatar ${unknown}`, '63')));
-    expect(fetched(fetchMock)).toBe(`${cdn}/${unknown}/user.png`);
+    await expectAvatarGif(await run(prefixMessage(`?avatar ${unknown}`, '63')));
+    expect(fetched(fetchMock)).toBe(`${cdn}/${unknown}/user.gif`);
   });
 
   it.each([
@@ -171,15 +185,15 @@ describe('avatar command', () => {
   });
 
   it.each([
-    ['yourself', {}, `${cdn}/81/user.png`, '81'],
-    ['another user', { user: animated(other) }, `${cdn}/${other}/user.png`, '82'],
+    ['yourself', {}, `${cdn}/81/user.gif`, '81'],
+    ['another user', { user: animated(other) }, `${cdn}/${other}/user.gif`, '82'],
   ])('/avatar gives %s', async (_name, options, url, userId) => {
     const fetchMock = stubFetch();
     const base = makeChatInput(client, { commandName: 'avatar', userId, options });
     const interaction = Object.assign(base, { user: animated(userId) });
     client.emit(Events.InteractionCreate, interaction as never);
     await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled());
-    await expectStillGif(interaction.editReply.mock.calls[0]?.[0]);
+    await expectAvatarGif(interaction.editReply.mock.calls[0]?.[0]);
     expect(fetched(fetchMock)).toBe(url);
   });
 
@@ -197,7 +211,7 @@ describe('avatar command', () => {
     });
     client.emit(Events.InteractionCreate, interaction as never);
     await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled());
-    await expectStillGif(interaction.editReply.mock.calls[0]?.[0]);
-    expect(fetched(fetchMock)).toBe(`${cdn}/${other}/server.png`);
+    await expectAvatarGif(interaction.editReply.mock.calls[0]?.[0]);
+    expect(fetched(fetchMock)).toBe(`${cdn}/${other}/server.gif`);
   });
 });
