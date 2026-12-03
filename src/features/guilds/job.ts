@@ -26,7 +26,8 @@ function errorCode(error: unknown): unknown {
  * Daily: marks servers the bot is no longer in and deletes their data once the mark is older than
  * the grace period and Discord confirms the bot is not in the server. Presence is membership of
  * the guild cache, which holds every server from the gateway's READY, unavailable ones (outages)
- * included.
+ * included. A sweep never marks every known server at once (a wrong token or database would look
+ * like that).
  */
 export function createGuildCleanupJob(): Job {
   return {
@@ -52,7 +53,12 @@ export function createGuildCleanupJob(): Job {
       let ok = true;
       const known = knownGuildIds(db);
       const candidates = known.filter((id) => !cache.has(id) && !marked.has(id));
-      if (
+      if (candidates.length > 0 && candidates.length === known.length) {
+        logger.warn(
+          `guild cleanup: all ${known.length} known servers are missing from the cache; marking none`,
+        );
+        ok = false;
+      } else if (
         candidates.length > guildCleanup.safeMarks &&
         candidates.length > guildCleanup.maxMarkRatio * known.length
       ) {

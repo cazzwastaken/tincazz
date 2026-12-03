@@ -377,6 +377,29 @@ describe('guild cleanup job', () => {
     expect(walletGuilds()).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
+  it.each([[['a']], [['a', 'b']], [['a', 'b', 'c']]])(
+    'never marks every known guild in one sweep (%j)',
+    async (ids) => {
+      for (const id of ids) seedWallet(id);
+      expect(await run(client(['x']), start)).toBe(false);
+      expect(marks()).toEqual({});
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('marking none'));
+    },
+  );
+
+  it('still purges old marks when every known guild is missing', async () => {
+    seedWallet('a');
+    markGuildDeparted(container.db, 'z', start);
+    expect(await run(client(['x']), start + guildCleanup.graceMs)).toBe(false);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['a']);
+  });
+
+  it('succeeds quietly when no guild has data', async () => {
+    expect(await run(client(['x']), start)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('marks 1 missing guild of 2', async () => {
     seedWallet('a');
     seedWallet('b');

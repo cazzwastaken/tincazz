@@ -130,9 +130,9 @@ unset TOKEN
 Also note:
 
 - Data of a server the bot has left is now deleted 30 days after the departure is recorded,
-  including servers it left before this upgrade (counted from the first cleanup run, unless more
-  than 3 and over 20% of known servers are missing at once: see Troubleshooting). Backups are not
-  touched.
+  including servers it left before this upgrade (counted from the first cleanup run, unless every
+  known server, or more than 3 and over 20% of them, are missing at once: see Troubleshooting).
+  Backups are not touched.
 - As the bot approaches 100 servers, Discord requires app verification, and the privileged
   **Message Content** and **Server Members** intents need approval. Apply early: without Server
   Members the bot cannot log in.
@@ -171,6 +171,10 @@ and retries hourly:
 - `... known servers are missing from the cache; marking none`: more than 3 servers and more than
   20% of those with data are gone at once. It repeats until you find out why (for example the wrong
   token or database). If the removals are real, nothing is marked while that stays true.
+- `all ... known servers are missing from the cache; marking none`: not one server with data can be
+  seen, so check the token and database. A single run never marks them all, even if the removals
+  are real (such as a bot with data for one server, removed while offline). A removal the bot sees
+  live is still recorded.
 - `the guild cache is empty, skipping`: the bot sees no servers, so nothing is deleted.
 - `could not confirm the bot left server`: the check with Discord failed, and the data is kept.
 
