@@ -666,12 +666,14 @@ describe('/settings alwaysrole', () => {
   let world: ReturnType<typeof commandGuild>;
   let log: ReturnType<typeof fakeChannel>;
   const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const both = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
 
   beforeEach(() => {
     world = commandGuild('2');
     log = fakeChannel('60');
     client.channels.cache.set('60', log as never);
     setLogChannel(container.db, '2', 'mod', '60', 1);
+    world.join('9', { permissions: both });
   });
 
   async function alwaysRole(sub: 'add' | 'remove', roleId = '10', permissions?: bigint) {
@@ -722,7 +724,7 @@ describe('/settings alwaysrole', () => {
     ['a moderator role', '11', undefined, 6, 'That role has moderator permissions'],
     ['a role above the caller', '10', undefined, 2, 'at or above your highest role'],
   ])('refuses %s and stores nothing', async (_name, roleId, permissions, highest, message) => {
-    world.join('9', { highest });
+    world.join('9', { highest, permissions: both });
     const { text } = await alwaysRole('add', roleId, permissions);
     expect(text).toContain(message);
     expect(alwaysRoleIds(container.db, '2')).toEqual([]);
@@ -745,9 +747,21 @@ describe('/settings alwaysrole', () => {
     expect(log.send).not.toHaveBeenCalled();
   });
 
+  it.each(['add', 'remove'] as const)(
+    'needs guild-wide Manage Server to %s, whatever the interaction says',
+    async (sub) => {
+      if (sub === 'remove') addAlwaysRole(container.db, '2', '10', 1);
+      world.join('9', { permissions: PermissionFlagsBits.ManageRoles });
+      const { text } = await alwaysRole(sub);
+      expect(text).toContain(settingsNeedsManageServer);
+      expect(alwaysRoleIds(container.db, '2')).toEqual(sub === 'remove' ? ['10'] : []);
+      expect(log.send).not.toHaveBeenCalled();
+    },
+  );
+
   it('removes the role and logs it without needing Manage Roles', async () => {
     addAlwaysRole(container.db, '2', '10', 1);
-    world.join('9', { permissions: 0n });
+    world.join('9', { permissions: PermissionFlagsBits.ManageGuild });
     const { text } = await alwaysRole('remove');
     expect(text).toContain('<@&10> is no longer an always-role. Members keep the role.');
     expect(alwaysRoleIds(container.db, '2')).toEqual([]);

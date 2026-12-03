@@ -8,8 +8,9 @@ import {
 import type { Db } from '../../db/index.js';
 import { logMod } from '../logs/send.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
+import { settingsNeedsManageServer } from '../settings/cards.js';
 import { logChannelId } from '../settings/store.js';
-import { accents, card, cardReply, errorReply } from '../ui/index.js';
+import { accents, card, cardReply } from '../ui/index.js';
 import { queueRetroRun, startRoleRun } from './bulk.js';
 import { type Caller, type RoleAction, roleActionProblem } from './checks.js';
 import { alwaysRoles, type RoleTarget } from './config.js';
@@ -25,13 +26,22 @@ const done = (interaction: ChatInputCommandInteraction, text: string) =>
 const refuse = (interaction: ChatInputCommandInteraction, text: string) =>
   interaction.editReply(cardReply(card(accents.error, text)));
 
+type Requirement = readonly [permission: bigint, refusal: string];
+
+const manageRoles: Requirement = [
+  PermissionFlagsBits.ManageRoles,
+  'You need the Manage Roles permission to do that.',
+];
+const manageServer: Requirement = [PermissionFlagsBits.ManageGuild, settingsNeedsManageServer];
+
 /**
  * Defers, then reads the caller from a freshly fetched member. Answers and returns undefined when
- * they can't be fetched or lack Manage Roles server-wide.
+ * they can't be fetched or lack a required permission server-wide.
  */
-async function roleManager(
+async function fetchCaller(
   interaction: ChatInputCommandInteraction,
   guild: Guild,
+  ...required: Requirement[]
 ): Promise<Caller | undefined> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const member = await guild.members
@@ -41,8 +51,9 @@ async function roleManager(
     await refuse(interaction, "I couldn't check your permissions. Try again.");
     return undefined;
   }
-  if (!member.permissions.has(PermissionFlagsBits.ManageRoles)) {
-    await refuse(interaction, 'You need the Manage Roles permission to do that.');
+  const missing = required.find(([permission]) => !member.permissions.has(permission));
+  if (missing) {
+    await refuse(interaction, missing[1]);
     return undefined;
   }
   return {
@@ -78,7 +89,7 @@ async function changeMember(
   const guild = interaction.guild as Guild;
   const role = interaction.options.getRole('role', true) as Role;
   const userId = interaction.options.getUser('user', true).id;
-  const caller = await roleManager(interaction, guild);
+  const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
 
   const member = await guild.members.fetch({ user: userId, force: true }).catch(() => undefined);
@@ -123,7 +134,7 @@ async function changeEveryone(
   const guild = interaction.guild as Guild;
   const role = interaction.options.getRole('role', true) as Role;
   const target = (interaction.options.getString('target') ?? 'humans') as RoleTarget;
-  const caller = await roleManager(interaction, guild);
+  const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
   const problem = problemWith(db, guild, role, caller, `${action}-all`);
   if (problem) return refuse(interaction, problem);
@@ -158,14 +169,14 @@ export async function roleCommand(
   return changeEveryone(interaction, deps, sub === 'add-all' ? 'add' : 'remove');
 }
 
-/** `/settings alwaysrole add role`. The command has already checked Manage Server. */
+/** `/settings alwaysrole add role` */
 export async function alwaysRoleAddCommand(
   interaction: ChatInputCommandInteraction,
   { db }: RoleCommandDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   const role = interaction.options.getRole('role', true) as Role;
-  const caller = await roleManager(interaction, guild);
+  const caller = await fetchCaller(interaction, guild, manageServer, manageRoles);
   if (!caller) return;
   const problem = problemWith(db, guild, role, caller, 'always');
   if (problem) return refuse(interaction, problem);
@@ -186,25 +197,21 @@ export async function alwaysRoleAddCommand(
   return done(interaction, `<@&${role.id}> is now an always-role. ${pass}`);
 }
 
-/** `/settings alwaysrole remove role`. The command has already checked Manage Server. */
+/** `/settings alwaysrole remove role` */
 export async function alwaysRoleRemoveCommand(
   interaction: ChatInputCommandInteraction,
   { db }: RoleCommandDeps,
 ): Promise<unknown> {
-  const guildId = interaction.guildId as string;
+  const guild = interaction.guild as Guild;
   const role = interaction.options.getRole('role', true) as Role;
-  if (!removeAlwaysRole(db, guildId, role.id)) {
-    return interaction.reply(errorReply(`<@&${role.id}> isn't an always-role.`));
+  if (!(await fetchCaller(interaction, guild, manageServer))) return;
+  if (!removeAlwaysRole(db, guild.id, role.id)) {
+    return refuse(interaction, `<@&${role.id}> isn't an always-role.`);
   }
-  void logMod(guildId, {
+  void logMod(guild.id, {
     type: 'alwaysrole_removed',
     actorId: interaction.user.id,
     roleId: role.id,
   });
-  return interaction.reply(
-    cardReply(
-      card(accents.brand, `<@&${role.id}> is no longer an always-role. Members keep the role.`),
-      { ephemeral: true },
-    ),
-  );
+  return done(interaction, `<@&${role.id}> is no longer an always-role. Members keep the role.`);
 }
