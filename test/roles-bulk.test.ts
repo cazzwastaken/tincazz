@@ -99,6 +99,13 @@ describe('startRoleRun', () => {
     expect(next.roles.add).toHaveBeenCalledTimes(1);
   });
 
+  it('does not fetch the members when the run cannot start', async () => {
+    world.roles.delete('10');
+    startRoleRun(run());
+    expect((await finished())[0]).toContain('Stopped: role no longer exists');
+    expect(world.fetch).not.toHaveBeenCalled();
+  });
+
   it('finishes with a reason when the fetch fails, and frees the guild', async () => {
     world.fetch.mockRejectedValueOnce(new Error('timeout'));
     startRoleRun(run());
@@ -158,6 +165,29 @@ describe('queueRetroRun', () => {
     expect(startRoleRun(run())).toBe('busy');
     await whenRunsIdle(guildId);
     expect(member.roles.add.mock.calls.map((call) => call[0])).toEqual(['10', '12']);
+  });
+
+  it('does not queue a second pass for a role still waiting', async () => {
+    addAlwaysRole(container.db, guildId, '10', 1);
+    addAlwaysRole(container.db, guildId, '12', 2);
+    const member = world.join('1');
+    startRoleRun(run());
+    expect(queueRetroRun(world.guild, '12', '9')).toBe('queued');
+    expect(queueRetroRun(world.guild, '12', '9')).toBe('queued');
+    expect(queueRetroRun(world.guild, '10', '9')).toBe('queued');
+    await whenRunsIdle(guildId);
+    expect(member.roles.add.mock.calls.map((call) => call[0])).toEqual(['10', '12', '10']);
+  });
+
+  it('queues another pass once the earlier one has started', async () => {
+    addAlwaysRole(container.db, guildId, '10', 1);
+    const member = world.join('1');
+    member.roles.add.mockImplementationOnce(async () => {
+      expect(queueRetroRun(world.guild, '10', '9')).toBe('queued');
+    });
+    queueRetroRun(world.guild, '10', '9');
+    await whenRunsIdle(guildId);
+    expect(member.roles.add).toHaveBeenCalledTimes(2);
   });
 
   it('adds to screened humans only', async () => {

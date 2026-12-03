@@ -25,7 +25,8 @@ export const alwaysRoleJob: Job = {
           changed += result.added.length;
           failed += result.failures.length;
         }
-        if (changed > 0 || failed > 0) {
+        // Failures alone are logged per member by `alwaysrole_failed`.
+        if (changed > 0) {
           void logMod(guildId, { type: 'alwaysrole_swept', changed, failed });
         }
       } catch (error) {

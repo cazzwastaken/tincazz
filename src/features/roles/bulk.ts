@@ -1,8 +1,7 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember } from 'discord.js';
 import { logMod } from '../logs/send.js';
-import { botFacts, roleFacts } from '../settings/autorole.js';
-import { dangerousPermissions } from '../settings/config.js';
+import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
 import type { RoleTarget } from './config.js';
 import { isEligible } from './enforce.js';
@@ -20,6 +19,8 @@ export interface BulkRun {
 
 /** The last queued run per guild. A guild is listed while a run is active or waiting. */
 const runs = new Map<string, Promise<void>>();
+/** `guild:role` of the retro runs queued and not yet started. */
+const waitingRetro = new Set<string>();
 
 /** Checked before every change: the role and settings can change while a run is going. */
 function stopReason({ guild, roleId, action, retro }: BulkRun): string | undefined {
@@ -28,7 +29,7 @@ function stopReason({ guild, roleId, action, retro }: BulkRun): string | undefin
   const facts = roleFacts(role);
   const problem = assignProblem(facts, botFacts(guild));
   if (problem) return problem;
-  if ((facts.permissions & dangerousPermissions) !== 0n) return 'role has moderator permissions';
+  if (moderatorPermissionProblem(facts)) return 'role has moderator permissions';
   const always = alwaysRoleIds(container.db, guild.id).includes(roleId);
   if (action === 'remove' && always) return 'role is now an always-role';
   if (retro && !always) return 'role is no longer an always-role';
@@ -47,11 +48,14 @@ async function execute(run: BulkRun): Promise<void> {
   let stopped: string | undefined;
   void logMod(guild.id, { type: 'role_run_started', ...details });
   try {
-    const members = await guild.members.fetch().catch((error: unknown) => {
-      container.logger.warn(`role run: could not fetch the members of ${guild.id}`, error);
-      return undefined;
-    });
-    if (!members) stopped = 'could not fetch the member list';
+    stopped = stopReason(run);
+    const members = stopped
+      ? undefined
+      : await guild.members.fetch().catch((error: unknown) => {
+          container.logger.warn(`role run: could not fetch the members of ${guild.id}`, error);
+          stopped = 'could not fetch the member list';
+          return undefined;
+        });
     const reason = retro || !actorId ? 'always-role' : `role command by ${actorId}`;
     for (const member of members?.values() ?? []) {
       if (!isTargeted(member, run)) continue;
@@ -80,7 +84,10 @@ async function execute(run: BulkRun): Promise<void> {
 function enqueue(run: BulkRun): void {
   const guildId = run.guild.id;
   const next: Promise<void> = (runs.get(guildId) ?? Promise.resolve())
-    .then(() => execute(run))
+    .then(() => {
+      if (run.retro) waitingRetro.delete(`${guildId}:${run.roleId}`);
+      return execute(run);
+    })
     .finally(() => {
       if (runs.get(guildId) === next) runs.delete(guildId);
     });
@@ -99,7 +106,10 @@ export function startRoleRun(run: BulkRun): 'started' | 'busy' {
 
 /** Adds a new always-role to the existing humans, after any run already going. */
 export function queueRetroRun(guild: Guild, roleId: string, actorId: string): 'started' | 'queued' {
+  const key = `${guild.id}:${roleId}`;
+  if (waitingRetro.has(key)) return 'queued';
   const waiting = isRunActive(guild.id);
+  waitingRetro.add(key);
   enqueue({ guild, roleId, actorId, action: 'add', target: 'humans', retro: true });
   return waiting ? 'queued' : 'started';
 }

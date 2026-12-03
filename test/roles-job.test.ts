@@ -1,12 +1,14 @@
 import { container } from '@sapphire/framework';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { jobRuns } from '../src/db/schema.js';
 import {
   addAlwaysRole,
   alwaysRoleJob,
   startRoleRun,
   whenRunsIdle,
 } from '../src/features/roles/index.js';
+import { startJobs } from '../src/features/scheduler/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { resetRoleWorld, roleGuild, settle } from './support/roles.js';
@@ -38,7 +40,17 @@ const cards = () => send.mock.calls.map((call) => JSON.stringify(call[0]));
 
 describe('alwaysRoleJob', () => {
   it('is the hourly always-roles job', () => {
-    expect(alwaysRoleJob).toMatchObject({ name: 'always-roles', everyMs: 3_600_000 });
+    expect(alwaysRoleJob).toMatchObject({ name: 'always-roles', everyMs: 3_300_000 });
+  });
+
+  it('is not skipped by a tick that comes slightly early', async () => {
+    const lastRunAt = Date.now() - 3_599_990;
+    container.db.insert(jobRuns).values({ name: alwaysRoleJob.name, lastRunAt }).run();
+    const run = vi.fn(async () => true);
+    const stop = startJobs({} as never, [{ ...alwaysRoleJob, run }]);
+    await settle();
+    stop();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('adds missing roles and logs the totals', async () => {
@@ -49,9 +61,16 @@ describe('alwaysRoleJob', () => {
     expect(await sweep([guildId, world])).toBe(true);
     expect(missing.roles.add.mock.calls).toEqual([['10', 'always-role']]);
     expect(held.roles.add).not.toHaveBeenCalled();
-    // The failure card, then the sweep card.
+    // The failure card and the sweep card.
     expect(cards()).toHaveLength(2);
     expect(cards().filter((c) => !c.includes('Always-role failed'))).toHaveLength(1);
+  });
+
+  it('logs no sweep when every add failed', async () => {
+    world.join('1').roles.add.mockRejectedValue(new Error('nope'));
+    expect(await sweep([guildId, world])).toBe(true);
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toContain('Always-role failed');
   });
 
   it('is silent when nothing changed', async () => {
