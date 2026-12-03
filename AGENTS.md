@@ -113,8 +113,8 @@ src/
                   release claims abandoned mid-post) and the `/settings halloffame` handlers
                   (`settings.ts`, kept out of `commands/` so Sapphire does not load them)
     guilds/       data of departed servers: marks (`departed_guilds`), the daily cleanup job (30 day
-                  grace; one sweep marks nothing when every known server or too many are missing at once;
-                  asks Discord over REST before purging), `guildTables` and `purgeGuild`
+                  grace; the job marks nothing while it can see none of the servers with data, or when too many
+                  are missing at once; asks Discord over REST before purging), `guildTables` and `purgeGuild`
     help/         the paged help card (home, games, images, coins, gamba, coinflip and dice, giveaways, polls, Hall of Fame), the
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs

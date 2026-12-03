@@ -3,6 +3,6 @@ export const guildCleanup = {
   graceMs: 2_592_000_000,
   /** The job may always mark this many missing servers in one run... */
   safeMarks: 3,
-  /** ...and more only while they are at most this share of the known servers. */
+  /** ...and more only while they are at most this share of the known servers not already marked. */
   maxMarkRatio: 0.2,
 } as const;

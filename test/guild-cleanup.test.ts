@@ -395,6 +395,26 @@ describe('guild cleanup job', () => {
     expect(walletGuilds()).toEqual(['a']);
   });
 
+  it('marks nothing while it sees no guild with data, even if one is already marked', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    expect(await run(client(['x']), start + 1)).toBe(false);
+    expect(marks()).toEqual({ a: start });
+    expect(await run(client(['x']), start + guildCleanup.graceMs)).toBe(false);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['b']);
+  });
+
+  it('takes the share of missing guilds over those not already marked', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `g${i}`);
+    for (const id of ids) seedWallet(id);
+    for (const id of ids.slice(0, 15)) markGuildDeparted(container.db, id, start);
+    // 4 missing: under 20% of all 30, over 20% of the 15 unmarked.
+    expect(await run(client(ids.slice(19)), start + 1)).toBe(false);
+    expect(Object.keys(marks())).toHaveLength(15);
+  });
+
   it('succeeds quietly when no guild has data', async () => {
     expect(await run(client(['x']), start)).toBe(true);
     expect(warn).not.toHaveBeenCalled();
