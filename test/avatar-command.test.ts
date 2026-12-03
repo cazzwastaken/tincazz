@@ -100,6 +100,7 @@ function prefixMessage(content: string, authorId: string, replyTo?: string | nul
     }),
     channelId: '3',
     guildId: '2',
+    inGuild: () => true,
     guild: guildStub(),
     channel: {
       id: '3',

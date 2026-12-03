@@ -1,4 +1,4 @@
-import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
+import { type Args, Command } from '@sapphire/framework';
 import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
@@ -32,6 +32,7 @@ import {
   repliedMessage,
   replyWithImage,
   sanitizeCaption,
+  stashCaptionTarget,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
 import { errorReply } from '../../features/ui/index.js';
@@ -50,7 +51,6 @@ export class CaptionCommand extends Command {
     super(context, {
       name: 'caption',
       description: 'Add a white caption bar above an image, GIF or message',
-      runIn: CommandOptionsRunTypeEnum.GuildAny,
       cooldownDelay: limits.cooldownMs,
     });
   }
@@ -121,9 +121,16 @@ export class CaptionCommand extends Command {
   /**
    * A context menu cannot take text, so it asks for the caption in a modal (no defer: a modal must
    * be the first response). The modal's ID carries the message; `caption-modal.ts` renders it.
+   * Where the bot cannot fetch it again (DMs, servers without the bot), the message as delivered
+   * with this interaction is stashed for this user's modal instead.
    */
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
     if (!interaction.isMessageContextMenuCommand()) return;
+    if (!interaction.inCachedGuild()) {
+      // No guild, so no viewer: nothing is fetched and no channel is named.
+      const snapshot = await messageSnapshot(interaction.targetMessage, null);
+      stashCaptionTarget(interaction.user.id, interaction.targetId, snapshot);
+    }
     const modal = new ModalBuilder()
       .setCustomId(encodeCaptionModalId(interaction.targetId))
       .setTitle('Caption message')
@@ -142,6 +149,8 @@ export class CaptionCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
       return message.reply(messages.noAttachFiles);

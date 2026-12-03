@@ -1,4 +1,4 @@
-import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
+import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   canAttachFiles,
@@ -25,7 +25,6 @@ export class GifCommand extends Command {
     super(context, {
       name: 'gif',
       description: 'Convert an image to a downloadable GIF',
-      runIn: CommandOptionsRunTypeEnum.GuildAny,
       cooldownDelay: limits.cooldownMs,
     });
   }
@@ -54,6 +53,8 @@ export class GifCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    if (!message.inGuild()) return;
     if (!(await canAttachFiles(message))) return message.reply(messages.noAttachFiles);
 
     const prefix = commandPrefix(this.container.client);

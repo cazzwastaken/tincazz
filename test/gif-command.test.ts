@@ -71,6 +71,7 @@ function prefixMessage(content: string, userId: string, source?: 'attachment' | 
     })),
     channelId: '3',
     guildId: '2',
+    inGuild: () => true,
     guild: {
       id: '2',
       members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) },
