@@ -11,8 +11,6 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
     const ids = autoRoles(container.db, guild.id, member.user.bot ? 'bot' : 'member');
     if (ids.length === 0) return true;
 
-    const bot = botFacts(guild);
-    const assignable: string[] = [];
     const failures: { roleId: string; reason: string }[] = [];
     for (const roleId of ids) {
       const role = guild.roles.cache.get(roleId);
@@ -21,7 +19,7 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
         continue;
       }
       const facts = roleFacts(role);
-      const reason = botCannotAssign(facts, bot);
+      const reason = botCannotAssign(facts, botFacts(guild));
       if (reason) {
         failures.push({ roleId, reason });
         continue;
@@ -30,15 +28,12 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
         failures.push({ roleId, reason: 'role has moderator permissions' });
         continue;
       }
-      assignable.push(roleId);
-    }
-
-    if (assignable.length > 0) {
+      // An array replaces the member's full role list and can undo concurrent always-role adds.
       try {
-        await member.roles.add(assignable, 'auto-role');
+        await member.roles.add(roleId, 'auto-role');
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        for (const roleId of assignable) failures.push({ roleId, reason });
+        failures.push({ roleId, reason });
       }
     }
 

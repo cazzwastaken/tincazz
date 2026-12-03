@@ -65,7 +65,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 it('assigns on join for a non-pending member', async () => {
   client.emit(Events.GuildMemberAdd, member(false));
   await settle();
-  expect(add).toHaveBeenCalledWith(['10'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('10', 'auto-role');
 });
 
 it('waits on join for a pending member', async () => {

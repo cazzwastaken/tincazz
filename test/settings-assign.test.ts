@@ -62,7 +62,7 @@ it('gives humans the member list', async () => {
   addAutoRole(container.db, '2', '12', 'bot', 1);
   const { member, add } = stubMember(false);
   await assignAutoRoles(member);
-  expect(add).toHaveBeenCalledWith(['10'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('10', 'auto-role');
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -71,7 +71,7 @@ it('gives bots the bot list', async () => {
   addAutoRole(container.db, '2', '12', 'bot', 1);
   const { member, add } = stubMember(true);
   await assignAutoRoles(member);
-  expect(add).toHaveBeenCalledWith(['12'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('12', 'auto-role');
 });
 
 it('skips missing roles and roles above the bot, and reports them', async () => {
@@ -80,7 +80,7 @@ it('skips missing roles and roles above the bot, and reports them', async () => 
   addAutoRole(container.db, '2', '99', 'member', 3);
   const { member, add } = stubMember(false);
   await assignAutoRoles(member);
-  expect(add).toHaveBeenCalledWith(['10'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('10', 'auto-role');
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(send).toHaveBeenCalledTimes(1);
   expect(container.logger.warn).toHaveBeenCalled();
@@ -111,7 +111,7 @@ it('skips an auto-role that has gained moderator permissions and reports it', as
   addAutoRole(container.db, '2', '13', 'member', 2);
   const { member, add } = stubMember(false);
   await assignAutoRoles(member);
-  expect(add).toHaveBeenCalledWith(['10'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('10', 'auto-role');
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(send).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(send.mock.calls[0])).toContain('role has moderator permissions');

@@ -50,7 +50,6 @@ function stub(held: string[] = [], partial = false) {
       members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
     },
     roles: { cache: new Map(held.map((id) => [id, {}])), add },
-    fetch: vi.fn(async (_force?: boolean): Promise<unknown> => raw),
   };
   return { member: raw as never, raw, add };
 }
@@ -90,27 +89,35 @@ it('gives always-roles on join', async () => {
   expect(add).toHaveBeenCalledWith('10', 'always-role');
 });
 
-it('refreshes the member after auto-roles so the join add keeps them', async () => {
+it('gives both kinds of roles on join without replacing the role list', async () => {
   addAutoRole(container.db, guildId, '12', 'member', 1);
-  const { member, raw, add } = stub();
-  const fresh = stub(['12']);
-  raw.fetch.mockResolvedValue(fresh.member);
+  const { member, add } = stub();
   client.emit(Events.GuildMemberAdd, member);
   await settle();
-  expect(add).toHaveBeenCalledWith(['12'], 'auto-role');
-  expect(raw.fetch).toHaveBeenCalledWith(true);
-  expect(fresh.add).toHaveBeenCalledWith('10', 'always-role');
+  expect(add.mock.calls).toEqual([
+    ['12', 'auto-role'],
+    ['10', 'always-role'],
+  ]);
 });
 
-it('still handles the join when the refresh fails', async () => {
+it('keeps auto-roles and always-roles assigned by overlapping screening listeners', async () => {
   addAutoRole(container.db, guildId, '12', 'member', 1);
-  const { member, raw, add } = stub();
-  raw.fetch.mockRejectedValue(new Error('unavailable'));
-  client.emit(Events.GuildMemberAdd, member);
-  await settle();
-  expect(add).toHaveBeenCalledWith(['12'], 'auto-role');
-  expect(add).toHaveBeenCalledWith('10', 'always-role');
-  expect(container.logger.error).not.toHaveBeenCalled();
+  const previous = stub();
+  previous.raw.pending = true;
+  const { member, add } = stub();
+  const assigned = new Set<string>();
+  add.mockImplementation(async (role, reason) => {
+    if (reason === 'auto-role') await vi.waitFor(() => expect(assigned.has('10')).toBe(true));
+    if (Array.isArray(role)) {
+      // Discord applies the full cached list for an array. Simulate a cache that hasn't seen the PUT.
+      assigned.clear();
+      for (const id of role) assigned.add(id);
+    } else {
+      assigned.add(role);
+    }
+  });
+  update(previous.member, member);
+  await vi.waitFor(() => expect(assigned).toEqual(new Set(['10', '12'])));
 });
 
 it('waits on join for a pending member', async () => {
