@@ -26,6 +26,7 @@ import {
 import { pot } from '../src/features/gamba/config.js';
 import { InvalidBetError, settleSpin } from '../src/features/gamba/index.js';
 import { maxPotWin, potContribution } from '../src/features/gamba/pot.js';
+import { purgeGuild } from '../src/features/guilds/index.js';
 import { markDeparted, markPresent, members } from '../src/features/members/index.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
 import { expectLedgerConsistent } from './support/ledger.js';
@@ -123,6 +124,7 @@ const op = fc.oneof(
   fc.record({ kind: fc.constant('leave' as const), who }),
   fc.record({ kind: fc.constant('rejoin' as const), who }),
   fc.record({ kind: fc.constant('purge' as const) }),
+  fc.record({ kind: fc.constant('purgeGuild' as const), guildId: fc.constantFrom(...guilds) }),
   fc.record({
     kind: fc.constant('wait' as const),
     ms: fc.oneof(
@@ -146,28 +148,52 @@ function draws(values: readonly number[]) {
   return () => values[index++ % values.length] as number;
 }
 
-/** Applies one op and returns the coins a purge removed (0 for every other op). */
-async function apply(db: Db, step: Op, now: number): Promise<number> {
-  if (step.kind === 'wait') return 0;
+/** Coins removed by wallet purges, per guild. */
+type Removed = Map<string, number>;
+
+/** Applies one op, adding the coins a wallet purge removed to `removed`. */
+async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<void> {
+  if (step.kind === 'wait') return;
   if (step.kind === 'purge') {
     // As reconcileGuild would: every wallet departed for at least the grace period, in one transaction.
-    return db.transaction((tx) =>
-      tx
-        .select()
-        .from(wallets)
-        .all()
-        .filter((w) => w.departedAt !== null && now - w.departedAt >= members.graceMs)
-        .reduce((sum, w) => sum + purgeWallet(tx, w.guildId, w.userId, now), 0),
+    db.transaction((tx) => {
+      for (const w of tx.select().from(wallets).all()) {
+        if (w.departedAt === null || now - w.departedAt < members.graceMs) continue;
+        const coins = purgeWallet(tx, w.guildId, w.userId, now);
+        removed.set(w.guildId, (removed.get(w.guildId) ?? 0) + coins);
+      }
+    });
+    return;
+  }
+  if (step.kind === 'purgeGuild') {
+    const others = (rows: { guildId: string | null }[]) =>
+      rows.filter((row) => row.guildId !== step.guildId);
+    const before = snapshot(db);
+    purgeGuild(db, step.guildId);
+    const after = snapshot(db);
+    for (const [table, rows] of Object.entries(after)) {
+      expect(
+        rows.filter((row) => row.guildId === step.guildId),
+        `the purged guild has no ${table} left`,
+      ).toEqual([]);
+    }
+    // The model: that guild starts over (wallets, ledger and the pot back to the seed), the
+    // others are untouched.
+    removed.delete(step.guildId);
+    expect(potAmount(db, step.guildId)).toBeUndefined();
+    expect(Object.fromEntries(Object.entries(after).map(([k, v]) => [k, others(v)]))).toEqual(
+      Object.fromEntries(Object.entries(before).map(([k, v]) => [k, others(v)])),
     );
+    return;
   }
   const { guildId, userId } = step.who;
   switch (step.kind) {
     case 'leave':
       markDeparted(db, guildId, userId, now);
-      return 0;
+      return;
     case 'rejoin':
       markPresent(db, guildId, userId);
-      return 0;
+      return;
     case 'wager': {
       const potBefore = potAmount(db, guildId) ?? pot.seed;
       const { played } = await settleSpin(db, { guildId, userId, bet: step.bet }, now, {
@@ -186,7 +212,7 @@ async function apply(db: Db, step: Op, now: number): Promise<number> {
         expect(played.pot).toBe(before - played.potWon);
       }
       expect(potAmount(db, guildId)).toBe(played.pot);
-      return 0;
+      return;
     }
     case 'diceRoll': {
       const mark = ledgerMark(db);
@@ -202,7 +228,7 @@ async function apply(db: Db, step: Op, now: number): Promise<number> {
       expect(potAmount(db, guildId)).toBe(roll.pot);
       // Only the edge enters the pot, however the roll went: the player's net is payout - bet.
       expect(walletDelta(db, mark)).toBe(roll.payout - roll.bet);
-      return 0;
+      return;
     }
     case 'flipBot': {
       const mark = ledgerMark(db);
@@ -223,7 +249,7 @@ async function apply(db: Db, step: Op, now: number): Promise<number> {
         wallets + potGain,
         'the bot funds its side: wallets and pot net the bet on a win',
       ).toBe(flip.won ? flip.bet : -flip.bet);
-      return 0;
+      return;
     }
     case 'flipChallenge': {
       const mark = ledgerMark(db);
@@ -248,23 +274,23 @@ async function apply(db: Db, step: Op, now: number): Promise<number> {
       // Player against player is closed: coins leaving the wallets are exactly the coins entering
       // the pot.
       expect(walletDelta(db, mark) + potGain, 'a challenge conserves coins').toBe(0);
-      return 0;
+      return;
     }
     case 'daily':
       claimDaily(db, guildId, userId, now);
-      return 0;
+      return;
     case 'bailout':
       claimBailout(db, guildId, userId, now);
-      return 0;
+      return;
     case 'collect':
       claimCollect(db, guildId, userId, now);
-      return 0;
+      return;
     case 'chat':
       rewardChat(db, guildId, userId, now);
-      return 0;
+      return;
     case 'admin':
       adminAdjust(db, { guildId, userId, actorId: '9', ...step, now });
-      return 0;
+      return;
   }
 }
 
@@ -317,7 +343,7 @@ function isExpectedFailure(step: Op, error: unknown): boolean {
   return step.kind === 'admin' && error instanceof RangeError;
 }
 
-function expectInvariants(db: Db, removed: number): void {
+function expectInvariants(db: Db, removed: Removed): void {
   expectLedgerConsistent(db);
   const allWallets = db.select().from(wallets).all();
   const allLedger = db.select().from(ledger).all();
@@ -325,10 +351,17 @@ function expectInvariants(db: Db, removed: number): void {
   expect(total(allWallets.map((w) => w.balance)), 'wallets sum to the ledger sum').toBe(
     total(allLedger.map((row) => row.delta)),
   );
-  expect(
-    total(allLedger.filter((row) => row.reason === 'pruned').map((row) => row.delta)),
-    'pruned deltas equal minus the coins removed',
-  ).toBe(removed === 0 ? 0 : -removed);
+  for (const guildId of guilds) {
+    const coins = removed.get(guildId) ?? 0;
+    expect(
+      total(
+        allLedger
+          .filter((row) => row.guildId === guildId && row.reason === 'pruned')
+          .map((row) => row.delta),
+      ),
+      'pruned deltas equal minus the coins removed',
+    ).toBe(coins === 0 ? 0 : -coins);
+  }
   for (const wallet of allWallets.filter((w) => w.departedAt !== null)) {
     const { guildId, userId } = wallet;
     expect(
@@ -453,21 +486,21 @@ describe('economy fuzz', () => {
         async (start, steps) => {
           const db = openDatabase(':memory:');
           let now = start;
-          let removed = 0;
+          const removed: Removed = new Map();
           for (const step of steps) {
             if (step.kind === 'wait') {
               now += step.ms;
               continue;
             }
-            if (step.kind === 'purge') {
-              removed += await apply(db, step, now);
+            if (step.kind === 'purge' || step.kind === 'purgeGuild') {
+              await apply(db, step, now, removed);
               expectInvariants(db, removed);
               continue;
             }
             const before = snapshot(db);
             const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
             try {
-              removed += await apply(db, step, now);
+              await apply(db, step, now, removed);
             } catch (error) {
               if (!isExpectedFailure(step, error)) throw error;
               const after = snapshot(db);

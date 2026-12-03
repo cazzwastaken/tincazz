@@ -3,6 +3,7 @@ import type { Client } from 'discord.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
+import { createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
 import { ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
@@ -21,7 +22,7 @@ export class ReadyListener extends Listener {
       `Logged in as ${client.user.tag} (${client.guilds.cache.size} guilds)`,
     );
     startPresence(client);
-    startJobs(client, [createMemberReconcileJob(), screeningJob]);
+    startJobs(client, [createMemberReconcileJob(), screeningJob, createGuildCleanupJob()]);
     restoreChallengeCards(client);
     startGiveaways(client);
     startPolls(client);

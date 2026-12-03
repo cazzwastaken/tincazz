@@ -89,7 +89,11 @@ export const spins = sqliteTable(
     potWon: integer('pot_won').notNull().default(0),
     createdAt: integer('created_at').notNull(),
   },
-  (table) => [index('spins_user_idx').on(table.guildId, table.userId)],
+  (table) => [
+    index('spins_user_idx').on(table.guildId, table.userId),
+    // The bot status counts today's spins across every server.
+    index('spins_created_idx').on(table.createdAt),
+  ],
 );
 
 export const flips = sqliteTable(
@@ -376,3 +380,9 @@ export const pendingScreenings = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
 );
+
+/** Servers the bot was removed from; their data is deleted after a grace period. */
+export const departedGuilds = sqliteTable('departed_guilds', {
+  guildId: text('guild_id').primaryKey(),
+  departedAt: integer('departed_at').notNull(),
+});

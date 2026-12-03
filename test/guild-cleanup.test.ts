@@ -1,0 +1,298 @@
+import { container } from '@sapphire/framework';
+import { type Client, Events } from 'discord.js';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { openDatabase } from '../src/db/index.js';
+import { departedGuilds, jobRuns, pendingCoinflipChallenges, wallets } from '../src/db/schema.js';
+import {
+  createGuildCleanupJob,
+  guildCleanup,
+  knownGuildIds,
+  markGuildDeparted,
+  markGuildPresent,
+  purgeGuild,
+} from '../src/features/guilds/index.js';
+import { testEnv } from './support/env.js';
+
+const day = 86_400_000;
+const start = 1_000 * day;
+let warn: ReturnType<typeof vi.fn>;
+let info: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  warn = vi.fn();
+  info = vi.fn();
+  container.logger = { warn, info, error: vi.fn() } as unknown as typeof container.logger;
+});
+
+function seedWallet(guildId: string, userId = '1') {
+  container.db.insert(wallets).values({ guildId, userId, balance: 10, createdAt: 0 }).run();
+}
+
+const walletGuilds = () =>
+  container.db
+    .select()
+    .from(wallets)
+    .all()
+    .map((w) => w.guildId)
+    .sort();
+
+const marks = () =>
+  Object.fromEntries(
+    container.db
+      .select()
+      .from(departedGuilds)
+      .all()
+      .map((row) => [row.guildId, row.departedAt]),
+  );
+
+/** A client whose guild cache holds `ids`; `unavailable` ones are outage stubs. */
+function client(ids: string[], unavailable: string[] = []): Client<true> {
+  const cache = new Map(
+    [...ids, ...unavailable].map((id) => [id, { id, available: !unavailable.includes(id) }]),
+  );
+  return { guilds: { cache } } as unknown as Client<true>;
+}
+
+const run = (c: Client<true>, now: number) => createGuildCleanupJob().run(c, now);
+
+describe('marks', () => {
+  it('keeps the first departure time', () => {
+    markGuildDeparted(container.db, 'a', 5);
+    markGuildDeparted(container.db, 'a', 9);
+    expect(marks()).toEqual({ a: 5 });
+    markGuildPresent(container.db, 'a');
+    expect(marks()).toEqual({});
+  });
+
+  it('lists guilds that have data, without nulls or repeats', () => {
+    seedWallet('a', '1');
+    seedWallet('a', '2');
+    seedWallet('b');
+    container.db
+      .insert(pendingCoinflipChallenges)
+      .values({
+        messageId: 'm',
+        guildId: null,
+        channelId: 'c',
+        challengerId: 'u',
+        bet: 1,
+        side: 'heads',
+        expiresAt: 0,
+      })
+      .run();
+    expect(knownGuildIds(container.db).sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('listeners', () => {
+  let bot: ReturnType<typeof createClient>;
+  beforeAll(async () => {
+    bot = createClient(testEnv);
+    await bot.stores.load();
+  });
+
+  it('marks a guild the bot leaves without deleting anything', () => {
+    seedWallet('a');
+    vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      bot.emit(Events.GuildDelete, { id: 'a' } as never);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(marks()).toEqual({ a: start });
+    expect(walletGuilds()).toEqual(['a']);
+  });
+
+  it('clears the mark when the bot is added back', () => {
+    markGuildDeparted(container.db, 'a', start);
+    bot.emit(Events.GuildCreate, { id: 'a' } as never);
+    expect(marks()).toEqual({});
+  });
+});
+
+describe('purgeGuild', () => {
+  it('deletes the per-guild reconcile marker and the mark, nothing of other guilds', () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', 1);
+    markGuildDeparted(container.db, 'b', 1);
+    container.db
+      .insert(jobRuns)
+      .values([
+        { name: 'member-reconcile:a', lastRunAt: 1 },
+        { name: 'member-reconcile:b', lastRunAt: 1 },
+        { name: 'member-reconcile', lastRunAt: 1 },
+      ])
+      .run();
+    purgeGuild(container.db, 'a');
+    expect(walletGuilds()).toEqual(['b']);
+    expect(marks()).toEqual({ b: 1 });
+    expect(
+      container.db
+        .select()
+        .from(jobRuns)
+        .all()
+        .map((r) => r.name)
+        .sort(),
+    ).toEqual(['member-reconcile', 'member-reconcile:b']);
+  });
+
+  it('removes every row with a guild_id from every table, for that guild only', () => {
+    const sqlite = container.db.$client;
+    const tables = sqlite
+      .prepare(
+        "select name from sqlite_master where type = 'table' and name not like 'sqlite\\_%' escape '\\' and name not like '\\_\\_%' escape '\\'",
+      )
+      .pluck()
+      .all() as string[];
+    type Column = { name: string; type: string; pk: number };
+    const guildTables = tables.filter((table) =>
+      (sqlite.prepare(`pragma table_info("${table}")`).all() as Column[]).some(
+        (c) => c.name === 'guild_id',
+      ),
+    );
+    expect(guildTables.length).toBeGreaterThan(10);
+    expect(guildTables).toContain('departed_guilds');
+    let n = 0;
+    for (const table of guildTables) {
+      const columns = sqlite.prepare(`pragma table_info("${table}")`).all() as Column[];
+      for (const guild of ['a', 'b']) {
+        const values = columns.map((c) => {
+          if (c.name === 'guild_id') return guild;
+          n++;
+          if (c.type.toUpperCase().startsWith('INT')) return n;
+          // Text columns with enums or JSON need valid values; anything else is a unique string.
+          return `${guild}-${c.name}-${n}`;
+        });
+        const insert = sqlite.prepare(
+          `insert into "${table}" (${columns.map((c) => `"${c.name}"`).join(', ')}) values (${columns.map(() => '?').join(', ')})`,
+        );
+        try {
+          insert.run(...values);
+        } catch (error) {
+          throw new Error(`could not seed ${table}: ${String(error)}`);
+        }
+      }
+    }
+    purgeGuild(container.db, 'a');
+    for (const table of guildTables) {
+      const left = sqlite
+        .prepare(`select distinct guild_id from "${table}"`)
+        .pluck()
+        .all() as string[];
+      expect(left, `${table} keeps only guild b`).toEqual(['b']);
+    }
+  });
+});
+
+describe('guild cleanup job', () => {
+  it('is named guild-cleanup and runs daily', () => {
+    expect(createGuildCleanupJob()).toMatchObject({ name: 'guild-cleanup', everyMs: day });
+  });
+
+  it('marks a missing guild, then purges it at the grace period and not a millisecond before', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    expect(await run(client(['b']), start)).toBe(true);
+    expect(marks()).toEqual({ a: start });
+    expect(walletGuilds()).toEqual(['a', 'b']);
+
+    expect(await run(client(['b']), start + guildCleanup.graceMs - 1)).toBe(true);
+    expect(walletGuilds()).toEqual(['a', 'b']);
+    expect(marks()).toEqual({ a: start });
+
+    expect(await run(client(['b']), start + guildCleanup.graceMs)).toBe(true);
+    expect(walletGuilds()).toEqual(['b']);
+    expect(marks()).toEqual({});
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('server a,'));
+  });
+
+  it('keeps the first mark from a leave, not the later job run', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    await run(client(['b']), start + 5 * day);
+    expect(marks()).toEqual({ a: start });
+  });
+
+  it('counts an unavailable guild (an outage) as present', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    expect(await run(client(['b'], ['a']), start + 2 * guildCleanup.graceMs)).toBe(true);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['a', 'b']);
+  });
+
+  it('marks and purges nothing when the cache is empty', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    expect(await run(client([]), start + 2 * guildCleanup.graceMs)).toBe(false);
+    expect(marks()).toEqual({ a: start });
+    expect(walletGuilds()).toEqual(['a', 'b']);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('marks nothing when 4 of 5 guilds are missing', async () => {
+    for (const id of ['a', 'b', 'c', 'd', 'e']) seedWallet(id);
+    expect(await run(client(['e']), start)).toBe(false);
+    expect(marks()).toEqual({});
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('still purges old marks when it refuses to mark new ones', async () => {
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) seedWallet(id);
+    markGuildDeparted(container.db, 'f', start);
+    await run(client(['e']), start + guildCleanup.graceMs);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('marks 1 missing guild of 2', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    expect(await run(client(['b']), start)).toBe(true);
+    expect(marks()).toEqual({ a: start });
+  });
+
+  it('marks up to safeMarks guilds however few are known', async () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    for (const id of ids) seedWallet(id);
+    expect(guildCleanup.safeMarks).toBe(3);
+    expect(await run(client(['d']), start)).toBe(true);
+    expect(Object.keys(marks()).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('clears, and does not purge, a marked guild that is back in the cache', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    expect(await run(client(['a', 'b']), start + 2 * guildCleanup.graceMs)).toBe(true);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['a', 'b']);
+  });
+
+  it('purges a marked guild that has no data left but the mark', async () => {
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+    expect(await run(client(['b']), start + guildCleanup.graceMs)).toBe(true);
+    expect(marks()).toEqual({});
+  });
+
+  it('is safe to repeat', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    seedWallet('c');
+    await run(client(['b', 'c']), start);
+    await run(client(['b', 'c']), start);
+    expect(marks()).toEqual({ a: start });
+    const at = start + guildCleanup.graceMs;
+    await run(client(['b', 'c']), at);
+    await run(client(['b', 'c']), at);
+    expect(walletGuilds()).toEqual(['b', 'c']);
+    expect(marks()).toEqual({});
+  });
+});
