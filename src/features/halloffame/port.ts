@@ -127,7 +127,8 @@ export interface HallDiscord {
   isKnownBotUser(userId: string): boolean;
   /** The channel's facts from the cache only, or undefined when it is not cached. */
   peekChannel(guildId: string, channelId: string): ChannelFacts | undefined;
-  channel(guildId: string, channelId: string): Promise<HallChannelInfo>;
+  /** Refresh can bypass the channel cache for the channel and its thread parent. */
+  channel(guildId: string, channelId: string, refresh?: boolean): Promise<HallChannelInfo>;
   fetchMessage(guildId: string, channelId: string, messageId: string): Promise<HallSourceMessage>;
   /** Up to `limit` people who reacted normally with one emoji (`HallReaction.key`). */
   fetchReactors(

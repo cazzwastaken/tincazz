@@ -238,8 +238,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   are explained to users from `guardNotes`. The audience guard compares who can view each channel
   (roles, `@everyone` included, and members with an allow overwrite, from `viewAccess` in
   `discord.ts`, using the parent's overwrites for a thread): a message is posted only when everyone
-  who sees the hall could already see the source, every role or member whose View Channel the
-  source denies by overwrite is denied on the hall too (role denies combine per member in Discord,
+  who sees the hall could already see the source, every custom role or member whose View Channel
+  the source denies by overwrite is denied on the hall too (role denies combine per member in Discord,
   so judging roles one at a time misses them), and the hall allows no role by overwrite that the
   source does not when the source denies a role. A member the hall allows by name is covered only
   while `@everyone` can see the source and it denies neither that member nor any role. Unknown

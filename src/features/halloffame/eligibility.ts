@@ -118,7 +118,7 @@ export function channelEligibility(
  *    and it denies no role: such a member opens the source too, whatever roles they hold (Discord
  *    applies `@everyone`, then the role overwrites, which then can only allow, then the member's
  *    own);
- * 2. every role or member the source denies View Channel is denied it on the hall too (a deny
+ * 2. every custom role or member the source denies View Channel is denied it on the hall too (a deny
  *    that Discord combines per member, which the audience of single roles cannot show: someone
  *    holding a gating role and a restricted role is locked out of the source but not the hall);
  * 3. when the source denies a role View Channel, every role the hall explicitly allows is also
@@ -163,7 +163,11 @@ export function audienceGaps(source: ChannelFacts, hall: ChannelFacts): Audience
   const sourceAllowed = new Set(source.overwrites.allowedRoles);
   return {
     extra: hall.audience.filter((id) => !covered(id)),
-    undenied: source.overwrites.denied.filter((id) => !hallDenied.has(id)),
+    // @everyone's overwrite applies before custom role overwrites. Its effective
+    // permission is already compared in extra, both on its own and with each role.
+    undenied: source.overwrites.denied.filter(
+      (id) => id !== source.everyoneId && !hallDenied.has(id),
+    ),
     unmatchedAllows:
       source.overwrites.deniedRoles.length > 0
         ? hall.overwrites.allowedRoles.filter((id) => !sourceAllowed.has(id))
@@ -252,7 +256,7 @@ export const guardNotes: readonly GuardNote[] = [
   {
     reason: 'audience-mismatch',
     title: 'Private channels',
-    text: "A message is only posted into a hall that nobody can open who couldn't already open the original channel (View Channel): every role let into the hall must be let into the channel (a member the hall lets in by name is fine while everyone can see the channel and it hides itself from no role), every role or member the channel hides itself from (a View Channel deny) must be hidden from the hall too, and when the channel hides itself from a role, a role the hall lets in by overwrite must be let into the channel by overwrite as well. The check compares channel permissions, not who holds which roles, so it errs on the side of refusing: exempt a channel to keep it out for good.",
+    text: "A message is only posted into a hall that nobody can open who couldn't already open the original channel (View Channel): every role let into the hall must be let into the channel (a member the hall lets in by name is fine while everyone can see the channel and it hides itself from no role), every custom role or member the channel denies View Channel must also be denied in the hall, and when the channel hides itself from a role, a role the hall lets in by overwrite must be let into the channel by overwrite as well. The check compares channel permissions, not who holds which roles, so it errs on the side of refusing: exempt a channel to keep it out for good.",
   },
   {
     reason: 'bot-author',

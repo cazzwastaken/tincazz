@@ -47,8 +47,18 @@ export function blockedReasons(
   const from = `<#${source.parentId ?? source.id}>`;
   const to = `<#${hall.id}>`;
   const list = (ids: readonly string[]) => names(ids, [source, hall]);
+  const namedMembers = new Set(hall.overwrites?.allowedMembers);
+  const everyone = hall.everyoneId ?? source.everyoneId;
+  const extraRoles = gaps.extra.filter((id) => id !== everyone && !namedMembers.has(id));
+  const extraMembers = gaps.extra.filter((id) => namedMembers.has(id));
   return [
-    gaps.extra.length > 0 && `Can see ${to} but not ${from}: ${list(gaps.extra)}`,
+    everyone !== undefined &&
+      gaps.extra.includes(everyone) &&
+      `@everyone can open ${to} and is blocked from ${from}.`,
+    extraRoles.length > 0 &&
+      `Checked with @everyone alone, ${list(extraRoles)} can open ${to} but cannot open ${from}.`,
+    extraMembers.length > 0 &&
+      `Member overwrites in ${to} may give ${list(extraMembers)} access beyond ${from}.`,
     gaps.undenied.length > 0 &&
       `Hidden from these in ${from}, so ${to} must deny View Channel too: ${list(gaps.undenied)}`,
     gaps.unmatchedAllows.length > 0 &&

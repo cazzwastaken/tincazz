@@ -19,6 +19,7 @@ import { describeMessage, type HallImage, replySnippet } from './content.js';
 import { createHallDiscord } from './discord.js';
 import { type ChannelFacts, channelEligibility, eligibility } from './eligibility.js';
 import {
+  type HallChannelInfo,
   type HallDiscord,
   type HallFile,
   type HallLogger,
@@ -161,6 +162,9 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     ((guildId: string, event: ModEvent, at: number) => void logMod(guildId, event, at));
   /** Source channels staff were just told about, so a busy channel does not flood the mod log. */
   const noticed = new TtlLru<true>(1000, config.blockedNoticeMs, now);
+  type ChannelPair = [HallChannelInfo | undefined, HallChannelInfo | undefined];
+  /** Share a pending permission recheck and limit repeat REST lookups on a persistent mismatch. */
+  const rechecks = new TtlLru<Promise<ChannelPair> | true>(1000, config.blockedNoticeMs, now);
   /** How often a redraw was put off for an image that failed to download, per message. */
   const imageRetries = new TtlLru<number>(config.counterCacheSize, config.counterTtlMs, now);
   /**
@@ -257,9 +261,9 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
 
   /* ----------------------------------------------------------------- Discord I/O */
 
-  async function channelInfo(guildId: string, channelId: string) {
+  async function channelInfo(guildId: string, channelId: string, refresh = false) {
     try {
-      return await discord.channel(guildId, channelId);
+      return await discord.channel(guildId, channelId, refresh);
     } catch (error) {
       const kind = hallErrorKind(error);
       if (kind === 'unknown-channel' || kind === 'forbidden') {
@@ -440,26 +444,49 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     if (hallChannelId === undefined) return;
     if (isFailing(channelId) || isFailing(hallChannelId)) return;
 
-    const source = await channelInfo(guildId, channelId);
-    const hall = await channelInfo(guildId, hallChannelId);
-    if (!source || !hall) {
+    let source = await channelInfo(guildId, channelId);
+    let hall = await channelInfo(guildId, hallChannelId);
+    const exempt = hallExemptChannels(db, guildId);
+    const potId = honeypot(db, guildId).channelId;
+    const check = (from: HallChannelInfo, to: HallChannelInfo) =>
+      eligibility(
+        settings,
+        exempt,
+        potId,
+        from.facts,
+        to.facts,
+        { bot: false, webhook: false },
+        MessageType.Default,
+      );
+
+    let before = source && hall ? check(source, hall) : undefined;
+    if (before?.ok === false && before.reason === 'audience-mismatch') {
+      const pairKey = `${guildId}:${channelId}:${hallChannelId}`;
+      let retry = rechecks.get(pairKey);
+      if (retry === undefined) {
+        const pending = Promise.all([
+          channelInfo(guildId, channelId, true),
+          channelInfo(guildId, hallChannelId, true),
+        ]);
+        rechecks.set(pairKey, pending);
+        // Keep the limit without retaining snapshots of the channel permissions.
+        void pending.then(() => {
+          if (rechecks.get(pairKey) === pending) rechecks.set(pairKey, true);
+        });
+        retry = pending;
+      }
+      if (retry !== true) {
+        [source, hall] = await retry;
+        before = source && hall ? check(source, hall) : undefined;
+      }
+    }
+    if (!source || !hall || !before) {
       // Only a refusal is remembered as failing; a passing network error is not worth a notice.
       const gone = !source ? channelId : hallChannelId;
       if (isFailing(gone)) noticeBlocked(job, [`I can't see <#${gone}>.`]);
       return;
     }
 
-    const exempt = hallExemptChannels(db, guildId);
-    const potId = honeypot(db, guildId).channelId;
-    const before = eligibility(
-      settings,
-      exempt,
-      potId,
-      source.facts,
-      hall.facts,
-      { bot: false, webhook: false },
-      MessageType.Default,
-    );
     if (!before.ok) {
       if (noticedReasons.includes(before.reason)) {
         noticeBlocked(job, blockedReasons(before.reason, source.facts, hall.facts));
@@ -1122,6 +1149,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       else failures.delete(channelId);
       // Staff just changed something: say again if it is still blocked.
       noticed.clear();
+      rechecks.clear();
       // Reactions that arrived while a channel was muted were dropped before the countdown, so a
       // message may be past the threshold with its "reactions still needed" counter unchanged.
       // The counters only save fetches, so all of them go.
