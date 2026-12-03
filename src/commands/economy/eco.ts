@@ -1,7 +1,6 @@
 import { Command } from '@sapphire/framework';
 import {
   type ChatInputCommandInteraction,
-  InteractionContextType,
   PermissionFlagsBits,
   type SlashCommandSubcommandBuilder,
 } from 'discord.js';
@@ -16,6 +15,7 @@ import {
   ecoNotAMember,
   InsufficientFundsError,
 } from '../../features/economy/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { logEconomy } from '../../features/logs/send.js';
 import { cardReply, coins, errorReply } from '../../features/ui/index.js';
 
@@ -49,7 +49,8 @@ export class EcoCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addSubcommand((sub) => withOptions(sub.setName('give'), 'Give'))
         .addSubcommand((sub) => withOptions(sub.setName('take'), 'Take')),

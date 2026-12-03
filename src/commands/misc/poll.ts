@@ -2,10 +2,10 @@ import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framewo
 import {
   type ChatInputCommandInteraction,
   type Client,
-  InteractionContextType,
   type Message,
   MessageFlags,
 } from 'discord.js';
+import { serverOnly } from '../../features/install/index.js';
 import { poll } from '../../features/poll/config.js';
 import {
   createPoll,
@@ -30,7 +30,8 @@ export class PollCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addStringOption((option) =>
           option
             .setName('question')

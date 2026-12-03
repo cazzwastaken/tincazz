@@ -1,5 +1,5 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType, type Message } from 'discord.js';
+import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import { runAnimatedGame } from '../../features/animation/index.js';
 import {
   assignJackpotRole,
@@ -11,6 +11,7 @@ import {
   spin,
   spinErrorText,
 } from '../../features/gamba/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { spinLogEvent } from '../../features/logs/economy.js';
 import { logEconomy } from '../../features/logs/send.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
@@ -30,7 +31,8 @@ export class GambaCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addStringOption((option) =>
           option
             .setName('bet')

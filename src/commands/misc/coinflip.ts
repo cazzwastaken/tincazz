@@ -1,10 +1,9 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import {
-  type ChatInputCommandInteraction,
-  type ContainerBuilder,
-  InteractionContextType,
-  type Message,
-  type SlashCommandSubcommandBuilder,
+import type {
+  ChatInputCommandInteraction,
+  ContainerBuilder,
+  Message,
+  SlashCommandSubcommandBuilder,
 } from 'discord.js';
 import { type FlipSide, flipSides } from '../../db/schema.js';
 import {
@@ -33,6 +32,7 @@ import {
 } from '../../features/coinflip/index.js';
 import { getOrCreateWallet } from '../../features/economy/index.js';
 import { parseBet } from '../../features/gamba/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
@@ -80,7 +80,8 @@ export class CoinflipCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addSubcommand((sub) =>
           withOptions(sub.setName('bot').setDescription('Flip against the bot')),
         )

@@ -1,0 +1,86 @@
+import type { SapphireClient } from '@sapphire/framework';
+import {
+  ApplicationIntegrationType,
+  ContextMenuCommandBuilder,
+  InteractionContextType,
+  SlashCommandBuilder,
+} from 'discord.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createClient } from '../src/client.js';
+import { everywhere, serverOnly } from '../src/features/install/index.js';
+import { testEnv } from './support/env.js';
+
+const utilities = ['avatar', 'bubble', 'caption', 'gif', 'quote', 'help', 'ping'];
+
+interface Built {
+  piece: string;
+  data: { name: string; integration_types?: number[]; contexts?: number[] | null };
+  menu: boolean;
+}
+
+let client: SapphireClient;
+const built: Built[] = [];
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+
+  for (const command of client.stores.get('commands').values()) {
+    const register =
+      <B extends { toJSON(): Built['data'] }>(create: () => B, menu: boolean) =>
+      (build: (builder: B) => unknown) => {
+        const builder = create();
+        build(builder);
+        built.push({ piece: command.name, data: builder.toJSON(), menu });
+      };
+    command.registerApplicationCommands?.({
+      registerChatInputCommand: register(() => new SlashCommandBuilder(), false),
+      registerContextMenuCommand: register(() => new ContextMenuCommandBuilder(), true),
+    } as never);
+  }
+});
+
+describe('install types and contexts', () => {
+  it('defines user-app and server-only availability', () => {
+    expect(everywhere).toEqual({
+      integrationTypes: [
+        ApplicationIntegrationType.GuildInstall,
+        ApplicationIntegrationType.UserInstall,
+      ],
+      contexts: [
+        InteractionContextType.Guild,
+        InteractionContextType.BotDM,
+        InteractionContextType.PrivateChannel,
+      ],
+    });
+    expect(serverOnly).toEqual({
+      integrationTypes: [ApplicationIntegrationType.GuildInstall],
+      contexts: [InteractionContextType.Guild],
+    });
+  });
+
+  it('inspects every command, every utility and every context menu', () => {
+    const pieces = [...client.stores.get('commands').keys()];
+    expect(new Set(built.map((entry) => entry.piece))).toEqual(new Set(pieces));
+    expect(pieces).toEqual(expect.arrayContaining(utilities));
+    expect(
+      built
+        .filter((entry) => entry.menu)
+        .map((entry) => entry.data.name)
+        .sort(),
+    ).toEqual(['Avatar', 'Bubble message', 'Caption message', 'Quote message']);
+  });
+
+  it('sets both on every command, allowing only utilities as a user app', () => {
+    const actual = built.map(({ data }) => ({
+      name: data.name,
+      integrationTypes: data.integration_types,
+      contexts: data.contexts,
+    }));
+    const expected = built.map(({ piece, data }) => ({
+      name: data.name,
+      ...(utilities.includes(piece) ? everywhere : serverOnly),
+    }));
+    expect(actual).toEqual(expected);
+  });
+});

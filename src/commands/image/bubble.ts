@@ -1,10 +1,5 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import {
-  ApplicationCommandType,
-  type ChatInputCommandInteraction,
-  InteractionContextType,
-  type Message,
-} from 'discord.js';
+import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import {
   type BubbleStyle,
   bubbleUsage,
@@ -27,6 +22,7 @@ import {
   replyWithImage,
   type TailSide,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const bubbleMessageMenu = 'Bubble message';
@@ -50,7 +46,8 @@ export class BubbleCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addAttachmentOption((option) =>
           option.setName('image').setDescription('The image or GIF to use'),
         )
@@ -83,7 +80,8 @@ export class BubbleCommand extends Command {
       builder
         .setName(bubbleMessageMenu)
         .setType(ApplicationCommandType.Message)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 

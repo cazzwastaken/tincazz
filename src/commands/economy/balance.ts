@@ -1,10 +1,5 @@
 import { type Args, Command } from '@sapphire/framework';
-import {
-  type ChatInputCommandInteraction,
-  InteractionContextType,
-  type Message,
-  type User,
-} from 'discord.js';
+import type { ChatInputCommandInteraction, Message, User } from 'discord.js';
 import {
   balanceCard,
   botsHaveNoWallets,
@@ -12,6 +7,7 @@ import {
   findWallet,
   getOrCreateWallet,
 } from '../../features/economy/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
 export class BalanceCommand extends Command {
@@ -28,7 +24,8 @@ export class BalanceCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addUserOption((option) =>
           option.setName('user').setDescription('Whose balance to show (default: you)'),
         ),

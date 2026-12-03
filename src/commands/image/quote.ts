@@ -3,7 +3,6 @@ import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
   type GuildMember,
-  InteractionContextType,
   type Message,
 } from 'discord.js';
 import {
@@ -23,6 +22,7 @@ import {
   replyWithImage,
   writtenByPerson,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
@@ -55,7 +55,8 @@ export class QuoteCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addStringOption((option) =>
           option
             .setName('message')
@@ -67,7 +68,8 @@ export class QuoteCommand extends Command {
       builder
         .setName(quoteMessageMenu)
         .setType(ApplicationCommandType.Message)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 

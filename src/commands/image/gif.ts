@@ -1,5 +1,5 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType, type Message } from 'discord.js';
+import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   canAttachFiles,
   commandPrefix,
@@ -16,6 +16,7 @@ import {
   replyData,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 const operation = { kind: 'gif' } as const;
 
@@ -34,7 +35,8 @@ export class GifCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addAttachmentOption((option) => option.setName('image').setDescription('Image to convert'))
         .addStringOption((option) =>
           option.setName('url').setDescription('A Discord, Tenor or Giphy link'),

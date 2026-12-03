@@ -1,6 +1,7 @@
 import { Command } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType } from 'discord.js';
+import type { ChatInputCommandInteraction } from 'discord.js';
 import { claimDaily, claimErrorText, dailyCard } from '../../features/economy/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
 export class DailyCommand extends Command {
@@ -13,7 +14,8 @@ export class DailyCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts),
     );
   }
 

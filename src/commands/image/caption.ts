@@ -2,7 +2,6 @@ import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framewo
 import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
-  InteractionContextType,
   LabelBuilder,
   type Message,
   ModalBuilder,
@@ -34,6 +33,7 @@ import {
   replyWithImage,
   sanitizeCaption,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
@@ -60,7 +60,8 @@ export class CaptionCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addStringOption((option) =>
           option
             .setName('text')
@@ -85,7 +86,8 @@ export class CaptionCommand extends Command {
       builder
         .setName(captionMessageMenu)
         .setType(ApplicationCommandType.Message)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 

@@ -1,10 +1,5 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import {
-  ApplicationCommandType,
-  type ChatInputCommandInteraction,
-  InteractionContextType,
-  type Message,
-} from 'discord.js';
+import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import {
   authorAvatar,
   avatarById,
@@ -20,6 +15,7 @@ import {
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const avatarMenu = 'Avatar';
@@ -41,7 +37,8 @@ export class AvatarCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addUserOption((option) =>
           option.setName('user').setDescription('Whose avatar (default: you)'),
         ),
@@ -50,7 +47,8 @@ export class AvatarCommand extends Command {
       builder
         .setName(avatarMenu)
         .setType(ApplicationCommandType.User)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 

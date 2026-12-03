@@ -1,5 +1,6 @@
 import { Command } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType } from 'discord.js';
+import type { ChatInputCommandInteraction } from 'discord.js';
+import { serverOnly } from '../../features/install/index.js';
 import {
   categoryLabels,
   isLeaderboardCategory,
@@ -18,7 +19,8 @@ export class LeaderboardCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addStringOption((option) =>
           option
             .setName('category')
