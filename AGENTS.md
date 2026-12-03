@@ -84,7 +84,7 @@ src/
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
     animation/    shared frame playback: per-channel frame budget, per-card update lock, display
-                  adapters for slash, button and prefix, the `GameSurface` slash/prefix pair and
+                  adapters for slash, button and prefix, the `GameSurface` interaction/prefix pair and
                   `runAnimatedGame` (settle, error text, show, and a lock for existing card updates) used by every game
     coinflip/     rake, flips, `cf:*` custom IDs, transactional settlement, and challenge cards
                   persisted until closed so their original expiry survives restarts; result
