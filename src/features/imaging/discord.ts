@@ -85,6 +85,24 @@ export function avatarUrl(
   return user.displayAvatarURL(avatarOptions);
 }
 
+/** The avatar of a user ID (guild avatar for a member), or `null` for an unknown user. */
+export async function avatarById(message: Message, userId: string): Promise<string | null> {
+  const member = await message.guild?.members.fetch(userId).catch(() => null);
+  if (member) return avatarUrl(member.user, member);
+  const user = await message.client.users.fetch(userId).catch(() => null);
+  return user ? avatarUrl(user, null) : null;
+}
+
+/** The avatar of whoever wrote `message`. */
+export async function authorAvatar(message: Message): Promise<string> {
+  const member =
+    message.member ??
+    (message.webhookId
+      ? null
+      : await message.guild?.members.fetch(message.author.id).catch(() => null));
+  return avatarUrl(message.author, member ?? null);
+}
+
 /**
  * Gathers the inputs of a prefix command. A user that cannot be found yields no avatar. With
  * `reply: false` the replied-to message is left out (`?bubble` handles it as a whole message).
@@ -284,8 +302,8 @@ function renderJob(
   op: ImageOperation,
   userId: string,
   deps: ProduceDeps,
+  fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`,
 ): Promise<Produced> {
-  const fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`;
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
     const buffer = await prepare(fetcher, signal);
     const rendered = await renderImage(buffer, op, { signal });
@@ -311,6 +329,23 @@ export async function produceImage(
     op,
     userId,
     deps,
+  );
+}
+
+/** An avatar as `avatar.gif`, animated when the avatar is. */
+export async function produceAvatarImage(
+  url: string,
+  userId: string,
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  const pick = pickSource({ avatarUrl: url });
+  if (!pick.ok) return { error: pick.message };
+  return renderJob(
+    (fetch, signal) => downloadImage(pick.check, { fetch, signal }),
+    { kind: 'gif' },
+    userId,
+    deps,
+    'avatar.gif',
   );
 }
 

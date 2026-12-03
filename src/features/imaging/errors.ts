@@ -22,6 +22,7 @@ export const messages = {
   busy: "I'm busy with other images, try again in a moment.",
   timeout: 'That took too long. Try a smaller image.',
   emptyMessage: 'That message has no text or image I can use.',
+  userNotFound: "I can't find that user.",
   messageNotFound: "I can't find that message.",
   quoteNotPerson: 'I can only quote messages people wrote, not bots, webhooks or system notices.',
   quoteNoText: 'That message has no text to quote.',

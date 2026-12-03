@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   commandRemainder,
+  parseAvatarArgs,
   parseBubbleArgs,
   parseCaptionArgs,
   parseGifArgs,
@@ -14,11 +15,26 @@ describe('args fuzz', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary' }), fc.string(), (x, p) => {
         parseBubbleArgs(x);
+        parseAvatarArgs(x);
         parseCaptionArgs(x);
         parseGifArgs(x);
         parseQuoteArgs(x);
         commandRemainder(x, p, 'caption');
       }),
+    );
+  });
+
+  it('avatar accepts one user ID or mention and nothing more', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[0-9]{17,20}$/),
+        fc.constantFrom('', '<@', '<@!'),
+        (userId, open) => {
+          const token = open ? `${open}${userId}>` : userId;
+          expect(parseAvatarArgs(` ${token}\n`)).toEqual({ userId });
+          expect(parseAvatarArgs(`${token} ${token}`)).toEqual({ error: 'usage' });
+        },
+      ),
     );
   });
 

@@ -60,7 +60,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'games':
       return `\`/gamba\`, \`/coinflip\`, \`/dice\` and their \`${prefix}\` forms`;
     case 'images':
-      return 'Add speech bubbles or captions, quote a message, or convert images to GIF';
+      return 'Add bubbles or captions, quote messages, save avatars, or convert images to GIF';
     case 'coins':
       return `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`;
     case 'gamba':
@@ -120,6 +120,10 @@ function images(prefix: string): Page {
         '### 📜 Quote',
         `Turns a member's message into an inspirational quote GIF, with their avatar and name. **Reply** to it with \`${prefix}quote\`, use \`${prefix}quote <link>\` or \`/quote message:<link>\`, or right-click it, then **Apps**, then **Quote message**.`,
         `Only messages people wrote can be quoted, not bots or webhooks (up to ${limits.quoteChars} characters and ${limits.quoteLines} lines); images in them are left out.`,
+      ].join('\n'),
+      [
+        '### Avatar',
+        `\`/avatar [user]\` or \`${prefix}avatar [@user]\` (alias \`${prefix}av\`) sends an avatar as a GIF to save (animated avatars stay animated). **Reply** to a message with it for its author's avatar, or right-click a user, then **Apps**, then **Avatar**.`,
       ].join('\n'),
       [
         '### Convert to GIF',

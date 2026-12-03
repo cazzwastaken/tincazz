@@ -33,7 +33,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   images: {
     emoji: '🖼️',
     label: 'Images',
-    description: 'Speech bubbles, captions, quotes and GIF conversion',
+    description: 'Speech bubbles, captions, quotes, avatars and GIFs',
   },
   coins: {
     emoji: '🪙',
@@ -73,6 +73,8 @@ const aliases: Record<string, HelpPage> = {
   caption: 'images',
   quote: 'images',
   gif: 'images',
+  avatar: 'images',
+  av: 'images',
   coins: 'coins',
   coin: 'coins',
   economy: 'coins',

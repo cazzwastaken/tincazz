@@ -1,10 +1,12 @@
 export {
+  avatarUsage,
   type BubbleArgs,
   type BubbleStyle,
   bubbleUsage,
   captionUsage,
   commandRemainder,
   gifUsage,
+  parseAvatarArgs,
   parseBubbleArgs,
   parseCaptionArgs,
   parseGifArgs,
@@ -19,6 +21,8 @@ export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from '
 export { decodeChunkPages, decodeFrames, decodeGeometry, sourceTooLarge } from './decode.js';
 export {
   attachmentData,
+  authorAvatar,
+  avatarById,
   avatarUrl,
   canAttachFiles,
   canReadHistory,
@@ -32,6 +36,7 @@ export {
   messageMentionNames,
   messageSnapshot,
   prefixContext,
+  produceAvatarImage,
   produceImage,
   produceMessageImage,
   produceQuoteImage,
