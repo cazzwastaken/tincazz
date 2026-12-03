@@ -31,6 +31,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   Only messages people wrote (not bots or webhooks) with text can be quoted; images in them are left out.
 - `/gif` or `?gif`: convert an uploaded or linked image to a downloadable GIF. You can also
   reply to an image with `?gif`.
+- `/avatar`, `?avatar` or `?av`: get a user's avatar as a still GIF you can save (name them, reply
+  to their message, or right-click them > Apps > Avatar).
 
 **Economy**
 

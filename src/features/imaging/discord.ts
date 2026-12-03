@@ -36,6 +36,7 @@ import {
 import { type MentionNames, mentionPatterns } from './text.js';
 
 const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as const;
+const stillAvatarOptions = { ...avatarOptions, forceStatic: true } as const;
 
 export function attachmentData(a: {
   url: string;
@@ -78,11 +79,31 @@ export function replyData(message: Message): ReplyData {
 export function avatarUrl(
   user: User,
   member: GuildMember | APIInteractionGuildMember | APIInteractionDataResolvedGuildMember | null,
+  options: { still?: boolean } = {},
 ): string {
+  const format = options.still ? stillAvatarOptions : avatarOptions;
   if (member && typeof (member as GuildMember).displayAvatarURL === 'function') {
-    return (member as GuildMember).displayAvatarURL(avatarOptions);
+    return (member as GuildMember).displayAvatarURL(format);
   }
-  return user.displayAvatarURL(avatarOptions);
+  return user.displayAvatarURL(format);
+}
+
+/** The still avatar of a user ID (guild avatar for a member), or `null` for an unknown user. */
+export async function stillAvatarById(message: Message, userId: string): Promise<string | null> {
+  const member = await message.guild?.members.fetch(userId).catch(() => null);
+  if (member) return avatarUrl(member.user, member, { still: true });
+  const user = await message.client.users.fetch(userId).catch(() => null);
+  return user ? avatarUrl(user, null, { still: true }) : null;
+}
+
+/** The still avatar of whoever wrote `message`. */
+export async function authorStillAvatar(message: Message): Promise<string> {
+  const member =
+    message.member ??
+    (message.webhookId
+      ? null
+      : await message.guild?.members.fetch(message.author.id).catch(() => null));
+  return avatarUrl(message.author, member ?? null, { still: true });
 }
 
 /**
@@ -284,8 +305,8 @@ function renderJob(
   op: ImageOperation,
   userId: string,
   deps: ProduceDeps,
+  fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`,
 ): Promise<Produced> {
-  const fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`;
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
     const buffer = await prepare(fetcher, signal);
     const rendered = await renderImage(buffer, op, { signal });
@@ -311,6 +332,23 @@ export async function produceImage(
     op,
     userId,
     deps,
+  );
+}
+
+/** An avatar (see `avatarUrl` with `still`) as `avatar.gif`. */
+export async function produceAvatarImage(
+  url: string,
+  userId: string,
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  const pick = pickSource({ avatarUrl: url });
+  if (!pick.ok) return { error: pick.message };
+  return renderJob(
+    (fetch, signal) => downloadImage(pick.check, { fetch, signal }),
+    { kind: 'gif' },
+    userId,
+    deps,
+    'avatar.gif',
   );
 }
 

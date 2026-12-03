@@ -1,10 +1,12 @@
 export {
+  avatarUsage,
   type BubbleArgs,
   type BubbleStyle,
   bubbleUsage,
   captionUsage,
   commandRemainder,
   gifUsage,
+  parseAvatarArgs,
   parseBubbleArgs,
   parseCaptionArgs,
   parseGifArgs,
@@ -19,6 +21,7 @@ export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from '
 export { decodeChunkPages, decodeFrames, decodeGeometry, sourceTooLarge } from './decode.js';
 export {
   attachmentData,
+  authorStillAvatar,
   avatarUrl,
   canAttachFiles,
   canReadHistory,
@@ -32,6 +35,7 @@ export {
   messageMentionNames,
   messageSnapshot,
   prefixContext,
+  produceAvatarImage,
   produceImage,
   produceMessageImage,
   produceQuoteImage,
@@ -40,6 +44,7 @@ export {
   replyWithImage,
   type SnapshotAvatarSize,
   slashUsage,
+  stillAvatarById,
   writtenByPerson,
 } from './discord.js';
 export { encodeGif, type GifTuning } from './encode.js';

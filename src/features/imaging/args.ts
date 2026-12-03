@@ -69,6 +69,15 @@ export function parseGifArgs(rest: string): { url?: string } | { error: 'usage' 
   return url ? { url } : { error: 'usage' };
 }
 
+/** Parses the words after `?avatar`: nothing, or one mention or user ID. */
+export function parseAvatarArgs(rest: string): { userId?: string } | { error: 'usage' } {
+  const trimmed = rest.trim();
+  if (!trimmed) return {};
+  const match = userToken.exec(trimmed);
+  const userId = match?.[1] ?? match?.[2];
+  return userId ? { userId } : { error: 'usage' };
+}
+
 /**
  * Parses the words after `?quote`: nothing (quote the replied-to message) or exactly one message
  * link or ID. Anything else, free text included, is a usage error: only real messages are quoted,
@@ -94,6 +103,10 @@ export function commandRemainder(content: string, prefix: string, commandName: s
   const after = content.slice(prefix.length + commandName.length);
   if (after.length > 0 && !/^\s/.test(after)) return '';
   return after.trim();
+}
+
+export function avatarUsage(prefix: string): string {
+  return `Usage: \`${prefix}avatar [@user]\` (or \`${prefix}av\`), or reply to a message with it. Or use \`/avatar\`, or right-click a user > Apps > Avatar.`;
 }
 
 export function bubbleUsage(prefix: string): string {

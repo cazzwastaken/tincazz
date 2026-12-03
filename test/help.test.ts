@@ -95,6 +95,7 @@ describe('help pages', () => {
     expect(text).toContain('!gif');
     expect(parseTopic('gif')).toBe('images');
     expect(parseTopic('quote')).toBe('images');
+    expect(parseTopic('av')).toBe('images');
     expect(text).not.toContain('?cf');
   });
 
@@ -170,6 +171,8 @@ describe('help pages', () => {
       '/quote message:<link>',
       'Quote message',
       'avatar',
+      '/avatar',
+      '?av',
     ]) {
       expect(text).toContain(entry);
     }

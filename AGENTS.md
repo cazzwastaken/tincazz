@@ -71,7 +71,8 @@ src/
                   `?caption` / `/caption` (also the "Caption message" context menu, which asks for
                   the text in a modal); `?quote` / `/quote` (also the "Quote message" context menu)
                   turns a real message's text into a mock inspirational quote GIF (never free
-                  text); `?gif` / `/gif` converts an image to a downloadable GIF.
+                  text); `?gif` / `/gif` converts an image to a downloadable GIF; `?avatar` / `?av` / `/avatar`
+                  (also the "Avatar" user context menu) sends a user's avatar as a still GIF.
                   All image processing is in `features/imaging/`
     misc/         games: `?gamba` / `/gamba`, `?coinflip` / `/coinflip` (aliases `?cf`, `?flip`),
                   `?dice` / `/dice` (alias `?roll`); also `?poll` / `/poll` (not a game: no coins,
