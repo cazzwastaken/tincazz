@@ -9,6 +9,7 @@ import { ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
 import { startPolls } from '../features/poll/index.js';
 import { startPresence } from '../features/presence/index.js';
+import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
 import { screeningJob } from '../features/settings/screening.js';
 
@@ -28,7 +29,12 @@ export class ReadyListener extends Listener {
       this.container.logger.error('clearing the marks of present servers failed', error);
     }
     startPresence(client);
-    startJobs(client, [createMemberReconcileJob(), screeningJob, createGuildCleanupJob()]);
+    startJobs(client, [
+      createMemberReconcileJob(),
+      screeningJob,
+      createGuildCleanupJob(),
+      alwaysRoleJob,
+    ]);
     restoreChallengeCards(client);
     startGiveaways(client);
     startPolls(client);
