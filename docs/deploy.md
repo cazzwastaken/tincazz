@@ -144,8 +144,8 @@ If the log has that line, the request fails or the list is empty (`[]`), **do no
 run `docker compose up -d --force-recreate` (a plain restart keeps the old log lines), wait until the
 bot is online and check again. If you stop here, run `unset TOKEN`.
 
-Once both checks pass, clear **immediately**: until then the old server context menus (Avatar,
-Bubble message, Caption message, Quote message) show twice there, and the old copies answer "The
+Once both checks pass, clear **immediately**: until then the old server context menus show
+twice there, and the old copies answer "The
 application did not respond". In the same shell, replace both placeholders:
 
 ```sh

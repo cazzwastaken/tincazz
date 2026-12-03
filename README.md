@@ -18,7 +18,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 **Games** (rules and payouts in [docs/games.md](docs/games.md))
 
 - `/gamba`: slot-style spins with no cooldown, a progressive pot and a jackpot role
-- `/coinflip`: flip against the bot, challenge a member or open a flip anyone can take
+- `/coinflip`: flip against the bot, challenge a member (also right-click them > Apps > Coinflip challenge) or open a flip anyone can take
 - `/dice`: call two dice (drawn as pictures) for high, low, seven, doubles or an exact total, then Roll again, Double or Change call
 
 **Images**
@@ -31,7 +31,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   greyscale avatar and name (reply to it, paste its link, or right-click > Apps > Quote message).
   Only messages people wrote (not bots or webhooks) with text can be quoted; images in them are left out.
 - `/gif` or `?gif`: convert an uploaded or linked image to a downloadable GIF. You can also
-  reply to an image with `?gif`.
+  reply to an image with `?gif`, or right-click a message > Apps > Convert to GIF.
 - `/avatar`, `?avatar` or `?av`: get a user's avatar as a GIF you can save, animated if the avatar
   is (name them, reply to their message, or right-click them > Apps > Avatar).
 
@@ -39,7 +39,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 - `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for chatting
 - `/coins history`: privately see your latest 10 coin changes in this server
-- `/stats` and `/leaderboard`: profiles and top-10 boards
+- `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or Stats for theirs)
 - `/eco`: moderators give or take coins
 
 **Server tools**
@@ -59,10 +59,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 Tincazz can be added to a server or to your own Discord account.
 
-| Install                                                      | What works                                                                                                                                                                                                           |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, `/settings`, the image commands and the `?` prefix                                                                                        |
-| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+| Install                                                      | What works                                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, `/settings`, the image commands and the `?` prefix                                                                                                        |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
   `applications.commands` gets a private reply asking an admin to add Tincazz.

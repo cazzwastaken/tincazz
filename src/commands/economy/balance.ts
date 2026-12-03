@@ -1,5 +1,10 @@
 import { type Args, Command } from '@sapphire/framework';
-import type { ChatInputCommandInteraction, Message, User } from 'discord.js';
+import {
+  ApplicationCommandType,
+  type ChatInputCommandInteraction,
+  type Message,
+  type User,
+} from 'discord.js';
 import {
   balanceCard,
   botsHaveNoWallets,
@@ -9,6 +14,9 @@ import {
 } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
+
+/** The name of the user context menu command (right-click a user > Apps). */
+const balanceMenu = 'Balance';
 
 export class BalanceCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -30,6 +38,13 @@ export class BalanceCommand extends Command {
           option.setName('user').setDescription('Whose balance to show (default: you)'),
         ),
     );
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(balanceMenu)
+        .setType(ApplicationCommandType.User)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts),
+    );
   }
 
   public override async messageRun(message: Message, args: Args) {
@@ -44,7 +59,13 @@ export class BalanceCommand extends Command {
     return interaction.reply(this.view(interaction.guildId as string, interaction.user, target));
   }
 
-  /** The balance reply, shared by `/balance` and `?balance`. Only the caller's wallet is created. */
+  public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
+    if (!interaction.isUserContextMenuCommand()) return;
+    const { guildId, user, targetUser } = interaction;
+    return interaction.reply(this.view(guildId as string, user, targetUser));
+  }
+
+  /** The balance reply, shared by `/balance`, `?balance` and the menu. Only the caller's wallet is created. */
   private view(guildId: string, caller: User, target: User) {
     const { db } = this.container;
     if (target.bot) {

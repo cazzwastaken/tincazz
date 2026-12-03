@@ -1,4 +1,7 @@
 import {
+  ActionRowBuilder,
+  ChannelSelectMenuBuilder,
+  type ChannelSelectMenuInteraction,
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
@@ -12,6 +15,7 @@ import { logMod } from '../logs/send.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { hallIntroCard } from './cards.js';
 import { hallOfFame as config } from './config.js';
+import { type ExemptAction, encodeExemptSelectId } from './custom-ids.js';
 import { forgetHallFailures } from './runner.js';
 import {
   addHallExempt,
@@ -245,14 +249,94 @@ export async function hallClearCommand(
   );
 }
 
-/** `/settings halloffame exempt channel` */
+/** The most channels Discord lets one select pick. */
+const selectLimit = 25;
+
+/** The private multi-channel select shown when `exempt` or `unexempt` is run without a channel. */
+function exemptPicker(interaction: ChatInputCommandInteraction, action: ExemptAction, db: Db) {
+  const verb = action === 'add' ? 'exempt' : 'allow again';
+  const picker = card(
+    accents.brand,
+    `Pick the channels or categories to ${verb} (up to ${selectLimit} at once). ${exemptSummary(hallExemptChannels(db, interaction.guildId as string))}`,
+  ).addActionRowComponents(
+    new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+      new ChannelSelectMenuBuilder()
+        .setCustomId(encodeExemptSelectId(action, interaction.user.id))
+        .setPlaceholder('Choose channels')
+        .setChannelTypes(...hallExemptChannelTypes)
+        .setMinValues(1)
+        .setMaxValues(selectLimit),
+    ),
+  );
+  return interaction.reply(cardReply(picker, { ephemeral: true }));
+}
+
+const mentions = (ids: string[]) => ids.map((id) => `<#${id}>`).join(', ');
+
+/** Applies a pick from the exempt select and replaces the select with what happened. */
+export async function hallExemptSelect(
+  interaction: ChannelSelectMenuInteraction,
+  action: ExemptAction,
+  deps: HallSettingsDeps,
+) {
+  const guildId = interaction.guildId as string;
+  const { db } = deps;
+  const now = Date.now();
+  const hall = hallSettings(db, guildId).channelId;
+  const done: string[] = [];
+  const unchanged: string[] = [];
+  const ignored: string[] = [];
+  const full: string[] = [];
+
+  for (const id of interaction.values) {
+    if (action === 'remove') {
+      (removeHallExempt(db, guildId, id) ? done : unchanged).push(id);
+    } else if (id === hall || isHoneypotChannel(db, guildId, id)) {
+      ignored.push(id);
+    } else {
+      const result = addHallExempt(db, guildId, id, now);
+      if (result === 'added') done.push(id);
+      else if (result === 'exists') unchanged.push(id);
+      else full.push(id);
+    }
+  }
+
+  const category = done.some(
+    (id) => interaction.channels.get(id)?.type === ChannelType.GuildCategory,
+  );
+  const covers = category ? " A category's channels are skipped too." : '';
+  const lines =
+    action === 'add'
+      ? [
+          done.length > 0 &&
+            `Exempted ${mentions(done)}. Nothing from them or their threads is posted.${covers}`,
+          unchanged.length > 0 && `Already exempt: ${mentions(unchanged)}.`,
+          ignored.length > 0 && `Always ignored anyway: ${mentions(ignored)}.`,
+          full.length > 0 &&
+            `Not added, the limit is ${config.maxExemptChannels}: ${mentions(full)}.`,
+        ]
+      : [
+          done.length > 0 && `No longer exempt: ${mentions(done)}.`,
+          unchanged.length > 0 && `Weren't exempt: ${mentions(unchanged)}.`,
+        ];
+  lines.push(exemptSummary(hallExemptChannels(db, guildId)));
+  await interaction.update(cardReply(card(accents.brand, lines.filter(Boolean).join('\n'))));
+
+  const type = action === 'add' ? 'hall_exempt_added' : 'hall_exempt_removed';
+  for (const channelId of done) {
+    void logMod(guildId, { type, actorId: interaction.user.id, channelId }, now);
+  }
+}
+
+/** `/settings halloffame exempt [channel]` */
 export async function hallExemptCommand(
   interaction: ChatInputCommandInteraction,
   deps: HallSettingsDeps,
 ) {
-  const channel = interaction.options.getChannel('channel', true);
+  const channel = interaction.options.getChannel('channel');
   const guildId = interaction.guildId as string;
   const { db } = deps;
+  if (!channel) return exemptPicker(interaction, 'add', db);
 
   if (hallSettings(db, guildId).channelId === channel.id) {
     return interaction.reply(errorReply(hallIsHall(channel.id)));
@@ -286,13 +370,14 @@ export async function hallExemptCommand(
   );
 }
 
-/** `/settings halloffame unexempt channel` */
+/** `/settings halloffame unexempt [channel]` */
 export async function hallUnexemptCommand(
   interaction: ChatInputCommandInteraction,
   deps: HallSettingsDeps,
 ) {
-  const channel = interaction.options.getChannel('channel', true);
+  const channel = interaction.options.getChannel('channel');
   const guildId = interaction.guildId as string;
+  if (!channel) return exemptPicker(interaction, 'remove', deps.db);
   if (!removeHallExempt(deps.db, guildId, channel.id)) {
     return interaction.reply(errorReply(`<#${channel.id}> isn't exempt.`));
   }

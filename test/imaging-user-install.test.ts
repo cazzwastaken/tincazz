@@ -49,7 +49,7 @@ beforeAll(async () => {
   await client.stores.load();
   // Registration normally runs on ready and maps the context menu names to their commands.
   const commands = client.stores.get('commands');
-  for (const name of ['avatar', 'bubble', 'caption', 'quote']) {
+  for (const name of ['avatar', 'bubble', 'caption', 'gif', 'quote']) {
     const command = commands.get(name);
     if (!command?.registerApplicationCommands) throw new Error(`${name} command not loaded`);
     await command.registerApplicationCommands(command.applicationCommandRegistry);
@@ -211,7 +211,13 @@ function chatInput(
   ) as ChatInputCommandInteraction & ReturnType<typeof stubResponses>;
 }
 
-function messageMenu(place: Place, userId: string, name: string, content?: string) {
+function messageMenu(
+  place: Place,
+  userId: string,
+  name: string,
+  content?: string,
+  attachments: object[] = [],
+) {
   const raw = {
     ...rawPlace(place, userId),
     id: interactionId(),
@@ -221,7 +227,7 @@ function messageMenu(place: Place, userId: string, name: string, content?: strin
       name,
       type: ApplicationCommandType.Message,
       target_id: targetId,
-      resolved: { messages: { [targetId]: rawMessage(place, content) } },
+      resolved: { messages: { [targetId]: { ...rawMessage(place, content), attachments } } },
     },
   };
   return stubResponses(
@@ -375,6 +381,24 @@ describe.each(places)('image commands off-server (%s)', (place) => {
     expect(sentFile(interaction)).toBe('bubble.gif');
     // only the author's avatar is downloaded
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(channelFetch).not.toHaveBeenCalled();
+  });
+
+  it('the Convert to GIF menu converts an attached image', async () => {
+    stubFetch();
+    const interaction = messageMenu(place, freshUserId(), 'Convert to GIF', '', [
+      {
+        id: '810000000000000002',
+        filename: 'cat.gif',
+        size: 1000,
+        url: attachmentUrl,
+        proxy_url: attachmentUrl,
+        content_type: 'image/gif',
+      },
+    ]);
+    await run(interaction);
+
+    expect(sentFile(interaction)).toBe('image.gif');
     expect(channelFetch).not.toHaveBeenCalled();
   });
 

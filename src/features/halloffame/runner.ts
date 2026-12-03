@@ -2,6 +2,9 @@ import { container } from '@sapphire/framework';
 import { type Client, MessageType } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { honeypot } from '../honeypot/store.js';
+import type { ModEvent } from '../logs/events.js';
+import { logMod } from '../logs/send.js';
+import { blockedReasons, missingPermissions, noticedReasons } from './blocked.js';
 import {
   type HallCardInput,
   hallAttachmentNames,
@@ -83,6 +86,8 @@ export interface HallRunnerDeps {
   discord: HallDiscord;
   logger: HallLogger;
   now?: () => number;
+  /** Where blocked notices go: the mod log channel by default. */
+  report?: (guildId: string, event: ModEvent, now: number) => void;
 }
 
 export interface HallRunner {
@@ -151,6 +156,11 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
    */
   const botAuthors = new TtlLru<true>(config.botAuthorCacheSize, config.botAuthorTtlMs, now);
   const failures = new Map<string, number>();
+  const report =
+    deps.report ??
+    ((guildId: string, event: ModEvent, at: number) => void logMod(guildId, event, at));
+  /** Source channels staff were just told about, so a busy channel does not flood the mod log. */
+  const noticed = new TtlLru<true>(1000, config.blockedNoticeMs, now);
   /** How often a redraw was put off for an image that failed to download, per message. */
   const imageRetries = new TtlLru<number>(config.counterCacheSize, config.counterTtlMs, now);
   /**
@@ -235,6 +245,15 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     breakdowns.delete(key);
     imageRetries.delete(key);
   };
+
+  /** Tells staff why a reacted-to message of a channel cannot reach the hall. */
+  function noticeBlocked(job: HallJob, reasons: string[]) {
+    const { guildId, channelId, messageId } = job;
+    const key = `${guildId}:${channelId}`;
+    if (noticed.get(key)) return;
+    noticed.set(key, true);
+    report(guildId, { type: 'hall_blocked', guildId, channelId, messageId, reasons }, now());
+  }
 
   /* ----------------------------------------------------------------- Discord I/O */
 
@@ -423,7 +442,12 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
 
     const source = await channelInfo(guildId, channelId);
     const hall = await channelInfo(guildId, hallChannelId);
-    if (!source || !hall) return;
+    if (!source || !hall) {
+      // Only a refusal is remembered as failing; a passing network error is not worth a notice.
+      const gone = !source ? channelId : hallChannelId;
+      if (isFailing(gone)) noticeBlocked(job, [`I can't see <#${gone}>.`]);
+      return;
+    }
 
     const exempt = hallExemptChannels(db, guildId);
     const potId = honeypot(db, guildId).channelId;
@@ -436,9 +460,16 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       { bot: false, webhook: false },
       MessageType.Default,
     );
-    if (!before.ok) return;
+    if (!before.ok) {
+      if (noticedReasons.includes(before.reason)) {
+        noticeBlocked(job, blockedReasons(before.reason, source.facts, hall.facts));
+      }
+      return;
+    }
     if (!source.can.view || !source.can.readHistory) {
       noteFailure(channelId);
+      const missing = missingPermissions(source.can, false).join(', ');
+      noticeBlocked(job, [`I'm missing ${missing} in <#${channelId}>.`]);
       return;
     }
     if (!hall.can.view || !hall.can.send || !hall.can.attachFiles || !hall.can.readHistory) {
@@ -446,6 +477,8 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       logger.warn(
         `Hall of Fame channel ${hallChannelId} needs View Channel, Send Messages, Attach Files and Read Message History`,
       );
+      const missing = missingPermissions(hall.can, true).join(', ');
+      noticeBlocked(job, [`I'm missing ${missing} in <#${hallChannelId}>.`]);
       return;
     }
 
@@ -455,6 +488,11 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     } catch (error) {
       const kind = hallErrorKind(error);
       // A deleted message says nothing about the channel.
+      if (kind === 'forbidden') {
+        noticeBlocked(job, [
+          `Discord refused to let me read <#${channelId}>. Check View Channel and Read Message History.`,
+        ]);
+      }
       if (kind === 'unknown-channel' || kind === 'forbidden') noteFailure(channelId);
       else if (kind === 'other' || kind === 'rejected') {
         logger.warn(`Hall of Fame could not fetch ${messageId}`, error);
@@ -548,6 +586,11 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       const kind = hallErrorKind(error);
       if (kind === 'forbidden') noteFailure(hallChannelId);
       logger.warn(`Hall of Fame could not post message ${messageId}`, error);
+      if (kind === 'forbidden' || kind === 'rejected') {
+        noticeBlocked(job, [
+          `Discord refused my post in <#${hallChannelId}>. Check View Channel, Send Messages, Attach Files and Read Message History.`,
+        ]);
+      }
       if (kind === 'forbidden' || kind === 'unknown-channel' || kind === 'rejected') {
         // Discord answered with a refusal: no message exists, so the next reaction may retry.
         releaseHallClaim(db, guildId, messageId);
@@ -1077,6 +1120,8 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     forgetFailures: (channelId) => {
       if (channelId === undefined) failures.clear();
       else failures.delete(channelId);
+      // Staff just changed something: say again if it is still blocked.
+      noticed.clear();
       // Reactions that arrived while a channel was muted were dropped before the countdown, so a
       // message may be past the threshold with its "reactions still needed" counter unchanged.
       // The counters only save fetches, so all of them go.

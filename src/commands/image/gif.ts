@@ -1,5 +1,5 @@
 import { type Args, Command } from '@sapphire/framework';
-import type { ChatInputCommandInteraction, Message } from 'discord.js';
+import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import {
   canAttachFiles,
   commandPrefix,
@@ -19,6 +19,9 @@ import {
 import { everywhere } from '../../features/install/index.js';
 
 const operation = { kind: 'gif' } as const;
+
+/** The name of the message context menu command (right-click a message > Apps). */
+const gifMessageMenu = 'Convert to GIF';
 
 export class GifCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -41,6 +44,13 @@ export class GifCommand extends Command {
           option.setName('url').setDescription('A Discord, Tenor or Giphy link'),
         ),
     );
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(gifMessageMenu)
+        .setType(ApplicationCommandType.Message)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
+    );
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
@@ -50,6 +60,19 @@ export class GifCommand extends Command {
       () => produceImage(interactionInputs(interaction), operation, interaction.user.id),
       'Attach an image or paste a Discord, Tenor or Giphy link.',
     );
+  }
+
+  public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
+    if (!interaction.isMessageContextMenuCommand()) return;
+    await interaction.deferReply();
+    return replyWithImage(interaction, async () => {
+      // As for the other message menus: refuse only a target known to be in another guild.
+      const target = interaction.targetMessage;
+      if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
+        return { error: messages.messageNotFound };
+      }
+      return produceImage({ reply: replyData(target) }, operation, interaction.user.id);
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {

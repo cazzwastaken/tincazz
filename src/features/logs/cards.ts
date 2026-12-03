@@ -176,6 +176,17 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         ],
         now,
       );
+    case 'hall_blocked':
+      return build(
+        accents.loss,
+        'Hall of Fame blocked',
+        [
+          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
+          ...event.reasons,
+          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
+        ],
+        now,
+      );
     case 'hall_cleared':
       return build(
         accents.brand,

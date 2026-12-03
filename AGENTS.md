@@ -67,21 +67,24 @@ src/
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`
+                  The "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument)
     image/        `?bubble` / `/bubble` (also the "Bubble message" message context menu) and
                   `?caption` / `/caption` (also the "Caption message" context menu, which asks for
                   the text in a modal); `?quote` / `/quote` (also the "Quote message" context menu)
                   turns a real message's text into a mock inspirational quote GIF (never free
-                  text); `?gif` / `/gif` converts an image to a downloadable GIF; `?avatar` / `?av` / `/avatar`
+                  text); `?gif` / `/gif`
+                  (also the "Convert to GIF" message context menu) converts an image to a GIF; `?avatar` / `?av` / `/avatar`
                   (also the "Avatar" user context menu) sends a user's avatar as a GIF.
                   All image processing is in `features/imaging/`
     misc/         games: `?gamba` / `/gamba`, `?coinflip` / `/coinflip` (aliases `?cf`, `?flip`),
-                  `?dice` / `/dice` (alias `?roll`); also `?poll` / `/poll` (not a game: no coins,
+                  `?dice` / `/dice` (alias `?roll`); the "Coinflip challenge"
+                  user context menu sends a default-bet challenge; also `?poll` / `/poll` (not a game: no coins,
                   no `gameChannelDenied`)
-    stats/        `/stats`, `/leaderboard`
+    stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
     animation/    shared frame playback: per-channel frame budget, per-card update lock, display
-                  adapters for slash, button and prefix, the `GameSurface` slash/prefix pair and
+                  adapters for slash, button and prefix, the `GameSurface` interaction/prefix pair and
                   `runAnimatedGame` (settle, error text, show, and a lock for existing card updates) used by every game
     coinflip/     rake, flips, `cf:*` custom IDs, transactional settlement, and challenge cards
                   persisted until closed so their original expiry survives restarts; result
@@ -106,12 +109,13 @@ src/
                   before sending, the posted card, a tombstone when staff delete it, the peak count,
                   and `uploaded_images` for tracking which images the card displays),
                   pure eligibility (the guards and their `guardNotes`), distinct-people scoring,
-                  content and quoting helpers, the card and intro renderers (`cards.ts`, images
+                  content and quoting helpers, the blocked-channel reasons for the mod log (`blocked.ts`), the card and intro renderers (`cards.ts`, images
                   re-uploaded), the `HallDiscord` port and its discord.js implementation (REST
                   fetches, downloads), the debounce, queue and per-message lock (`queue.ts`), the
                   runner (induct, sync edits and peak, drop posts of deleted originals, adopt or
                   release claims abandoned mid-post) and the `/settings halloffame` handlers
-                  (`settings.ts`, kept out of `commands/` so Sapphire does not load them)
+                  (`settings.ts`, kept out of `commands/` so Sapphire does not load them) and the `hx:*` custom IDs
+                  of the multi-channel exempt select
     guilds/       data of departed servers: marks (`departed_guilds`), the daily cleanup job (30 day
                   grace; the job marks nothing while it can see none of the servers with data, or when too many
                   are missing at once; asks Discord over REST before purging), `guildTables` and `purgeGuild`
@@ -148,7 +152,7 @@ src/
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
-                  the poll Close poll button)
+                  the poll Close poll button, the Hall of Fame exempt channel select)
   listeners/      one file per Discord/Sapphire event listener (member join, leave and screening,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,

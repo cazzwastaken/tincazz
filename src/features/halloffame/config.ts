@@ -51,6 +51,8 @@ export const hallOfFame = {
   imageRetryLimit: 3,
   /** A channel that answered 403/404 is skipped for this long. */
   failureMemoryMs: 10 * minute,
+  /** A mod log notice about a blocked channel repeats at most this often. */
+  blockedNoticeMs: 60 * minute,
   /** A deleted source channel is remembered this long, for an induction already under way. */
   deletedChannelMemoryMs: 10 * minute,
   /** A claim still `publishing` this long after it was made is recovered at startup and hourly. */
