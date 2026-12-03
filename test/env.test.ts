@@ -12,19 +12,27 @@ describe('parseEnv', () => {
   });
 
   it('treats empty optional values as unset', () => {
-    const env = parseEnv({ DISCORD_TOKEN: 'abc', GUILD_ID: '', DATABASE_PATH: '' });
-    expect(env.GUILD_ID).toBeUndefined();
+    const env = parseEnv({ DISCORD_TOKEN: 'abc', DEV_GUILD_ID: '', DATABASE_PATH: '' });
+    expect(env.DEV_GUILD_ID).toBeUndefined();
     expect(env.DATABASE_PATH).toBe('./data/tincazz.db');
   });
 
   it('accepts a guild ID', () => {
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', GUILD_ID: '123456789012345678' }).GUILD_ID).toBe(
-      '123456789012345678',
-    );
+    expect(
+      parseEnv({ DISCORD_TOKEN: 'abc', DEV_GUILD_ID: '123456789012345678' }).DEV_GUILD_ID,
+    ).toBe('123456789012345678');
   });
 
   it('rejects a guild ID that is not a snowflake', () => {
-    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', GUILD_ID: 'my-server' })).toThrow(/GUILD_ID/);
+    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', DEV_GUILD_ID: 'my-server' })).toThrow(
+      /DEV_GUILD_ID must be a server ID/,
+    );
+  });
+
+  it('ignores the old GUILD_ID name', () => {
+    const env = parseEnv({ DISCORD_TOKEN: 'abc', GUILD_ID: '123456789012345678' });
+    expect(env.DEV_GUILD_ID).toBeUndefined();
+    expect(env).not.toHaveProperty('GUILD_ID');
   });
 
   it('rejects a missing token', () => {

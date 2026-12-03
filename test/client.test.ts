@@ -48,8 +48,8 @@ describe('createClient', () => {
     expect(client.options.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 
-  it('registers slash commands to GUILD_ID when set', () => {
-    createClient({ ...testEnv, GUILD_ID: '123456789012345678' });
+  it('registers slash commands to DEV_GUILD_ID when set', () => {
+    createClient({ ...testEnv, DEV_GUILD_ID: '123456789012345678' });
 
     expect(ApplicationCommandRegistries.getDefaultGuildIds()).toEqual(['123456789012345678']);
     expect(ApplicationCommandRegistries.getDefaultBehaviorWhenNotIdentical()).toBe(
@@ -57,8 +57,8 @@ describe('createClient', () => {
     );
   });
 
-  it('registers slash commands globally without GUILD_ID', () => {
-    createClient({ ...testEnv, GUILD_ID: '123456789012345678' });
+  it('registers slash commands globally without DEV_GUILD_ID', () => {
+    createClient({ ...testEnv, DEV_GUILD_ID: '123456789012345678' });
     createClient(testEnv);
 
     expect(ApplicationCommandRegistries.getDefaultGuildIds()).toBeFalsy();

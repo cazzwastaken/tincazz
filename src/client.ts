@@ -20,7 +20,7 @@ const logLevels: Record<Env['LOG_LEVEL'], LogLevel> = {
 
 export function createClient(env: Env) {
   // Guild commands update instantly; global ones can take up to an hour to propagate.
-  ApplicationCommandRegistries.setDefaultGuildIds(env.GUILD_ID ? [env.GUILD_ID] : null);
+  ApplicationCommandRegistries.setDefaultGuildIds(env.DEV_GUILD_ID ? [env.DEV_GUILD_ID] : null);
   ApplicationCommandRegistries.setDefaultBehaviorWhenNotIdentical(RegisterBehavior.BulkOverwrite);
 
   const client = new SapphireClient({
