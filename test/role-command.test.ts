@@ -96,9 +96,22 @@ describe('/role permissions', () => {
     expect(world.fetch).toHaveBeenCalledWith({ user: '5', force: true });
   });
 
-  it('refuses a role at or above the caller', async () => {
-    world.join('9', { highest: 2 });
+  it('refuses a role at or above an administrator who is not the owner', async () => {
+    world.join('9', { highest: 2, permissions: PermissionFlagsBits.Administrator });
     expect(await run('add')).toContain('That role is at or above your highest role.');
+    untouched();
+  });
+
+  it('uses current role permissions when the interaction role is stale', async () => {
+    const previous = world.roles.get('10');
+    if (!previous) throw new Error('missing test role');
+    world.roles.set('10', {
+      ...previous,
+      permissions: { bitfield: PermissionFlagsBits.BanMembers },
+    });
+    expect(await run('add', { role: previous })).toContain(
+      "That role grants moderator permissions you don't have.",
+    );
     untouched();
   });
 });

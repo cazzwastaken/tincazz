@@ -1,6 +1,5 @@
 import { container } from '@sapphire/framework';
-import type { GuildMember } from 'discord.js';
-import type { DbOrTx } from '../../db/index.js';
+import type { Guild, GuildMember } from 'discord.js';
 import { logMod } from '../logs/send.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
@@ -33,32 +32,14 @@ export function isEligible(member: GuildMember): boolean {
   return !member.user.bot && member.pending === false;
 }
 
-export function missingAlwaysRoles(
-  db: DbOrTx,
-  member: GuildMember,
-): { assignable: string[]; failures: RoleFailure[] } {
-  const guild = member.guild;
-  const assignable: string[] = [];
-  const failures: RoleFailure[] = [];
-  const ids = alwaysRoleIds(db, guild.id);
-  if (ids.length === 0) return { assignable, failures };
-
-  const bot = botFacts(guild);
-  for (const roleId of ids) {
-    if (member.roles.cache.has(roleId)) continue;
-    const role = guild.roles.cache.get(roleId);
-    if (!role) {
-      failures.push({ roleId, reason: 'role no longer exists' });
-      continue;
-    }
-    const facts = roleFacts(role);
-    const reason =
-      assignProblem(facts, bot) ??
-      (moderatorPermissionProblem(facts) ? 'role has moderator permissions' : undefined);
-    if (reason) failures.push({ roleId, reason });
-    else assignable.push(roleId);
-  }
-  return { assignable, failures };
+function assignmentProblem(guild: Guild, roleId: string): string | undefined {
+  const role = guild.roles.cache.get(roleId);
+  if (!role) return 'role no longer exists';
+  const facts = roleFacts(role);
+  return (
+    assignProblem(facts, botFacts(guild)) ??
+    (moderatorPermissionProblem(facts) ? 'role has moderator permissions' : undefined)
+  );
 }
 
 function reportFailures(member: GuildMember, failures: RoleFailure[]) {
@@ -79,14 +60,24 @@ function reportFailures(member: GuildMember, failures: RoleFailure[]) {
 
 async function enforce(member: GuildMember, options: EnforceOptions): Promise<EnforceResult> {
   if (!isEligible(member)) return { added: [], failures: [] };
-  const guildId = member.guild.id;
+  const guild = member.guild;
+  const guildId = guild.id;
   const userId = member.user.id;
   const now = options.now ?? Date.now();
-  const { assignable, failures } = missingAlwaysRoles(container.db, member);
-
+  const failures: RoleFailure[] = [];
   const added: string[] = [];
   const restored: string[] = [];
-  for (const roleId of assignable) {
+  const roleIds = alwaysRoleIds(container.db, guildId);
+  let wroteRole = false;
+  for (const roleId of roleIds) {
+    if (member.roles.cache.has(roleId)) continue;
+    // A pending REST request gives staff time to change the settings or role permissions.
+    if (wroteRole && !alwaysRoleIds(container.db, guildId).includes(roleId)) continue;
+    const reason = assignmentProblem(guild, roleId);
+    if (reason) {
+      failures.push({ roleId, reason });
+      continue;
+    }
     const key = `${guildId}:${userId}:${roleId}`;
     const restoring = options.removed?.has(roleId) ?? false;
     if (restoring) {
@@ -102,6 +93,7 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
     // One at a time: adding an array replaces all the member's roles with the cached ones plus
     // these, which would undo changes the cache hasn't seen yet.
     try {
+      wroteRole = true;
       await member.roles.add(roleId, 'always-role');
       added.push(roleId);
       if (restoring) restored.push(roleId);

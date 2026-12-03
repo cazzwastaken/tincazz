@@ -8,7 +8,7 @@ import {
   createRestoreGuard,
   enforceAlwaysRoles,
   isEligible,
-  missingAlwaysRoles,
+  removeAlwaysRole,
 } from '../src/features/roles/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -101,7 +101,7 @@ function stub(options: { bot?: boolean; pending?: boolean | null; held?: string[
     },
     roles: { cache: held, add },
   } as never;
-  return { member, add, held };
+  return { member, add, held, guildRoles };
 }
 
 describe('enforceAlwaysRoles', () => {
@@ -127,10 +127,30 @@ describe('enforceAlwaysRoles', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('skips held roles', () => {
+  it('skips held roles', async () => {
     always('10', '12');
-    const { member } = stub({ held: ['10'] });
-    expect(missingAlwaysRoles(container.db, member)).toEqual({ assignable: ['12'], failures: [] });
+    const { member, add } = stub({ held: ['10'] });
+    expect(await enforceAlwaysRoles(member)).toEqual({ added: ['12'], failures: [] });
+    expect(add.mock.calls).toEqual([['12', 'always-role']]);
+  });
+
+  it('rechecks settings and permissions after an awaited assignment', async () => {
+    always('10', '12', '11');
+    const { member, add, guildRoles } = stub();
+    const changed = guildRoles.get('12');
+    if (!changed) throw new Error('missing test role');
+    add.mockImplementationOnce(async () => {
+      guildRoles.set('12', {
+        ...changed,
+        permissions: { bitfield: PermissionFlagsBits.BanMembers },
+      });
+      removeAlwaysRole(container.db, guildId, '11');
+    });
+    expect(await enforceAlwaysRoles(member)).toEqual({
+      added: ['10'],
+      failures: [{ roleId: '12', reason: 'role has moderator permissions' }],
+    });
+    expect(add.mock.calls).toEqual([['10', 'always-role']]);
   });
 
   it('logs a restore once for the removed roles only', async () => {

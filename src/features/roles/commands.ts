@@ -66,17 +66,19 @@ async function fetchCaller(
 function problemWith(
   db: Db,
   guild: Guild,
-  role: Role,
+  roleId: string,
   caller: Caller,
   action: RoleAction,
   targetIsBot?: boolean,
 ): string | undefined {
+  const role = guild.roles.cache.get(roleId);
+  if (!role) return "That role isn't in this server anymore.";
   return roleActionProblem({
     action,
     role: roleFacts(role),
     bot: botFacts(guild),
     caller,
-    isAlwaysRole: alwaysRoleIds(db, guild.id).includes(role.id),
+    isAlwaysRole: alwaysRoleIds(db, guild.id).includes(roleId),
     targetIsBot,
   });
 }
@@ -94,7 +96,7 @@ async function changeMember(
 
   const member = await guild.members.fetch({ user: userId, force: true }).catch(() => undefined);
   if (!member) return refuse(interaction, "That user isn't in this server.");
-  const problem = problemWith(db, guild, role, caller, action, member.user.bot);
+  const problem = problemWith(db, guild, role.id, caller, action, member.user.bot);
   if (problem) return refuse(interaction, problem);
   if (member.roles.cache.has(role.id) === (action === 'add')) {
     const has = action === 'add' ? 'already has' : "doesn't have";
@@ -136,7 +138,7 @@ async function changeEveryone(
   const target = (interaction.options.getString('target') ?? 'humans') as RoleTarget;
   const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
-  const problem = problemWith(db, guild, role, caller, `${action}-all`);
+  const problem = problemWith(db, guild, role.id, caller, `${action}-all`);
   if (problem) return refuse(interaction, problem);
 
   const result = startRoleRun({
@@ -178,7 +180,7 @@ export async function alwaysRoleAddCommand(
   const role = interaction.options.getRole('role', true) as Role;
   const caller = await fetchCaller(interaction, guild, manageServer, manageRoles);
   if (!caller) return;
-  const problem = problemWith(db, guild, role, caller, 'always');
+  const problem = problemWith(db, guild, role.id, caller, 'always');
   if (problem) return refuse(interaction, problem);
 
   const now = Date.now();
