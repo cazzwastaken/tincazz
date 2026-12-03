@@ -127,7 +127,7 @@ src/
                   (admin adjustments, jackpots and member events)
     members/      departed-member tracking: hidden from boards and ranks, daily reconcile against
                   the guild and purge after a 30 day grace period
-    presence/     the bot's rotating status (live pot, last jackpot, spins today), started from
+    presence/     the bot's rotating status (server count, spins today, command hints), started from
                   the ready listener
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store: log channels, auto-roles, game channels (unrestricted
