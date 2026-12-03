@@ -11,6 +11,7 @@ export const logChannelAlreadySet = (kind: LogKind, id: string) =>
 
 export interface SettingsView {
   autoRoles: Record<AutoRoleTarget, { roleId: string; problem?: string }[]>;
+  alwaysRoles: { roleId: string; problem?: string }[];
   logs: Record<LogKind, { channelId?: string; problem?: string }>;
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
@@ -25,12 +26,11 @@ const exemptShown = 15;
 const warn = (problem?: string) => (problem ? ` ⚠️ ${problem}` : '');
 
 export function settingsCard(view: SettingsView): ContainerBuilder {
-  const roles = (target: AutoRoleTarget) => {
-    const entries = view.autoRoles[target];
-    return entries.length === 0
+  const roleList = (entries: SettingsView['alwaysRoles']) =>
+    entries.length === 0
       ? 'none'
       : entries.map((r) => `<@&${r.roleId}>${warn(r.problem)}`).join(', ');
-  };
+  const roles = (target: AutoRoleTarget) => roleList(view.autoRoles[target]);
   const log = (kind: LogKind) => {
     const { channelId, problem } = view.logs[kind];
     return channelId ? `<#${channelId}>${warn(problem)}` : 'not set';
@@ -62,6 +62,7 @@ export function settingsCard(view: SettingsView): ContainerBuilder {
       '## Settings',
       `**Auto-roles (members):** ${roles('member')}`,
       `**Auto-roles (bots):** ${roles('bot')}`,
+      `**Always-roles:** ${roleList(view.alwaysRoles)}`,
       `**Economy log:** ${log('economy')}`,
       `**Mod log:** ${log('mod')}`,
       `**Jackpot role:** ${jackpotRole ? `<@&${jackpotRole}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}`,

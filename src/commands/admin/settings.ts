@@ -43,6 +43,12 @@ import { serverOnly } from '../../features/install/index.js';
 import type { ModEvent } from '../../features/logs/events.js';
 import { type LogKind, logKinds, logMod, modLogCard, sendLog } from '../../features/logs/index.js';
 import {
+  alwaysRoleAddCommand,
+  alwaysRoleIds,
+  alwaysRoleRemoveCommand,
+  assignProblem,
+} from '../../features/roles/index.js';
+import {
   addGameChannel,
   areGameChannelsRestricted,
   clearGameChannels,
@@ -154,6 +160,23 @@ export class SettingsCommand extends Command {
                 .setDescription('Stop giving a role to new joiners')
                 .addRoleOption(roleOption)
                 .addStringOption(targetOption),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('alwaysrole')
+            .setDescription('Roles every member must have')
+            .addSubcommand((sub) =>
+              sub
+                .setName('add')
+                .setDescription('Give a role to every member and give it back if removed')
+                .addRoleOption(roleOption),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('remove')
+                .setDescription('Stop enforcing a role (members keep it)')
+                .addRoleOption(roleOption),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -278,6 +301,11 @@ export class SettingsCommand extends Command {
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
+    if (group === 'alwaysrole') {
+      const deps = { db: this.container.db };
+      if (sub === 'add') return alwaysRoleAddCommand(interaction, deps);
+      if (sub === 'remove') return alwaysRoleRemoveCommand(interaction, deps);
+    }
     if (group === 'jackpot' && sub === 'set') return this.jackpotSet(interaction);
     if (group === 'jackpot' && sub === 'clear') return this.jackpotClear(interaction);
     if (group === 'games' && sub === 'allow') return this.gamesAllow(interaction);
@@ -629,6 +657,15 @@ export class SettingsCommand extends Command {
             : 'role no longer exists',
         };
       });
+    const alwaysRoleView = alwaysRoleIds(this.container.db, guildId).map((roleId) => {
+      const role = guild?.roles.cache.get(roleId);
+      if (!role) return { roleId, problem: 'role no longer exists' };
+      const facts = roleFacts(role);
+      const dangerous = moderatorPermissionProblem(facts)
+        ? 'That role has moderator permissions'
+        : undefined;
+      return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
+    });
     const jackpotRole = jackpotRoleId(this.container.db, guildId);
     const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
     const pot = honeypot(this.container.db, guildId);
@@ -668,6 +705,7 @@ export class SettingsCommand extends Command {
           honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
           autoRoles: { member: roleView('member'), bot: roleView('bot') },
           logs,
+          alwaysRoles: alwaysRoleView,
           gameChannels: areGameChannelsRestricted(this.container.db, guildId)
             ? gameChannels(this.container.db, guildId)
             : undefined,

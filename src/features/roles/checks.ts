@@ -2,6 +2,12 @@ import { PermissionFlagsBits } from 'discord.js';
 import { type BotFacts, botCannotAssign, type RoleFacts } from '../settings/autorole.js';
 import { dangerousPermissions } from '../settings/config.js';
 
+/**
+ * Who is asking. All three MUST come from guild-level data: the fetched member's
+ * `member.permissions` and `member.roles.highest.position`, and `guild.ownerId`. Never use
+ * `interaction.memberPermissions`: it includes channel overwrites, so an overwrite granting a
+ * moderator permission in one channel would let the caller hand out a role granting it everywhere.
+ */
 export interface Caller {
   highest: number;
   isOwner: boolean;
