@@ -315,7 +315,7 @@ function hallOfFamePage(): Page {
         'With Manage Server:',
         `\`/settings halloffame set channel:#hall threshold:${defaultThreshold}\` picks the channel and posts an intro card there.`,
         '`/settings halloffame threshold count:8` changes the count (not retroactive). `clear` stops new posts and keeps old ones.',
-        `\`exempt\` / \`unexempt\` skip a channel or a whole category (up to ${maxExemptChannels}). \`/settings show\` lists it all.`,
+        `\`exempt\` / \`unexempt\` skip a channel or a whole category (up to ${maxExemptChannels}); leave \`channel\` out to pick several at once. \`/settings show\` lists it all.`,
         'The bot needs View Channel, Send Messages, Attach Files and Read Message History in the hall, and View Channel and Read Message History in the channels messages come from.',
       ].join('\n'),
     ],

@@ -99,6 +99,9 @@ Anyone with **Manage Server** can set it up. All of it lives under `/settings ha
   channel's threads count as the channel, and a category covers every channel in it with their
   threads. Up to 50 exemptions. The hall and the honeypot channel are always skipped and need no
   entry. Exempting a channel keeps the posts it already has, but they stop being updated.
+- Leave `channel` out of `exempt` or `unexempt` to get a private channel picker that takes up to
+  25 channels or categories at once. Only the person who ran the command can use it, and they still
+  need Manage Server.
 - The settings are logged to the mod log channel, if there is one: set, cleared, threshold and
   exemptions added or removed, and automatic clean-ups.
 

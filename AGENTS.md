@@ -114,7 +114,8 @@ src/
                   fetches, downloads), the debounce, queue and per-message lock (`queue.ts`), the
                   runner (induct, sync edits and peak, drop posts of deleted originals, adopt or
                   release claims abandoned mid-post) and the `/settings halloffame` handlers
-                  (`settings.ts`, kept out of `commands/` so Sapphire does not load them)
+                  (`settings.ts`, kept out of `commands/` so Sapphire does not load them) and the `hx:*` custom IDs
+                  of the multi-channel exempt select
     guilds/       data of departed servers: marks (`departed_guilds`), the daily cleanup job (30 day
                   grace; the job marks nothing while it can see none of the servers with data, or when too many
                   are missing at once; asks Discord over REST before purging), `guildTables` and `purgeGuild`
@@ -151,7 +152,7 @@ src/
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
-                  the poll Close poll button)
+                  the poll Close poll button, the Hall of Fame exempt channel select)
   listeners/      one file per Discord/Sapphire event listener (member join, leave and screening,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,

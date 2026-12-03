@@ -1,6 +1,7 @@
 export * from './cards.js';
 export { type HallTier, hallOfFame, hallTiers } from './config.js';
 export * from './content.js';
+export * from './custom-ids.js';
 export * from './discord.js';
 export * from './eligibility.js';
 export * from './port.js';

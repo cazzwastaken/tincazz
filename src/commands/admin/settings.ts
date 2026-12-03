@@ -105,8 +105,7 @@ export class SettingsCommand extends Command {
     const hallChannelOption = (o: import('discord.js').SlashCommandChannelOption) =>
       o
         .setName('channel')
-        .setDescription('The channel')
-        .setRequired(true)
+        .setDescription('One channel (leave empty to pick several at once)')
         .addChannelTypes(...hallExemptChannelTypes);
 
     registry.registerChatInputCommand((builder) =>
