@@ -121,13 +121,15 @@ export class CaptionCommand extends Command {
   /**
    * A context menu cannot take text, so it asks for the caption in a modal (no defer: a modal must
    * be the first response). The modal's ID carries the message; `caption-modal.ts` renders it.
-   * Where the bot cannot fetch it again (DMs, servers without the bot), the message as delivered
-   * with this interaction is stashed for this user's modal instead.
+   * Where the bot cannot fetch it again (DMs, servers without the bot, channels it cannot see),
+   * the message as delivered with this interaction is stashed for this user's modal instead.
    */
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
     if (!interaction.isMessageContextMenuCommand()) return;
-    if (!interaction.inCachedGuild()) {
-      // No guild, so no viewer: nothing is fetched and no channel is named.
+    // A target without a guild ID is in a channel the bot has not cached.
+    if (!interaction.inCachedGuild() || interaction.targetMessage.guildId === null) {
+      // Such a target has no guild to fetch from, so the modal is not kept waiting, and no
+      // channel could be named for any viewer.
       const snapshot = await messageSnapshot(interaction.targetMessage, null);
       stashCaptionTarget(interaction.user.id, interaction.targetId, snapshot);
     }

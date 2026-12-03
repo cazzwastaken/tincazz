@@ -21,7 +21,8 @@ import { errorReply } from '../features/ui/index.js';
  * The modal of the "Caption message" context menu. Its custom ID names the message, but it comes
  * back from the client, so the message is resolved like `/caption message:<id>`: in this channel,
  * only when both the user and the bot may read it. A message picked where the bot cannot fetch it
- * (DMs, servers without the bot) comes from the menu's stash, which only the same user can take.
+ * (DMs, servers without the bot, channels it cannot see) comes from the menu's stash, which only
+ * the same user can take.
  */
 export class CaptionModalHandler extends InteractionHandler {
   public constructor(

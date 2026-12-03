@@ -56,7 +56,7 @@ export function settlePot(
   const afterContribution = (current?.amount ?? pot.seed) + potContribution(bet);
 
   if (tier !== 'cppTriple') {
-    // Not a jackpot, so the last winner (shown as the last jackpot) stays as it is.
+    // Not a jackpot, so the recorded last winner and time stay as they are.
     const potWon = rareWinShare(afterContribution, bet, tier);
     const remaining = afterContribution - potWon;
     tx.update(pots).set({ amount: remaining }).where(eq(pots.guildId, guildId)).run();

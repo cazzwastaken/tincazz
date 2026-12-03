@@ -5,6 +5,7 @@ import {
   ChatInputCommandInteraction,
   ComponentType,
   Events,
+  type Guild,
   InteractionContextType,
   InteractionType,
   MessageContextMenuCommandInteraction,
@@ -463,6 +464,68 @@ describe.each(places)('image commands off-server (%s)', (place) => {
   });
 });
 
+describe('Caption message where the bot is a member but cannot see the channel', () => {
+  const guildId = '730000000000000000';
+  const channelId = '740000000000000000';
+  const unreachable = () => vi.fn(async () => Promise.reject(new Error('Missing Access')));
+
+  afterEach(() => {
+    client.guilds.cache.delete(guildId);
+  });
+
+  it('stashes the delivered message and opens the modal without fetching', async () => {
+    stubFetch();
+    const guild = (client.guilds as unknown as { _add: (data: unknown) => Guild })._add({
+      id: guildId,
+      name: 'cached',
+      unavailable: false,
+      roles: [],
+      channels: [],
+    });
+    const memberFetch = unreachable();
+    const guildChannelFetch = unreachable();
+    Object.assign(guild.members, { fetch: memberFetch, fetchMe: unreachable() });
+    Object.assign(guild.channels, { fetch: guildChannelFetch });
+    const userId = freshUserId();
+    const place = {
+      guild_id: guildId,
+      channel_id: channelId,
+      channel: { id: channelId, type: ChannelType.GuildText, guild_id: guildId },
+    };
+
+    const raw = {
+      ...rawPlace('foreign', userId),
+      ...place,
+      id: interactionId(),
+      type: InteractionType.ApplicationCommand,
+      data: {
+        id: '800000000000000002',
+        name: 'Caption message',
+        type: ApplicationCommandType.Message,
+        target_id: targetId,
+        resolved: {
+          messages: { [targetId]: { ...rawMessage('foreign'), channel_id: channelId } },
+        },
+      },
+    };
+    const menu = stubResponses(
+      Reflect.construct(MessageContextMenuCommandInteraction, [client, raw]) as object,
+    ) as MessageContextMenuCommandInteraction & ReturnType<typeof stubResponses>;
+    expect(menu.inCachedGuild()).toBe(true);
+    expect(menu.targetMessage.guildId).toBeNull();
+    await run(menu);
+
+    expect(menu.mocks.showModal).toHaveBeenCalledTimes(1);
+    expect(memberFetch).not.toHaveBeenCalled();
+    expect(guildChannelFetch).not.toHaveBeenCalled();
+    expect(channelFetch).not.toHaveBeenCalled();
+
+    const submit = captionModal('foreign', userId, 'hidden channel');
+    await run(submit);
+    expect(sentFile(submit)).toBe('caption.gif');
+  });
+});
+
 describe('message menus', () => {
   it('refuse a target known to be in another guild', async () => {
     const fetchMock = stubFetch();
@@ -507,6 +570,24 @@ describe('the caption stash', () => {
     stashCaptionTarget('s4', messageId, snapshot('old'), 0);
     stashCaptionTarget('s4', messageId, snapshot('new'), 1);
     expect(takeCaptionTarget('s4', messageId, 2)?.author.name).toBe('new');
+  });
+
+  it("holds at most 5 per user, dropping that user's oldest", () => {
+    const ids = [1, 2, 3, 4, 5, 6].map((i) => `130000000000000010${i}`);
+    const [first = '', second = '', third = '', ...rest] = ids;
+    stashCaptionTarget('bystander', first, snapshot('theirs'), 0);
+    for (const id of [first, second, third, ...rest.slice(0, 2)]) {
+      stashCaptionTarget('busy', id, snapshot(id), 0);
+    }
+    // stashing again is not a sixth entry, and moves it to newest
+    stashCaptionTarget('busy', first, snapshot(first), 0);
+    stashCaptionTarget('busy', rest[2] ?? '', snapshot('sixth'), 0);
+
+    expect(takeCaptionTarget('busy', second, 1)).toBeUndefined();
+    for (const id of [first, third, ...rest]) {
+      expect(takeCaptionTarget('busy', id, 1)).toBeDefined();
+    }
+    expect(takeCaptionTarget('bystander', first, 1)?.author.name).toBe('theirs');
   });
 
   it('holds at most 500, dropping the oldest', () => {

@@ -128,8 +128,8 @@ src/
                   encoding with a size ladder, the job queue (timeout, concurrency, per-user lock),
                   prefix argument parsing, text sanitising, the `cap:*` caption modal custom IDs,
                   pending caption snapshots (`pending-captions.ts`: the "Caption message" target
-                  where the bot has no cached guild, per user and message, 15 minutes, 500 at most,
-                  lost on restart) and the Discord adapters
+                  where the bot has no cached guild or cannot see the channel, per user and message,
+                  15 minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters
     install/      `everywhere` and `serverOnly` (install types and contexts), `utilityCommands`,
                   `utilityHandlers`, `botMissing` and the `ServerInteractionHandler` base class
     logs/         log channels: event types and cards, fire-and-forget `sendLog`, economy events

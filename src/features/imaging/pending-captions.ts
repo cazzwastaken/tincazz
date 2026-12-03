@@ -9,8 +9,8 @@ interface PendingCaption {
 declare module '@sapphire/pieces' {
   interface Container {
     /**
-     * Messages picked with the "Caption message" menu where the bot cannot fetch them (DMs and
-     * servers without the bot), by `userId:messageId`, oldest first. Lost on restart.
+     * Messages picked with the "Caption message" menu where the bot cannot fetch them (DMs,
+     * servers without the bot and channels it cannot see), by `userId:messageId`, oldest first. Lost on restart.
      */
     pendingCaptions?: Map<string, PendingCaption>;
   }
@@ -18,6 +18,8 @@ declare module '@sapphire/pieces' {
 
 /** How long a picked message waits for its caption modal. */
 export const pendingCaptionTtlMs = 15 * 60_000;
+/** At most this many picked messages are held per user; their oldest is dropped first. */
+const pendingCaptionUserLimit = 5;
 /** At most this many picked messages are held; the oldest is dropped first. */
 export const pendingCaptionLimit = 500;
 
@@ -31,7 +33,7 @@ const key = (userId: string, messageId: string) => `${userId}:${messageId}`;
 
 /**
  * Keeps the snapshot of a message a user picked with the "Caption message" menu until their modal
- * comes back. Off-server the bot cannot fetch the message again, but the menu's interaction
+ * comes back. Where the bot cannot fetch the message again, the menu's interaction still
  * carries it as Discord showed it to that user, so only that user's modal can take it.
  */
 export function stashCaptionTarget(
@@ -45,6 +47,8 @@ export function stashCaptionTarget(
   // Re-inserted at the end, so the map stays ordered oldest first.
   entries.delete(id);
   entries.set(id, { snapshot, expiresAt: now + pendingCaptionTtlMs });
+  const own = [...entries.keys()].filter((other) => other.startsWith(`${userId}:`));
+  for (const oldId of own.slice(0, -pendingCaptionUserLimit)) entries.delete(oldId);
   for (const [oldId, entry] of entries) {
     if (entries.size <= pendingCaptionLimit && entry.expiresAt > now) break;
     entries.delete(oldId);
