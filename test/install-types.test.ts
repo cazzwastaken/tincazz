@@ -70,7 +70,16 @@ describe('install types and contexts', () => {
         .filter((entry) => entry.menu)
         .map((entry) => entry.data.name)
         .sort(),
-    ).toEqual(['Avatar', 'Bubble message', 'Caption message', 'Quote message']);
+    ).toEqual([
+      'Avatar',
+      'Balance',
+      'Bubble message',
+      'Caption message',
+      'Coinflip challenge',
+      'Convert to GIF',
+      'Quote message',
+      'Stats',
+    ]);
   });
 
   it('sets both on every command, allowing only utilities as a user app', () => {

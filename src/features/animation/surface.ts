@@ -1,4 +1,8 @@
-import type { ChatInputCommandInteraction, Message } from 'discord.js';
+import type {
+  ChatInputCommandInteraction,
+  Message,
+  UserContextMenuCommandInteraction,
+} from 'discord.js';
 import { errorReply } from '../ui/index.js';
 import { messageDisplay, replyDisplay } from './displays.js';
 import type { Display } from './play.js';
@@ -14,7 +18,9 @@ export interface GameSurface {
   error(text: string): Promise<unknown>;
 }
 
-export function interactionSurface(interaction: ChatInputCommandInteraction): GameSurface {
+export function interactionSurface(
+  interaction: ChatInputCommandInteraction | UserContextMenuCommandInteraction,
+): GameSurface {
   return {
     channelId: interaction.channelId,
     userId: interaction.user.id,

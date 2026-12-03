@@ -59,7 +59,8 @@ spins with no cooldown. `?gamba` replies with the reels and no buttons.
 
 - Bets run from 10 to 10,000 coins (default 10). Pick `heads` or `tails`.
 - **bot**: flip against the bot.
-- **challenge**: challenge a member. They have 60 seconds to accept.
+- **challenge**: challenge a member. They have 60 seconds to accept. Right-clicking a member, then
+  **Apps**, then **Coinflip challenge** sends one for 10 coins on heads.
 - **open**: anyone can accept within 120 seconds.
 - Pending challenges keep their original deadline across bot restarts. If they expire while the
   bot is offline, it updates the cards when it comes back.

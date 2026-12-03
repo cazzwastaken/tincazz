@@ -67,18 +67,21 @@ src/
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`
+                  The "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument)
     image/        `?bubble` / `/bubble` (also the "Bubble message" message context menu) and
                   `?caption` / `/caption` (also the "Caption message" context menu, which asks for
                   the text in a modal); `?quote` / `/quote` (also the "Quote message" context menu)
                   turns a real message's text into a mock inspirational quote GIF (never free
-                  text); `?gif` / `/gif` converts an image to a downloadable GIF; `?avatar` / `?av` / `/avatar`
+                  text); `?gif` / `/gif`
+                  (also the "Convert to GIF" message context menu) converts an image to a GIF; `?avatar` / `?av` / `/avatar`
                   (also the "Avatar" user context menu) sends a user's avatar as a GIF.
                   All image processing is in `features/imaging/`
     misc/         games: `?gamba` / `/gamba`, `?coinflip` / `/coinflip` (aliases `?cf`, `?flip`),
-                  `?dice` / `/dice` (alias `?roll`); also `?poll` / `/poll` (not a game: no coins,
+                  `?dice` / `/dice` (alias `?roll`); the "Coinflip challenge"
+                  user context menu sends a default-bet challenge; also `?poll` / `/poll` (not a game: no coins,
                   no `gameChannelDenied`)
-    stats/        `/stats`, `/leaderboard`
+    stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
     animation/    shared frame playback: per-channel frame budget, per-card update lock, display
                   adapters for slash, button and prefix, the `GameSurface` slash/prefix pair and

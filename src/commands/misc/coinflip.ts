@@ -1,9 +1,11 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import type {
-  ChatInputCommandInteraction,
-  ContainerBuilder,
-  Message,
-  SlashCommandSubcommandBuilder,
+import {
+  ApplicationCommandType,
+  type ChatInputCommandInteraction,
+  type ContainerBuilder,
+  type Message,
+  type SlashCommandSubcommandBuilder,
+  type UserContextMenuCommandInteraction,
 } from 'discord.js';
 import { type FlipSide, flipSides } from '../../db/schema.js';
 import {
@@ -35,6 +37,9 @@ import { parseBet } from '../../features/gamba/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
+
+/** The name of the user context menu command (right-click a user > Apps). */
+const challengeMenu = 'Coinflip challenge';
 
 /** A game surface that can also post and edit a challenge card. */
 interface FlipSurface extends GameSurface {
@@ -98,6 +103,13 @@ export class CoinflipCommand extends Command {
         .addSubcommand((sub) =>
           withOptions(sub.setName('open').setDescription('Open a coinflip anyone can accept')),
         ),
+    );
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(challengeMenu)
+        .setType(ApplicationCommandType.User)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts),
     );
   }
 
@@ -172,7 +184,36 @@ export class CoinflipCommand extends Command {
     }
   }
 
-  private interactionSurface(interaction: ChatInputCommandInteraction): FlipSurface {
+  /** A challenge to the clicked member, with the default bet and side. */
+  public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
+    if (!interaction.isUserContextMenuCommand()) return;
+    const denied = gameChannelDenied(
+      this.container.db,
+      interaction.guildId as string,
+      interaction.channelId,
+      interaction.channel,
+    );
+    if (denied) return interaction.reply(errorReply(denied));
+    const surface = this.interactionSurface(interaction);
+    const { targetUser, targetMember } = interaction;
+    // As with the prefix command, someone who left the server is never pinged.
+    if (!targetMember) return surface.error(memberNotFound);
+
+    try {
+      const opponent: Opponent = { id: targetUser.id, bot: targetUser.bot };
+      return await this.challenge(surface, 'challenge', opponent, undefined, 'heads');
+    } catch (error) {
+      const text = flipErrorText(error);
+      if (text === undefined) {
+        throw error;
+      }
+      return surface.error(text);
+    }
+  }
+
+  private interactionSurface(
+    interaction: ChatInputCommandInteraction | UserContextMenuCommandInteraction,
+  ): FlipSurface {
     return {
       ...interactionSurface(interaction),
       reply: async (card, mentions) => {
