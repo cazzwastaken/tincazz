@@ -5,6 +5,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { departedGuilds, jobRuns, pendingCoinflipChallenges, wallets } from '../src/db/schema.js';
 import {
+  clearCachedMarks,
   createGuildCleanupJob,
   guildCleanup,
   knownGuildIds,
@@ -47,12 +48,31 @@ const marks = () =>
       .map((row) => [row.guildId, row.departedAt]),
   );
 
-/** A client whose guild cache holds `ids`; `unavailable` ones are outage stubs. */
-function client(ids: string[], unavailable: string[] = []): Client<true> {
+const apiError = (code: number) => Object.assign(new Error(`api ${code}`), { code });
+
+/**
+ * A client whose guild cache holds `ids`; `unavailable` ones are outage stubs. A REST fetch of a
+ * guild answers Unknown Guild unless `fetch` says otherwise.
+ */
+function client(
+  ids: string[],
+  unavailable: string[] = [],
+  fetch: (id: string) => Promise<unknown> = async () => {
+    throw apiError(10004);
+  },
+): Client<true> & { guilds: { fetch: ReturnType<typeof vi.fn> } } {
   const cache = new Map(
     [...ids, ...unavailable].map((id) => [id, { id, available: !unavailable.includes(id) }]),
   );
-  return { guilds: { cache } } as unknown as Client<true>;
+  return {
+    guilds: {
+      cache,
+      fetch: vi.fn(async (options: { guild: string; force: boolean }) => {
+        expect(options.force).toBe(true);
+        return fetch(options.guild);
+      }),
+    },
+  } as never;
 }
 
 const run = (c: Client<true>, now: number) => createGuildCleanupJob().run(c, now);
@@ -109,6 +129,31 @@ describe('listeners', () => {
     markGuildDeparted(container.db, 'a', start);
     bot.emit(Events.GuildCreate, { id: 'a' } as never);
     expect(marks()).toEqual({});
+  });
+
+  it('clears the mark when a guild becomes available (re-added while offline)', () => {
+    markGuildDeparted(container.db, 'a', start);
+    bot.emit(Events.GuildAvailable, { id: 'a' } as never);
+    expect(marks()).toEqual({});
+  });
+
+  it('restarts the grace period on a live leave, over a stale mark', () => {
+    markGuildDeparted(container.db, 'a', start);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 40 * day);
+    try {
+      bot.emit(Events.GuildDelete, { id: 'a' } as never);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(marks()).toEqual({ a: start + 40 * day });
+  });
+});
+
+describe('clearCachedMarks', () => {
+  it('clears the marks of every cached guild, unavailable ones included', () => {
+    for (const id of ['a', 'b', 'c']) markGuildDeparted(container.db, id, start);
+    clearCachedMarks(container.db, client(['a'], ['b']).guilds.cache);
+    expect(marks()).toEqual({ c: start });
   });
 });
 
@@ -184,6 +229,87 @@ describe('purgeGuild', () => {
         .all() as string[];
       expect(left, `${table} keeps only guild b`).toEqual(['b']);
     }
+  });
+});
+
+describe('guild cleanup job: REST confirmation', () => {
+  const due = start + guildCleanup.graceMs;
+  beforeEach(() => {
+    seedWallet('a');
+    seedWallet('b');
+    markGuildDeparted(container.db, 'a', start);
+  });
+
+  it('keeps the data and clears the mark when the guild can still be fetched', async () => {
+    const c = client(['b'], [], async (id) => ({ id }));
+    expect(await run(c, due)).toBe(true);
+    expect(c.guilds.fetch).toHaveBeenCalledWith({ guild: 'a', force: true });
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['a', 'b']);
+  });
+
+  it.each([10004, 50001])('purges on API error %i', async (code) => {
+    expect(
+      await run(
+        client(['b'], [], async () => {
+          throw apiError(code);
+        }),
+        due,
+      ),
+    ).toBe(true);
+    expect(walletGuilds()).toEqual(['b']);
+  });
+
+  it('keeps everything and retries later on any other error', async () => {
+    for (const error of [apiError(0), apiError(500), new Error('network')]) {
+      expect(
+        await run(
+          client(['b'], [], async () => {
+            throw error;
+          }),
+          due,
+        ),
+      ).toBe(false);
+      expect(marks()).toEqual({ a: start });
+      expect(walletGuilds()).toEqual(['a', 'b']);
+    }
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('does not purge a guild that joined the cache during the fetch', async () => {
+    const c = client(['b'], [], async () => {
+      c.guilds.cache.set('a', { id: 'a', available: true } as never);
+      throw apiError(10004);
+    });
+    await run(c, due);
+    expect(walletGuilds()).toEqual(['a', 'b']);
+  });
+
+  it('does not purge a guild whose mark was cleared or restarted during the fetch', async () => {
+    await run(
+      client(['b'], [], async () => {
+        markGuildPresent(container.db, 'a');
+        throw apiError(10004);
+      }),
+      due,
+    );
+    expect(walletGuilds()).toEqual(['a', 'b']);
+    markGuildDeparted(container.db, 'a', start);
+    await run(
+      client(['b'], [], async () => {
+        markGuildDeparted(container.db, 'a', due, { restart: true });
+        throw apiError(10004);
+      }),
+      due,
+    );
+    expect(walletGuilds()).toEqual(['a', 'b']);
+    expect(marks()).toEqual({ a: due });
+  });
+
+  it('does not fetch guilds whose mark is not due', async () => {
+    const c = client(['b']);
+    await run(c, due - 1);
+    expect(c.guilds.fetch).not.toHaveBeenCalled();
   });
 });
 

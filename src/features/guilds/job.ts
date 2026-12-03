@@ -1,17 +1,32 @@
 import { container } from '@sapphire/framework';
-import type { Client } from 'discord.js';
-import { lte } from 'drizzle-orm';
+import { type Client, RESTJSONErrorCodes } from 'discord.js';
+import { eq, lte } from 'drizzle-orm';
 import { departedGuilds } from '../../db/schema.js';
 import type { Job } from '../scheduler/runner.js';
 import { guildCleanup } from './config.js';
-import { knownGuildIds, markGuildDeparted, markGuildPresent } from './departures.js';
+import {
+  clearCachedMarks,
+  knownGuildIds,
+  markGuildDeparted,
+  markGuildPresent,
+} from './departures.js';
 import { purgeGuild } from './purge.js';
+
+/** The answers that confirm the bot is not in a server: it is gone, or the bot cannot see it. */
+const absentCodes: ReadonlySet<unknown> = new Set([
+  RESTJSONErrorCodes.UnknownGuild,
+  RESTJSONErrorCodes.MissingAccess,
+]);
+
+function errorCode(error: unknown): unknown {
+  return error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+}
 
 /**
  * Daily: marks servers the bot is no longer in and deletes their data once the mark is older than
- * the grace period. Presence is membership of the guild cache, which holds every server from the
- * gateway's READY, unavailable ones (outages) included. Runs without awaiting, so a server added
- * back mid-run cannot slip between the check and the delete.
+ * the grace period and Discord confirms the bot is not in the server. Presence is membership of
+ * the guild cache, which holds every server from the gateway's READY, unavailable ones (outages)
+ * included.
  */
 export function createGuildCleanupJob(): Job {
   return {
@@ -25,11 +40,14 @@ export function createGuildCleanupJob(): Job {
         return false;
       }
 
-      const marked = new Set<string>();
-      for (const { guildId } of db.select().from(departedGuilds).all()) {
-        if (cache.has(guildId)) markGuildPresent(db, guildId);
-        else marked.add(guildId);
-      }
+      clearCachedMarks(db, cache);
+      const marked = new Set(
+        db
+          .select({ guildId: departedGuilds.guildId })
+          .from(departedGuilds)
+          .all()
+          .map((row) => row.guildId),
+      );
 
       let ok = true;
       const known = knownGuildIds(db);
@@ -46,16 +64,37 @@ export function createGuildCleanupJob(): Job {
         for (const id of candidates) markGuildDeparted(db, id, now);
       }
 
+      const cutoff = now - guildCleanup.graceMs;
       const due = db
         .select()
         .from(departedGuilds)
-        .where(lte(departedGuilds.departedAt, now - guildCleanup.graceMs))
+        .where(lte(departedGuilds.departedAt, cutoff))
         .all();
-      for (const { guildId, departedAt } of due) {
+      for (const { guildId } of due) {
         if (cache.has(guildId)) continue;
+        try {
+          await client.guilds.fetch({ guild: guildId, force: true });
+          markGuildPresent(db, guildId);
+          logger.info(`guild cleanup: server ${guildId} can still be fetched; keeping its data`);
+          continue;
+        } catch (error) {
+          if (!absentCodes.has(errorCode(error))) {
+            logger.warn(`guild cleanup: could not confirm the bot left server ${guildId}`, error);
+            ok = false;
+            continue;
+          }
+        }
+        // The fetch awaited: the bot may be back, or a live removal may have restarted the mark.
+        if (cache.has(guildId)) continue;
+        const mark = db
+          .select()
+          .from(departedGuilds)
+          .where(eq(departedGuilds.guildId, guildId))
+          .get();
+        if (!mark || mark.departedAt > cutoff) continue;
         purgeGuild(db, guildId);
         logger.info(
-          `guild cleanup: deleted the data of server ${guildId}, removed since ${new Date(departedAt).toISOString()}`,
+          `guild cleanup: deleted the data of server ${guildId}, removed since ${new Date(mark.departedAt).toISOString()}`,
         );
       }
       return ok;

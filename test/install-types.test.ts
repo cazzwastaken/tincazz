@@ -7,10 +7,12 @@ import {
 } from 'discord.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
-import { everywhere, serverOnly } from '../src/features/install/index.js';
+import {
+  everywhere,
+  serverOnly,
+  utilityCommands as utilities,
+} from '../src/features/install/index.js';
 import { testEnv } from './support/env.js';
-
-const utilities = ['avatar', 'bubble', 'caption', 'gif', 'quote', 'help', 'ping'];
 
 interface Built {
   piece: string;
@@ -62,7 +64,7 @@ describe('install types and contexts', () => {
   it('inspects every command, every utility and every context menu', () => {
     const pieces = [...client.stores.get('commands').keys()];
     expect(new Set(built.map((entry) => entry.piece))).toEqual(new Set(pieces));
-    expect(pieces).toEqual(expect.arrayContaining(utilities));
+    expect(pieces).toEqual(expect.arrayContaining([...utilities]));
     expect(
       built
         .filter((entry) => entry.menu)
