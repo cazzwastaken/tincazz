@@ -37,7 +37,7 @@ function stub(held: string[] = [], partial = false) {
       { id, guild: { id: guildId }, position: 2, managed: false, permissions: { bitfield: 0n } },
     ]),
   );
-  const add = vi.fn(async (_ids: string[], _reason: string) => {});
+  const add = vi.fn(async (_id: string, _reason: string) => {});
   const raw = {
     id: '7',
     partial,
@@ -62,7 +62,7 @@ it('adds silently when the old member is partial', async () => {
   const { member, add } = stub();
   update(stub(['10'], true).member, member);
   await settle();
-  expect(add).toHaveBeenCalledWith(['10'], 'always-role');
+  expect(add).toHaveBeenCalledWith('10', 'always-role');
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -70,7 +70,7 @@ it('restores a removed role and logs it', async () => {
   const { member, add } = stub();
   update(stub(['10']).member, member);
   await settle();
-  expect(add).toHaveBeenCalledWith(['10'], 'always-role');
+  expect(add).toHaveBeenCalledWith('10', 'always-role');
   expect(cards()).toHaveLength(1);
   expect(cards()[0]).toContain('Always-role restored');
 });
@@ -87,7 +87,7 @@ it('gives always-roles on join', async () => {
   const { member, add } = stub();
   client.emit(Events.GuildMemberAdd, member);
   await settle();
-  expect(add).toHaveBeenCalledWith(['10'], 'always-role');
+  expect(add).toHaveBeenCalledWith('10', 'always-role');
 });
 
 it('refreshes the member after auto-roles so the join add keeps them', async () => {
@@ -99,7 +99,18 @@ it('refreshes the member after auto-roles so the join add keeps them', async () 
   await settle();
   expect(add).toHaveBeenCalledWith(['12'], 'auto-role');
   expect(raw.fetch).toHaveBeenCalledWith(true);
-  expect(fresh.add).toHaveBeenCalledWith(['10'], 'always-role');
+  expect(fresh.add).toHaveBeenCalledWith('10', 'always-role');
+});
+
+it('still handles the join when the refresh fails', async () => {
+  addAutoRole(container.db, guildId, '12', 'member', 1);
+  const { member, raw, add } = stub();
+  raw.fetch.mockRejectedValue(new Error('unavailable'));
+  client.emit(Events.GuildMemberAdd, member);
+  await settle();
+  expect(add).toHaveBeenCalledWith(['12'], 'auto-role');
+  expect(add).toHaveBeenCalledWith('10', 'always-role');
+  expect(container.logger.error).not.toHaveBeenCalled();
 });
 
 it('waits on join for a pending member', async () => {

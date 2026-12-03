@@ -27,6 +27,13 @@ describe('restore guard', () => {
     expect(guard.take('a', 600_000)).toBe('tripped');
   });
 
+  it('gives back a refunded take', () => {
+    const guard = createRestoreGuard(1, 100);
+    expect(guard.take('a', 0)).toBe('ok');
+    guard.refund('a', 0);
+    expect(guard.take('a', 1)).toBe('ok');
+  });
+
   it('keeps keys independent', () => {
     const guard = createRestoreGuard(1, 100);
     expect(guard.take('a', 0)).toBe('ok');
@@ -81,8 +88,8 @@ function stub(options: { bot?: boolean; pending?: boolean | null; held?: string[
     role('13', 2, PermissionFlagsBits.BanMembers),
   ]);
   const held = new Map((options.held ?? []).map((id) => [id, {}]));
-  const add = vi.fn(async (ids: string[], _reason: string) => {
-    for (const id of ids) held.set(id, {});
+  const add = vi.fn(async (id: string, _reason: string) => {
+    held.set(id, {});
   });
   const member = {
     pending: options.pending === undefined ? false : options.pending,
@@ -108,12 +115,14 @@ describe('enforceAlwaysRoles', () => {
     }
   });
 
-  it('adds every missing role in one call, silently', async () => {
+  it('adds every missing role one at a time, never as an array, silently', async () => {
     always('10', '12');
     const { member, add } = stub();
     expect(await enforceAlwaysRoles(member)).toEqual({ added: ['10', '12'], failures: [] });
-    expect(add).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith(['10', '12'], 'always-role');
+    expect(add.mock.calls).toEqual([
+      ['10', 'always-role'],
+      ['12', 'always-role'],
+    ]);
     await settle();
     expect(send).not.toHaveBeenCalled();
   });
@@ -168,6 +177,36 @@ describe('enforceAlwaysRoles', () => {
     await enforceAlwaysRoles(member);
     await settle();
     expect(cards()).toHaveLength(2);
+  });
+
+  it('carries on past a failing role and logs only the added ones as restored', async () => {
+    always('10', '12');
+    const { member, add } = stub();
+    add.mockRejectedValueOnce(new Error('Unknown Role'));
+    expect(await enforceAlwaysRoles(member, { removed: new Set(['10', '12']) })).toEqual({
+      added: ['12'],
+      failures: [{ roleId: '10', reason: 'Unknown Role' }],
+    });
+    await settle();
+    const restored = cards().filter((c) => c.includes('Always-role restored'));
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toContain('<@&12>');
+    expect(restored[0]).not.toContain('<@&10>');
+    expect(cards().filter((c) => c.includes('Always-role failed'))).toHaveLength(1);
+  });
+
+  it('does not count a failed add towards the restore limit', async () => {
+    always('10');
+    const { member, add, held } = stub();
+    const removed = new Set(['10']);
+    add.mockRejectedValue(new Error('unavailable'));
+    for (let i = 0; i < 6; i++) await enforceAlwaysRoles(member, { removed, now: i });
+    add.mockImplementation(async (id: string) => {
+      held.set(id, {});
+    });
+    expect((await enforceAlwaysRoles(member, { removed, now: 6 })).added).toEqual(['10']);
+    await settle();
+    expect(cards().filter((c) => c.includes('restore stopped'))).toHaveLength(0);
   });
 
   it('never throws', async () => {

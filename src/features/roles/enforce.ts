@@ -84,39 +84,37 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
   const now = options.now ?? Date.now();
   const { assignable, failures } = missingAlwaysRoles(container.db, member);
 
-  const adding: string[] = [];
-  const restoring: string[] = [];
+  const added: string[] = [];
+  const restored: string[] = [];
   for (const roleId of assignable) {
     const key = `${guildId}:${userId}:${roleId}`;
-    if (options.removed?.has(roleId)) {
+    const restoring = options.removed?.has(roleId) ?? false;
+    if (restoring) {
       const verdict = guard.take(key, now);
       if (verdict === 'tripped') {
         void logMod(guildId, { type: 'alwaysrole_restore_stopped', userId, roleId });
       }
       if (verdict !== 'ok') continue;
-      restoring.push(roleId);
     } else if (options.removed && guard.blocked(key, now)) {
       // An unrelated update must not undo the stop. Joins and the hourly job are not limited.
       continue;
     }
-    adding.push(roleId);
-  }
-
-  let added: string[] = [];
-  if (adding.length > 0) {
+    // One at a time: adding an array replaces all the member's roles with the cached ones plus
+    // these, which would undo changes the cache hasn't seen yet.
     try {
-      await member.roles.add(adding, 'always-role');
-      added = adding;
-      for (const roleId of added) reported.delete(`${guildId}:${roleId}`);
-      if (restoring.length > 0) {
-        void logMod(guildId, { type: 'alwaysrole_restored', userId, roleIds: restoring });
-      }
+      await member.roles.add(roleId, 'always-role');
+      added.push(roleId);
+      if (restoring) restored.push(roleId);
+      reported.delete(`${guildId}:${roleId}`);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      for (const roleId of adding) failures.push({ roleId, reason });
+      if (restoring) guard.refund(key, now);
+      failures.push({ roleId, reason: error instanceof Error ? error.message : String(error) });
     }
   }
 
+  if (restored.length > 0) {
+    void logMod(guildId, { type: 'alwaysrole_restored', userId, roleIds: restored });
+  }
   reportFailures(member, failures);
   return { added, failures };
 }

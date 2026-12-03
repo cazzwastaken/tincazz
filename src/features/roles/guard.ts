@@ -3,6 +3,8 @@ import { alwaysRoles } from './config.js';
 export interface RestoreGuard {
   /** Counts a restore: 'tripped' is the first refusal in a window, 'blocked' every later one. */
   take(key: string, now: number): 'ok' | 'tripped' | 'blocked';
+  /** Gives back the 'ok' take made at `now`, for a restore that failed. */
+  refund(key: string, now: number): void;
   /** Whether a restore has been refused and the window is still full. Counts nothing. */
   blocked(key: string, now: number): boolean;
 }
@@ -33,6 +35,11 @@ export function createRestoreGuard(
       if (entry.tripped) return 'blocked';
       entry.tripped = true;
       return 'tripped';
+    },
+    refund(key, now) {
+      const taken = entries.get(key)?.taken;
+      const index = taken?.lastIndexOf(now) ?? -1;
+      if (index >= 0) taken?.splice(index, 1);
     },
     blocked(key, now) {
       prune(now);
