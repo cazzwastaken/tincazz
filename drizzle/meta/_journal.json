@@ -148,6 +148,13 @@
       "when": 1796329593080,
       "tag": "0020_guild-departures",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796335689305,
+      "tag": "0021_always-roles",
+      "breakpoints": true
     }
   ]
 }
