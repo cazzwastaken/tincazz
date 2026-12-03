@@ -123,11 +123,36 @@ describe('hall of fame guard with discord.js permission math', () => {
     });
   });
 
-  it('treats a deny on @everyone like any other', async () => {
+  it('refuses a hall open to @everyone when the source is closed to @everyone', async () => {
     const setup = realGuild({ [guildId]: { view: true }, member: { view: false } });
     const hidden = [role(guildId, { deny: view }), role('member', { allow: view })];
     expect(await verdict(setup, hidden, [])).toEqual({ ok: false, reason: 'audience-mismatch' });
     expect(await verdict(setup, hidden, hidden)).toEqual({ ok: true });
+  });
+
+  it('allows a members-only hall with an equivalent default without a redundant deny', async () => {
+    const setup = realGuild({ [guildId]: { view: false }, member: { view: true } });
+    const allowed = [role('member', { allow: view })];
+    const source = [role(guildId, { deny: view }), ...allowed];
+    expect(await verdict(setup, source, allowed)).toEqual({ ok: true });
+    expect(await verdict(setup, [role(guildId, { deny: view })], [])).toEqual({
+      ok: false,
+      reason: 'audience-mismatch',
+    });
+  });
+
+  it('refuses a hall accessible to a role whose members need another role to see the source', async () => {
+    const setup = realGuild({
+      [guildId]: { view: false },
+      regular: { view: false },
+      member: { view: false },
+    });
+    const source = [role('member', { allow: view })];
+    const hall = [...source, role('regular', { allow: view })];
+    expect(canView(setup, realChannel(setup, '20', source), '5', ['regular', 'member'])).toBe(true);
+    expect(canView(setup, realChannel(setup, '20', source), '5', ['regular'])).toBe(false);
+    expect(canView(setup, realChannel(setup, '30', hall), '5', ['regular'])).toBe(true);
+    expect(await verdict(setup, source, hall)).toEqual({ ok: false, reason: 'audience-mismatch' });
   });
 
   it('refuses a role the hall allows by overwrite when the source denies another role', async () => {

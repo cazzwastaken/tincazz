@@ -108,7 +108,7 @@ export class FakeHall implements HallDiscord {
     return this.channels.get(channelId)?.facts;
   }
 
-  public async channel(_guildId: string, channelId: string) {
+  public async channel(_guildId: string, channelId: string, _refresh = false) {
     this.log.channel += 1;
     const info = this.channels.get(channelId);
     if (!info) throw new HallDiscordError('unknown-channel');

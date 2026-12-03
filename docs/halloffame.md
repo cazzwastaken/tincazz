@@ -142,6 +142,12 @@ is blocked by the age-restriction or private-channel check, or by a missing bot 
 **Hall of Fame blocked** notice naming the channel, the message and the reason (for the
 private-channel check, the roles or members at fault). It can appear before the message has reached
 the threshold, and repeats at most once an hour per channel, or after `/settings halloffame set`.
+The first audience mismatch in that window refreshes both channels from Discord. A role named in
+the notice is checked with only that role and `@everyone`. Members may have additional roles or
+personal overwrites that grant access. To verify, use Discord's **View Server As Role** with only
+the named role selected. If the hall alone grants access to that role, remove the hall's extra
+grant if both channels are supposed to rely on the same shared role.
+
 Deliberate skips (exempt channels, the honeypot, private threads) are not reported.
 
 A thread follows its parent channel for the age-restriction and private-channel checks. If the bot
@@ -160,11 +166,12 @@ the bot itself are never counted. A message is inducted only when all of these h
    that member and the source denies no role (Discord applies `@everyone`, then the role
    overwrites, which can then only allow, then the member's own, so that member can open the source
    whatever roles they hold). Otherwise such a member blocks the induction.
-2. **Who is shut out.** Every role (`@everyone` included) or member that the source denies View
-   Channel with an overwrite is denied it on the hall too. Discord combines a member's roles, so
-   this cannot be seen from one role at a time: someone with a `Member` role and a `Restricted`
-   role that the source hides from cannot open the source, but would see a hall that does not hide
-   from `Restricted`. The same goes for a single member banned from a channel with a personal deny.
+2. **Who is shut out.** Every custom role or member that the source denies View Channel with an
+   overwrite is denied it on the hall too. The first check already accounts for the effect of
+   the `@everyone` overwrite, which Discord applies before any custom role overwrites. Discord
+   combines a member's roles. Someone holding both `Member` and `Restricted` might see a hall that
+   grants access to `Member` while a deny on `Restricted` blocks them from the source. The same goes
+   for a single member whose personal overwrite denies access to the source.
 3. **No role allow that outranks a role deny.** When the source denies some role View Channel,
    every role the hall explicitly allows by overwrite (other than `@everyone`) is allowed on the
    source by overwrite as well, because a role allow wins over role denies.
@@ -270,8 +277,8 @@ If a message does not show up, check in this order:
    counts once however many emoji they use. A new reaction triggers the check, so there is a delay
    of a few seconds (up to 30).
 3. **Is the channel skipped?** Private channels (when someone can see the hall who cannot see the
-   channel, the channel denies View Channel to a role or member the hall does not deny, or the hall
-   allows a role by overwrite that a channel denying a role does not), age-restricted
+   channel, the channel denies View Channel to a custom role or member the hall does not deny,
+   or the hall allows a role by overwrite that a channel denying a role does not), age-restricted
    channels (while the hall is not), private threads, exempt channels and categories, the hall
    itself and the honeypot are never inducted.
 4. **Is the message eligible?** Messages by bots, apps and webhooks (including Tincazz's own polls,
