@@ -10,6 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
+import { addAlwaysRole, alwaysRoleIds, whenRunsIdle } from '../src/features/roles/index.js';
 import { logChannelAlreadySet, settingsNeedsManageServer } from '../src/features/settings/cards.js';
 import {
   addGameChannel,
@@ -25,6 +26,7 @@ import {
 } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeMe } from './support/interaction.js';
+import { commandGuild } from './support/role-command.js';
 
 let client: ReturnType<typeof createClient>;
 
@@ -657,5 +659,126 @@ describe('/settings honeypot', () => {
     const shown = await run(undefined, 'show', {}, { guild: honeypotGuild(undefined, cache) });
     expect(shown.text).toContain(line);
     expect(shown.text).not.toContain('1 kicks');
+  });
+});
+
+describe('/settings alwaysrole', () => {
+  let world: ReturnType<typeof commandGuild>;
+  let log: ReturnType<typeof fakeChannel>;
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const both = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
+
+  beforeEach(() => {
+    world = commandGuild('2');
+    log = fakeChannel('60');
+    client.channels.cache.set('60', log as never);
+    setLogChannel(container.db, '2', 'mod', '60', 1);
+    world.join('9', { permissions: both });
+  });
+
+  async function alwaysRole(sub: 'add' | 'remove', roleId = '10', permissions?: bigint) {
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      subcommand: sub,
+      subcommandGroup: 'alwaysrole',
+      options: { role: world.roles.get(roleId) },
+      guild: world.guild,
+      permissions,
+    });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await wait();
+    const calls = [...interaction.reply.mock.calls, ...interaction.editReply.mock.calls];
+    return { text: JSON.stringify(calls), interaction };
+  }
+
+  it('stores the role, logs it and applies it to current members', async () => {
+    const { text, interaction } = await alwaysRole('add');
+    expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(text).toContain('<@&10> is now an always-role.');
+    expect(text).toContain('Adding it to current members now.');
+    expect(alwaysRoleIds(container.db, '2')).toEqual(['10']);
+    await whenRunsIdle('2');
+    await wait();
+    expect(world.target.roles.add.mock.calls).toEqual([['10', 'always-role']]);
+    expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> added <@&10> as an always-role');
+    expect(JSON.stringify(log.send.mock.calls)).toContain('Always-role pass started');
+  });
+
+  it('says the pass is queued behind a running one', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    world.target.roles.add.mockImplementationOnce(() => gate);
+    await alwaysRole('add');
+    world.roles.set('12', { ...world.roles.get('10'), id: '12' } as never);
+    const { text } = await alwaysRole('add', '12');
+    expect(text).toContain('queued');
+    release();
+    await whenRunsIdle('2');
+  });
+
+  it.each([
+    ['without Manage Server', '10', 0n, 6, settingsNeedsManageServer],
+    ['a moderator role', '11', undefined, 6, 'That role has moderator permissions'],
+    ['a role above the caller', '10', undefined, 2, 'at or above your highest role'],
+  ])('refuses %s and stores nothing', async (_name, roleId, permissions, highest, message) => {
+    world.join('9', { highest, permissions: both });
+    const { text } = await alwaysRole('add', roleId, permissions);
+    expect(text).toContain(message);
+    expect(alwaysRoleIds(container.db, '2')).toEqual([]);
+    expect(log.send).not.toHaveBeenCalled();
+  });
+
+  it('also needs guild-wide Manage Roles to add', async () => {
+    world.join('9', { permissions: PermissionFlagsBits.ManageGuild });
+    const { text } = await alwaysRole('add');
+    expect(text).toContain('You need the Manage Roles permission');
+    expect(alwaysRoleIds(container.db, '2')).toEqual([]);
+  });
+
+  it('handles an existing role and a full list', async () => {
+    addAlwaysRole(container.db, '2', '10', 1);
+    expect((await alwaysRole('add')).text).toContain('<@&10> is already an always-role.');
+    for (let i = 0; i < 9; i++) addAlwaysRole(container.db, '2', `r${i}`, i);
+    world.roles.set('12', { ...world.roles.get('10'), id: '12' } as never);
+    expect((await alwaysRole('add', '12')).text).toContain('at most 10 always-roles');
+    expect(log.send).not.toHaveBeenCalled();
+  });
+
+  it.each(['add', 'remove'] as const)(
+    'needs guild-wide Manage Server to %s, whatever the interaction says',
+    async (sub) => {
+      if (sub === 'remove') addAlwaysRole(container.db, '2', '10', 1);
+      world.join('9', { permissions: PermissionFlagsBits.ManageRoles });
+      const { text } = await alwaysRole(sub);
+      expect(text).toContain(settingsNeedsManageServer);
+      expect(alwaysRoleIds(container.db, '2')).toEqual(sub === 'remove' ? ['10'] : []);
+      expect(log.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it('removes the role and logs it without needing Manage Roles', async () => {
+    addAlwaysRole(container.db, '2', '10', 1);
+    world.join('9', { permissions: PermissionFlagsBits.ManageGuild });
+    const { text } = await alwaysRole('remove');
+    expect(text).toContain('<@&10> is no longer an always-role. Members keep the role.');
+    expect(alwaysRoleIds(container.db, '2')).toEqual([]);
+    expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> removed <@&10> as an always-role');
+    expect((await alwaysRole('remove')).text).toContain("<@&10> isn't an always-role.");
+  });
+
+  it('lists always-roles with their problems in show', async () => {
+    const empty = await run(undefined, 'show', {}, { guild: world.guild });
+    expect(empty.text).toContain('**Always-roles:** none');
+
+    addAlwaysRole(container.db, '2', '10', 1);
+    addAlwaysRole(container.db, '2', '11', 2);
+    addAlwaysRole(container.db, '2', '7', 3);
+    const shown = await run(undefined, 'show', {}, { guild: world.guild });
+    expect(shown.text).toContain(
+      '**Always-roles:** <@&10>, <@&11> ⚠️ That role has moderator permissions, <@&7> ⚠️ role no longer exists',
+    );
   });
 });

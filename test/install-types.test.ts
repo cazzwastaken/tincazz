@@ -3,6 +3,7 @@ import {
   ApplicationIntegrationType,
   ContextMenuCommandBuilder,
   InteractionContextType,
+  PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -80,6 +81,15 @@ describe('install types and contexts', () => {
       'Quote message',
       'Stats',
     ]);
+  });
+
+  it('registers /role as a server command for Manage Roles', () => {
+    expect(utilities).not.toContain('role');
+    expect(built.find((entry) => entry.data.name === 'role')?.data).toMatchObject({
+      integration_types: serverOnly.integrationTypes,
+      contexts: serverOnly.contexts,
+      default_member_permissions: String(PermissionFlagsBits.ManageRoles),
+    });
   });
 
   it('sets both on every command, allowing only utilities as a user app', () => {

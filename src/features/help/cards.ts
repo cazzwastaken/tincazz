@@ -51,7 +51,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, jackpot role, game channels, honeypot, Hall of Fame) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }

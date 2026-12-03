@@ -105,6 +105,12 @@ describe('help pages', () => {
     expect(text).toContain('Images, `/help` and `/ping` also work as a user app');
   });
 
+  it('lists always-roles and the role command on the home page', () => {
+    const text = page('home');
+    expect(text).toContain('always-roles');
+    expect(text).toContain('`/role` (Manage Roles)');
+  });
+
   it('documents polls from the poll config', () => {
     const text = page('polls', '!');
     expect(text).toContain('!poll');

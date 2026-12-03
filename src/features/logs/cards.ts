@@ -9,8 +9,22 @@ function build(accent: number, title: string, lines: string[], now: number): Con
 
 const mention = (id: string) => `<@${id}>`;
 
+/** Error text has no length limit, and a card does. */
+const short = (text: string) => (text.length > 100 ? `${text.slice(0, 99)}…` : text);
+
+const roleTargetLabels = { humans: 'members', bots: 'bots', both: 'members and bots' } as const;
+
+type RoleRunEvent = Extract<ModEvent, { type: 'role_run_started' | 'role_run_finished' }>;
+
+function roleRunLine(event: RoleRunEvent): string {
+  const adding = event.action === 'add';
+  const by = event.actorId ? ` (by ${mention(event.actorId)})` : '';
+  return `${adding ? 'Adding' : 'Removing'} <@&${event.roleId}> ${adding ? 'to' : 'from'} ${roleTargetLabels[event.target]}${by}`;
+}
+
 const clearedSettingLabels = {
   autorole: (id: string) => `Auto-role <@&${id}>`,
+  always_role: (id: string) => `Always-role <@&${id}>`,
   jackpot_role: (id: string) => `Jackpot role <@&${id}>`,
   log_channel: (id: string) => `Log channel <#${id}>`,
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
@@ -216,6 +230,78 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.actorId)} ${event.type === 'hall_exempt_added' ? 'exempted' : 'stopped exempting'} <#${event.channelId}> ${event.type === 'hall_exempt_added' ? 'from' : 'for'} the Hall of Fame`,
         ],
+        now,
+      );
+    case 'alwaysrole_added':
+    case 'alwaysrole_removed':
+      return build(
+        accents.brand,
+        event.type === 'alwaysrole_added' ? 'Always-role added' : 'Always-role removed',
+        [
+          `${mention(event.actorId)} ${event.type === 'alwaysrole_added' ? 'added' : 'removed'} <@&${event.roleId}> as an always-role`,
+        ],
+        now,
+      );
+    case 'role_run_started':
+      return build(
+        accents.brand,
+        event.retro ? 'Always-role pass started' : 'Role run started',
+        [roleRunLine(event)],
+        now,
+      );
+    case 'role_run_finished':
+      return build(
+        event.stopped || event.failed > 0 ? accents.loss : accents.brand,
+        event.retro ? 'Always-role pass finished' : 'Role run finished',
+        [
+          roleRunLine(event),
+          `Changed: ${event.changed}, skipped: ${event.skipped}, failed: ${event.failed}`,
+          ...(event.stopped ? [`Stopped: ${short(event.stopped)}`] : []),
+        ],
+        now,
+      );
+    case 'role_member_changed':
+      return build(
+        accents.brand,
+        event.action === 'add' ? 'Role added' : 'Role removed',
+        [
+          `${mention(event.actorId)} ${event.action === 'add' ? 'added' : 'removed'} <@&${event.roleId}> ${event.action === 'add' ? 'to' : 'from'} ${mention(event.userId)}`,
+        ],
+        now,
+      );
+    case 'alwaysrole_restored':
+      return build(
+        accents.brand,
+        'Always-role restored',
+        [
+          `Gave ${event.roleIds.map((id) => `<@&${id}>`).join(' ')} back to ${mention(event.userId)}`,
+        ],
+        now,
+      );
+    case 'alwaysrole_restore_stopped':
+      return build(
+        accents.loss,
+        'Always-role restore stopped',
+        [
+          `<@&${event.roleId}> keeps being removed from ${mention(event.userId)}, so I stopped giving it back for now`,
+        ],
+        now,
+      );
+    case 'alwaysrole_failed':
+      return build(
+        accents.error,
+        'Always-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${short(f.reason)}`),
+        ],
+        now,
+      );
+    case 'alwaysrole_swept':
+      return build(
+        event.failed > 0 ? accents.loss : accents.brand,
+        'Always-role hourly pass',
+        [`Changed: ${event.changed}, failed: ${event.failed}`],
         now,
       );
   }

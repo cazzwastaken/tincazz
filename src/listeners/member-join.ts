@@ -2,6 +2,7 @@ import { Events, Listener } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
 import { logEconomy } from '../features/logs/send.js';
 import { markPresent } from '../features/members/departures.js';
+import { enforceAlwaysRoles } from '../features/roles/index.js';
 import { assignAutoRoles } from '../features/settings/assign.js';
 import { forgetScreening, rememberScreening } from '../features/settings/screening.js';
 
@@ -27,6 +28,7 @@ export class MemberJoinListener extends Listener {
       else {
         forgetScreening(member.guild.id, member.user.id);
         await assignAutoRoles(member);
+        await enforceAlwaysRoles(member);
       }
     } catch (error) {
       this.container.logger.error(`member join handling failed for ${member.id}`, error);

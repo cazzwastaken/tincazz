@@ -1,5 +1,6 @@
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
+import type { RoleTarget } from '../roles/config.js';
 import type { LogKind } from './config.js';
 
 export type EconomyEvent =
@@ -49,6 +50,7 @@ export type ModEvent =
       type: 'setting_auto_cleared';
       setting:
         | 'autorole'
+        | 'always_role'
         | 'jackpot_role'
         | 'log_channel'
         | 'honeypot'
@@ -93,4 +95,36 @@ export type ModEvent =
     }
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
-  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string };
+  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
+  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
+  | {
+      type: 'role_run_started';
+      actorId?: string;
+      action: 'add' | 'remove';
+      roleId: string;
+      target: RoleTarget;
+      retro: boolean;
+    }
+  | {
+      type: 'role_run_finished';
+      actorId?: string;
+      action: 'add' | 'remove';
+      roleId: string;
+      target: RoleTarget;
+      retro: boolean;
+      changed: number;
+      skipped: number;
+      failed: number;
+      stopped?: string;
+    }
+  | {
+      type: 'role_member_changed';
+      actorId: string;
+      userId: string;
+      action: 'add' | 'remove';
+      roleId: string;
+    }
+  | { type: 'alwaysrole_restored'; userId: string; roleIds: string[] }
+  | { type: 'alwaysrole_restore_stopped'; userId: string; roleId: string }
+  | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
+  | { type: 'alwaysrole_swept'; changed: number; failed: number };

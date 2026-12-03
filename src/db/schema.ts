@@ -208,6 +208,17 @@ export const guildAutoRoles = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.roleId, table.target] })],
 );
 
+/** Roles every human member is kept in. */
+export const guildAlwaysRoles = sqliteTable(
+  'guild_always_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    roleId: text('role_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.roleId] })],
+);
+
 /** Channels where games may be played when a guild restricts games. */
 export const guildGameChannels = sqliteTable(
   'guild_game_channels',

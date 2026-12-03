@@ -1,6 +1,7 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
 import { logMod } from '../features/logs/send.js';
+import { removeAlwaysRole } from '../features/roles/index.js';
 import { clearJackpotRoleIf, removeRoleEverywhere } from '../features/settings/store.js';
 
 const labels = {
@@ -23,6 +24,14 @@ export class RoleDeleteListener extends Listener {
           setting: 'jackpot_role',
           id: role.id,
           detail: 'role was deleted (gamba jackpots no longer give a role)',
+        });
+      }
+      if (removeAlwaysRole(db, role.guild.id, role.id)) {
+        void logMod(role.guild.id, {
+          type: 'setting_auto_cleared',
+          setting: 'always_role',
+          id: role.id,
+          detail: 'role was deleted (no longer an always-role)',
         });
       }
       const removed = removeRoleEverywhere(db, role.guild.id, role.id);
