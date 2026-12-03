@@ -17,6 +17,7 @@ export {
   type SpinAction,
   type SpinButtonId,
 } from './custom-ids.js';
+export { loadGambaEmojis } from './emojis.js';
 export type { Evaluation } from './evaluate.js';
 export { evaluate } from './evaluate.js';
 export { assignJackpotRole, type JackpotMember } from './jackpot.js';

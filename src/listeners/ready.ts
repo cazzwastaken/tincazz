@@ -1,6 +1,7 @@
 import { Listener } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
+import { loadGambaEmojis } from '../features/gamba/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
 import { ensureAllCards } from '../features/honeypot/index.js';
@@ -26,5 +27,6 @@ export class ReadyListener extends Listener {
     startPolls(client);
     startHallOfFame(client);
     void ensureAllCards();
+    void loadGambaEmojis(async () => (await client.application.emojis.fetch()).values());
   }
 }
