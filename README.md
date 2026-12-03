@@ -52,6 +52,13 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
 - `/settings`: log channels, join roles, the jackpot role, which channels the games may be played in, and the Hall of Fame
+- `/settings alwaysrole add`: give a role to current and future human members after membership
+  screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
+  with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
+  assignments in place. `/settings show` lists the roles and any assignment warnings.
+- `/role add` and `/role remove`: staff with Manage Roles can change one member's roles. Use
+  `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
+  changes and bulk results. Always-roles and bulk changes are limited to roles without moderator permissions.
 - Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
@@ -84,7 +91,7 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    For the user app, also enable **User Install** on the **Installation** tab with the
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
 3. Invite it with the `bot` and `applications.commands` scopes and the **Manage Roles**, **Ban Members** and **Manage Messages** permissions.
-   Keep its highest role above the jackpot and auto-roles. The `bot` scope is required for every
+   Keep its highest role above the jackpot, auto-roles, always-roles and roles managed with `/role`. The `bot` scope is required for every
    server feature.
 4. As someone with Manage Server, run `/settings show`, then `/settings logs set` and
    `/settings autorole add` to taste, `/settings jackpot set` to choose the gamba jackpot role and

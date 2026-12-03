@@ -63,8 +63,9 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
   commands/       one file per command, grouped in folders by category
-    admin/        `/settings` (log channels, join auto-roles, the gamba jackpot role, game channels, the honeypot channel
-                  and the Hall of Fame channel, threshold and exempt channels; Manage Server); `/giveaway create` (server-level and channel Manage Messages)
+    admin/        `/settings` (log channels, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
+                  and the Hall of Fame channel, threshold and exempt channels; Manage Server);
+                  `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`
                   The "Balance" user context menu mirrors `/balance`
@@ -142,6 +143,9 @@ src/
                   server and purge after a 30 day grace period
     presence/     the bot's rotating status (server count, spins today, command hints), started from
                   the ready listener
+    roles/        always-role store and role permission checks, enforcement for humans who passed
+                  screening, restore limit, per-server bulk runner and hourly repair job.
+                  `commands.ts` handles `/role` and `/settings alwaysrole`
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store: log channels, auto-roles, game channels (unrestricted
                   by default; once restricted, an empty list pauses games until an admin allows
@@ -153,7 +157,7 @@ src/
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select)
-  listeners/      one file per Discord/Sapphire event listener (member join, leave and screening,
+  listeners/      one file per Discord/Sapphire event listener (member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
                   `honeypot-card-bulk-delete.ts`), ready, server departure and return (`guild-leave.ts`,
@@ -213,8 +217,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   Server Members off, Discord closes the gateway (4014, disallowed intents) and the bot exits at
   startup. Prefer slash commands for new user-facing features.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
-  again/Double buttons) and for `/settings autorole`; the bot's highest role must sit above every
-  role it assigns.
+  again/Double buttons), `/settings autorole`, always-role assignment and `/role`. The bot's
+  highest role must sit above every role it assigns or removes. Staff need Manage Roles to use
+  `/role` and both Manage Roles and Manage Server to add an always-role.
 - **Ban Members** is required for the honeypot (`/settings honeypot`), together with View
   Channel, Send Messages and Manage Messages in the honeypot channel. It softbans with `deleteMessageSeconds: 3600` and cannot ban
   members whose highest role is at or above the bot's.
