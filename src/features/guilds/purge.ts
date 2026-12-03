@@ -1,0 +1,58 @@
+import { eq } from 'drizzle-orm';
+import type { DbOrTx } from '../../db/index.js';
+import {
+  departedGuilds,
+  flips,
+  giveaways,
+  guildAutoRoles,
+  guildGameChannels,
+  guildHallExemptChannels,
+  guildSettings,
+  hallOfFameEntries,
+  jobRuns,
+  ledger,
+  pendingCoinflipChallenges,
+  pendingScreenings,
+  playerStats,
+  polls,
+  pollVotes,
+  pots,
+  rolls,
+  spins,
+  wallets,
+} from '../../db/schema.js';
+
+/**
+ * Every table with a `guild_id` column. A new one must be added here, or a removed server's rows
+ * in it are never deleted (test/guild-cleanup.test.ts checks every table in the database).
+ */
+export const guildTables = [
+  wallets,
+  ledger,
+  spins,
+  flips,
+  rolls,
+  playerStats,
+  pots,
+  guildSettings,
+  guildAutoRoles,
+  guildGameChannels,
+  guildHallExemptChannels,
+  hallOfFameEntries,
+  pendingCoinflipChallenges,
+  giveaways,
+  polls,
+  pollVotes,
+  pendingScreenings,
+  departedGuilds,
+] as const;
+
+/** Deletes everything stored for a server, in one transaction. */
+export function purgeGuild(db: DbOrTx, guildId: string): void {
+  db.transaction((tx) => {
+    for (const table of guildTables) tx.delete(table).where(eq(table.guildId, guildId)).run();
+    tx.delete(jobRuns)
+      .where(eq(jobRuns.name, `member-reconcile:${guildId}`))
+      .run();
+  });
+}

@@ -3,7 +3,6 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
-  InteractionContextType,
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
@@ -40,6 +39,7 @@ import {
   isHoneypotChannel,
   setHoneypot,
 } from '../../features/honeypot/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import type { ModEvent } from '../../features/logs/events.js';
 import { type LogKind, logKinds, logMod, modLogCard, sendLog } from '../../features/logs/index.js';
 import {
@@ -113,7 +113,8 @@ export class SettingsCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addSubcommand((sub) => sub.setName('show').setDescription('Show the current settings'))
         .addSubcommandGroup((group) =>

@@ -1,5 +1,5 @@
 import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType, type Message } from 'discord.js';
+import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   type GameSurface,
   interactionSurface,
@@ -18,6 +18,7 @@ import {
   rollResult,
   settleRoll,
 } from '../../features/dice/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
 import { errorReply } from '../../features/ui/index.js';
 
@@ -48,7 +49,8 @@ export class DiceCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addStringOption((option) =>
           option
             .setName('bet')

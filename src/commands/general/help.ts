@@ -10,6 +10,7 @@ import {
   topicInfo,
   topicPages,
 } from '../../features/help/index.js';
+import { everywhere } from '../../features/install/index.js';
 import { cardReply } from '../../features/ui/index.js';
 
 export class HelpCommand extends Command {
@@ -22,6 +23,8 @@ export class HelpCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addStringOption((option) =>
           option
             .setName('topic')

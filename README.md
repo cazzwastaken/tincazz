@@ -1,6 +1,7 @@
 # Tincazz
 
-A Discord bot for the cazzwastaken community: games, coins, image tricks and server tools.
+A Discord bot for any server: games, coins, image tricks and server tools. The image commands also
+work as a user app, in DMs and in servers that have not added the bot.
 
 [![CI](https://github.com/cazzwastaken/tincazz/actions/workflows/ci.yml/badge.svg)](https://github.com/cazzwastaken/tincazz/actions/workflows/ci.yml)
 [![Publish image](https://github.com/cazzwastaken/tincazz/actions/workflows/docker.yml/badge.svg)](https://github.com/cazzwastaken/tincazz/actions/workflows/docker.yml)
@@ -54,17 +55,45 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
+## Server install or user app
+
+Tincazz can be added to a server or to your own Discord account.
+
+| Install                                                      | What works                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, `/settings`, the image commands and the `?` prefix                                                                                        |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+
+- Server features need the bot itself in the server. A server that added the app with only
+  `applications.commands` gets a private reply asking an admin to add Tincazz.
+- Where the bot is not present, the right-click menus work but `message:<link>` cannot read the
+  message, `/avatar` shows the account avatar rather than a server avatar, and there are no `?`
+  commands.
+
+### Your server's data
+
+Each server has its own coins, settings and history. When the bot is removed from a server, that
+data is kept for 30 days and then deleted, after Discord confirms the bot is no longer there. Add
+the bot back within the 30 days to keep it. Backups the operator has made are not touched.
+
 ## Add it to your server
 
 1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
 2. On the **Bot** tab, copy the token and enable the **Message Content** and **Server Members**
    privileged intents. The bot cannot log in without Server Members.
+   For the user app, also enable **User Install** on the **Installation** tab with the
+   `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
 3. Invite it with the `bot` and `applications.commands` scopes and the **Manage Roles**, **Ban Members** and **Manage Messages** permissions.
-   Keep its highest role above the jackpot and auto-roles.
+   Keep its highest role above the jackpot and auto-roles. The `bot` scope is required for every
+   server feature.
 4. As someone with Manage Server, run `/settings show`, then `/settings logs set` and
    `/settings autorole add` to taste, `/settings jackpot set` to choose the gamba jackpot role and
    `/settings halloffame set` to pick the Hall of Fame channel (the bot needs View Channel, Send
    Messages, Attach Files and Read Message History there).
+5. Optional: upload the gamba reel emojis, once per application, on the Developer Portal's
+   **Emojis** tab, named `gamba4head`, `gambaCry`, `gambaGrr`, `gambaNails`, `gambaRaa`,
+   `gambaSpooked`, `python` and `cpp` (case is ignored). Restart the bot afterwards. Any that are
+   missing show as ordinary Unicode emojis and are listed in a startup warning.
 
 ## Run it yourself
 
@@ -72,9 +101,12 @@ Needs Node.js 24+ and [pnpm](https://pnpm.io).
 
 ```sh
 pnpm install
-cp .env.example .env   # set DISCORD_TOKEN (and GUILD_ID for instant slash commands)
+cp .env.example .env   # set DISCORD_TOKEN (and DEV_GUILD_ID for instant slash commands)
 pnpm dev
 ```
+
+Leave `DEV_GUILD_ID` empty in production so commands register globally. Set it to a test server's ID
+only while developing.
 
 For Docker, a VPS and automatic deploys, see [docs/deploy.md](docs/deploy.md).
 

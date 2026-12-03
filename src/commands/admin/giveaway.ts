@@ -2,7 +2,6 @@ import { Command } from '@sapphire/framework';
 import {
   ChannelType,
   type ChatInputCommandInteraction,
-  InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
@@ -16,6 +15,7 @@ import {
   parseGiveawayPrize,
   queueGiveaway,
 } from '../../features/giveaways/index.js';
+import { serverOnly } from '../../features/install/index.js';
 
 const requiredBotPermissions = [
   PermissionFlagsBits.ViewChannel,
@@ -38,7 +38,8 @@ export class GiveawayCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addSubcommand((sub) =>
           sub
             .setName('cancel')

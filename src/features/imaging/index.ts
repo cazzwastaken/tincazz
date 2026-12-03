@@ -81,6 +81,12 @@ export {
   screenshot,
 } from './message.js';
 export {
+  pendingCaptionLimit,
+  pendingCaptionTtlMs,
+  stashCaptionTarget,
+  takeCaptionTarget,
+} from './pending-captions.js';
+export {
   composeQuote,
   type QuoteParts,
   type QuoteResult,

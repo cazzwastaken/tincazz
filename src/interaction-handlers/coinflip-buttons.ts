@@ -1,4 +1,4 @@
-import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import { type ButtonInteraction, ComponentType, type Message } from 'discord.js';
 import { play, runAnimatedGame, updateDisplay } from '../features/animation/index.js';
 import {
@@ -34,10 +34,11 @@ import {
   trackChallengeCard,
   tryClose,
 } from '../features/coinflip/index.js';
+import { ServerInteractionHandler } from '../features/install/index.js';
 import { gameChannelDenied } from '../features/settings/index.js';
 import { cardReply, errorReply, withoutActionRows } from '../features/ui/index.js';
 
-export class CoinflipButtonsHandler extends InteractionHandler {
+export class CoinflipButtonsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -45,7 +46,7 @@ export class CoinflipButtonsHandler extends InteractionHandler {
     super(context, { ...options, interactionHandlerType: InteractionHandlerTypes.Button });
   }
 
-  public override parse(interaction: ButtonInteraction) {
+  public override parseServer(interaction: ButtonInteraction) {
     const id = decodeCoinflipId(interaction.customId);
     return id ? this.some(id) : this.none();
   }

@@ -1,4 +1,4 @@
-import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import {
   type APIContainerComponent,
   type ButtonInteraction,
@@ -14,6 +14,7 @@ import {
   notYourRoll,
   retargetCard,
 } from '../features/dice/index.js';
+import { ServerInteractionHandler } from '../features/install/index.js';
 import { cardReply, errorReply } from '../features/ui/index.js';
 
 interface CallPick {
@@ -23,7 +24,7 @@ interface CallPick {
 
 const staleCard = 'That roll card is too old to change. Use `/dice` to roll again.';
 
-export class DiceCallSelectHandler extends InteractionHandler {
+export class DiceCallSelectHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -34,7 +35,7 @@ export class DiceCallSelectHandler extends InteractionHandler {
     });
   }
 
-  public override parse(interaction: ButtonInteraction | StringSelectMenuInteraction) {
+  public override parseServer(interaction: ButtonInteraction | StringSelectMenuInteraction) {
     if (!interaction.isStringSelectMenu()) {
       return this.none();
     }

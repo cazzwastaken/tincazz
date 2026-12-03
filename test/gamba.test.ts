@@ -33,8 +33,8 @@ describe('spinGamba', () => {
 });
 
 describe('outcomeEmoji', () => {
-  it('looks up the display emoji', () => {
-    expect(outcomeEmoji('cpp')).toBe('<:cpp:1226477956541448194>');
+  it('shows the fallback before the application emojis are loaded', () => {
+    expect(outcomeEmoji('cpp')).toBe('💎');
   });
 });
 

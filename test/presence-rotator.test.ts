@@ -2,15 +2,13 @@ import { container } from '@sapphire/framework';
 import { ActivityType } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
-import { pots } from '../src/db/schema.js';
 import { presence, startPresence } from '../src/features/presence/index.js';
 
 function stubClient() {
   const setPresence = vi.fn();
   const client = {
     user: { setPresence },
-    users: { fetch: vi.fn().mockRejectedValue(new Error('unknown user')) },
-    guilds: { cache: { first: () => ({ id: '1' }) } },
+    guilds: { cache: { size: 1 } },
   };
   return { client: client as never, setPresence };
 }
@@ -19,7 +17,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   container.logger = { warn: vi.fn() } as never;
   container.db = openDatabase(':memory:');
-  container.db.insert(pots).values({ guildId: '1', amount: 12_450 }).run();
 });
 
 afterEach(() => {
@@ -27,13 +24,13 @@ afterEach(() => {
 });
 
 describe('startPresence', () => {
-  it('shows the pot right away', async () => {
+  it('shows the server count right away', async () => {
     const { client, setPresence } = stubClient();
     const stop = startPresence(client);
     await vi.advanceTimersByTimeAsync(0);
     expect(setPresence).toHaveBeenCalledWith({
       status: 'online',
-      activities: [{ name: 'the pot: 12,450 coins', type: ActivityType.Watching }],
+      activities: [{ name: '1 server', type: ActivityType.Watching }],
     });
     stop();
   });
@@ -44,7 +41,7 @@ describe('startPresence', () => {
     await vi.advanceTimersByTimeAsync(presence.rotateEveryMs);
     expect(setPresence).toHaveBeenLastCalledWith({
       status: 'online',
-      activities: [{ name: '/gamba to win the pot', type: ActivityType.Playing }],
+      activities: [{ name: '/help for commands', type: ActivityType.Playing }],
     });
     stop();
   });

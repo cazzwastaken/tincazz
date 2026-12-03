@@ -104,6 +104,68 @@ the new file too (the same `curl` as in the setup) before running `up -d`.
 
 ## Upgrade notes
 
+### Any server and user app
+
+Do these **before merging**, because a merge to `main` deploys automatically:
+
+1. In the Developer Portal, **Installation** tab, enable **User Install** with the scope
+   `applications.commands`. Keep Guild Install with `bot` and `applications.commands`: server
+   features need the bot.
+2. On the **Emojis** tab, upload the reel emojis named `gamba4head`, `gambaCry`, `gambaGrr`,
+   `gambaNails`, `gambaRaa`, `gambaSpooked`, `python` and `cpp`. Without them the reels show Unicode
+   emojis; uploading later needs a bot restart.
+3. Remove `GUILD_ID` from the server's `.env`. It is now ignored, and commands register globally.
+   Leave `DEV_GUILD_ID` unset in production.
+
+After the new version is running, clear the old commands registered to the former `GUILD_ID` server
+once. First make sure the global commands were registered:
+
+1. The log must **not** contain `Failed to overwrite global application commands`. This prints
+   nothing when it does not:
+
+   ```sh
+   docker compose logs bot | grep -F 'Failed to overwrite global application commands'
+   ```
+
+2. Discord must list the global commands. Replace `<application-id>`, and enter the token at the
+   silent prompt. `-H @-` makes curl read the header from stdin, so the token stays out of your shell
+   history and the process list:
+
+   ```sh
+   read -rs TOKEN
+   ```
+
+   ```sh
+   printf 'Authorization: Bot %s\n' "$TOKEN" | curl -fsS -H @- https://discord.com/api/v10/applications/<application-id>/commands
+   ```
+
+If the log has that line, the request fails or the list is empty (`[]`), **do not clear**: enable
+**User Install** in the Developer Portal, **Installation** tab (see the steps before merging). Then
+run `docker compose up -d --force-recreate` (a plain restart keeps the old log lines), wait until the
+bot is online and check again. If you stop here, run `unset TOKEN`.
+
+Once both checks pass, clear **immediately**: until then the old server context menus (Avatar,
+Bubble message, Caption message, Quote message) show twice there, and the old copies answer "The
+application did not respond". In the same shell, replace both placeholders:
+
+```sh
+printf 'Authorization: Bot %s\n' "$TOKEN" | curl -fsS -X PUT -H @- -H 'Content-Type: application/json' -d '[]' https://discord.com/api/v10/applications/<application-id>/guilds/<server-id>/commands
+unset TOKEN
+```
+
+Also note:
+
+- Data of a server the bot has left is now deleted 30 days after the departure is recorded,
+  including servers it left before this upgrade (counted from the first cleanup run, except that
+  the job marks nothing while it can see none of the servers with data, or when more than 3 and
+  over 20% of the unmarked ones are missing at once: see Troubleshooting).
+  Backups are not touched.
+- As the bot approaches 100 servers, Discord requires app verification, and the privileged
+  **Message Content** and **Server Members** intents need approval. Apply early: without Server
+  Members the bot cannot log in.
+
+### Jackpot role
+
 **The gamba jackpot role is no longer hard-coded.** It is now a per-guild setting, so after
 deploying this version no jackpot role is awarded until staff run `/settings jackpot set` in each
 server (with a role the bot's highest role sits above, and Manage Roles granted).
@@ -129,6 +191,25 @@ sure `DATABASE_PATH` in `.env` is unset or points inside `/app/data`.
 
 **The bot exits at startup and the log mentions disallowed intents (4014).** Enable the **Server
 Members Intent** and **Message Content Intent** in the Developer Portal (Bot tab), then restart.
+
+**The log shows `Failed to overwrite global application commands`.** The slash commands and context
+menus were not registered with Discord. Check that **User Install** is enabled in the Developer
+Portal (**Installation** tab), then run `docker compose up -d --force-recreate`. Do not clear old server commands while this happens (see
+Upgrade notes).
+
+**The log shows `guild cleanup:` warnings.** The daily cleanup deletes nothing it is unsure about
+and retries hourly:
+
+- `... known servers are missing from the cache; marking none`: more than 3 servers and more than
+  20% of those with data and not already marked are gone at once. It repeats until you find out why
+  (for example the wrong token or database). If the removals are real, nothing is marked while that
+  stays true.
+- `none of ... known servers is in the cache; marking none`: the job marks nothing while it can see
+  none of the servers with data, so check the token and database. If the removal is real (such as a
+  bot with data for one server, removed while offline), the data is kept and the warning repeats
+  hourly until the job sees a server with data again, or the removal is seen live.
+- `the guild cache is empty, skipping`: the bot sees no servers, so nothing is deleted.
+- `could not confirm the bot left server`: the check with Discord failed, and the data is kept.
 
 ## Rolling back
 

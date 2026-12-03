@@ -1,7 +1,7 @@
 {
   "name": "tincazz",
   "version": "0.1.0",
-  "description": "Discord bot for managing the cazzwastaken community server",
+  "description": "Discord bot for server games, coins, images and management, also usable as a user app",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",

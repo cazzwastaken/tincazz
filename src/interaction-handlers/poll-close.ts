@@ -1,5 +1,6 @@
-import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import { type ButtonInteraction, PermissionFlagsBits } from 'discord.js';
+import { ServerInteractionHandler } from '../features/install/index.js';
 import {
   closePollEarly,
   decodePollCloseId,
@@ -14,7 +15,7 @@ export const pollWrongMessage = 'This button does not belong to a live poll.';
 export const pollStillPosting = 'This poll is still being posted. Try again in a moment.';
 export const pollGone = 'This poll no longer exists.';
 
-export class PollCloseHandler extends InteractionHandler {
+export class PollCloseHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -22,7 +23,7 @@ export class PollCloseHandler extends InteractionHandler {
     super(context, { ...options, interactionHandlerType: InteractionHandlerTypes.Button });
   }
 
-  public override parse(interaction: ButtonInteraction) {
+  public override parseServer(interaction: ButtonInteraction) {
     const id = decodePollCloseId(interaction.customId);
     // An ID for another server is not ours to answer.
     return id && id.guildId === interaction.guildId ? this.some(id) : this.none();

@@ -10,11 +10,11 @@ const envSchema = z.object({
   COMMAND_PREFIX: z.string().min(1).default('?'),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
   DATABASE_PATH: z.preprocess(emptyAsUnset, z.string().min(1).default('./data/tincazz.db')),
-  GUILD_ID: z.preprocess(
+  DEV_GUILD_ID: z.preprocess(
     emptyAsUnset,
     z
       .string()
-      .regex(/^\d{17,20}$/, 'GUILD_ID must be a server ID')
+      .regex(/^\d{17,20}$/, 'DEV_GUILD_ID must be a server ID')
       .optional(),
   ),
 });

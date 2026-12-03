@@ -54,6 +54,7 @@ describe('database', () => {
       .all();
 
     expect((tables as string[]).sort()).toEqual([
+      'departed_guilds',
       'flips',
       'giveaways',
       'guild_auto_roles',
@@ -390,6 +391,24 @@ describe('database', () => {
     expect(indexes).toEqual(
       expect.arrayContaining(['rolls_user_idx', 'flips_challenger_idx', 'flips_opponent_idx']),
     );
+  });
+
+  it('applies the guild departures migration: the marks table and the spins time index', () => {
+    const db = openDatabase(':memory:');
+    const columns = db.$client.prepare('pragma table_info(departed_guilds)').all() as {
+      name: string;
+      pk: number;
+      notnull: number;
+    }[];
+    expect(columns.map(({ name, pk, notnull }) => ({ name, pk, notnull }))).toEqual([
+      { name: 'guild_id', pk: 1, notnull: 1 },
+      { name: 'departed_at', pk: 0, notnull: 1 },
+    ]);
+    const spinsIndex = db.$client
+      .prepare("select sql from sqlite_master where type = 'index' and name = 'spins_created_idx'")
+      .pluck()
+      .get();
+    expect(spinsIndex).toMatch(/on `spins` \(`created_at`\)/i);
   });
 
   it('applies the honeypot migration: honeypot columns with zero kicks', () => {

@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  // The runIn precondition fetches the channel over REST, which needs a token.
+  // A channel fetch would go over REST, which needs a token.
   vi.spyOn(client.channels, 'fetch').mockResolvedValue({
     type: 0,
     isDMBased: () => false,
@@ -129,6 +129,7 @@ function prefixMessage(
       members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) },
     },
     guildId: '2',
+    inGuild: () => true,
     channel: {
       id: '3',
       type: 0,

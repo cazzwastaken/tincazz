@@ -1,0 +1,51 @@
+import { container, InteractionHandler, type Option } from '@sapphire/framework';
+import type { Interaction } from 'discord.js';
+import { errorReply } from '../ui/index.js';
+
+/** Commands built with `everywhere`: they work without the bot in the server. */
+export const utilityCommands: readonly string[] = [
+  'avatar',
+  'bubble',
+  'caption',
+  'gif',
+  'quote',
+  'help',
+  'ping',
+];
+
+/** Interaction handlers that serve utilities, so they also answer without the bot in the server. */
+export const utilityHandlers: readonly string[] = ['caption-modal', 'help-components'];
+
+export const addBotText =
+  'This needs Tincazz in this server. Ask a server admin to add Tincazz (with its bot) to use it here.';
+
+/**
+ * True in a server whose guild the bot does not have: the app was installed there without the bot
+ * (only `applications.commands`) or the bot was removed. Server data written there would never be
+ * seen by the bot and would be deleted as a departed server's.
+ */
+export function botMissing(interaction: Pick<Interaction, 'guildId' | 'guild'>): boolean {
+  return interaction.guildId !== null && interaction.guild === null;
+}
+
+/**
+ * Base for the handlers of server features. A component or modal of theirs used in a server
+ * without the bot gets a short private answer and is not run. Subclasses implement `parseServer`.
+ */
+export abstract class ServerInteractionHandler extends InteractionHandler {
+  public override async parse(interaction: Interaction): Promise<Option<unknown>> {
+    const parsed = await this.parseServer(interaction as never);
+    if (parsed.isNone() || !botMissing(interaction)) return parsed;
+    // Handlers only receive components and modals, which can always be answered.
+    try {
+      await (interaction as { reply(options: unknown): Promise<unknown> }).reply(
+        errorReply(addBotText),
+      );
+    } catch (error) {
+      container.logger.warn('Could not answer an interaction in a server without the bot', error);
+    }
+    return this.none();
+  }
+
+  public abstract parseServer(interaction: never): Option<unknown> | Promise<Option<unknown>>;
+}

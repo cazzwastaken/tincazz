@@ -1,5 +1,6 @@
-import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
+import { ServerInteractionHandler } from '../features/install/index.js';
 import {
   decodeLeaderboardId,
   isLeaderboardCategory,
@@ -15,7 +16,7 @@ interface LeaderboardClick {
   page: number;
 }
 
-export class LeaderboardComponentsHandler extends InteractionHandler {
+export class LeaderboardComponentsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -26,7 +27,7 @@ export class LeaderboardComponentsHandler extends InteractionHandler {
     });
   }
 
-  public override parse(interaction: ButtonInteraction | StringSelectMenuInteraction) {
+  public override parseServer(interaction: ButtonInteraction | StringSelectMenuInteraction) {
     const id = decodeLeaderboardId(interaction.customId);
     if (!id) {
       return this.none();

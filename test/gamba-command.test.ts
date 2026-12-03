@@ -109,7 +109,7 @@ describe('gamba', () => {
         { content: string; flags?: number },
       ];
       expect(options.flags).toBeUndefined();
-      expect(options.content).toMatch(/^(<:\w+:\d+> ){2}<:\w+:\d+>\nbet 1 → 0 · balance 999$/);
+      expect(options.content).toBe('😭 🤕 😠\nbet 1 → 0 · balance 999');
       expect(options).toMatchObject({ allowedMentions: { repliedUser: true } });
       expect(message.spinReply).not.toHaveBeenCalled();
     });

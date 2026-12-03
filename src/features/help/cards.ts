@@ -46,6 +46,7 @@ function home(prefix: string): Page {
     title: '# 📖 Tincazz help',
     body: [
       `Pick a topic below to dive in. Prefix commands use \`${prefix}\`, and every game also works as a slash command.`,
+      'Games, coins and server tools need Tincazz added to the server. Images, `/help` and `/ping` also work as a user app.',
       ...topicPages.map(
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,

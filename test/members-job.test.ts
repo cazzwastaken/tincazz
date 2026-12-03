@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
-import { ledger, wallets } from '../src/db/schema.js';
+import { jobRuns, ledger, wallets } from '../src/db/schema.js';
 import { members } from '../src/features/members/config.js';
 import { createMemberReconcileJob } from '../src/features/members/job.js';
 import { reconcileGuild } from '../src/features/members/reconcile.js';
@@ -112,44 +112,79 @@ it('sends no log when there is nothing to do', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+function wallet(guildId: string) {
+  container.db.insert(wallets).values({ guildId, userId: '1', balance: 1, createdAt: 0 }).run();
+}
+
+const spied = (id: string, fails = false) => {
+  const fetch = vi.fn(async () => {
+    if (fails) throw new Error('x');
+    return new Map([['1', {}]]);
+  });
+  return { id, memberCount: 1, members: { fetch } };
+};
+
+const clientOf = (...guilds: { id: string }[]) =>
+  ({ guilds: { cache: new Map(guilds.map((g) => [g.id, g])) } }) as unknown as Client<true>;
+
+const markers = () =>
+  Object.fromEntries(
+    container.db
+      .select()
+      .from(jobRuns)
+      .all()
+      .map((r) => [r.name, r.lastRunAt]),
+  );
+
+const hour = 3_600_000;
+const day = 86_400_000;
+
 it('reconciles the second guild when the first fails, and resolves false', async () => {
-  container.db
-    .insert(wallets)
-    .values({ guildId: '8', userId: '1', balance: 1, createdAt: 0 })
-    .run();
-  const bad = {
-    id: '7',
-    memberCount: 1,
-    members: { fetch: async () => Promise.reject(new Error('x')) },
-  };
-  const good = guild(['99'], 1, '8');
-  const client = {
-    guilds: {
-      cache: new Map([
-        ['7', bad],
-        ['8', good],
-      ]),
-    },
-  } as unknown as Client<true>;
+  wallet('7');
+  wallet('8');
   const job = createMemberReconcileJob();
   expect(job.name).toBe('member-reconcile');
-  expect(job.everyMs).toBe(86_400_000);
-  expect(await job.run(client, now)).toBe(false);
+  expect(job.everyMs).toBe(0);
+  const good = guild(['99'], 1, '8');
+  expect(await job.run(clientOf(spied('7', true), good), now)).toBe(false);
   const w = container.db
     .select()
     .from(wallets)
     .all()
     .find((x) => x.guildId === '8');
   expect(w?.departedAt).toBe(now);
+  expect(markers()).toEqual({ 'member-reconcile:8': now });
 });
 
-it('resolves true when every guild reconciles, honouring a single guild id (uncached guild retries)', async () => {
-  const client = {
-    guilds: { cache: new Map([['8', guild(['99'], 1, '8')]]) },
-  } as unknown as Client<true>;
-  expect(await createMemberReconcileJob().run(client, now)).toBe(true);
-  expect(await createMemberReconcileJob('8').run(client, now)).toBe(true);
-  expect(await createMemberReconcileJob('9').run(client, now)).toBe(false);
+it('retries only the failed guild until the succeeded one is due again', async () => {
+  wallet('7');
+  wallet('8');
+  const bad = spied('7', true);
+  const good = spied('8');
+  const client = clientOf(bad, good);
+  const job = createMemberReconcileJob();
+  expect(await job.run(client, now)).toBe(false);
+  expect(await job.run(client, now + hour)).toBe(false);
+  expect(await job.run(client, now + day - 1)).toBe(false);
+  expect(bad.members.fetch).toHaveBeenCalledTimes(3);
+  expect(good.members.fetch).toHaveBeenCalledTimes(1);
+  await job.run(client, now + day);
+  expect(good.members.fetch).toHaveBeenCalledTimes(2);
+  expect(markers()).toEqual({ 'member-reconcile:8': now + day });
+});
+
+it('never fetches a guild with no wallets', async () => {
+  const empty = spied('9');
+  expect(await createMemberReconcileJob().run(clientOf(empty), now)).toBe(true);
+  expect(empty.members.fetch).not.toHaveBeenCalled();
+});
+
+it('ignores a wallet guild that is not cached', async () => {
+  wallet('7');
+  const other = spied('9');
+  expect(await createMemberReconcileJob().run(clientOf(other), now)).toBe(true);
+  expect(other.members.fetch).not.toHaveBeenCalled();
+  expect(markers()).toEqual({});
 });
 
 it('checks individual members before purging from an incomplete roster', async () => {
@@ -170,4 +205,14 @@ it('checks individual members before purging from an incomplete roster', async (
   );
   expect(departedAtOf('1')).toBeNull();
   expect(container.db.select().from(wallets).get()?.balance).toBe(20);
+});
+
+it('resolves true after a success and when the guild is skipped as not yet due', async () => {
+  wallet('8');
+  const good = spied('8');
+  const job = createMemberReconcileJob();
+  expect(await job.run(clientOf(good), now)).toBe(true);
+  expect(await job.run(clientOf(good), now + hour)).toBe(true);
+  expect(good.members.fetch).toHaveBeenCalledTimes(1);
+  expect(markers()).toEqual({ 'member-reconcile:8': now });
 });

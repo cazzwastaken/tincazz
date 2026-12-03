@@ -1,6 +1,7 @@
 import { Command } from '@sapphire/framework';
-import { type ChatInputCommandInteraction, InteractionContextType } from 'discord.js';
+import type { ChatInputCommandInteraction } from 'discord.js';
 import { botsHaveNoWallets, getOrCreateWallet } from '../../features/economy/index.js';
+import { serverOnly } from '../../features/install/index.js';
 import { playerProfile, profileCard, recentPlays } from '../../features/stats/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
@@ -14,7 +15,8 @@ export class StatsCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
         .addUserOption((option) =>
           option.setName('user').setDescription('Whose stats to show (default: you)'),
         ),

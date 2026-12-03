@@ -1,9 +1,8 @@
-import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
+import { type Args, Command } from '@sapphire/framework';
 import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
   type GuildMember,
-  InteractionContextType,
   type Message,
 } from 'discord.js';
 import {
@@ -23,6 +22,7 @@ import {
   replyWithImage,
   writtenByPerson,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
@@ -45,7 +45,6 @@ export class QuoteCommand extends Command {
     super(context, {
       name: 'quote',
       description: "Turn a member's message into an inspirational quote",
-      runIn: CommandOptionsRunTypeEnum.GuildAny,
       cooldownDelay: limits.cooldownMs,
     });
   }
@@ -55,7 +54,8 @@ export class QuoteCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addStringOption((option) =>
           option
             .setName('message')
@@ -67,7 +67,8 @@ export class QuoteCommand extends Command {
       builder
         .setName(quoteMessageMenu)
         .setType(ApplicationCommandType.Message)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 
@@ -88,9 +89,11 @@ export class QuoteCommand extends Command {
     if (!interaction.isMessageContextMenuCommand()) return;
     await interaction.deferReply();
     return replyWithImage(interaction, async () => {
-      // The target is a message the user is looking at; it is always in this guild.
+      // The target is a message the user is looking at, delivered with the interaction. discord.js
+      // only knows its guild when the channel is cached (null in DMs and servers without the bot),
+      // so refuse only a target known to be in another guild.
       const target = interaction.targetMessage;
-      if (!interaction.guildId || target.guildId !== interaction.guildId) {
+      if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
         return { error: messages.messageNotFound };
       }
       const viewer = await invokerMember(interaction.guild, interaction.user.id);
@@ -99,6 +102,8 @@ export class QuoteCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
       return message.reply(messages.noAttachFiles);

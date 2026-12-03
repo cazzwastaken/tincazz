@@ -1,8 +1,7 @@
-import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
+import { type Args, Command } from '@sapphire/framework';
 import {
   ApplicationCommandType,
   type ChatInputCommandInteraction,
-  InteractionContextType,
   LabelBuilder,
   type Message,
   ModalBuilder,
@@ -33,7 +32,9 @@ import {
   repliedMessage,
   replyWithImage,
   sanitizeCaption,
+  stashCaptionTarget,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
@@ -50,7 +51,6 @@ export class CaptionCommand extends Command {
     super(context, {
       name: 'caption',
       description: 'Add a white caption bar above an image, GIF or message',
-      runIn: CommandOptionsRunTypeEnum.GuildAny,
       cooldownDelay: limits.cooldownMs,
     });
   }
@@ -60,7 +60,8 @@ export class CaptionCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addStringOption((option) =>
           option
             .setName('text')
@@ -85,7 +86,8 @@ export class CaptionCommand extends Command {
       builder
         .setName(captionMessageMenu)
         .setType(ApplicationCommandType.Message)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 
@@ -119,9 +121,18 @@ export class CaptionCommand extends Command {
   /**
    * A context menu cannot take text, so it asks for the caption in a modal (no defer: a modal must
    * be the first response). The modal's ID carries the message; `caption-modal.ts` renders it.
+   * Where the bot cannot fetch it again (DMs, servers without the bot, channels it cannot see),
+   * the message as delivered with this interaction is stashed for this user's modal instead.
    */
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
     if (!interaction.isMessageContextMenuCommand()) return;
+    // A target without a guild ID is in a channel the bot has not cached.
+    if (!interaction.inCachedGuild() || interaction.targetMessage.guildId === null) {
+      // Such a target has no guild to fetch from, so the modal is not kept waiting, and no
+      // channel could be named for any viewer.
+      const snapshot = await messageSnapshot(interaction.targetMessage, null);
+      stashCaptionTarget(interaction.user.id, interaction.targetId, snapshot);
+    }
     const modal = new ModalBuilder()
       .setCustomId(encodeCaptionModalId(interaction.targetId))
       .setTitle('Caption message')
@@ -140,6 +151,8 @@ export class CaptionCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
       return message.reply(messages.noAttachFiles);

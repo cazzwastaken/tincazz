@@ -1,4 +1,4 @@
-import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import type { ButtonInteraction } from 'discord.js';
 import { play, runAnimatedGame, updateDisplay } from '../features/animation/index.js';
 import {
@@ -10,10 +10,11 @@ import {
   rollResult,
   settleRoll,
 } from '../features/dice/index.js';
+import { ServerInteractionHandler } from '../features/install/index.js';
 import { gameChannelDenied } from '../features/settings/index.js';
 import { errorReply } from '../features/ui/index.js';
 
-export class DiceButtonsHandler extends InteractionHandler {
+export class DiceButtonsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -21,7 +22,7 @@ export class DiceButtonsHandler extends InteractionHandler {
     super(context, { ...options, interactionHandlerType: InteractionHandlerTypes.Button });
   }
 
-  public override parse(interaction: ButtonInteraction) {
+  public override parseServer(interaction: ButtonInteraction) {
     const id = decodeDiceId(interaction.customId);
     return id && id.kind !== 'call' ? this.some(id) : this.none();
   }

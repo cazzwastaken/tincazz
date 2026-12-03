@@ -1,10 +1,5 @@
-import { type Args, Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
-import {
-  ApplicationCommandType,
-  type ChatInputCommandInteraction,
-  InteractionContextType,
-  type Message,
-} from 'discord.js';
+import { type Args, Command } from '@sapphire/framework';
+import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import {
   authorAvatar,
   avatarById,
@@ -20,6 +15,7 @@ import {
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { everywhere } from '../../features/install/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const avatarMenu = 'Avatar';
@@ -31,7 +27,6 @@ export class AvatarCommand extends Command {
       name: 'avatar',
       description: "Get a user's avatar as a GIF you can save",
       aliases: ['av'],
-      runIn: CommandOptionsRunTypeEnum.GuildAny,
       cooldownDelay: limits.cooldownMs,
     });
   }
@@ -41,7 +36,8 @@ export class AvatarCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts)
         .addUserOption((option) =>
           option.setName('user').setDescription('Whose avatar (default: you)'),
         ),
@@ -50,7 +46,8 @@ export class AvatarCommand extends Command {
       builder
         .setName(avatarMenu)
         .setType(ApplicationCommandType.User)
-        .setContexts(InteractionContextType.Guild),
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
     );
   }
 
@@ -72,6 +69,8 @@ export class AvatarCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    if (!message.inGuild()) return;
     if (!(await canAttachFiles(message))) return message.reply(messages.noAttachFiles);
 
     const prefix = commandPrefix(this.container.client);
