@@ -252,17 +252,22 @@ export function createHallDiscord(client: Client<true>): HallDiscord {
     return channelFacts(guild, channel, parent, client.user.id);
   }
 
-  async function channel(guildId: string, channelId: string): Promise<HallChannelInfo> {
+  async function channel(
+    guildId: string,
+    channelId: string,
+    refresh = false,
+  ): Promise<HallChannelInfo> {
     return wrap(async () => {
       const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId));
-      const found = await client.channels.fetch(channelId);
+      const found = await client.channels.fetch(channelId, { force: refresh });
       if (!found || found.isDMBased() || found.guildId !== guildId) {
         throw new HallDiscordError('unknown-channel');
       }
       let parent: Channel | null = null;
-      if (found.isThread()) {
+      if (found.isThread() && found.parentId) {
         parent =
-          found.parent ?? (found.parentId ? await client.channels.fetch(found.parentId) : null);
+          (!refresh && found.parent) ||
+          (await client.channels.fetch(found.parentId, { force: refresh }));
       }
       const me = guild.members.me ?? (await guild.members.fetchMe());
       const mine = found.permissionsFor(me);

@@ -60,16 +60,48 @@ describe('hall of fame blocked notices', () => {
       messageId,
     });
     expect(reasons(h)).toContain(
-      `Can see <#${hallChannelId}> but not <#${sourceChannelId}>: @everyone`,
+      `@everyone can open <#${hallChannelId}> and is blocked from <#${sourceChannelId}>.`,
     );
-    expect(reasons(h)).toContain(`must deny View Channel too: @everyone`);
+    expect(reasons(h)).not.toContain('must deny View Channel too');
+  });
+
+  it('explains when a custom role is checked with only @everyone', async () => {
+    const h = blocked();
+    h.fake.channels.set(
+      hallChannelId,
+      channelInfo(hallChannelId, 'hall', { audience: ['member', '101'], everyoneId: guildId }),
+    );
+    await reactAndSettle(h);
+    expect(reasons(h)).toContain(
+      `Checked with @everyone alone, <@&101> can open <#${hallChannelId}> but cannot open <#${sourceChannelId}>.`,
+    );
+  });
+
+  it('posts with refreshed channel overwrites when cached permissions would block it', async () => {
+    const h = blocked();
+    const cached = h.fake.channel.bind(h.fake);
+    const lookups = vi.spyOn(h.fake, 'channel').mockImplementation(async (guild, id, refresh) => {
+      if (id === sourceChannelId && refresh) {
+        h.fake.channels.set(id, channelInfo(id, 'general'));
+      }
+      return cached(guild, id, refresh);
+    });
+
+    await reactAndSettle(h);
+
+    expect(lookups).toHaveBeenCalledWith(guildId, sourceChannelId, true);
+    expect(lookups).toHaveBeenCalledWith(guildId, hallChannelId, true);
+    expect(h.fake.log.send).toHaveLength(1);
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it('repeats at most once an hour, or after the failures are forgotten', async () => {
     const h = blocked();
+    const lookups = vi.spyOn(h.fake, 'channel');
     await reactAndSettle(h, '2000');
     await reactAndSettle(h, '2001');
     expect(h.report).toHaveBeenCalledTimes(1);
+    expect(lookups.mock.calls.filter(([, , refresh]) => refresh)).toHaveLength(2);
 
     h.runner.forgetFailures(hallChannelId);
     await reactAndSettle(h, '2002');
