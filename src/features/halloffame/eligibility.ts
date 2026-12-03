@@ -127,7 +127,29 @@ export function channelEligibility(
  * It compares overwrites, not who actually holds which roles, so it can refuse more than needed.
  */
 export function audienceCovers(source: ChannelFacts, hall: ChannelFacts): boolean {
-  if (!source.audience || !hall.audience || !source.overwrites || !hall.overwrites) return false;
+  const gaps = audienceGaps(source, hall);
+  return (
+    gaps !== undefined &&
+    gaps.extra.length === 0 &&
+    gaps.undenied.length === 0 &&
+    gaps.unmatchedAllows.length === 0
+  );
+}
+
+/** The ids that break each of the three rules of `audienceCovers`. */
+export interface AudienceGaps {
+  /** Can view the hall but not the source. */
+  extra: string[];
+  /** Denied on the source but not on the hall. */
+  undenied: string[];
+  /** Allowed on the hall by overwrite but not on the source, while the source denies a role. */
+  unmatchedAllows: string[];
+}
+
+/** What keeps the hall from covering the source; undefined when either could not be resolved. */
+export function audienceGaps(source: ChannelFacts, hall: ChannelFacts): AudienceGaps | undefined {
+  if (!source.audience || !hall.audience || !source.overwrites || !hall.overwrites)
+    return undefined;
   const seen = new Set(source.audience);
   const sourceDenied = new Set(source.overwrites.denied);
   const everyoneOpens =
@@ -137,14 +159,16 @@ export function audienceCovers(source: ChannelFacts, hall: ChannelFacts): boolea
   const hallMembers = new Set(hall.overwrites.allowedMembers ?? []);
   const covered = (id: string) =>
     seen.has(id) || (everyoneOpens && hallMembers.has(id) && !sourceDenied.has(id));
-  if (!hall.audience.every(covered)) return false;
   const hallDenied = new Set(hall.overwrites.denied);
-  if (!source.overwrites.denied.every((id) => hallDenied.has(id))) return false;
-  if (source.overwrites.deniedRoles.length > 0) {
-    const sourceAllowed = new Set(source.overwrites.allowedRoles);
-    if (!hall.overwrites.allowedRoles.every((id) => sourceAllowed.has(id))) return false;
-  }
-  return true;
+  const sourceAllowed = new Set(source.overwrites.allowedRoles);
+  return {
+    extra: hall.audience.filter((id) => !covered(id)),
+    undenied: source.overwrites.denied.filter((id) => !hallDenied.has(id)),
+    unmatchedAllows:
+      source.overwrites.deniedRoles.length > 0
+        ? hall.overwrites.allowedRoles.filter((id) => !sourceAllowed.has(id))
+        : [],
+  };
 }
 
 /**

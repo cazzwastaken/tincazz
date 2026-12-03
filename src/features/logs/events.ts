@@ -84,6 +84,13 @@ export type ModEvent =
       toChannelId: string;
       threshold: number;
     }
+  | {
+      type: 'hall_blocked';
+      guildId: string;
+      channelId: string;
+      messageId: string;
+      reasons: string[];
+    }
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
   | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string };

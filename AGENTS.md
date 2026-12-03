@@ -109,7 +109,7 @@ src/
                   before sending, the posted card, a tombstone when staff delete it, the peak count,
                   and `uploaded_images` for tracking which images the card displays),
                   pure eligibility (the guards and their `guardNotes`), distinct-people scoring,
-                  content and quoting helpers, the card and intro renderers (`cards.ts`, images
+                  content and quoting helpers, the blocked-channel reasons for the mod log (`blocked.ts`), the card and intro renderers (`cards.ts`, images
                   re-uploaded), the `HallDiscord` port and its discord.js implementation (REST
                   fetches, downloads), the debounce, queue and per-message lock (`queue.ts`), the
                   runner (induct, sync edits and peak, drop posts of deleted originals, adopt or

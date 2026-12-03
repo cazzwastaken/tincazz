@@ -122,7 +122,8 @@ is missing a permission.
 
 ## What is never inducted
 
-These checks are automatic and silent: nothing tells the people who reacted. They are also listed
+These checks are automatic, and nothing tells the people who reacted. Staff are told about some of them
+in the mod log (see below). They are also listed
 in the intro card, in `/settings show` and in `/help halloffame`.
 
 | What              | Why                                                                                                                                                                                                |
@@ -135,6 +136,13 @@ in the intro card, in `/settings show` and in `/help halloffame`.
 | Private channels  | A message is only posted into a hall that nobody can open who couldn't open the original channel (View Channel), and the hall repeats the source's denies (see below; there are known exceptions). |
 | Bots and webhooks | Messages written by bots and apps (this bot included), or sent through webhooks (followed announcements too). Bot reactions never count either.                                                    |
 | System messages   | Only normal messages and replies count, not joins, boosts, pins or command results.                                                                                                                |
+
+**Blocked notices.** With a mod log channel set (`/settings logs set`), a reaction in a channel that
+is blocked by the age-restriction or private-channel check, or by a missing bot permission, posts a
+**Hall of Fame blocked** notice naming the channel, the message and the reason (for the
+private-channel check, the roles or members at fault). It can appear before the message has reached
+the threshold, and repeats at most once an hour per channel, or after `/settings halloffame set`.
+Deliberate skips (exempt channels, the honeypot, private threads) are not reported.
 
 A thread follows its parent channel for the age-restriction and private-channel checks. If the bot
 cannot resolve the hall channel, nothing is inducted.

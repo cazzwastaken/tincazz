@@ -239,6 +239,7 @@ export interface Harness {
   runner: HallRunner;
   warn: ReturnType<typeof import('vitest').vi.fn>;
   debug: ReturnType<typeof import('vitest').vi.fn>;
+  report: ReturnType<typeof import('vitest').vi.fn>;
   add(userId: string, over?: { messageId?: string; channelId?: string }): void;
   /** Runs the debounce and everything it queued. */
   settle(ms?: number): Promise<void>;
@@ -257,12 +258,14 @@ export function harness(
   if (options.threshold !== undefined) {
     setHallThreshold(db, guildId, options.threshold, t0);
   }
-  const runner = createHallRunner({ db, discord: fake, logger: { warn, debug } });
+  const report = vi.fn();
+  const runner = createHallRunner({ db, discord: fake, logger: { warn, debug }, report });
   return {
     fake,
     runner,
     warn,
     debug,
+    report,
     add(userId, over = {}) {
       runner.onReactionAdd({
         guildId,
