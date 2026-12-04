@@ -41,7 +41,11 @@ declare module '@sapphire/pieces' {
 export async function logNoisyModEvent(
   guildId: string,
   build: () => ModerationNotice,
-  { bucket = 'message' as NoisyLogBucket, at = Date.now() } = {},
+  {
+    bucket = 'message' as NoisyLogBucket,
+    at = Date.now(),
+    onAccepted,
+  }: { bucket?: NoisyLogBucket; at?: number; onAccepted?: () => void } = {},
 ): Promise<boolean> {
   const now = Date.now();
   const window = Math.floor(now / noisyLogLimits.windowMs);
@@ -62,6 +66,7 @@ export async function logNoisyModEvent(
   budget.sent.set(guildId, sent + 1);
   budget.total++;
   budget.active.set(guildId, active + 1);
+  onAccepted?.();
   try {
     await logMod(guildId, build(), at);
   } finally {

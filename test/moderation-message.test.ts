@@ -64,6 +64,7 @@ beforeEach(() => {
   client.user = { id: botId } as ClientUser;
   container.db = openDatabase(':memory:');
   container.moderationLogBudgets = undefined;
+  container.moderationAutoModTimeouts = undefined;
   send.mockClear();
   fetchDeletedText.mockClear();
   const fixture = realGuild({ [guildId]: { view: true }, '35': { view: true } });
@@ -386,4 +387,53 @@ it('forgets a ban purge marker after a while and keeps servers apart', () => {
   expect(isOwnBanPurge(guildId, '31', 1_001)).toBe(true);
   expect(isOwnBanPurge('other', '31', 1_001)).toBe(false);
   expect(isOwnBanPurge(guildId, '31', 1_000 + 10 * 60_000)).toBe(false);
+});
+
+it('does not repeat an AutoMod timeout as an audit log timeout card', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(1_200_000);
+  const timeout = (userId: string, channelId: string) =>
+    onModAutoModExecution({
+      action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
+      guild,
+      ruleId: '44',
+      userId,
+      channelId,
+    } as never);
+  const audit = (targetId: string) =>
+    onModAuditEntry(
+      {
+        action: AuditLogEvent.MemberUpdate,
+        id: `audit-${targetId}`,
+        executorId: '77',
+        targetId,
+        createdTimestamp: 1_200_000,
+        changes: [
+          {
+            key: 'communication_disabled_until',
+            old: undefined,
+            new: new Date(1_260_000).toISOString(),
+          },
+        ],
+      } as never,
+      guild,
+    );
+  await timeout(authorId, sourceId);
+  expect(send).toHaveBeenCalledTimes(1);
+  await audit(authorId);
+  expect(send).toHaveBeenCalledTimes(1);
+  await audit('31');
+  expect(send).toHaveBeenCalledTimes(2);
+
+  // When the AutoMod card was not posted, the audit card is the only trace, so it stays.
+  const restricted = channel('22', { history: false });
+  await timeout('32', restricted.id);
+  await audit('32');
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(card()).toContain('Member timed out');
+
+  // The marker is short-lived.
+  vi.setSystemTime(1_300_000);
+  await audit(authorId);
+  expect(send).toHaveBeenCalledTimes(4);
 });

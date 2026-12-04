@@ -88,7 +88,10 @@ Use only the permissions you need, not Administrator. Keep the bot's highest rol
 it may moderate, and below roles it shouldn't be able to affect. Staff cannot use the bot to bypass
 their own hierarchy. The owner cannot be moderated. Discord also prevents timeouts on administrators.
 
-Discord AutoMod provides moderation signals; Tincazz never forwards its matched text.
+Discord AutoMod provides moderation signals; Tincazz never forwards its matched text. If Discord
+also records an AutoMod timeout as a member update in its audit log, the audit card is skipped for
+10 seconds after the AutoMod card for that member was posted. If the audit entry arrives first, both
+cards appear.
 
 ## Message logging and privacy
 
