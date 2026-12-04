@@ -300,6 +300,11 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   only maps the `.js` import specifiers back to `.ts`), and that rejects such syntax, so a listener
   that imports such a module fails to load. Use plain fields and a `const` object (or a union of
   string literals) instead.
+- `/settings` configures, `/mod` and `/mod-channel` act. Settings subcommands use `set`/`clear` for
+  a single value and `add`/`remove` for a list. A new setting gets a line, naming the command that
+  changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
+  that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
+  maximal configuration under 4000 characters per section.
 - Read configuration only through `parseEnv` in `src/config/env.ts`. Add new variables to the zod
   schema **and** to `.env.example` in the same commit. Do not read `process.env` elsewhere.
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and
