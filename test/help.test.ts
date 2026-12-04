@@ -120,6 +120,13 @@ describe('help pages', () => {
     expect(text).toContain('how many channels pass the privacy check');
   });
 
+  it('explains timed bans from the duration bounds', () => {
+    const text = page('moderation');
+    expect(text).toContain('`ban duration:7d`');
+    expect(text).toContain('365 days');
+    expect(text).toContain('lifts it by itself');
+  });
+
   it('documents polls from the poll config', () => {
     const text = page('polls', '!');
     expect(text).toContain('!poll');

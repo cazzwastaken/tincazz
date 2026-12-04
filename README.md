@@ -45,7 +45,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 **Server tools**
 
 - Staff can warn, time out, kick or ban members with `/mod` (the member gets a DM with the reason
-  unless staff or the server turn it off), review private case history (also from right-click a
+  unless staff or the server turn it off), ban for a set time (`/mod ban duration:7d`, lifted by
+  Tincazz when it ends), review private case history (also from right-click a
   user > Apps > Mod history), and use
   `/mod-channel` to purge, slow or lock a channel. Configure separate moderation, configuration,
   and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
@@ -99,10 +100,11 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
      History** for its cards, polls, the Hall of Fame and the log channels;
    - **Manage Roles** for the jackpot role, auto-roles, always-roles, `/role` and `/mod-channel lock`;
-   - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, the honeypot), **Kick
+   - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, lifting timed bans, the honeypot), **Kick
      Members** (`/mod kick`), **Moderate Members** (`/mod timeout` and `untimeout`), **Manage
      Messages** (`/mod-channel purge`, the honeypot), **Manage Channels** (`/mod-channel slowmode`),
-     **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz) and **Manage
+     **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, and noticing a
+     timed ban lifted or replaced by hand) and **Manage
      Server** (only to receive AutoMod events for the mod log).
 
    Leave out the ones for features you won't use; `/settings show` lists the server-level

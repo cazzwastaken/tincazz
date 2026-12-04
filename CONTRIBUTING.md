@@ -84,7 +84,10 @@ For moderation, enforce the staff member's authority separately from the bot's. 
 guild-scoped case store before making a Discord mutation, and don't replay unresolved actions.
 A destructive bulk action (like a purge) asks for a Confirm button from the same moderator, checks
 their permissions again on the press, and keys its case on the original command's interaction ID,
-so a repeated press finds the case instead of acting twice.
+so a repeated press finds the case instead of acting twice. An automatic action (such as the end
+of a timed ban) keys its case on a deterministic interaction ID (`expire:<ban case>`), names the
+bot as the actor, takes the same per-user guard as staff actions and leaves a refused or
+unconfirmed write to staff instead of retrying it.
 Configuration changes and bot-health alerts (a setting the bot can't carry out, for an admin to
 fix) belong in the config log; moderation actions and enforcement in mod; economy events in
 economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`

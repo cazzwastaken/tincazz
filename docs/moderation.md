@@ -29,7 +29,7 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 | `/mod note`                                | Add an internal note. The note itself stays in the case. Works with `user` or `user-id`, so you can note someone who already left.                                                                                                                                                                                                                                                                                                                                                                       |
 | `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. `duration` takes one number and unit, such as `30m`, `12h`, `7d` or `2w`, from 1 minute to 28 days. Discord handles expiry.                                                                                                                                                                                                                                                                                                                                       |
 | `/mod kick`                                | Remove a current member without banning them.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `/mod ban`, `/mod unban`                   | Add or remove a permanent ban. An explicit `user-id` works for departed users. A ban keeps the user's messages unless you pick a `delete-hours` choice: the last hour, 24 hours or 7 days.                                                                                                                                                                                                                                                                                                               |
+| `/mod ban`, `/mod unban`                   | Add or remove a ban. An explicit `user-id` works for departed users. A ban keeps the user's messages unless you pick a `delete-hours` choice: the last hour, 24 hours or 7 days. A `duration` (such as `30m`, `12h`, `7d` or `2w`, 1 minute to 365 days) makes it a [timed ban](#timed-bans) that Tincazz lifts by itself; without one the ban is permanent.                                                                                                                                             |
 | `/mod case`, `/mod history`                | Read a case by number or browse a user's history, 10 cases a page, newest first, with **Older** and **Newer** buttons. Each line shows the action, its status, the moderator, the date and the start of the reason (a note only says it has text: open it with `/mod case`). Use `active-warnings:true` to see only unreversed warnings. Your staff permissions are checked again on every page. Right-click a user > **Apps** > **Mod history** opens the same private history.                         |
 | `/mod-channel purge`                       | Check the newest `count` messages (up to 100) in one channel, optionally only deleting one `author`'s, and delete them after you press **Delete messages**. Pinned messages and messages about 14 days old or older are skipped. The prompt is private, only the moderator who ran it can confirm or cancel it, and it expires after 2 minutes. Permissions are checked again when you confirm. Everything goes in one bulk request; the reply says how many messages were checked and how many deleted. |
 | `/mod-channel slowmode`                    | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                           |
@@ -58,9 +58,41 @@ does not stop or undo an action. Write reasons as if the member will read them, 
 they do.
 
 Actions that would change nothing are refused without a case: banning a user Discord already lists
-as banned (if Discord can't confirm either way, the ban is refused too) and removing a timeout from
-a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
+as banned without a `duration` when the ban has no end to remove (if Discord can't confirm either
+way, the ban is refused too) and removing a timeout from a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
 write is refused before a case is recorded or a DM is sent.
+
+### Timed bans
+
+`/mod ban duration:7d` bans as usual and saves when the ban ends. The reply, the DM, the case card,
+`/mod case` and `/mod history` show the end, and `/settings show section:Moderation` counts the timed
+bans still waiting. When the time comes, Tincazz checks that the ban still exists, records an
+**Unban** case whose moderator is the bot (the card says **automatic** and names the ban's case) and
+lifts the ban once. It keeps its own timer, so a ban ends within moments of its time, and it catches
+up on bans that ended while the bot was offline.
+
+Running `/mod ban` again for a user who is already banned changes only the end, with its own case
+and without sending a new ban (Discord already has one; sending it again would only add an audit
+entry). With a `duration` it sets a new end, and the reply says so when the ban was permanent until
+then, for example one made by someone else. Without a `duration` it removes the end, making the ban
+permanent. `delete-hours` is refused for a user who is already banned: nothing would be deleted.
+
+A timed ban stops being Tincazz's to lift when:
+
+- staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
+  with another bot). Tincazz notices the second from Discord's audit log, which needs **View Audit
+  Log**. Without it, a ban lifted by hand is noticed at its end (there is nothing left to lift), but a
+  ban someone replaced is only caught by its changed reason, see below;
+- at its end, Discord holds a ban for the user with a different reason from the one Tincazz saw (it
+  was replaced while the bot was offline). Tincazz leaves it in place and posts a **Timed ban not
+  lifted** card.
+
+If Discord can't say whether the user is still banned, or the server is unavailable, Tincazz tries
+again every 5 minutes; a server that removed the bot keeps its timed bans until its data is purged.
+If Discord refuses the unban (usually a missing **Ban Members**) or its answer is lost, Tincazz
+never tries again on its own: the case is **failed** or **unconfirmed** and the mod log card says it
+was automatic and how to finish it with `/mod unban`. A staff action on the same user waits for an
+expiry in progress, and the other way round.
 
 Replies are private and name the member or channel acted on. Case numbers are scoped to the
 server. `/mod case` shows the target and the moderator as mentions with their IDs (readable even
@@ -99,6 +131,8 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 | Timeout or remove a timeout            | Moderate Members                                                   | Moderate Members                                                   |
 | Kick                                   | Kick Members                                                       | Kick Members                                                       |
 | Ban or unban                           | Ban Members                                                        | Ban Members                                                        |
+| Lift a timed ban when it ends          | (set by the ban)                                                   | Ban Members                                                        |
+| Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                     |
 | Review cases                           | A server moderation permission                                     | No additional permission                                           |
 | Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel |
 | Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                     |
@@ -190,6 +224,8 @@ External staff actions are capped too: past 30 per server in 30 seconds, further
 dropped without notice. AutoMod cards have their own allowance of 20 per server in 30 seconds, so a
 burst of message events can't crowd them out (or the other way round). Each server also has only a
 few cards waiting on Discord at once, so one busy server can't make another server's cards drop.
+AutoMod cards are counted against their allowance as soon as the trigger arrives, then collected and
+sent one after another, so a burst of triggers is not dropped while their cards wait.
 In a raid or nuke, Discord's own audit log is the complete record.
 
 ## Replacing a moderation bot
@@ -201,7 +237,10 @@ In a raid or nuke, Discord's own audit log is the complete record.
    enabled for spam, mention and keyword rules. Set up [raid alerts and Security Actions](https://support.discord.com/hc/en-us/articles/17439993574167-Activity-Alerts-Security-Actions)
    for emergency invite and DM pauses. Tincazz does not manage or duplicate those rules.
 3. Inventory your Dyno workflows (especially timed bans, appeals, automatic warning escalation and
-   open cases) before disabling Dyno. This release does not import cases or replace those workflows.
+   open cases) before disabling Dyno. Tincazz now has [timed bans](#timed-bans): bans Dyno set to
+   expire keep Dyno's timer, so let them run out under Dyno or ban them again here with a
+   `duration` (Tincazz then lifts them, and the reply says it took over a permanent ban). This
+   release does not import cases, appeals or warning escalation.
    Avoid running two bots that enforce the same rule. Keep access to existing records.
 4. Keep Wick or equivalent protections if you rely on
    [join gating, verification, anti-nuke quarantine, or server restoration](https://docs.wickbot.com/intro/features/).

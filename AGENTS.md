@@ -138,8 +138,13 @@ src/
                   permissions checked again, one bulk delete keyed on the command's interaction ID),
                   `custom-ids.ts` (`mp:*` purge buttons, `mh:*` history pages, stateless and re-authorized on each press), the no-retry REST wrapper for case writes
                   (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup
-                  recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`), and the mod log signals: message edits and deletes, the audience
-                  guard, the rate budget and Discord audit log and AutoMod events
+                  recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`),
+                  timed bans (`temp-bans.ts`: the `moderation_temp_bans` store and forgetting a ban
+                  changed by someone else; `temp-ban-timer.ts`: its own timer, started after recovery,
+                  that lifts due bans through an `expire:<ban case>` unban case), the per-user guard
+                  shared by staff actions and the timer (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
+                  guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
+                  and Discord audit log and AutoMod events
     honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
                   warning card sync (debounced, re-posted when deleted), the store and copy
     imaging/      `/bubble`, `/caption`, `/quote` and `/gif` logic: the URL allowlist (`urls.ts`), the capped
@@ -180,7 +185,8 @@ src/
                   the poll Close poll button, the Hall of Fame exempt channel select, the
                   `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
                   Older/Newer buttons)
-  listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`), member join, leave, screening and always-role restoration,
+  listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts`
+                  reads raw audit log events to forget timed bans changed by hand), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
                   `honeypot-card-bulk-delete.ts`), ready, server departure and return (`guild-leave.ts`,
@@ -253,7 +259,13 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first (`own-deletes.ts`).
   Both the single and the bulk delete log handlers skip marked messages. A destructive staff action
   asks for a button press first (see the purge prompt); the case stays keyed on the command's
-  interaction ID, so a repeated press finds it and never writes again.
+  interaction ID, so a repeated press finds it and never writes again. Automatic actions use
+  deterministic interaction IDs (`expire:<ban case>` for the end of a timed ban, actor the bot) and
+  take the same per-user guard as `/mod` (`member-locks.ts`). The timed ban timer is not the hourly
+  scheduler: it sleeps until the next expiry (at most an hour) and every change to
+  `moderation_temp_bans` re-arms it (`rearmTempBans`). It never replays a refused or unconfirmed
+  unban; it leaves those to staff through the mod log. `test/moderation-temp-bans.test.ts` covers it
+  with fake timers.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
   again/Double buttons), `/settings autorole`, always-role assignment and `/role`. The bot's
   highest role must sit above every role it assigns or removes. Staff need Manage Roles to use
