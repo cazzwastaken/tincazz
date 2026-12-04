@@ -246,6 +246,10 @@ async function runMemberWrite(context: Context, request: Mutation): Promise<Rece
     fetchModerationTarget(guild, targetId),
   ]);
   if (!bot) return "I couldn't check my permissions and role in this server. No action was taken.";
+  // Like the channel path: a timed-out bot refuses before reserving a case or sending a DM.
+  if ((bot.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
+    return "I'm timed out in this server, so I can't take moderation actions. No action was taken.";
+  }
   if (isNativeMemberAction(action)) {
     const [permission, name] = nativeMemberPermissions[action];
     if (!bot.permissions.has(permission)) return `I need **${name}** in this server.`;

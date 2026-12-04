@@ -42,8 +42,9 @@ function apiError(code: RESTJSONErrorCodes, status: number) {
 }
 
 function member(id: string, position: number, bits = 0n) {
-  return {
+  const self = {
     id,
+    communicationDisabledUntilTimestamp: null as number | null,
     user: makeUser(id, id === botId),
     permissions: new PermissionsBitField(bits),
     roles: {
@@ -54,9 +55,13 @@ function member(id: string, position: number, bits = 0n) {
     },
     ban: vi.fn(async (_options: BanOptions) => undefined),
     kick: vi.fn(async (_reason: string) => undefined),
-    disableCommunicationUntil: vi.fn(async (_expires: number | null, _reason: string) => undefined),
+    disableCommunicationUntil: vi.fn(async (expires: number | null, _reason: string) => {
+      self.communicationDisabledUntilTimestamp = expires;
+      return undefined;
+    }),
     send: vi.fn(async (_options: { content: string }) => undefined),
   };
+  return self;
 }
 
 function makeWorld() {
@@ -73,15 +78,18 @@ function makeWorld() {
   });
   const banById = vi.fn(async (_user: string, _options: BanOptions) => undefined);
   const unban = vi.fn(async (_user: string, _reason: string) => undefined);
+  const fetchBan = vi.fn(async (_options: { user: string; force: boolean }): Promise<unknown> => {
+    throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
+  });
   const guild = {
     id: guildId,
     name: 'Test Server',
     ownerId,
     members: { fetch, me: member(botId, 10, Administrator) },
-    bans: { create: banById, remove: unban },
+    bans: { create: banById, remove: unban, fetch: fetchBan },
     fetch: vi.fn(async () => undefined),
   };
-  return { actor, target, bot, members, fetch, banById, unban, guild };
+  return { actor, target, bot, members, fetch, banById, unban, fetchBan, guild };
 }
 
 beforeAll(async () => {
@@ -308,6 +316,26 @@ describe('/mod native actions', () => {
       null,
       expect.stringContaining('case #2'),
     );
+  });
+
+  it('refuses every member write while the bot itself is timed out, before a case or DM', async () => {
+    world.bot.communicationDisabledUntilTimestamp = Date.now() + day;
+    for (const [action, options] of [
+      ['kick', { user, notify: true }],
+      ['ban', { user, notify: true }],
+      ['timeout', { user, minutes: 5, notify: true }],
+      ['warn', { user, reason: 'Spam', notify: true }],
+      ['note', { user, text: 'Watch' }],
+    ] as const) {
+      expect(await run(action, options)).toContain("I'm timed out");
+    }
+    expect(world.target.kick).not.toHaveBeenCalled();
+    expect(world.target.ban).not.toHaveBeenCalled();
+    expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+    expect(world.target.send).not.toHaveBeenCalled();
+    expect(records()).toEqual([]);
+    world.bot.communicationDisabledUntilTimestamp = Date.now() - 1;
+    expect(await run('kick', { user })).toContain('Member kicked.');
   });
 
   it('protects administrators from timeouts even when both hierarchies pass', async () => {
