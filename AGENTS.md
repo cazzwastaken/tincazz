@@ -95,6 +95,9 @@ src/
     dice/         2d6 calls and payouts (tuned to a 99% return), the edge into the pot, the
                   single-transaction settle, `dc:*` custom IDs (Roll again, Double, Change call), the prefix
                   parser, cards, frames and the sharp-drawn dice pictures (`render.ts`, glyph fallback)
+    duration/     the shared duration parser (`30m`, `12h`, `7d`, `2w`: one number and one unit,
+                  no combinations) used by polls, giveaways and moderation, each with its own units
+                  and bounds, and `durationText` for replies
     economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's wallets and ledger). Faucets: daily (with
                   cashback on yesterday's gambling losses), hourly collect, bailout, chat
     gamba/        spin logic, odds and payouts (tuned to a ~1% house edge), the pot, bet parsing,

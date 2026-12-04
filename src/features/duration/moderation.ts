@@ -1,0 +1,41 @@
+import { durationUnits, parseDuration } from './parse.js';
+
+const units = {
+  ...durationUnits.second,
+  ...durationUnits.minute,
+  ...durationUnits.hour,
+  ...durationUnits.day,
+  ...durationUnits.week,
+};
+
+/** Bounds for the durations staff type in `/mod` and `/mod-channel`. */
+export const moderationDurations = {
+  units,
+  /** Discord's own limit for a timeout. */
+  timeout: { minMs: 60_000, maxMs: 28 * 86_400_000 },
+  /** Discord's own limit for slowmode, 6 hours; 0 turns it off. */
+  slowmode: { minMs: 0, maxMs: 6 * 3_600_000 },
+} as const;
+
+export type ModerationDurationKind = 'timeout' | 'slowmode';
+
+export const moderationDurationHints: Record<ModerationDurationKind, string> = {
+  timeout: 'Use a duration from 1 minute to 28 days, such as `30m`, `12h`, `7d` or `2w`.',
+  slowmode:
+    'Use `off`, a number of seconds or a duration up to 6 hours, such as `10s`, `5m` or `1h`.',
+};
+
+/** Milliseconds, or null when the text is not a duration this kind accepts. */
+export function parseModerationDuration(text: string, kind: ModerationDurationKind): number | null {
+  const { minMs, maxMs } = moderationDurations[kind];
+  const value = text.trim().toLowerCase();
+  if (kind === 'slowmode') {
+    if (value === 'off') return 0;
+    // The option used to take seconds, so a bare number still means seconds.
+    if (/^\d{1,6}$/.test(value)) {
+      const ms = Number(value) * 1000;
+      return ms <= maxMs ? ms : null;
+    }
+  }
+  return parseDuration(value, { units, minMs, maxMs, maxDigits: 6 });
+}
