@@ -585,5 +585,27 @@ describe('/mod-channel local storage failures', () => {
     expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'pending' }]);
     expect(logged.error).toHaveBeenCalled();
     expect(loggedText()).not.toContain(reason);
+    expect(logMod).toHaveBeenCalledOnce();
+    const card = JSON.stringify(vi.mocked(logMod).mock.calls);
+    expect(card).toContain('Case #1');
+    expect(card).toContain('Applied in Discord');
+    expect(card).toContain('not saved');
+    expect(card).not.toContain(reason);
+  });
+
+  it('still logs a refused change whose outcome could not be saved', async () => {
+    const h = setup();
+    fail('moderation_cases', 'UPDATE');
+    const code = RESTJSONErrorCodes.MissingPermissions;
+    h.origin.setRateLimitPerUser.mockRejectedValueOnce(
+      new DiscordAPIError({ code, message: 'Missing Permissions' }, code, 403, 'PATCH', '/', {
+        body: undefined,
+        files: undefined,
+      }),
+    );
+    expect((await h.run('slowmode', { seconds: 5 })).text).toContain("couldn't save the result");
+    const card = JSON.stringify(vi.mocked(logMod).mock.calls);
+    expect(card).toContain('Refused by Discord');
+    expect(card).toContain('not saved');
   });
 });

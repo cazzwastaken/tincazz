@@ -21,6 +21,7 @@ import {
   type ModerationCase,
   reserveCase,
   revokeWarning,
+  unsavedOutcomeDetails,
   warningReversal,
 } from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
@@ -242,6 +243,8 @@ async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWri
     );
   }
   if (!saved) {
+    // Without a saved outcome the row stays pending; the mod log keeps the only trace.
+    void logCase(entry, unsavedOutcomeDetails(status));
     return `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
   }
   if (status === 'failed') return `${refusal} Case #${entry.id} (**failed**).`;

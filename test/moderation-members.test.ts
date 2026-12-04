@@ -434,6 +434,9 @@ describe('/mod durable outcomes', () => {
   });
 
   it('keeps a pending case when Discord accepts the write but local finalization fails', async () => {
+    const send = vi.fn(async () => undefined);
+    client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
     container.db.$client.exec(`
       CREATE TRIGGER fail_case_finalization BEFORE UPDATE ON moderation_cases
       BEGIN SELECT RAISE(ABORT, 'simulated finalization failure'); END;
@@ -443,6 +446,12 @@ describe('/mod durable outcomes', () => {
     expect(result).toContain('audit log before trying again');
     expect(records()).toMatchObject([{ status: 'pending' }]);
     expect(world.target.kick).toHaveBeenCalledOnce();
+    // The stuck pending row leaves a trace in the mod log, built from the in-memory case.
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const card = JSON.stringify(send.mock.calls);
+    expect(card).toContain('Case #1');
+    expect(card).toContain('Applied in Discord');
+    expect(card).toContain('not saved');
   });
 
   it('serializes mutations for one member and releases the guard afterwards', async () => {

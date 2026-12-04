@@ -175,6 +175,20 @@ export function auditReason(entry: ModerationCase): string {
   return reason.trimEnd();
 }
 
+const outcomeLabels: Record<TerminalStatus, string> = {
+  applied: 'Applied in Discord',
+  failed: 'Refused by Discord',
+  unknown: 'Unconfirmed. Check Discord’s audit log',
+};
+
+/** Card lines for a case whose outcome is known in memory but could not be saved locally. */
+export function unsavedOutcomeDetails(status: TerminalStatus): string[] {
+  return [
+    `**Outcome:** ${outcomeLabels[status]}.`,
+    '**Local record:** The outcome was not saved, so the case may still show as pending.',
+  ];
+}
+
 export function logCase(entry: ModerationCase, details: readonly string[] = []): Promise<void> {
   const channel =
     entry.action === 'purge' ||

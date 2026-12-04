@@ -47,7 +47,9 @@ Replies are private. Case numbers are scoped to the server. Case reasons and not
 private case views; Discord also stores the audit reason for native actions in its audit log.
 Check the case and Discord's current state if a punishment has an unconfirmed outcome or if a
 command was interrupted. Discord and the case store are separate systems: Tincazz does not replay
-an uncertain punishment after restart.
+an uncertain punishment after restart. If Discord answered but the bot couldn't save the outcome,
+the case stays pending and the mod log still gets a card saying what Discord did and that the local
+record wasn't saved.
 For locks, avoid editing the affected `@everyone` bits while a Tincazz lock is active. If Discord's
 current overwrite no longer matches the lock, inspect and reconcile it before attempting to restore.
 Locking can desynchronize a channel from its category. Check category permissions after unlocking,

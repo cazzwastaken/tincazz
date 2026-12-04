@@ -17,6 +17,7 @@ import {
   logCase,
   type ModerationCase,
   reserveCase,
+  unsavedOutcomeDetails,
 } from './cases.js';
 import {
   clearChannelLock,
@@ -203,6 +204,8 @@ export async function applyChannelAction(
       container.logger.error(`Could not save moderation outcome for case ${guildId}/${entry.id}`);
     }
     if (!saved) {
+      // Without a saved outcome the row stays pending; the mod log keeps the only trace.
+      void logCase(entry, [...(outcome.details ?? []), ...unsavedOutcomeDetails(outcome.status)]);
       return `Case #${entry.id}: ${outcome.summary} I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
     }
     if (saved.status !== 'failed') void logCase(saved, outcome.details);
