@@ -1,8 +1,9 @@
 export { onModAuditEntry, onModAutoModExecution } from './audit.js';
 export type { ModerationCase } from './cases.js';
 export { channelLimits } from './channel-actions.js';
-export { modChannelCommand } from './channel-command.js';
+export { modChannelCommand, purgeButton } from './channel-command.js';
 export { forgetChannelLock } from './channel-locks.js';
+export { decodePurgeId, encodePurgeId, type PurgeButtonId } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
 export { memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';

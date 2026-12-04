@@ -19,6 +19,11 @@ import {
 import { wager } from '../src/features/gamba/config.js';
 import { decodeSpinId, encodeSpinId, type SpinButtonId } from '../src/features/gamba/index.js';
 import {
+  decodePurgeId,
+  encodePurgeId,
+  type PurgeButtonId,
+} from '../src/features/moderation/custom-ids.js';
+import {
   decodeLeaderboardId,
   encodeCategoryId,
   encodePageId,
@@ -330,6 +335,42 @@ describe('dice roll again id fuzz', () => {
     fc.assert(
       fc.property(spinId, (id) => {
         expect(decodeDiceId(encodeSpinId(id))).toBeUndefined();
+      }),
+    );
+  });
+});
+
+describe('purge button id fuzz', () => {
+  const token = fc.stringMatching(/^[1-9][0-9]{0,19}$/);
+  const purgeId: fc.Arbitrary<PurgeButtonId> = fc.record({
+    choice: fc.constantFrom('confirm' as const, 'cancel' as const),
+    token,
+  });
+  const encode = (id: PurgeButtonId) => encodePurgeId(id.choice, id.token);
+
+  it('round trips every valid id within 100 characters', () => {
+    fc.assert(
+      fc.property(purgeId, (id) => {
+        expect(encode(id).length).toBeLessThanOrEqual(100);
+        expect(decodePurgeId(encode(id))).toEqual(id);
+      }),
+    );
+  });
+
+  it('decodes anything only to a valid id, and never claims another feature’s id', () => {
+    const anyId = fc.oneof(
+      fc.string({ unit: 'binary', maxLength: 100 }),
+      mutated(purgeId.map(encode)),
+      spinId.map(encodeSpinId),
+      leaderboardId.map(encodeLeaderboardId),
+    );
+    fc.assert(
+      fc.property(anyId, (raw) => {
+        const id = decodePurgeId(raw);
+        if (!id) return;
+        expect(['confirm', 'cancel']).toContain(id.choice);
+        expect(id.token).toMatch(/^[1-9][0-9]{0,19}$/);
+        expect(encode(id)).toBe(raw);
       }),
     );
   });

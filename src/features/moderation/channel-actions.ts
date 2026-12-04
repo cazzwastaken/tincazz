@@ -2,10 +2,8 @@ import { container } from '@sapphire/framework';
 import {
   ChannelType,
   Constants,
-  DiscordAPIError,
   type Message,
   type NewsChannel,
-  RESTJSONErrorCodes,
   Routes,
   type TextChannel,
 } from 'discord.js';
@@ -33,7 +31,7 @@ import {
   writeLockPermissions,
 } from './channel-locks.js';
 import { classifyDiscordError } from './discord-errors.js';
-import { markOwnDelete } from './own-deletes.js';
+import { forgetOwnDelete, markOwnDelete } from './own-deletes.js';
 
 export const channelLimits = { maxPurge: 100, maxDurationLength: 20, maxReason: 300 };
 
@@ -51,10 +49,13 @@ type Outcome = {
   detail?: CaseDetail;
 };
 
+/** Discord refuses a whole bulk delete if one message is too old, so stay a minute clear of it. */
+const bulkAgeMarginMs = 60_000;
+
 function eligibleForPurge(message: Message<true>, now: number, authorId?: string): boolean {
   return (
     !message.pinned &&
-    now - message.createdTimestamp < Constants.MaxBulkDeletableMessageAge &&
+    now - message.createdTimestamp < Constants.MaxBulkDeletableMessageAge - bulkAgeMarginMs &&
     (!authorId || message.author.id === authorId) &&
     message.deletable
   );
@@ -64,76 +65,77 @@ async function purgeCandidates(channel: ModerationChannel, { count, authorId }: 
   const recent = await channel.messages.fetch({ limit: count, cache: false });
   const now = Date.now();
   const ids: string[] = [];
-  let scanned = 0;
+  let checked = 0;
   for (const message of recent.values()) {
-    if (scanned++ === count) break;
+    if (checked === count) break;
+    checked++;
     if (eligibleForPurge(message, now, authorId)) ids.push(message.id);
   }
-  return ids;
-}
-
-function alreadyGone(error: unknown): boolean {
-  return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage;
+  return { checked, ids };
 }
 
 function rejected(error: unknown): boolean {
   return classifyDiscordError(error) === 'refused';
 }
 
-type PurgeResult = { deleted: number; stopped?: 'read' | 'rejected' | 'unknown' };
+/** `deleted` is what was sent: confirmed when applied, possibly deleted when unknown. */
+type PurgeResult = { status: Outcome['status']; deleted: number };
 
+/**
+ * Deletes the candidates in one request: the bulk route, or the single-message route for one
+ * (the bulk route needs at least two). Discord applies a bulk delete all or nothing, so the
+ * result is every candidate, none, or unknown. The case reason rides along, so the request is
+ * never retried (`rest.ts`).
+ */
 async function deleteCandidates(
   channel: ModerationChannel,
   ids: readonly string[],
   reason: string,
-  authorId?: string,
 ): Promise<PurgeResult> {
-  // The bulk route returns no per-message result. Keep one request in flight and count only
-  // confirmed deletes; a concurrent removal or new pin must not count as our deletion.
-  let deleted = 0;
-  for (const id of ids) {
-    let message: Message<true>;
-    try {
-      message = await channel.messages.fetch({ message: id, force: true, cache: false });
-    } catch (error) {
-      if (alreadyGone(error)) continue;
-      return { deleted, stopped: 'read' };
+  // Marked first, so the message logs neither report nor quote what the purge removes.
+  for (const id of ids) markOwnDelete(channel.id, id);
+  try {
+    const [only] = ids;
+    if (ids.length === 1 && only) {
+      await channel.client.rest.delete(Routes.channelMessage(channel.id, only), { reason });
+    } else {
+      await channel.client.rest.post(Routes.channelBulkDelete(channel.id), {
+        body: { messages: ids },
+        reason,
+      });
     }
-    // Recheck immediately before the DELETE. Discord has no conditional delete for a pin race.
-    if (!eligibleForPurge(message, Date.now(), authorId)) continue;
-    markOwnDelete(channel.id, id);
-    try {
-      await channel.client.rest.delete(Routes.channelMessage(channel.id, id), { reason });
-      deleted++;
-    } catch (error) {
-      if (alreadyGone(error)) continue;
-      return { deleted, stopped: rejected(error) ? 'rejected' : 'unknown' };
-    }
+    return { status: 'applied', deleted: ids.length };
+  } catch (error) {
+    // Possibly applied: the card names what was sent, with its unconfirmed outcome.
+    if (!rejected(error)) return { status: 'unknown', deleted: ids.length };
+    // Nothing was deleted, so a real delete of these messages must be logged again.
+    for (const id of ids) forgetOwnDelete(channel.id, id);
+    return { status: 'failed', deleted: 0 };
   }
-  return { deleted };
 }
+
+const messages = (n: number) => `${n} ${n === 1 ? 'message' : 'messages'}`;
 
 function reportPurge(
   channel: ModerationChannel,
-  { deleted, stopped }: PurgeResult,
+  checked: number,
+  { status, deleted }: PurgeResult,
   authorId?: string,
 ): Outcome {
-  const amount = `${deleted} ${deleted === 1 ? 'message' : 'messages'}`;
-  const detail: CaseDetail = { kind: 'purge', deleted, authorId, stopped };
-  if (!stopped) {
-    return { status: 'applied', summary: `Deleted ${amount} in <#${channel.id}>.`, detail };
+  const where = `<#${channel.id}>`;
+  const detail: CaseDetail = { kind: 'purge', checked, deleted, authorId };
+  if (status === 'applied') {
+    return {
+      status,
+      summary: `Checked ${messages(checked)}, deleted ${deleted} in ${where}.`,
+      detail,
+    };
   }
-  const why =
-    stopped === 'unknown'
-      ? 'The last delete could not be confirmed. Check the channel before retrying.'
-      : stopped === 'read'
-        ? 'I could not verify the next message.'
-        : 'Discord refused the next delete.';
-  return {
-    status: stopped === 'unknown' ? 'unknown' : deleted > 0 ? 'applied' : 'failed',
-    summary: `Confirmed deletion of ${amount} in <#${channel.id}>. Purge stopped. ${why}`,
-    detail,
-  };
+  const summary =
+    status === 'failed'
+      ? `Checked ${messages(checked)}, deleted 0 in ${where}. Discord refused the delete. Check my permissions in the channel.`
+      : `Checked ${messages(checked)} in ${where}, but I couldn't confirm the delete of ${messages(deleted)}. Check the channel before trying again.`;
+  return { status, summary, detail };
 }
 
 function changeFailure(
@@ -160,7 +162,7 @@ function changeFailure(
 type Reservation = ReturnType<typeof reserveCase>;
 const notRecorded = "I couldn't record the case. No Discord action was sent.";
 
-function alreadyRecorded(entry: ModerationCase): string {
+export function alreadyRecorded(entry: ModerationCase): string {
   return `This interaction already has case #${entry.id} (${entry.status}). I didn't repeat it.`;
 }
 
@@ -221,16 +223,18 @@ export async function applyChannelAction(
   };
 
   if (action.type === 'purge') {
-    const candidates = await purgeCandidates(channel, action).catch(() => null);
-    if (!candidates) return 'I could not read the recent messages. Nothing was deleted.';
-    if (!candidates.length)
-      return 'Deleted 0 messages. None of the messages checked were eligible.';
+    const scan = await purgeCandidates(channel, action).catch(() => null);
+    if (!scan) return 'I could not read the recent messages. Nothing was deleted.';
+    const { checked, ids } = scan;
+    if (!ids.length) {
+      return `Checked ${messages(checked)}, deleted 0: none were eligible (pinned, 14 days old or more${action.authorId ? ', or from someone else' : ''}).`;
+    }
     const reservation = reserve();
     if (!reservation) return notRecorded;
     const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
-    const result = await deleteCandidates(channel, candidates, auditReason(entry), action.authorId);
-    return complete(entry, reportPurge(channel, result, action.authorId));
+    const result = await deleteCandidates(channel, ids, auditReason(entry));
+    return complete(entry, reportPurge(channel, checked, result, action.authorId));
   }
 
   if (action.type === 'slowmode') {

@@ -108,10 +108,11 @@ export type CaseDetail =
   | { kind: 'ban-deletion'; hours: number }
   | {
       kind: 'purge';
+      /** How many of the newest messages were looked at. */
+      checked: number;
+      /** How many were deleted in the one request (unconfirmed if the case outcome is). */
       deleted: number;
       authorId?: string;
-      /** Why the purge stopped early, if it did. */
-      stopped?: 'read' | 'rejected' | 'unknown';
     }
   | { kind: 'slowmode'; seconds: number }
   | {

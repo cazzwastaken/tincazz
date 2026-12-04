@@ -330,7 +330,7 @@ function moderationPage(): Page {
     body: [
       '### Members\n`/mod warn`, `timeout` (a duration such as `30m`, `12h` or `2w`, up to 28 days), `untimeout`, `kick`, `ban`, and `unban` use Discord permissions and role hierarchy. Bans preserve messages unless you explicitly request deletion. Warned, timed out, kicked and banned members get a DM with the reason: `notify:false` or `include-reason:false` per action, `/settings moderation dm` for the server default.',
       '### Cases\n`/mod case` and `history` reply privately to staff. Use `note` for an internal record or `revoke-warning` to correct a warning without erasing history.',
-      '### Channels\n`/mod-channel purge` removes recent unpinned messages after confirmation. Use `slowmode` (such as `10s`, `5m` or `off`), `lock`, and `unlock` to manage a text channel. Locks do not override every role permission.',
+      '### Channels\n`/mod-channel purge count:50` checks the newest messages and, once you press **Delete messages**, deletes the unpinned ones under 14 days old in one go (`author` keeps only one person’s). Use `slowmode` (such as `10s`, `5m` or `off`), `lock`, and `unlock` to manage a text channel. Locks do not override every role permission.',
       '### Logs\n`/settings logs set` configures independent **mod**, **config**, and **economy** destinations (`type:all` sets all three to one channel). Case cards carry the reason, never a note. `/settings logs messages` opts in to deleted messages without text, or edits and deletions with text, and says how many channels pass the privacy check.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],

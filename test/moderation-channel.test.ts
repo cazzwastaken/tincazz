@@ -1,6 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import { container } from '@sapphire/framework';
 import {
+  type ButtonInteraction,
   ChannelType,
   type ChatInputCommandInteraction,
   Constants,
@@ -17,7 +18,10 @@ import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
 import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
-import { modChannelCommand } from '../src/features/moderation/channel-command.js';
+import { modChannelCommand, purgeButton } from '../src/features/moderation/channel-command.js';
+import { decodePurgeId } from '../src/features/moderation/custom-ids.js';
+import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
+import { purgeConfirmTtlMs } from '../src/features/moderation/purge-requests.js';
 
 vi.mock('../src/features/logs/index.js', () => ({ logMod: vi.fn(async () => undefined) }));
 
@@ -38,6 +42,8 @@ beforeEach(() => {
   db = openDatabase(':memory:');
   vi.clearAllMocks();
   container.logger = logged as never;
+  container.moderationPurges = undefined;
+  container.moderationOwnDeletes = undefined;
 });
 afterEach(() => closeDatabase(db));
 
@@ -90,6 +96,13 @@ function makeChannel(id: string) {
     const { allow, deny } = request.body;
     overwrites.set(guildId, overwrite(guildId, OverwriteType.Role, BigInt(allow), BigInt(deny)));
   });
+  const post = vi.fn(
+    async (route: string, request: { body: { messages: string[] }; reason: string }) => {
+      if (route !== Routes.channelBulkDelete(id)) throw new Error(`Unexpected request: ${route}`);
+      // Discord counts unknown IDs toward the limits and deletes the rest.
+      for (const messageId of request.body.messages) messages.delete(messageId);
+    },
+  );
   const remove = vi.fn(async (route: string, _request: { reason: string }) => {
     if (route === permissionRoute) {
       overwrites.delete(guildId);
@@ -118,7 +131,7 @@ function makeChannel(id: string) {
     setRateLimitPerUser,
     messages: { fetch },
     permissionOverwrites: { cache: overwrites },
-    client: { rest: { put, delete: remove } },
+    client: { rest: { put, post, delete: remove } },
     permissionsFor: (member: { id: string }) =>
       new PermissionsBitField(member.id === actorId ? permissions.actor : permissions.bot),
   };
@@ -128,6 +141,7 @@ function makeChannel(id: string) {
     overwrites,
     messages,
     put,
+    post,
     remove,
     setRateLimitPerUser,
     show(...entries: TestMessage[]) {
@@ -185,12 +199,44 @@ function setup() {
         flags = reply.flags;
         return reply.content;
       },
-      editReply: async (content: string) => content,
+      editReply: async (body: string | { content: string; components?: unknown[] }) => {
+        if (typeof body !== 'string') components = body.components ?? [];
+        return typeof body === 'string' ? body : body.content;
+      },
     };
+    let components: unknown[] = [];
     const result = await modChannelCommand(input as unknown as ChatInputCommandInteraction, db);
-    return { text: String(result), flags };
+    return { text: String(result), flags, components, id };
   }
-  return { origin, target, permissions, run };
+  /** Presses a button on the purge prompt of command interaction `token`. */
+  async function press(token: string, choice: 'confirm' | 'cancel', user = actorId) {
+    let reply: { content: string; flags?: MessageFlags } | undefined;
+    let shown: { content: string; components: unknown[] } | undefined;
+    const button = {
+      guildId,
+      guild,
+      user: { id: user },
+      inCachedGuild: () => true,
+      reply: async (body: { content: string; flags: MessageFlags }) => {
+        reply = body;
+      },
+      update: async (body: { content: string; components: unknown[] }) => {
+        shown = body;
+      },
+      deferUpdate: async () => undefined,
+      editReply: async (body: { content: string; components: unknown[] }) => {
+        shown = body;
+      },
+    };
+    await purgeButton(button as unknown as ButtonInteraction, db, { choice, token });
+    return { reply, shown, text: shown?.content ?? reply?.content ?? '' };
+  }
+  /** Runs a purge and confirms it, as the moderator would. */
+  async function purge(options: Record<string, unknown>, id?: string) {
+    const prompt = await run('purge', options, id);
+    return { prompt, ...(await press(prompt.id, 'confirm')) };
+  }
+  return { origin, target, permissions, run, press, purge };
 }
 
 describe('/mod-channel authority', () => {
@@ -202,7 +248,7 @@ describe('/mod-channel authority', () => {
 
     h.origin.permissions.actor &= ~P.ManageChannels;
     const reply = await h.run('slowmode', { duration: '12' });
-    expect(reply).toEqual({
+    expect(reply).toMatchObject({
       text: expect.stringContaining('You need View Channel and Manage Channels'),
       flags: MessageFlags.Ephemeral,
     });
@@ -250,77 +296,167 @@ describe('/mod-channel authority', () => {
 });
 
 describe('/mod-channel purge', () => {
-  it.each([
-    { count: 1, confirm: false },
-    { count: 0, confirm: true },
-    { count: 101, confirm: true },
-  ])(
-    'does not delete or reserve a case for an unconfirmed or out-of-bounds purge',
+  it.each([{ count: 0 }, { count: 101 }])(
+    'does not prompt, delete or reserve a case for an out-of-bounds count',
     async (options) => {
       const h = setup();
       h.origin.show(message('31'));
       const reply = await h.run('purge', options);
-      expect(reply.text).toMatch(/Set confirm to True|Choose a count/);
+      expect(reply.text).toMatch(/Choose a count/);
       expect(reply.flags).toBe(MessageFlags.Ephemeral);
       expect(h.origin.messages.has('31')).toBe(true);
       expect(db.select().from(moderationCases).all()).toEqual([]);
     },
   );
 
-  it('counts only confirmed deletes among the requested newest messages, omitting old, pinned, gone and other authors', async () => {
+  it('asks first and deletes nothing until the moderator confirms', async () => {
     const h = setup();
-    const newlyPinned = message('34');
+    h.origin.show(message('31'), message('32'));
+    const prompt = await h.run('purge', { count: 2 });
+    expect(prompt.flags).toBe(MessageFlags.Ephemeral);
+    expect(prompt.text).toContain('Purge <#23>?');
+    expect(prompt.text).toContain('newest 2 messages');
+    const ids = JSON.stringify(prompt.components);
+    expect(decodePurgeId(`mp:confirm:${prompt.id}`)).toEqual({
+      choice: 'confirm',
+      token: prompt.id,
+    });
+    expect(ids).toContain(`mp:confirm:${prompt.id}`);
+    expect(ids).toContain(`mp:cancel:${prompt.id}`);
+    expect(h.origin.post).not.toHaveBeenCalled();
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+
+    const pressed = await h.press(prompt.id, 'confirm');
+    expect(pressed.text).toContain('Checked 2 messages, deleted 2 in <#23>.');
+    expect(pressed.shown?.components).toEqual([]);
+    expect(h.origin.post).toHaveBeenCalledOnce();
+    expect(db.select().from(moderationCases).all()).toMatchObject([
+      { action: 'purge', status: 'applied', interactionId: prompt.id },
+    ]);
+  });
+
+  it('lets only the invoking moderator confirm, and Cancel deletes nothing', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const prompt = await h.run('purge', { count: 2 });
+    const other = await h.press(prompt.id, 'confirm', '99');
+    expect(other.reply).toEqual({
+      content: expect.stringContaining('Only the moderator'),
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(await h.press(prompt.id, 'cancel', '99')).toMatchObject({
+      reply: { content: expect.stringContaining('Only the moderator') },
+    });
+    expect((await h.press(prompt.id, 'cancel')).text).toContain('Purge cancelled');
+    expect((await h.press(prompt.id, 'confirm')).text).toContain('expired or was already used');
+    expect(h.origin.post).not.toHaveBeenCalled();
+    expect(h.origin.messages.size).toBe(2);
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+  });
+
+  it('expires the prompt', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const prompt = await h.run('purge', { count: 2 });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + purgeConfirmTtlMs + 1);
+      expect((await h.press(prompt.id, 'confirm')).text).toContain('expired');
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(h.origin.post).not.toHaveBeenCalled();
+  });
+
+  it('checks permissions again at confirm time', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const prompt = await h.run('purge', { count: 2 });
+    h.origin.permissions.actor &= ~P.ManageMessages;
+    const pressed = await h.press(prompt.id, 'confirm');
+    expect(pressed.text).toContain(
+      'You need View Channel, Read Message History and Manage Messages',
+    );
+    expect(pressed.text).toContain('Nothing was deleted');
+    expect(h.origin.post).not.toHaveBeenCalled();
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+
+    h.origin.permissions.actor = allStaff;
+    h.origin.permissions.bot &= ~P.ReadMessageHistory;
+    expect((await h.run('purge', { count: 2 })).text).toContain('I need View Channel');
+  });
+
+  it('deletes in one bulk request carrying the case reason, skipping old, pinned and other authors', async () => {
+    const h = setup();
     h.origin.show(
       message('31', { pinned: true }),
-      message('32', { age: Constants.MaxBulkDeletableMessageAge }),
+      message('32', { age: Constants.MaxBulkDeletableMessageAge - 1000 }),
       message('33', { author: '70' }),
-      newlyPinned,
+      message('34'),
       message('35'),
       message('36'),
-      message('37'),
-      message('38'),
     );
-    h.origin.messages.set(newlyPinned.id, { ...newlyPinned, pinned: true });
-    h.origin.messages.delete('35');
-    h.origin.remove.mockImplementationOnce(async () => {
-      // The message disappeared between the fresh read and our DELETE.
-      h.origin.messages.delete('36');
-      throw unknownMessage();
+    const { prompt, text } = await h.purge({ count: 5, author: { id: authorId }, reason: 'Spam' });
+    expect(prompt.text).toContain('from <@25>');
+    expect(text).toContain('Checked 5 messages, deleted 2 in <#23>.');
+    expect(h.origin.post).toHaveBeenCalledExactlyOnceWith(Routes.channelBulkDelete('23'), {
+      body: { messages: ['34', '35'] },
+      reason: expect.stringMatching(/^Tincazz case #1 \(21\): Spam$/),
     });
-
-    const reply = await h.run('purge', { count: 7, confirm: true, author: { id: authorId } });
-    expect(reply.text).toContain('Deleted 1 message in');
-    expect(h.origin.remove.mock.calls.map(([route]) => route)).toEqual([
-      Routes.channelMessage(h.origin.channel.id, '36'),
-      Routes.channelMessage(h.origin.channel.id, '37'),
-    ]);
-    expect(h.origin.messages.has('37')).toBe(false);
-    expect(h.origin.messages.has('38')).toBe(true);
+    expect(h.origin.remove).not.toHaveBeenCalled();
+    expect(h.origin.messages.has('36')).toBe(true);
+    // The message logs skip what the purge removed.
+    expect(isOwnDelete('23', '34')).toBe(true);
+    expect(isOwnDelete('23', '33')).toBe(false);
     expect(logMod).toHaveBeenCalledWith(
       guildId,
       expect.objectContaining({
         type: 'case',
-        detail: { kind: 'purge', deleted: 1, authorId, stopped: undefined },
+        detail: { kind: 'purge', checked: 5, deleted: 2, authorId },
       }),
       expect.any(Number),
     );
   });
 
-  it('stops on an uncertain deletion, records the uncertainty and does not replay it', async () => {
+  it('uses the single-message route for one message, and reports none eligible without a case', async () => {
+    const h = setup();
+    h.origin.show(message('31', { pinned: true }), message('32'));
+    expect((await h.purge({ count: 2 })).text).toContain('Checked 2 messages, deleted 1');
+    expect(h.origin.remove).toHaveBeenCalledExactlyOnceWith(Routes.channelMessage('23', '32'), {
+      reason: expect.stringContaining('Tincazz case #1'),
+    });
+    expect(h.origin.post).not.toHaveBeenCalled();
+    expect((await h.purge({ count: 1 })).text).toContain(
+      'Checked 1 message, deleted 0: none were eligible',
+    );
+    expect(db.select().from(moderationCases).all()).toHaveLength(1);
+  });
+
+  it('records a refused delete as failed and forgets its own-delete marks', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const code = RESTJSONErrorCodes.MissingPermissions;
+    h.origin.post.mockRejectedValueOnce(
+      new DiscordAPIError({ code, message: 'Missing' }, code, 403, 'POST', '/', {
+        body: undefined,
+        files: undefined,
+      }),
+    );
+    expect((await h.purge({ count: 2 })).text).toContain('deleted 0 in <#23>. Discord refused');
+    expect(isOwnDelete('23', '31')).toBe(false);
+    expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'failed' }]);
+  });
+
+  it('records an unconfirmed delete and never replays it, even on a second Confirm', async () => {
     const h = setup();
     h.origin.show(message('31'), message('32'), message('33'));
-    h.origin.remove
-      .mockImplementationOnce(async () => {
-        h.origin.messages.delete('31');
-      })
-      .mockRejectedValueOnce(new Error('connection interrupted'));
-    const options = { count: 3, confirm: true };
-    const first = await h.run('purge', options, '31');
-    expect(first.text).toContain('Confirmed deletion of 1 message');
-    expect(first.text).toContain('last delete could not be confirmed');
-    expect((await h.run('purge', options, '31')).text).toContain('case #1 (unknown)');
-    expect(h.origin.messages.has('33')).toBe(true);
-    expect(h.origin.remove).toHaveBeenCalledTimes(2);
+    h.origin.post.mockRejectedValueOnce(new Error('connection interrupted'));
+    const first = await h.purge({ count: 3 });
+    expect(first.text).toContain("couldn't confirm the delete of 3 messages");
+    // A repeated press finds the case keyed on the command's interaction, not a new prompt.
+    expect((await h.press(first.prompt.id, 'confirm')).text).toContain('case #1 (unknown)');
+    expect(h.origin.post).toHaveBeenCalledOnce();
+    expect(isOwnDelete('23', '31')).toBe(true);
     expect(db.select().from(moderationCases).all()).toMatchObject([
       { action: 'purge', status: 'unknown' },
     ]);
@@ -360,7 +496,7 @@ describe('/mod-channel purge', () => {
       await paused;
       h.origin.messages.delete('31');
     });
-    const first = h.run('purge', { count: 1, confirm: true });
+    const first = h.purge({ count: 1 });
     try {
       await Promise.race([deleting, first]);
       expect(h.origin.remove).toHaveBeenCalledOnce();

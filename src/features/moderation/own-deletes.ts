@@ -36,6 +36,11 @@ export function markOwnDelete(channelId: string, messageId: string, now = Date.n
   mark(state().messages, `${channelId}:${messageId}`, now + ttlMs, now);
 }
 
+/** Call when Discord refused the delete, so a real delete of that message is logged again. */
+export function forgetOwnDelete(channelId: string, messageId: string): void {
+  state().messages.delete(`${channelId}:${messageId}`);
+}
+
 export function isOwnDelete(channelId: string, messageId: string, now = Date.now()): boolean {
   return (state().messages.get(`${channelId}:${messageId}`) ?? 0) > now;
 }

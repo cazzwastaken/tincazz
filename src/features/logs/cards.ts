@@ -79,16 +79,11 @@ function caseDetailLines(detail: CaseDetail): string[] {
     case 'ban-deletion':
       return [`**Messages deleted:** the last ${plural(detail.hours, 'hour')}`];
     case 'purge': {
-      const lines = [`**Deleted:** ${plural(detail.deleted, 'message')}`];
+      const lines = [
+        `**Checked:** ${plural(detail.checked, 'message')}`,
+        `**Deleted:** ${plural(detail.deleted, 'message')}`,
+      ];
       if (detail.authorId) lines.push(`**From:** ${who(detail.authorId)}`);
-      if (detail.stopped) {
-        const why = {
-          read: 'the next message could not be checked',
-          rejected: 'Discord refused the next delete',
-          unknown: 'the last delete was not confirmed',
-        }[detail.stopped];
-        lines.push(`**Stopped early:** ${why}`);
-      }
       return lines;
     }
     case 'slowmode':

@@ -46,20 +46,21 @@ export class ModChannelCommand extends Command {
           channelOptions(
             sub
               .setName('purge')
-              .setDescription('Delete recent unpinned messages younger than 14 days')
+              .setDescription('Check recent messages and delete them after you confirm')
               .addIntegerOption((option) =>
                 option
                   .setName('count')
-                  .setDescription('How many of the newest messages to check')
+                  .setDescription(
+                    'How many of the newest messages to check (1-100); pinned and 14+ day old ones stay',
+                  )
                   .setMinValue(1)
                   .setMaxValue(channelLimits.maxPurge)
                   .setRequired(true),
               )
-              .addBooleanOption((option) =>
-                option.setName('confirm').setDescription('Confirm deletion').setRequired(true),
-              )
               .addUserOption((option) =>
-                option.setName('author').setDescription('Only delete messages from this author'),
+                option
+                  .setName('author')
+                  .setDescription('Of the messages checked, only delete this person’s'),
               ),
           ),
         )
