@@ -238,6 +238,22 @@ describe('timed ban expiry', () => {
     expect(modEvents()).toEqual([{ type: 'temp_ban_kept', userId, caseId: ban.id }]);
   });
 
+  it('recognises its own ban by the case prefix even if Discord stored the reason differently', async () => {
+    const ban = timedBan(userId, t0);
+    bans.set(userId, `Tincazz case #${ban.id} (${staffId}): Raid, trimmed by Discord`);
+    // Another Tincazz case for the same user is a different ban.
+    const other = timedBan(otherId, t0);
+    bans.set(otherId, `Tincazz case #${other.id}0 (${staffId}): Raid`);
+    start();
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.gapMs);
+    expect(guild.bans.remove).toHaveBeenCalledExactlyOnceWith(userId, expect.any(String));
+    expect(modEvents()).toContainEqual({
+      type: 'temp_ban_kept',
+      userId: otherId,
+      caseId: other.id,
+    });
+  });
+
   it.each([
     [
       'refused',

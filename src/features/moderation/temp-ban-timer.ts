@@ -5,6 +5,7 @@ import { logMod } from '../logs/index.js';
 import { auditReason, finishCase, logCase, type ModerationCase, reserveCase } from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { lockMember, unlockMember } from './member-locks.js';
+import { moderationAuditPrefix } from './rest.js';
 import {
   deferTempBan,
   dueTempBans,
@@ -36,7 +37,19 @@ export const isExpiryCase = (entry: Pick<ModerationCase, 'interactionId'>) =>
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
 
-const sameReason = (a: string | null, b: string | null) => (a ?? '').trim() === (b ?? '').trim();
+/** `Tincazz case #12 (`: the start of every audit reason Tincazz sends (see `auditReason`). */
+const caseReasonPrefix = new RegExp(`^${moderationAuditPrefix}\\d+ \\(`);
+
+/**
+ * Whether Discord still holds the ban Tincazz knows. A ban Tincazz sent is recognised by its case
+ * prefix alone, in case Discord stores the audit reason slightly differently; any other ban (one
+ * Tincazz took over) must keep the exact reason it had.
+ */
+function sameBan(fetched: string | null, known: string | null): boolean {
+  const ours = known?.match(caseReasonPrefix)?.[0];
+  if (ours) return (fetched ?? '').startsWith(ours);
+  return (fetched ?? '').trim() === (known ?? '').trim();
+}
 
 /**
  * Ends one timed ban: confirms the ban still exists and is the one Tincazz knows, reserves the
@@ -75,7 +88,7 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       }
       return true;
     }
-    if (!sameReason(banReason, current.banReason)) {
+    if (!sameBan(banReason, current.banReason)) {
       // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
       removeTempBan(db, guildId, userId, caseId);
       void logMod(guildId, { type: 'temp_ban_kept', userId, caseId });

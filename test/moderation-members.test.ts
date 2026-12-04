@@ -26,6 +26,7 @@ import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
 import { historyButton } from '../src/features/moderation/member-command.js';
 import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
+import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
 import { countTempBans, getTempBan, removeTempBan } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -612,6 +613,68 @@ describe('/mod timed bans', () => {
     expect(await run('unban', { 'user-id': absentId })).toContain('Unbanned');
     expect(row(absentId)).toBeUndefined();
     expect(records(absentId)[0]).toMatchObject({ action: 'unban', relatedCaseId: 1 });
+  });
+
+  describe('with the expiry timer', () => {
+    let stop = () => {};
+    afterEach(() => stop());
+
+    /** A real timed ban that has just ended, and a timer about to lift it. */
+    async function endedBan() {
+      await run('ban', { 'user-id': absentId, duration: '1m' });
+      const reason = world.banById.mock.calls[0]?.[1].reason ?? null;
+      world.fetchBan.mockResolvedValue({ user: makeUser(absentId), reason });
+      vi.mocked(Date.now).mockReturnValue(now + 2 * 60_000);
+    }
+    const startTimer = () => {
+      const fake = {
+        user: { id: botId },
+        guilds: { cache: new Map([[guildId, { ...world.guild, available: true }]]) },
+      };
+      stop = startTempBanTimer(fake as never);
+    };
+    const hold = () => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      world.unban.mockImplementationOnce(async () => {
+        await gate;
+        return undefined;
+      });
+      return release;
+    };
+    const unbans = () => records(absentId).filter(({ action }) => action === 'unban');
+
+    it('makes staff wait while the timer lifts a ban, and unbans once', async () => {
+      await endedBan();
+      const release = hold();
+      startTimer();
+      await vi.waitFor(() => expect(world.unban).toHaveBeenCalledOnce());
+      expect(await run('unban', { 'user-id': absentId })).toContain('still running');
+      release();
+      await vi.waitFor(() => expect(unbans()).toMatchObject([{ status: 'applied' }]));
+      expect(unbans()[0]).toMatchObject({ actorId: botId, interactionId: 'expire:1' });
+      expect(world.unban).toHaveBeenCalledOnce();
+    });
+
+    it('makes the timer wait while staff lift a ban, then leaves it alone', async () => {
+      await endedBan();
+      const release = hold();
+      const staff = run('unban', { 'user-id': absentId });
+      await vi.waitFor(() => expect(world.unban).toHaveBeenCalledOnce());
+      startTimer();
+      await vi.waitFor(() =>
+        expect(getTempBan(container.db, guildId, absentId)?.nextAttemptAt).toBeGreaterThan(
+          now + 2 * 60_000,
+        ),
+      );
+      release();
+      expect(await staff).toContain('Unbanned');
+      expect(getTempBan(container.db, guildId, absentId)).toBeUndefined();
+      expect(world.unban).toHaveBeenCalledOnce();
+      expect(unbans()).toMatchObject([{ actorId, status: 'applied' }]);
+    });
   });
 
   it('shows the expiry in the case, history and settings, and what changed it', async () => {
