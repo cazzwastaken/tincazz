@@ -317,6 +317,29 @@ describe('/mod-channel purge', () => {
     ]);
   });
 
+  it('treats a Discord request timeout as unconfirmed, like the member path', async () => {
+    const h = setup();
+    const code = 0 as RESTJSONErrorCodes;
+    const timedOut = new DiscordAPIError(
+      { code, message: 'Request Timeout' },
+      code,
+      408,
+      'PATCH',
+      '/',
+      {
+        body: undefined,
+        files: undefined,
+      },
+    );
+    h.origin.setRateLimitPerUser.mockRejectedValueOnce(timedOut);
+    expect((await h.run('slowmode', { seconds: 5 })).text).toContain(
+      "couldn't confirm the slowmode change",
+    );
+    expect(db.select().from(moderationCases).all()).toMatchObject([
+      { action: 'slowmode', status: 'unknown' },
+    ]);
+  });
+
   it('blocks an overlapping action on the same channel without blocking other channels', async () => {
     const h = setup();
     h.origin.show(message('31'));

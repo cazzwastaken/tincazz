@@ -23,6 +23,7 @@ import {
   revokeWarning,
   warningReversal,
 } from './cases.js';
+import { classifyDiscordError } from './discord-errors.js';
 import {
   authorizeModerator,
   fetchModerationTarget,
@@ -195,12 +196,7 @@ async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWri
   try {
     await write(entry);
   } catch (error) {
-    if (
-      error instanceof DiscordAPIError &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 408
-    ) {
+    if (classifyDiscordError(error) === 'refused' && error instanceof DiscordAPIError) {
       status = 'failed';
       if (error.code === RESTJSONErrorCodes.UnknownBan) {
         refusal = 'Discord says this user is not banned.';

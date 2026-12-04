@@ -28,6 +28,7 @@ import {
   savedChannelLock,
   writeLockPermissions,
 } from './channel-locks.js';
+import { classifyDiscordError } from './discord-errors.js';
 import { markOwnDelete } from './own-deletes.js';
 
 export const channelLimits = { maxPurge: 100, maxSlowmode: 21_600, maxReason: 300 };
@@ -72,7 +73,7 @@ function alreadyGone(error: unknown): boolean {
 }
 
 function rejected(error: unknown): boolean {
-  return error instanceof DiscordAPIError && error.status >= 400 && error.status < 500;
+  return classifyDiscordError(error) === 'refused';
 }
 
 type PurgeResult = { deleted: number; stopped?: 'read' | 'rejected' | 'unknown' };
