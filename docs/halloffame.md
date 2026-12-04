@@ -124,7 +124,8 @@ is missing a permission.
 
 These checks are automatic, and nothing tells the people who reacted. Staff are told about some of them
 in the config log (see below). They are also listed
-in the intro card, in the **Games and community** section of `/settings show` and in `/help halloffame`.
+in the intro card and in `/help halloffame`; the **Games and community** section of `/settings show`
+links to this page.
 
 | What              | Why                                                                                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -444,13 +444,12 @@ describe('hallChannelProblem', () => {
 });
 
 describe('/settings show', () => {
-  it('shows the hall as not set with its threshold and the automatic skips', async () => {
+  it('shows the hall as not set with its threshold and a link to what it skips', async () => {
     const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('**Hall of Fame:** not set (threshold 5 people)');
     expect(result.text).toContain('**Hall of Fame exempt:** none');
-    expect(result.text).toContain('private threads');
-    expect(result.text).toContain('age-restricted channels');
-    expect(result.text).toContain('errs on the side of refusing');
+    expect(result.text).toContain('What the Hall of Fame skips and why');
+    expect(result.text).toContain('docs/halloffame.md');
     expect(result.text).not.toContain('⚠️');
   });
 

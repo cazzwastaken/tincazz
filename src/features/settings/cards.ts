@@ -44,10 +44,9 @@ const exemptShown = 15;
 /** Problems listed on the overview before pointing at the sections for the rest. */
 const problemsShown = 8;
 
-const hallFootnotes = [
-  '-# The Hall of Fame always skips private threads, age-restricted channels (unless the hall is too), channels that someone who can see the hall cannot see, that hide from someone with a View Channel deny that the hall lacks, or that deny a role while the hall allows another role by overwrite (the check compares channel permissions and errs on the side of refusing, exempt a channel to be sure), bots, webhooks and system messages.',
-  '-# It only looks at who can open a channel (View Channel): exempt channels that limit who can read old messages (a Read Message History deny) and the text chats of voice and stage channels.',
-];
+/** The Hall of Fame's guards are explained in its guide; the settings card only links it. */
+const hallGuide =
+  '-# What the Hall of Fame skips and why: [the Hall of Fame guide](https://github.com/cazzwastaken/tincazz/blob/main/docs/halloffame.md).';
 
 export const messageLogsLabels: Record<MessageLogsMode, string> = {
   off: 'off',
@@ -403,7 +402,7 @@ export const settingsSections: readonly SectionSpec[] = [
         '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
-        ...hallFootnotes,
+        hallGuide,
       ];
     },
   },

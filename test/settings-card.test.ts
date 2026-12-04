@@ -163,6 +163,15 @@ describe('settings overview', () => {
     for (const line of features) expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/settings /u);
   });
 
+  it('sums up what the Hall of Fame skips in one line that links its guide', () => {
+    const text = settingsSectionText(emptyView(), 'community');
+    const notes = text.split('\n').filter((line) => line.includes('Hall of Fame skips'));
+    expect(notes).toEqual([
+      '-# What the Hall of Fame skips and why: [the Hall of Fame guide](https://github.com/cazzwastaken/tincazz/blob/main/docs/halloffame.md).',
+    ]);
+    expect(text).not.toContain('private threads');
+  });
+
   it('flags paused games', () => {
     const view = emptyView();
     view.gameChannels = [];
