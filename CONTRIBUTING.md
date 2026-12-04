@@ -82,6 +82,9 @@ The SQLite database is created under `./data/` on first start.
 
 For moderation, enforce the staff member's authority separately from the bot's. Use the
 guild-scoped case store before making a Discord mutation, and don't replay unresolved actions.
+A destructive bulk action (like a purge) asks for a Confirm button from the same moderator, checks
+their permissions again on the press, and keys its case on the original command's interaction ID,
+so a repeated press finds the case instead of acting twice.
 Configuration changes and bot-health alerts (a setting the bot can't carry out, for an admin to
 fix) belong in the config log; moderation actions and enforcement in mod; economy events in
 economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`
