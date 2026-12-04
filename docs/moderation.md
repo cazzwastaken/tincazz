@@ -96,9 +96,13 @@ it may moderate, and below roles it shouldn't be able to affect. Staff cannot us
 their own hierarchy. The owner cannot be moderated. Discord also prevents timeouts on administrators.
 
 Discord AutoMod provides moderation signals; Tincazz never forwards its matched text. If Discord
-also records an AutoMod timeout as a member update in its audit log, the audit card is skipped for
-10 seconds after the AutoMod card for that member was posted. If the audit entry arrives first, both
-cards appear.
+also records an AutoMod timeout as a member update in its audit log, that audit card is skipped when
+it comes within 10 seconds of the AutoMod card for the same member, ends at the same time (within 5
+seconds) and was not made by a moderator. Discord only says who made an audit entry by user ID, and
+the bot knows whether that user is a person only when it has them cached: a cached person other than
+the member always gets their own card, while an uncached executor is judged by the timing alone. If
+the audit entry arrives first, or the AutoMod card was dropped, both cards (or only the audit card)
+appear.
 
 ## Message logging and privacy
 

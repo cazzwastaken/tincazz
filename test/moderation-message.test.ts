@@ -450,3 +450,40 @@ it('does not repeat an AutoMod timeout as an audit log timeout card', async () =
   await audit(authorId);
   expect(send).toHaveBeenCalledTimes(4);
 });
+
+it('keeps the audit timeout card when a moderator, not AutoMod, set it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(1_200_000);
+  await onModAutoModExecution({
+    action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
+    guild,
+    ruleId: '44',
+    userId: authorId,
+    channelId: sourceId,
+  } as never);
+  expect(send).toHaveBeenCalledTimes(1);
+  const audit = (until: number, executor?: { id: string; bot: boolean; system: boolean }) =>
+    onModAuditEntry(
+      {
+        action: AuditLogEvent.MemberUpdate,
+        id: `audit-${until}`,
+        executorId: executor?.id ?? '77',
+        executor: executor ?? null,
+        targetId: authorId,
+        createdTimestamp: 1_200_000,
+        changes: [{ key: 'communication_disabled_until', new: new Date(until).toISOString() }],
+      } as never,
+      guild,
+    );
+  // A known human moderator inside the window, even with the same length.
+  await audit(1_260_000, { id: '55', bot: false, system: false });
+  expect(send).toHaveBeenCalledTimes(2);
+  // A different length is a different timeout.
+  await audit(1_200_000 + 3_600_000);
+  expect(send).toHaveBeenCalledTimes(3);
+  // AutoMod acting for the member (the member as executor) or a bot or system user is skipped.
+  await audit(1_260_000, { id: authorId, bot: false, system: false });
+  await audit(1_261_000, { id: '78', bot: false, system: true });
+  await audit(1_259_000);
+  expect(send).toHaveBeenCalledTimes(3);
+});
