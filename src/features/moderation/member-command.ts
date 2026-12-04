@@ -4,6 +4,7 @@ import {
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   MessageFlags,
+  type UserContextMenuCommandInteraction,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { addBotText } from '../install/index.js';
@@ -72,6 +73,24 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   const { recipient, message, text } = receipt;
   const sent = await sendNotice(recipient, message);
   return reply(`${text}${sent ? dmSent : unconfirmedDm}`);
+}
+
+/** The "Mod history" user menu: the same private history as `/mod history`, for the same staff. */
+export async function historyMenu(interaction: UserContextMenuCommandInteraction, db: Db) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const reply = async (body: { content: string; components: ActionRow[] }) => {
+    try {
+      return await interaction.editReply({ ...body, allowedMentions: { parse: [] } });
+    } catch {
+      // The original Discord error can carry the private history text.
+      throw new Error(`Could not send moderation history for interaction ${interaction.id}`);
+    }
+  };
+  const { guild } = interaction;
+  if (!guild) return reply({ content: addBotText, components: [] });
+  const actor = await authorizeModerator(guild, interaction.user.id, 'history');
+  if (typeof actor === 'string') return reply({ content: actor, components: [] });
+  return reply(showHistory(db, guild.id, interaction.targetUser.id, false));
 }
 
 /**

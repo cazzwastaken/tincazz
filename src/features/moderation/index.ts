@@ -12,7 +12,7 @@ export {
   type PurgeButtonId,
 } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
-export { historyButton, memberModerationCommand } from './member-command.js';
+export { historyButton, historyMenu, memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
 export {
   canLogChannelSignal,

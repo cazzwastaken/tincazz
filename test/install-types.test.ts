@@ -78,9 +78,18 @@ describe('install types and contexts', () => {
       'Caption message',
       'Coinflip challenge',
       'Convert to GIF',
+      'Mod history',
       'Quote message',
       'Stats',
     ]);
+  });
+
+  it('hides the Mod history menu like /mod, from members without Manage Messages', () => {
+    expect(built.find((entry) => entry.data.name === 'Mod history')?.data).toMatchObject({
+      integration_types: serverOnly.integrationTypes,
+      contexts: serverOnly.contexts,
+      default_member_permissions: String(PermissionFlagsBits.ManageMessages),
+    });
   });
 
   it('registers /role as a server command for Manage Roles', () => {

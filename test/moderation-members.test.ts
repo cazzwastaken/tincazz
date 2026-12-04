@@ -208,6 +208,7 @@ describe('/mod command permissions', () => {
     const builder = new SlashCommandBuilder();
     command.registerApplicationCommands({
       registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+      registerContextMenuCommand: () => undefined,
     } as never);
     const data = builder.toJSON();
     expect(command.messageRun).toBeUndefined();
@@ -763,6 +764,33 @@ describe('/mod staff records', () => {
     const unfiltered = await pressHistory(`mh:o:${targetId}:3:c`);
     expect(unfiltered).not.toContain('note');
     expect(await run('case', { id: 1 })).not.toContain('Other guild');
+  });
+
+  it('opens the same private history from the Mod history user menu, for staff only', async () => {
+    await run('warn', { user, reason: 'Spam', notify: false });
+    const menu = (caller = actorId) => {
+      const editReply = vi.fn(async (_body: { content: string }) => undefined);
+      const interaction = {
+        id: String(++nextInteraction),
+        guild: world.guild,
+        guildId,
+        user: makeUser(caller),
+        targetUser: user,
+        isUserContextMenuCommand: () => true,
+        deferReply: vi.fn(async (_options: unknown) => undefined),
+        editReply,
+      };
+      return interaction;
+    };
+    const staff = menu();
+    await command.contextMenuRun(staff as never);
+    expect(staff.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(staff.editReply.mock.calls[0]?.[0].content).toContain(`Moderation history for ${who}`);
+    expect(staff.editReply.mock.calls[0]?.[0].content).toContain('#1 · warn');
+    world.actor.permissions = new PermissionsBitField(0n);
+    const member = menu();
+    await command.contextMenuRun(member as never);
+    expect(member.editReply.mock.calls[0]?.[0].content).toContain('You need');
   });
 
   it('checks staff permissions again on every page press', async () => {

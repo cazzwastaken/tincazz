@@ -1,5 +1,6 @@
 import { Command } from '@sapphire/framework';
 import {
+  ApplicationCommandType,
   type ChatInputCommandInteraction,
   PermissionFlagsBits,
   type SlashCommandBooleanOption,
@@ -8,7 +9,14 @@ import {
   type SlashCommandUserOption,
 } from 'discord.js';
 import { serverOnly } from '../../features/install/index.js';
-import { memberLimits, memberModerationCommand } from '../../features/moderation/index.js';
+import {
+  historyMenu,
+  memberLimits,
+  memberModerationCommand,
+} from '../../features/moderation/index.js';
+
+/** The user context menu (right-click a user > Apps) that opens their `/mod history`. */
+const historyMenuName = 'Mod history';
 
 const selectedUser = (option: SlashCommandUserOption) =>
   option.setName('user').setDescription('The user');
@@ -153,9 +161,23 @@ export class ModCommand extends Command {
             ),
         ),
     );
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(historyMenuName)
+        .setType(ApplicationCommandType.User)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
+        // Like /mod: hidden by default, and the history checks staff permissions when it runs.
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+    );
   }
 
   public override chatInputRun(interaction: ChatInputCommandInteraction) {
     return memberModerationCommand(interaction, this.container.db);
+  }
+
+  public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
+    if (!interaction.isUserContextMenuCommand()) return;
+    return historyMenu(interaction, this.container.db);
   }
 }

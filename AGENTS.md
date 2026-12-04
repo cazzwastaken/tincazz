@@ -64,7 +64,8 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
   commands/       one file per command, grouped in folders by category
-    admin/        `/mod` and `/mod-channel` (staff moderation, private replies);
+    admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
+                  user context menu mirrors `/mod history`);
                   `/settings` (config, mod and economy log channels, message logging, moderation DMs, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
