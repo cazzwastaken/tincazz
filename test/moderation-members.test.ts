@@ -1,7 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 import { container } from '@sapphire/framework';
 import {
-  type BanOptions,
   DiscordAPIError,
   HTTPError,
   MessageFlags,
@@ -31,6 +30,7 @@ import { countTempBans, getTempBan, removeTempBan } from '../src/features/modera
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
+import { apiError, makeModWorld, member } from './support/moderation.js';
 
 const guildId = '100000000000000001';
 const actorId = '100000000000000002';
@@ -49,60 +49,7 @@ let command: ModCommand;
 let world: ReturnType<typeof makeWorld>;
 let nextInteraction = 0;
 
-function apiError(code: RESTJSONErrorCodes, status: number) {
-  return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
-}
-
-function member(id: string, position: number, bits = 0n) {
-  const self = {
-    id,
-    communicationDisabledUntilTimestamp: null as number | null,
-    user: makeUser(id, id === botId),
-    permissions: new PermissionsBitField(bits),
-    roles: {
-      highest: {
-        position,
-        comparePositionTo: (other: { position: number }) => position - other.position,
-      },
-    },
-    ban: vi.fn(async (_options: BanOptions) => undefined),
-    kick: vi.fn(async (_reason: string) => undefined),
-    disableCommunicationUntil: vi.fn(async (expires: number | null, _reason: string) => {
-      self.communicationDisabledUntilTimestamp = expires;
-      return undefined;
-    }),
-    send: vi.fn(async (_options: { content: string }) => undefined),
-  };
-  return self;
-}
-
-function makeWorld() {
-  const actor = member(actorId, 8, ManageMessages | KickMembers | BanMembers | ModerateMembers);
-  const target = member(targetId, 2);
-  const bot = member(botId, 10, KickMembers | BanMembers | ModerateMembers);
-  const members = new Map(
-    [actor, target, bot, member(ownerId, 1, Administrator)].map((m) => [m.id, m]),
-  );
-  const fetch = vi.fn(async ({ user }: { user: string; force: boolean }) => {
-    const found = members.get(user);
-    if (!found) throw apiError(RESTJSONErrorCodes.UnknownMember, 404);
-    return found;
-  });
-  const banById = vi.fn(async (_user: string, _options: BanOptions) => undefined);
-  const unban = vi.fn(async (_user: string, _reason: string) => undefined);
-  const fetchBan = vi.fn(async (_options: { user: string; force: boolean }): Promise<unknown> => {
-    throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
-  });
-  const guild = {
-    id: guildId,
-    name: 'Test Server',
-    ownerId,
-    members: { fetch, me: member(botId, 10, Administrator) },
-    bans: { create: banById, remove: unban, fetch: fetchBan },
-    fetch: vi.fn(async () => undefined),
-  };
-  return { actor, target, bot, members, fetch, banById, unban, fetchBan, guild };
-}
+const makeWorld = makeModWorld;
 
 beforeAll(async () => {
   client = createClient(testEnv);
