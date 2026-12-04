@@ -331,7 +331,7 @@ export const settingsSections: readonly SectionSpec[] = [
             : view.gameChannels.length === 0
               ? 'paused'
               : count(view.gameChannels.length, 'channel'),
-        command: '/settings games allow',
+        command: '/settings games add',
       },
       {
         on: Boolean(view.hallOfFame.channelId),
@@ -350,7 +350,7 @@ export const settingsSections: readonly SectionSpec[] = [
         );
       }
       if (view.gameChannels?.length === 0) {
-        problems.push(`Games are paused: no channel is allowed${cmd('/settings games allow')}`);
+        problems.push(`Games are paused: no channel is allowed${cmd('/settings games add')}`);
       }
       const hall = view.hallOfFame;
       if (hall.channelId && hall.problem) {
@@ -370,7 +370,7 @@ export const settingsSections: readonly SectionSpec[] = [
       return [
         `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
         `**Game channels:** ${gamesState(view, channelsShown)}`,
-        '-# `/settings games allow` or `remove` limits them; `/settings games reset` allows every channel.',
+        '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
         ...hallFootnotes,

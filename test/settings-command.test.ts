@@ -493,18 +493,18 @@ describe('/settings games', () => {
   it('lists the allowed channel and pauses the games when it is removed', async () => {
     const log = logAt('config', '60');
     const channel = fakeChannel('c1');
-    const allow = await run('games', 'allow', { channel });
+    const allow = await run('games', 'add', { channel });
     expect(allow.text).toContain('limited to <#c1>');
     expect(gameChannels(container.db, '2')).toEqual(['c1']);
 
-    const again = await run('games', 'allow', { channel });
+    const again = await run('games', 'add', { channel });
     expect(again.text).toContain('already a game channel');
 
     const show = await run(undefined, 'show', { section: 'community' });
     expect(show.text).toContain('**Game channels:** <#c1>');
 
     const remove = await run('games', 'remove', { channel });
-    expect(remove.text).toContain('Games are paused until you allow a channel');
+    expect(remove.text).toContain('Games are paused until you add a channel with');
     expect(remove.text).toContain('/settings games reset');
     expect(gameChannels(container.db, '2')).toEqual([]);
     expect(gameChannelDenied(container.db, '2', 'c1')).toContain('Games are paused');
@@ -533,7 +533,7 @@ describe('/settings games', () => {
     expect(gameChannels(container.db, '2')).toEqual([]);
     const again = await run('games', 'reset');
     expect(again.text).toContain('Games are already allowed in every channel.');
-    const denied = await run('games', 'allow', { channel: fakeChannel('c2') }, { permissions: 0n });
+    const denied = await run('games', 'add', { channel: fakeChannel('c2') }, { permissions: 0n });
     expect(denied.text).toContain(settingsNeedsManageServer);
     expect(gameChannels(container.db, '2')).toEqual([]);
   });
@@ -694,7 +694,7 @@ describe('/settings honeypot', () => {
     const a = await run('logs', 'set', { type: 'config', channel: fakeChannel('70') });
     expect(a.text).toContain("<#70> is the honeypot channel, so it can't be a log channel.");
     expect(logChannelId(container.db, '2', 'config')).toBeUndefined();
-    const b = await run('games', 'allow', { channel: fakeChannel('70') });
+    const b = await run('games', 'add', { channel: fakeChannel('70') });
     expect(b.text).toContain("<#70> is the honeypot channel, so it can't be a game channel.");
     expect(gameChannels(container.db, '2')).toEqual([]);
   });

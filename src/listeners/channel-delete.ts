@@ -37,7 +37,7 @@ export class ChannelDeleteListener extends Listener {
           setting: 'game_channel',
           id: channel.id,
           detail: paused
-            ? 'The last allowed channel was deleted. Games are paused until you allow a channel or use `/settings games reset`.'
+            ? 'The last allowed channel was deleted. Games are paused until you add one with `/settings games add` or use `/settings games reset`.'
             : 'A game channel was deleted.',
         });
       }

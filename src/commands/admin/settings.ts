@@ -261,7 +261,7 @@ export class SettingsCommand extends Command {
             .setDescription('Where gamba, coinflip and dice can be played (default: everywhere)')
             .addSubcommand((sub) =>
               sub
-                .setName('allow')
+                .setName('add')
                 .setDescription('Allow the games in a channel (limits them to the listed channels)')
                 .addChannelOption(gameChannelOption),
             )
@@ -374,7 +374,7 @@ export class SettingsCommand extends Command {
     }
     if (group === 'jackpot' && sub === 'set') return this.jackpotSet(interaction);
     if (group === 'jackpot' && sub === 'clear') return this.jackpotClear(interaction);
-    if (group === 'games' && sub === 'allow') return this.gamesAllow(interaction);
+    if (group === 'games' && sub === 'add') return this.gamesAllow(interaction);
     if (group === 'games' && sub === 'remove') return this.gamesRemove(interaction);
     if (group === 'games' && sub === 'reset') return this.gamesReset(interaction);
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
@@ -682,7 +682,7 @@ export class SettingsCommand extends Command {
     const left = gameChannels(this.container.db, guildId);
     const text =
       left.length === 0
-        ? `Removed <#${channel.id}>. Games are paused until you allow a channel or use \`/settings games reset\`.`
+        ? `Removed <#${channel.id}>. Games are paused until you add a channel with \`/settings games add\` or use \`/settings games reset\`.`
         : `Removed <#${channel.id}>. Games are limited to ${left.map((id) => `<#${id}>`).join(', ')}.`;
     return interaction.reply(cardReply(card(accents.brand, text), { ephemeral: true }));
   }
