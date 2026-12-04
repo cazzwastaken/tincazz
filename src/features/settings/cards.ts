@@ -6,6 +6,7 @@ import {
 } from 'discord.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { LogKind } from '../logs/config.js';
+import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
 import { accents, card } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
 import type { MessageLogsMode, ModerationDmDefaults } from './store.js';
@@ -34,6 +35,8 @@ export interface SettingsView {
     missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
     /** Timed bans waiting for Tincazz to lift them. */
     timedBans: number;
+    /** Warning escalation rules, fewest warnings first. */
+    escalation: EscalationRule[];
   };
 }
 
@@ -131,6 +134,21 @@ function configAlertFeatures(view: SettingsView): string[] {
   return features;
 }
 
+const escalationPermissions = {
+  timeout: 'Moderate Members',
+  kick: 'Kick Members',
+  ban: 'Ban Members',
+} as const;
+
+/** The bot permissions the escalation rules need but the bot lacks. */
+function escalationBlocked(view: SettingsView): string[] {
+  const missing = new Set((view.moderation.missingPermissions ?? []).map(({ name }) => name));
+  const needed = new Set(
+    view.moderation.escalation.map(({ action }) => escalationPermissions[action]),
+  );
+  return [...needed].filter((name) => missing.has(name));
+}
+
 function hallPeople(threshold: number) {
   return count(threshold, 'person', 'people');
 }
@@ -188,7 +206,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'moderation',
     label: 'Moderation',
-    description: 'Message logging, DMs to members and bot permissions',
+    description: 'Message logging, DMs, warning escalation and bot permissions',
     features: (view) => [
       {
         on: view.messageLogsMode !== 'off',
@@ -202,10 +220,25 @@ export const settingsSections: readonly SectionSpec[] = [
         state: dmText(view.moderation.dm),
         command: '/settings moderation dm',
       },
+      {
+        on: view.moderation.escalation.length > 0,
+        name: 'Warning escalation',
+        state:
+          view.moderation.escalation.length > 0
+            ? count(view.moderation.escalation.length, 'rule')
+            : 'off',
+        command: '/settings escalation add',
+      },
     ],
     problems: (view) => {
       const problems: string[] = [];
       const { coverage, missingPermissions } = view.moderation;
+      const blocked = escalationBlocked(view);
+      if (blocked.length > 0) {
+        problems.push(
+          `Warning escalation is skipped while I'm missing ${listText(blocked.map((name) => `**${name}**`))}: open **Moderation**`,
+        );
+      }
       if (view.messageLogsMode !== 'off' && !view.logs.mod.channelId) {
         problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
       } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {
@@ -247,6 +280,21 @@ export const settingsSections: readonly SectionSpec[] = [
         `**DMs to punished members:** ${dmText(dm)}${cmd('/settings moderation dm')}`,
         '-# Staff can still choose per action with `notify` and `include-reason`. Notes never DM.',
       );
+      const { escalation } = view.moderation;
+      lines.push(
+        `**Warning escalation:** ${escalation.length === 0 ? 'off' : escalation.map(escalationRuleText).join(', ')}${cmd('/settings escalation add` or `remove')}`,
+      );
+      const blocked = escalationBlocked(view);
+      if (blocked.length > 0) {
+        lines.push(
+          `⚠️ Rules that need ${listText(blocked.map((name) => `**${name}**`))} are skipped until I have it.`,
+        );
+      }
+      if (escalation.length > 0) {
+        lines.push(
+          '-# A warning that brings a member to exactly that many active warnings also applies the action, if the warning moderator and I both may. One DM covers both.',
+        );
+      }
       if (!missingPermissions) {
         lines.push("**Bot permissions:** I couldn't read my permissions in this server.");
       } else if (missingPermissions.length === 0) {

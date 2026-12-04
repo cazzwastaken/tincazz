@@ -4,6 +4,7 @@ import type { AutoRoleTarget } from '../../db/schema.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
+import { escalationRules } from '../moderation/escalation-rules.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
 import { missingModerationPermissions } from '../moderation/permissions.js';
 import { countTempBans } from '../moderation/temp-bans.js';
@@ -82,6 +83,7 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
         ? missingModerationPermissions(me.permissions)
         : undefined,
       timedBans: countTempBans(db, guildId),
+      escalation: escalationRules(db, guildId),
     },
     hallOfFame: {
       channelId: hall.channelId,

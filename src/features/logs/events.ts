@@ -1,6 +1,7 @@
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
+import type { EscalationRule } from '../moderation/escalation-rules.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { LogKind } from './config.js';
@@ -91,6 +92,14 @@ export type ConfigEvent =
       from: ModerationDmDefaults;
       to: ModerationDmDefaults;
     }
+  | {
+      type: 'escalation_rule_set';
+      actorId: string;
+      rule: EscalationRule;
+      /** The rule it replaced at the same warning count. */
+      previous?: EscalationRule;
+    }
+  | { type: 'escalation_rule_removed'; actorId: string; rule: EscalationRule }
   // Alerts about a setting the bot can't carry out, for an admin to fix.
   | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }

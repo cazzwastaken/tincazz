@@ -12,6 +12,11 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
+import {
+  escalationLimits,
+  escalationRules,
+  setEscalationRule,
+} from '../src/features/moderation/escalation-rules.js';
 import { addAlwaysRole, alwaysRoleIds, whenRunsIdle } from '../src/features/roles/index.js';
 import {
   logChannelAlreadySet,
@@ -1003,6 +1008,81 @@ describe('/settings moderation dm', () => {
   });
 });
 
+describe('/settings escalation', () => {
+  it('adds, replaces and removes rules, logging each change once to config', async () => {
+    const config = logAt('config', '50');
+    const added = await run('escalation', 'add', {
+      warnings: 3,
+      action: 'timeout',
+      duration: '1d',
+    });
+    expect(added.text).toContain(
+      'At **3** active warnings, a new warning now means **timeout for 1 day**',
+    );
+    expect(added.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    expect(escalationRules(container.db, '2')).toEqual([
+      { warnings: 3, action: 'timeout', durationMs: 86_400_000 },
+    ]);
+    const replaced = await run('escalation', 'add', { warnings: 3, action: 'kick' });
+    expect(replaced.text).toContain('instead of **timeout for 1 day**');
+    expect((await run('escalation', 'add', { warnings: 3, action: 'kick' })).text).toContain(
+      'already',
+    );
+    await run('escalation', 'add', { warnings: 5, action: 'ban', duration: '7d' });
+    expect(config.send).toHaveBeenCalledTimes(3);
+    const logged = JSON.stringify(config.send.mock.calls);
+    expect(logged).toContain('3 warnings: timeout for 1 day');
+    expect(logged).toContain('instead of **timeout for 1 day**');
+    expect(logged).toContain('5 warnings: ban for 1 week');
+
+    const removed = await run('escalation', 'remove', { warnings: 3 });
+    expect(removed.text).toContain('Removed the rule for **3 warnings: kick**');
+    expect((await run('escalation', 'remove', { warnings: 3 })).text).toContain(
+      'There is no rule at 3 warnings.',
+    );
+    expect(config.send).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify(config.send.mock.calls[3])).toContain('3 warnings: kick');
+    expect(escalationRules(container.db, '2')).toHaveLength(1);
+  });
+
+  it('refuses bad input and a full rule list without changing anything', async () => {
+    expect((await run('escalation', 'add', { warnings: 3, action: 'timeout' })).text).toContain(
+      'A timeout needs a duration.',
+    );
+    expect(
+      (await run('escalation', 'add', { warnings: 3, action: 'kick', duration: '1d' })).text,
+    ).toContain('A kick takes no duration.');
+    for (let warnings = 2; warnings < 2 + escalationLimits.maxRules; warnings++) {
+      setEscalationRule(container.db, '2', { warnings, action: 'kick', durationMs: null }, 1);
+    }
+    expect((await run('escalation', 'add', { warnings: 20, action: 'kick' })).text).toContain(
+      `up to ${escalationLimits.maxRules} rules`,
+    );
+    expect(escalationRules(container.db, '2')).toHaveLength(escalationLimits.maxRules);
+  });
+
+  it('needs Manage Server', async () => {
+    const reply = await run(
+      'escalation',
+      'add',
+      { warnings: 3, action: 'kick' },
+      { permissions: 0n },
+    );
+    expect(reply.text).toContain('Manage Server');
+    expect(escalationRules(container.db, '2')).toEqual([]);
+  });
+
+  it('shows the rules in the Moderation section and an on or off line on the overview', async () => {
+    expect((await run(undefined, 'show')).text).toContain('**Warning escalation:** off');
+    setEscalationRule(container.db, '2', { warnings: 3, action: 'kick', durationMs: null }, 1);
+    setEscalationRule(container.db, '2', { warnings: 5, action: 'ban', durationMs: null }, 1);
+    expect((await run(undefined, 'show')).text).toContain('**Warning escalation:** 2 rules');
+    const section = await run(undefined, 'show', { section: 'moderation' });
+    expect(section.text).toContain('3 warnings: kick');
+    expect(section.text).toContain('5 warnings: permanent ban');
+  });
+});
+
 describe('/settings show section menu', () => {
   function pick(
     values: string[],
@@ -1086,6 +1166,7 @@ describe('/settings show names only real commands', () => {
         coverage: { checked: 2, passing: 0, whyNone: 'x' },
         missingPermissions: [{ name: 'Ban Members', blocks: 'x', kind: 'action' }],
         timedBans: 1,
+        escalation: [{ warnings: 3, action: 'kick', durationMs: null }],
       },
     };
     const texts = [

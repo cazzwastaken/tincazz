@@ -12,6 +12,13 @@ export {
   type PurgeButtonId,
 } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
+export {
+  type EscalationRule,
+  escalationLimits,
+  escalationRules,
+  escalationRuleText,
+} from './escalation-rules.js';
+export { escalationAddCommand, escalationRemoveCommand } from './escalation-settings.js';
 export { historyButton, historyMenu, memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
 export {

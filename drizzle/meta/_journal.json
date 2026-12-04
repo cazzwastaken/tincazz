@@ -183,6 +183,13 @@
       "when": 1796420965309,
       "tag": "0025_moderation_temp_bans",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796422217348,
+      "tag": "0026_moderation_escalation",
+      "breakpoints": true
     }
   ]
 }

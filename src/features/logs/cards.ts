@@ -2,6 +2,7 @@ import type { ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
 import { members } from '../members/config.js';
 import type { ModerationCase } from '../moderation/cases.js';
+import { escalationActionText, escalationRuleText } from '../moderation/escalation-rules.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import type {
@@ -329,6 +330,22 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [
           `${mention(event.actorId)} changed DMs to punished members from **${dmDefaults(event.from)}** to **${dmDefaults(event.to)}**`,
         ],
+        now,
+      );
+    case 'escalation_rule_set':
+      return build(
+        accents.brand,
+        'Warning escalation rule set',
+        [
+          `${mention(event.actorId)} set **${escalationRuleText(event.rule)}**${event.previous ? ` instead of **${escalationActionText(event.previous)}**` : ''}`,
+        ],
+        now,
+      );
+    case 'escalation_rule_removed':
+      return build(
+        accents.brand,
+        'Warning escalation rule removed',
+        [`${mention(event.actorId)} removed **${escalationRuleText(event.rule)}**`],
         now,
       );
     case 'autorole_added':

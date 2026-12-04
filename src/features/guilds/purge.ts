@@ -14,6 +14,7 @@ import {
   ledger,
   moderationCases,
   moderationChannelLocks,
+  moderationEscalationRules,
   moderationTempBans,
   pendingCoinflipChallenges,
   pendingScreenings,
@@ -51,6 +52,7 @@ export const guildTables = [
   moderationCases,
   moderationChannelLocks,
   moderationTempBans,
+  moderationEscalationRules,
   pendingScreenings,
   departedGuilds,
 ] as const;

@@ -68,6 +68,11 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       },
       missingPermissions: missingModerationPermissions({ has: () => false }),
       timedBans: Number.MAX_SAFE_INTEGER,
+      escalation: Array.from({ length: 10 }, (_, i) => ({
+        warnings: 2 + i,
+        action: 'ban' as const,
+        durationMs: 365 * 86_400_000,
+      })),
     },
   };
 }
@@ -83,7 +88,12 @@ function emptyView(): SettingsView {
     honeypot: { kicks: 0 },
     jackpotRole: {},
     hallOfFame: { threshold: 5, exempt: [] },
-    moderation: { dm: { notify: true, includeReason: true }, missingPermissions: [], timedBans: 0 },
+    moderation: {
+      dm: { notify: true, includeReason: true },
+      missingPermissions: [],
+      timedBans: 0,
+      escalation: [],
+    },
   };
 }
 

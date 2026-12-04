@@ -68,6 +68,7 @@ describe('database', () => {
       'ledger',
       'moderation_cases',
       'moderation_channel_locks',
+      'moderation_escalation_rules',
       'moderation_temp_bans',
       'pending_coinflip_challenges',
       'pending_screenings',

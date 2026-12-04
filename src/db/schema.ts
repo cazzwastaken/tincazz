@@ -474,6 +474,26 @@ export const moderationTempBans = sqliteTable(
   ],
 );
 
+export const escalationActions = ['timeout', 'kick', 'ban'] as const;
+export type EscalationAction = (typeof escalationActions)[number];
+
+/**
+ * Warning escalation: when a new warning brings a member's active warnings to exactly `warnings`,
+ * Tincazz applies `action`. One rule per warning count. `durationMs` is the timeout length or how
+ * long a ban lasts; null for a kick or a permanent ban.
+ */
+export const moderationEscalationRules = sqliteTable(
+  'moderation_escalation_rules',
+  {
+    guildId: text('guild_id').notNull(),
+    warnings: integer('warnings').notNull(),
+    action: text('action', { enum: escalationActions }).notNull(),
+    durationMs: integer('duration_ms'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.warnings] })],
+);
+
 /** The prior @everyone permissions of a channel locked by the bot; null means inherit. */
 export const moderationChannelLocks = sqliteTable(
   'moderation_channel_locks',

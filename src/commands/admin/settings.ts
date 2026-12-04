@@ -6,7 +6,7 @@ import {
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
-import { type AutoRoleTarget, messageLogsModes } from '../../db/schema.js';
+import { type AutoRoleTarget, escalationActions, messageLogsModes } from '../../db/schema.js';
 import {
   hallChannelTypes,
   hallClearCommand,
@@ -45,7 +45,14 @@ import {
   logKinds,
   sendLog,
 } from '../../features/logs/index.js';
-import { messageLogCoverage, moderationDmCommand } from '../../features/moderation/index.js';
+import {
+  escalationAddCommand,
+  escalationLimits,
+  escalationRemoveCommand,
+  memberLimits,
+  messageLogCoverage,
+  moderationDmCommand,
+} from '../../features/moderation/index.js';
 import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
 import {
   addGameChannel,
@@ -95,6 +102,13 @@ export class SettingsCommand extends Command {
   }
 
   public override registerApplicationCommands(registry: Command.Registry) {
+    const warningsOption = (o: import('discord.js').SlashCommandIntegerOption) =>
+      o
+        .setName('warnings')
+        .setDescription('The number of active warnings')
+        .setRequired(true)
+        .setMinValue(escalationLimits.minWarnings)
+        .setMaxValue(escalationLimits.maxWarnings);
     const typeOption = (o: import('discord.js').SlashCommandStringOption) =>
       o
         .setName('type')
@@ -203,6 +217,38 @@ export class SettingsCommand extends Command {
                 .addBooleanOption((o) =>
                   o.setName('include-reason').setDescription('Put the case reason in the DM'),
                 ),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('escalation')
+            .setDescription('What staff warnings lead to')
+            .addSubcommand((sub) =>
+              sub
+                .setName('add')
+                .setDescription('At a number of active warnings, also time out, kick or ban')
+                .addIntegerOption(warningsOption)
+                .addStringOption((o) =>
+                  o
+                    .setName('action')
+                    .setDescription('What a warning reaching that count also does')
+                    .setRequired(true)
+                    .addChoices(...escalationActions.map((value) => ({ name: value, value }))),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('duration')
+                    .setDescription(
+                      'Timeout length (required, up to 28d) or ban length (optional: permanent)',
+                    )
+                    .setMaxLength(memberLimits.durationLength),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('remove')
+                .setDescription('Remove the rule at a number of active warnings')
+                .addIntegerOption(warningsOption),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -364,6 +410,12 @@ export class SettingsCommand extends Command {
     if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
     if (group === 'moderation' && sub === 'dm') {
       return moderationDmCommand(interaction, this.container.db);
+    }
+    if (group === 'escalation' && sub === 'add') {
+      return escalationAddCommand(interaction, this.container.db);
+    }
+    if (group === 'escalation' && sub === 'remove') {
+      return escalationRemoveCommand(interaction, this.container.db);
     }
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
