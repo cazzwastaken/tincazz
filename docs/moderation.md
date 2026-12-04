@@ -140,9 +140,11 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
 - **Deleted messages, without text** (`metadata`): log deletions whose author is known (the message was cached), without message text.
   Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
   are still summarized.
-- **Edits and deletions, with text** (`content`): also log edits, with a link to the message and the text before and after, and deletions
-  of uncached messages; include bounded text excerpts when already available. Tincazz does not
-  keep a separate message archive, recover deleted files or text, or replay missed events.
+- **Edits and deletions, with text** (`content`): also log edits, with a link to the message and the
+  text before and after, and include bounded text excerpts of deleted messages when already
+  available. A deletion with neither a known author nor text (an uncached message) is not logged,
+  since it would only show IDs. Tincazz does not keep a separate message archive, recover deleted
+  files or text, or replay missed events.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
 
 Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
@@ -174,12 +176,12 @@ Logging also skips private threads, spoiler channels, voice and stage text chats
 the log channels themselves, and never copies from an age-restricted source to a non-age-restricted
 destination. Only text and announcement channels and their public threads are supported.
 Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
-deletes may have author and text; uncached deletes have only the available IDs (content mode only). Bulk deletions
+deletes may have author and text; uncached deletes are skipped. Bulk deletions
 are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a
 `/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
 a ban Discord refuses wipes nothing, so later deletes by that user are logged as usual;
 for a ban's wipe that works only for cached messages, since an uncached delete doesn't say who wrote
-it, so such a delete can still appear with its IDs only. To avoid flooding Discord during a burst,
+it (uncached deletes are not logged anyway, but a bulk deletion summary may count them). To avoid flooding Discord during a burst,
 some events can be skipped. Do not use these logs as a complete evidence archive.
 
 External staff actions are capped too: past 30 per server in 30 seconds, further audit log cards are

@@ -50,17 +50,19 @@ export function onModMessageDelete(message: DeletedMessage) {
   if (isOwnDelete(channelId, message.id)) return;
   if (author && isOwnBanPurge(guild.id, author.id)) return;
   const mode = modeFor(guild, channelId);
-  // Metadata mode stays quiet about deletes it can't attribute: IDs alone tell staff nothing.
-  if (mode === 'off' || (mode === 'metadata' && !author)) return;
+  if (mode === 'off') return;
+  const text =
+    mode === 'content' && !message.partial && message.content
+      ? snippet(message.content)
+      : undefined;
+  // Stay quiet about deletes with neither an author nor text: IDs alone tell staff nothing.
+  if (!author && !text) return;
   return logNoisyModEvent(guild.id, () => ({
     type: 'message_deleted',
     channelId,
     messageId: message.id,
     authorId: author?.id,
-    text:
-      mode === 'content' && !message.partial && message.content
-        ? snippet(message.content)
-        : undefined,
+    text,
   }));
 }
 

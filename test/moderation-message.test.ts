@@ -169,13 +169,16 @@ it('keeps metadata mode quiet about edits and deletes it cannot attribute', asyn
 
 it('does not fetch uncached deletes or infer edits from partial snapshots', async () => {
   mode('content');
+  // With neither an author nor text, a delete card would only carry IDs: it is skipped.
   await deleted(uncached());
   await edited(uncached(), message({ content: 'new text' }));
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(card()).toContain('Message `40`');
-  expect(card()).toContain('unknown (not cached)');
-  expect(card()).not.toMatch(/Text:|Before:|<@/);
+  expect(send).not.toHaveBeenCalled();
   expect(fetchDeletedText).not.toHaveBeenCalled();
+  // A known author still gets a card, even for a message without text (an attachment).
+  await deleted(message({ content: '' }));
+  expect(send).toHaveBeenCalledOnce();
+  expect(card()).toContain('**Author:** <@30> · `30`');
+  expect(card()).not.toContain('Text:');
 });
 
 it('logs only real text changes, with bounded inert snippets in content mode', async () => {
