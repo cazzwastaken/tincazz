@@ -24,7 +24,7 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 
 | Command                                    | Use it to                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/mod warn`                                | Record a warning with a reason. A warning does not automatically punish the member. Pick the `user`, or give a `user-id` for someone who already left (they get no DM).                                                                                                                                                                                                                                                                                                                                  |
+| `/mod warn`                                | Record a warning with a reason. A warning punishes nothing by itself unless the server has a [warning escalation](#warning-escalation) rule for the new count. Pick the `user`, or give a `user-id` for someone who already left (they get no DM).                                                                                                                                                                                                                                                       |
 | `/mod revoke-warning`                      | Reverse a warning by its case number (`case`). The original warning and its reversal remain in the history.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `/mod note`                                | Add an internal note. The note itself stays in the case. Works with `user` or `user-id`, so you can note someone who already left.                                                                                                                                                                                                                                                                                                                                                                       |
 | `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. `duration` takes one number and unit, such as `30m`, `12h`, `7d` or `2w`, from 1 minute to 28 days. Discord handles expiry.                                                                                                                                                                                                                                                                                                                                       |
@@ -61,6 +61,44 @@ Actions that would change nothing are refused without a case: banning a user Dis
 as banned without a `duration` when the ban has no end to remove (if Discord can't confirm either
 way, the ban is refused too) and removing a timeout from a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
 write is refused before a case is recorded or a DM is sent.
+
+### Warning escalation
+
+Warning escalation is off until a server adds a rule. With **Manage Server**:
+
+- `/settings escalation add warnings:3 action:timeout duration:1d` makes the third active warning
+  also time the member out for a day. `action` is `timeout` (a `duration` is required, up to 28
+  days), `kick` (no duration) or `ban` (a `duration` from 1 minute to 365 days makes it a
+  [timed ban](#timed-bans); without one the ban is permanent).
+- `warnings` is 2 to 20, one rule per count and at most 10 rules per server. Adding a rule for a
+  count that already has one replaces it.
+- `/settings escalation remove warnings:3` removes the rule. `/settings show section:Moderation`
+  lists the rules, and the overview says whether escalation is on. Changes go to the config log.
+
+A rule applies when a new `/mod warn` brings the member's **active** warnings (those
+`/mod history active-warnings:true` lists: revoked ones don't count) to exactly its count. A count
+past every rule does nothing more, and a revoked warning lets the same rule apply again when the
+count comes back to it. Adding a rule does not apply it to members who already have that many warnings.
+
+The action is a case of its own, linked to the warning (**Related case**), recorded before Discord
+is asked and never sent twice. Its moderator is the staff member who warned, so Discord's audit
+reason names them, and its card says it was automatic. It runs right after the warning, under the
+same per-member guard as every `/mod` action, so two moderators warning the same member at once
+can't both trigger it: the second is told another action is still running.
+
+The staff member who warned and the bot must both be allowed to take the action, exactly as if the
+moderator had run it: the action's permission (see [Permissions](#permissions)) and a role above the
+member's (the owner is exempt from their own check). A member who left can still be banned, but not
+timed out or kicked, and a ban rule leaves a user who is already banned alone. Otherwise the warning stands, the
+reply says the escalation was skipped and why, and the mod log gets an **Escalation skipped** card
+naming the warning, the rule and what to do. If Discord refuses the action or its answer is lost, the
+case is **failed** or **unconfirmed**, its card says it was automatic, and it is not retried.
+
+The member gets one DM for both: the warning, its reason (unless left out), that their warning count
+led to the timeout, kick or ban, and both case numbers. It follows the warning's `notify` and
+`include-reason` choices (or the server's defaults), and is sent before a kick or ban, like any
+removal notice. If the escalation is skipped or fails before its DM, the plain warning DM is sent
+instead.
 
 ### Timed bans
 
@@ -132,12 +170,14 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 | Kick                                   | Kick Members                                                       | Kick Members                                                       |
 | Ban or unban                           | Ban Members                                                        | Ban Members                                                        |
 | Lift a timed ban when it ends          | (set by the ban)                                                   | Ban Members                                                        |
+| Escalate a warning                     | The escalated action's permission, and a role above the member     | The escalated action's permission, and a role above the member     |
 | Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                     |
 | Review cases                           | A server moderation permission                                     | No additional permission                                           |
 | Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel |
 | Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                     |
 | Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                        |
 | Configure routes, message logging, DMs | Manage Server                                                      | View Channel and Send Messages in destinations                     |
+| Configure warning escalation           | Manage Server                                                      | None                                                               |
 | Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
 | Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
 
@@ -239,8 +279,11 @@ In a raid or nuke, Discord's own audit log is the complete record.
 3. Inventory your Dyno workflows (especially timed bans, appeals, automatic warning escalation and
    open cases) before disabling Dyno. Tincazz now has [timed bans](#timed-bans): bans Dyno set to
    expire keep Dyno's timer, so let them run out under Dyno or ban them again here with a
-   `duration` (Tincazz then lifts them, and the reply says it took over a permanent ban). This
-   release does not import cases, appeals or warning escalation.
+   `duration` (Tincazz then lifts them, and the reply says it took over a permanent ban). It also
+   has [warning escalation](#warning-escalation): recreate each Dyno warning punishment with
+   `/settings escalation add`, and turn Dyno's off at the same time so one warning isn't punished
+   twice. Tincazz counts only warnings given through `/mod warn`, so a member's Dyno warnings don't
+   count toward its rules. This release does not import cases or appeals.
    Avoid running two bots that enforce the same rule. Keep access to existing records.
 4. Keep Wick or equivalent protections if you rely on
    [join gating, verification, anti-nuke quarantine, or server restoration](https://docs.wickbot.com/intro/features/).

@@ -66,7 +66,7 @@ src/
   commands/       one file per command, grouped in folders by category
     admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
                   user context menu mirrors `/mod history`);
-                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
+                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
@@ -141,8 +141,12 @@ src/
                   recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`),
                   timed bans (`temp-bans.ts`: the `moderation_temp_bans` store and forgetting a ban
                   changed by someone else; `temp-ban-timer.ts`: its own timer, started after recovery,
-                  that lifts due bans through an `expire:<ban case>` unban case), the per-user guard
-                  shared by staff actions and the timer (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
+                  that lifts due bans through an `expire:<ban case>` unban case), warning escalation
+                  (`escalation-rules.ts`: the rules store, parsing and skip reasons;
+                  `escalation-settings.ts`: `/settings escalation`; `escalation.ts`: applies a rule
+                  right after a warning, under the same guard, through `writeCheckedMember`, the write
+                  path of `/mod`, as an `escalate:<warning interaction>` case), the per-user guard
+                  shared by staff actions, the timer and escalation (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
                   and Discord audit log and AutoMod events
     honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
@@ -254,7 +258,11 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   (`message-audience.ts` reuses the Hall of Fame guard: `audienceCovers` with `channelAccess`, the
   source needing View Channel and Read Message History, the mod log channel View Channel;
   `test/moderation-audience.test.ts` checks it against discord.js' permission math). Audit log events need View Audit Log; AutoMod events need Manage Server.
-  Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Anything that
+  Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Automatic
+  actions (timed ban expiry `expire:<case>`, warning escalation `escalate:<interaction>`) use
+  deterministic interaction IDs so the case table's unique index stops a second run, and check
+  permissions as staff would; warning escalation requires the warning moderator and the bot to pass
+  the escalated action's checks. Anything that
   makes the bot delete a user's message calls `markOwnDelete` first, and any ban the bot sends with
   `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first (`own-deletes.ts`).
   Both the single and the bulk delete log handlers skip marked messages. A destructive staff action
