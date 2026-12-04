@@ -26,13 +26,16 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 | `/mod warn`                                | Record a warning with a reason. A warning does not automatically punish the member.                                                                                                                                                   |
 | `/mod revoke-warning`                      | Reverse a warning by case number. The original warning and its reversal remain in the history.                                                                                                                                        |
 | `/mod note`                                | Add an internal note. The note itself stays in the case.                                                                                                                                                                              |
-| `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. Discord handles expiry, up to 28 days.                                                                                                                                                         |
+| `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. `duration` takes one number and unit, such as `30m`, `12h`, `7d` or `2w`, from 1 minute to 28 days. Discord handles expiry.                                                                    |
 | `/mod kick`                                | Remove a current member without banning them.                                                                                                                                                                                         |
 | `/mod ban`, `/mod unban`                   | Add or remove a permanent ban. An explicit user ID works for departed users. A ban preserves existing messages unless you request a deletion window.                                                                                  |
 | `/mod case`, `/mod history`                | Read a case by number or browse a user's history, newest first. Use `active-warnings:true` to see only unreversed warnings and `before` to continue with older cases.                                                                 |
 | `/mod-channel purge`                       | With `confirm:true`, scan up to 100 recent messages in one channel, optionally filtering by author. Pinned messages and messages at least 14 days old are skipped. The reply reports the result.                                      |
-| `/mod-channel slowmode`                    | Set a text channel's slowmode from 0 (off) to 21,600 seconds.                                                                                                                                                                         |
+| `/mod-channel slowmode`                    | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                        |
 | `/mod-channel lock`, `/mod-channel unlock` | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Explicit role/member allows and Administrator can bypass the lock; this is not a server lockdown. |
+
+Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
+as `1h30m` aren't accepted.
 
 For `warn`, `kick`, `ban`, and `timeout`, `notify:true` requests a best-effort DM to an eligible
 member. A kick or ban notice is sent just before the removal, so a member can receive it even if

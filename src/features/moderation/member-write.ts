@@ -141,7 +141,7 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
         ...common,
         action,
         targetId,
-        expiresAt: action === 'timeout' ? createdAt + request.minutes * 60_000 : undefined,
+        expiresAt: action === 'timeout' ? createdAt + request.durationMs : undefined,
         status: write ? undefined : 'applied',
       });
       if (!result.created) return previousReceipt(result.entry);

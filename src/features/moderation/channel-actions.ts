@@ -10,6 +10,7 @@ import {
   type TextChannel,
 } from 'discord.js';
 import type { Db, DbOrTx } from '../../db/index.js';
+import { durationText } from '../duration/index.js';
 import {
   auditReason,
   caseByInteraction,
@@ -33,7 +34,7 @@ import {
 import { classifyDiscordError } from './discord-errors.js';
 import { markOwnDelete } from './own-deletes.js';
 
-export const channelLimits = { maxPurge: 100, maxSlowmode: 21_600, maxReason: 300 };
+export const channelLimits = { maxPurge: 100, maxDurationLength: 20, maxReason: 300 };
 
 export type ModerationChannel = TextChannel | NewsChannel;
 export type ChannelAction =
@@ -229,9 +230,10 @@ export async function applyChannelAction(
     if (channel.type !== ChannelType.GuildText)
       return 'Slowmode is only available in text channels.';
     const { seconds } = action;
+    const length = durationText(seconds * 1000);
     if (channel.rateLimitPerUser === seconds) {
       return seconds
-        ? `Slowmode is already ${seconds}s in <#${targetId}>.`
+        ? `Slowmode is already ${length} in <#${targetId}>.`
         : 'Slowmode is already off.';
     }
     const reservation = reserve();
@@ -246,9 +248,9 @@ export async function applyChannelAction(
     return complete(entry, {
       status: 'applied',
       summary: seconds
-        ? `Set slowmode to ${seconds}s in <#${targetId}>.`
+        ? `Set slowmode to ${length} in <#${targetId}>.`
         : `Turned off slowmode in <#${targetId}>.`,
-      details: [`**Slowmode:** ${seconds ? `${seconds}s` : 'Off'}`],
+      details: [`**Slowmode:** ${seconds ? length : 'Off'}`],
     });
   }
 

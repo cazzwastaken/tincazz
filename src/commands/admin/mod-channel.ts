@@ -68,12 +68,11 @@ export class ModChannelCommand extends Command {
             sub
               .setName('slowmode')
               .setDescription('Set slowmode in a text channel')
-              .addIntegerOption((option) =>
+              .addStringOption((option) =>
                 option
-                  .setName('seconds')
-                  .setDescription('Slowmode delay in seconds (0 turns it off)')
-                  .setMinValue(0)
-                  .setMaxValue(channelLimits.maxSlowmode)
+                  .setName('duration')
+                  .setDescription('Delay such as 10s, 5m or 1h (up to 6h); off or 0 turns it off')
+                  .setMaxLength(channelLimits.maxDurationLength)
                   .setRequired(true),
               ),
             true,

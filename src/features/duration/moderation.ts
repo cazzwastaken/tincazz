@@ -20,9 +20,9 @@ export const moderationDurations = {
 export type ModerationDurationKind = 'timeout' | 'slowmode';
 
 export const moderationDurationHints: Record<ModerationDurationKind, string> = {
-  timeout: 'Use a duration from 1 minute to 28 days, such as `30m`, `12h`, `7d` or `2w`.',
+  timeout: 'A timeout must be between 1 minute and 28 days, such as `30m`, `12h`, `7d` or `2w`.',
   slowmode:
-    'Use `off`, a number of seconds or a duration up to 6 hours, such as `10s`, `5m` or `1h`.',
+    'Choose slowmode from `off` up to 6 hours, in seconds or as a duration such as `10s`, `5m` or `1h`.',
 };
 
 /** Milliseconds, or null when the text is not a duration this kind accepts. */

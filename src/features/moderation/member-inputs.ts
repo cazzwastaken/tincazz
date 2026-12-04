@@ -1,6 +1,6 @@
 export const memberLimits = {
   textLength: 500,
-  timeoutMinutes: 28 * 24 * 60,
+  durationLength: 20,
   deleteHours: 7 * 24,
   minIdLength: 17,
   maxIdLength: 20,

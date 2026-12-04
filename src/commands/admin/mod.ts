@@ -107,12 +107,11 @@ export class ModCommand extends Command {
             .setName('timeout')
             .setDescription('Time out a member for up to 28 days (Moderate Members)')
             .addUserOption(member)
-            .addIntegerOption((option) =>
+            .addStringOption((option) =>
               option
-                .setName('minutes')
-                .setDescription('Duration in minutes (1 to 40,320)')
-                .setMinValue(1)
-                .setMaxValue(memberLimits.timeoutMinutes)
+                .setName('duration')
+                .setDescription('How long, such as 30m, 12h, 7d or 2w (up to 28 days)')
+                .setMaxLength(memberLimits.durationLength)
                 .setRequired(true),
             )
             .addStringOption(reason)

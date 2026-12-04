@@ -338,13 +338,13 @@ describe('/mod native actions', () => {
   it('uses the same expiry in the Discord request and history, limits duration, and clears it', async () => {
     world.actor.permissions = new PermissionsBitField(ModerateMembers);
     world.bot.permissions = new PermissionsBitField(ModerateMembers);
-    expect(await run('timeout', { user, minutes: 40_321 })).toContain(
+    expect(await run('timeout', { user, duration: '29d' })).toContain(
       'between 1 minute and 28 days',
     );
     expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
     const now = 1_800_000_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    expect(await run('timeout', { user, minutes: 40_320 })).toContain('Timeout applied.');
+    expect(await run('timeout', { user, duration: '28d' })).toContain('Timeout applied.');
     expect(world.target.disableCommunicationUntil).toHaveBeenCalledExactlyOnceWith(
       now + 28 * day,
       expect.stringContaining('case #1'),
@@ -362,7 +362,7 @@ describe('/mod native actions', () => {
     for (const [action, options] of [
       ['kick', { user, notify: true }],
       ['ban', { user, notify: true }],
-      ['timeout', { user, minutes: 5, notify: true }],
+      ['timeout', { user, duration: '5m', notify: true }],
       ['warn', { user, reason: 'Spam', notify: true }],
       ['note', { user, text: 'Watch' }],
     ] as const) {
@@ -411,7 +411,7 @@ describe('/mod native actions', () => {
   it('protects administrators from timeouts even when both hierarchies pass', async () => {
     const admin = member(targetId, 2, Administrator);
     world.members.set(targetId, admin);
-    expect(await run('timeout', { user, minutes: 10 })).toContain("doesn't allow timeouts");
+    expect(await run('timeout', { user, duration: '10m' })).toContain("doesn't allow timeouts");
     expect(admin.disableCommunicationUntil).not.toHaveBeenCalled();
     expect(records()).toEqual([]);
   });

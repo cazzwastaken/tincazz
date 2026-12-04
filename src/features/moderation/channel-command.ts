@@ -7,6 +7,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import {
   applyChannelAction,
   type ChannelAction,
@@ -39,11 +40,9 @@ function parseAction(options: ChatInputCommandInteraction['options']): ChannelAc
       return { type, count, authorId: options.getUser('author')?.id };
     }
     case 'slowmode': {
-      const seconds = options.getInteger('seconds', true);
-      if (!Number.isInteger(seconds) || seconds < 0 || seconds > channelLimits.maxSlowmode) {
-        return `Choose slowmode between 0 and ${channelLimits.maxSlowmode} seconds.`;
-      }
-      return { type, seconds };
+      const ms = parseModerationDuration(options.getString('duration', true), 'slowmode');
+      if (ms === null) return moderationDurationHints.slowmode;
+      return { type, seconds: ms / 1000 };
     }
     case 'lock':
     case 'unlock':

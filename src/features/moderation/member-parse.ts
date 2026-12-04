@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { getCase } from './cases.js';
 import { type Mutation, memberActions } from './member-actions.js';
 import type { MemberAction, MemberWriteAction } from './member-authority.js';
@@ -40,9 +41,11 @@ export function parseMutation(
     return `Keep the text to ${memberLimits.textLength} characters or fewer.`;
   }
 
-  const minutes = action === 'timeout' ? options.getInteger('minutes', true) : 0;
-  if (action === 'timeout' && (minutes < 1 || minutes > memberLimits.timeoutMinutes)) {
-    return 'A timeout must be between 1 minute and 28 days.';
+  let durationMs = 0;
+  if (action === 'timeout') {
+    const parsed = parseModerationDuration(options.getString('duration', true), 'timeout');
+    if (parsed === null) return moderationDurationHints.timeout;
+    durationMs = parsed;
   }
   const deleteHours = action === 'ban' ? options.getInteger('delete-hours') : null;
   if (deleteHours !== null && (deleteHours < 1 || deleteHours > memberLimits.deleteHours)) {
@@ -52,7 +55,7 @@ export function parseMutation(
   const fields = {
     reason: reason ?? 'No reason provided.',
     notice: notice && options.getBoolean('notify') === true ? notice : undefined,
-    minutes,
+    durationMs,
     deleteHours: deleteHours ?? 0,
   };
   if (action === 'revoke-warning') {

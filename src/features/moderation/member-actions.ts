@@ -9,7 +9,8 @@ export type Mutation = {
   targetId: string;
   reason: string;
   notice: string | undefined;
-  minutes: number;
+  /** The timeout length; 0 for every other action. */
+  durationMs: number;
   deleteHours: number;
 } & (
   | { action: 'revoke-warning'; relatedCaseId: number }

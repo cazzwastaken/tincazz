@@ -194,11 +194,11 @@ describe('/mod-channel authority', () => {
   it('uses fresh channel authority, including grants that are not server-wide', async () => {
     const h = setup();
     h.permissions.fresh = P.ViewChannel;
-    await h.run('slowmode', { seconds: 6 });
+    await h.run('slowmode', { duration: '6' });
     expect(h.origin.channel.rateLimitPerUser).toBe(6);
 
     h.origin.permissions.actor &= ~P.ManageChannels;
-    const reply = await h.run('slowmode', { seconds: 12 });
+    const reply = await h.run('slowmode', { duration: '12' });
     expect(reply).toEqual({
       text: expect.stringContaining('You need View Channel and Manage Channels'),
       flags: MessageFlags.Ephemeral,
@@ -209,7 +209,7 @@ describe('/mod-channel authority', () => {
 
   it('checks the effective origin, destination and bot permissions separately', async () => {
     const h = setup();
-    const options = { channel: h.target.channel, seconds: 16 };
+    const options = { channel: h.target.channel, duration: '16' };
     h.origin.permissions.actor &= ~P.ManageChannels;
     expect((await h.run('slowmode', options)).text).toContain('where you run the command');
     h.origin.permissions.actor = allStaff;
@@ -227,7 +227,7 @@ describe('/mod-channel authority', () => {
   it('refuses a timed-out member even if their role still has the required permission', async () => {
     const h = setup();
     h.permissions.timedOut = true;
-    expect((await h.run('slowmode', { seconds: 15 })).text).toContain('while timed out');
+    expect((await h.run('slowmode', { duration: '15' })).text).toContain('while timed out');
     expect(h.origin.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).all()).toEqual([]);
   });
@@ -335,7 +335,7 @@ describe('/mod-channel purge', () => {
       },
     );
     h.origin.setRateLimitPerUser.mockRejectedValueOnce(timedOut);
-    expect((await h.run('slowmode', { seconds: 5 })).text).toContain(
+    expect((await h.run('slowmode', { duration: '5' })).text).toContain(
       "couldn't confirm the slowmode change",
     );
     expect(db.select().from(moderationCases).all()).toMatchObject([
@@ -358,26 +358,40 @@ describe('/mod-channel purge', () => {
     try {
       await Promise.race([deleting, first]);
       expect(h.origin.remove).toHaveBeenCalledOnce();
-      expect((await h.run('slowmode', { seconds: 5 })).text).toContain('in progress');
-      await h.run('slowmode', { seconds: 7, channel: h.target.channel });
+      expect((await h.run('slowmode', { duration: '5' })).text).toContain('in progress');
+      await h.run('slowmode', { duration: '7', channel: h.target.channel });
       expect(h.target.channel.rateLimitPerUser).toBe(7);
       expect(h.origin.channel.rateLimitPerUser).toBe(0);
     } finally {
       gate.emit('resume');
       await first;
     }
-    await h.run('slowmode', { seconds: 5 });
+    await h.run('slowmode', { duration: '5' });
     expect(h.origin.channel.rateLimitPerUser).toBe(5);
   });
 });
 
 describe('/mod-channel slowmode', () => {
+  it('accepts a duration, off and bare seconds, and replies in words', async () => {
+    const h = setup();
+    expect((await h.run('slowmode', { duration: '5m' })).text).toContain(
+      'Set slowmode to 5 minutes',
+    );
+    expect(h.origin.channel.rateLimitPerUser).toBe(300);
+    expect((await h.run('slowmode', { duration: '5m' })).text).toContain(
+      'Slowmode is already 5 minutes',
+    );
+    expect((await h.run('slowmode', { duration: '1h30m' })).text).toContain('Choose slowmode');
+    expect((await h.run('slowmode', { duration: 'off' })).text).toContain('Turned off slowmode');
+    expect(h.origin.channel.rateLimitPerUser).toBe(0);
+  });
+
   it('sets the maximum slowmode and turns it off, recording both changes', async () => {
     const h = setup();
-    expect((await h.run('slowmode', { seconds: 21_601 })).text).toContain('Choose slowmode');
-    await h.run('slowmode', { seconds: 21_600, reason: 'Chat is too fast' });
+    expect((await h.run('slowmode', { duration: '21601' })).text).toContain('Choose slowmode');
+    await h.run('slowmode', { duration: '21600', reason: 'Chat is too fast' });
     expect(h.origin.channel.rateLimitPerUser).toBe(21_600);
-    expect((await h.run('slowmode', { seconds: 0 })).text).toContain('Turned off slowmode');
+    expect((await h.run('slowmode', { duration: '0' })).text).toContain('Turned off slowmode');
     expect(h.origin.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).orderBy(moderationCases.id).all()).toMatchObject([
       {
@@ -398,7 +412,7 @@ describe('/mod-channel slowmode', () => {
   it('does not attempt slowmode in an announcement channel', async () => {
     const h = setup();
     h.target.channel.type = ChannelType.GuildAnnouncement;
-    const reply = await h.run('slowmode', { seconds: 15, channel: h.target.channel });
+    const reply = await h.run('slowmode', { duration: '15', channel: h.target.channel });
     expect(reply.text).toContain('only available in text channels');
     expect(h.target.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).all()).toEqual([]);
@@ -558,7 +572,7 @@ describe('/mod-channel local storage failures', () => {
   it('does not touch Discord or log the reason when the case cannot be reserved', async () => {
     const h = setup();
     fail('moderation_cases', 'INSERT');
-    const reply = await h.run('slowmode', { seconds: 5, reason });
+    const reply = await h.run('slowmode', { duration: '5', reason });
     expect(reply.text).toContain("couldn't record the case");
     expect(h.origin.setRateLimitPerUser).not.toHaveBeenCalled();
     expect(logged.error).toHaveBeenCalled();
@@ -578,7 +592,7 @@ describe('/mod-channel local storage failures', () => {
   it('reports an unsaved outcome without logging the reason', async () => {
     const h = setup();
     fail('moderation_cases', 'UPDATE');
-    const reply = await h.run('slowmode', { seconds: 5, reason });
+    const reply = await h.run('slowmode', { duration: '5', reason });
     expect(h.origin.channel.rateLimitPerUser).toBe(5);
     expect(reply.text).toContain("couldn't save the result of case #1");
     expect(reply.text).toContain('audit log');
@@ -603,7 +617,7 @@ describe('/mod-channel local storage failures', () => {
         files: undefined,
       }),
     );
-    expect((await h.run('slowmode', { seconds: 5 })).text).toContain("couldn't save the result");
+    expect((await h.run('slowmode', { duration: '5' })).text).toContain("couldn't save the result");
     const card = JSON.stringify(vi.mocked(logMod).mock.calls);
     expect(card).toContain('Refused by Discord');
     expect(card).toContain('not saved');
