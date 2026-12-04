@@ -112,8 +112,11 @@ the new file too (the same `curl` as in the setup) before running `up -d`.
 ### Moderation logging upgrade
 
 The migration preserves existing economy and moderation destinations. Configuration changes now
-have a separate route: run `/settings logs set` with `type:config`, choosing the same staff-only
-channel as mod or a separate one. Until then, configuration audit cards are not forwarded to mod.
+have a separate route, and a later migration (`0023_backfill_config_log`) sets it to the mod channel
+in every server that had a mod log and no config log, so settings changes keep reaching the same
+place. To split them, run `/settings logs set` with `type:config` and pick another channel. This is a
+one-time copy: at run time there is no fallback, so a server whose config route is cleared later
+gets no configuration cards.
 Message edit/delete logging starts off; use `/settings logs messages` only after checking who can
 read the destination. See the [moderation guide](moderation.md) for rollout and privacy limits.
 

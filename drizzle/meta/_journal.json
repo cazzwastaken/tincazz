@@ -162,6 +162,13 @@
       "when": 1796399965946,
       "tag": "0022_moderation_suite",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796415046465,
+      "tag": "0023_backfill_config_log",
+      "breakpoints": true
     }
   ]
 }
