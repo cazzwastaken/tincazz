@@ -1,3 +1,4 @@
+import { container } from '@sapphire/framework';
 import {
   ChannelType,
   Constants,
@@ -155,6 +156,9 @@ function changeFailure(
   return { status: refused ? 'failed' : 'unknown', summary, details: [`**Outcome:** ${summary}`] };
 }
 
+type Reservation = ReturnType<typeof reserveCase>;
+const notRecorded = "I couldn't record the case. No Discord action was sent.";
+
 function alreadyRecorded(entry: ModerationCase): string {
   return `This interaction already has case #${entry.id} (${entry.status}). I didn't repeat it.`;
 }
@@ -170,18 +174,38 @@ export async function applyChannelAction(
   const existing = caseByInteraction(db, guildId, request.interactionId);
   if (existing) return alreadyRecorded(existing);
 
-  const reserve = (tx: DbOrTx = db) =>
+  const reserveIn = (tx: DbOrTx) =>
     reserveCase(tx, { ...request, guildId, targetId, action: action.type, createdAt: Date.now() });
+  // A database error can carry the staff reason as a SQL parameter, and Sapphire would log it.
+  const reserve = (run: () => Reservation = () => reserveIn(db)): Reservation | undefined => {
+    try {
+      return run();
+    } catch {
+      container.logger.error(
+        `Could not record moderation interaction ${request.interactionId} in ${guildId}`,
+      );
+      return undefined;
+    }
+  };
 
   const complete = (entry: ModerationCase, outcome: Outcome, clearLockAt?: number) => {
-    const saved =
-      clearLockAt !== undefined
-        ? db.transaction((tx) => {
-            clearChannelLock(tx, channel, clearLockAt);
-            return finishCase(tx, guildId, entry.id, outcome.status);
-          })
-        : finishCase(db, guildId, entry.id, outcome.status);
-    if (saved && saved.status !== 'failed') void logCase(saved, outcome.details);
+    let saved: ModerationCase | undefined;
+    try {
+      saved =
+        clearLockAt !== undefined
+          ? db.transaction((tx) => {
+              clearChannelLock(tx, channel, clearLockAt);
+              return finishCase(tx, guildId, entry.id, outcome.status);
+            })
+          : finishCase(db, guildId, entry.id, outcome.status);
+    } catch {
+      // The Discord change cannot be rolled back merely because the local write failed.
+      container.logger.error(`Could not save moderation outcome for case ${guildId}/${entry.id}`);
+    }
+    if (!saved) {
+      return `Case #${entry.id}: ${outcome.summary} I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
+    }
+    if (saved.status !== 'failed') void logCase(saved, outcome.details);
     return `Case #${entry.id}: ${outcome.summary}`;
   };
 
@@ -190,7 +214,9 @@ export async function applyChannelAction(
     if (!candidates) return 'I could not read the recent messages. Nothing was deleted.';
     if (!candidates.length)
       return 'Deleted 0 messages. None of the messages checked were eligible.';
-    const { created, entry } = reserve();
+    const reservation = reserve();
+    if (!reservation) return notRecorded;
+    const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
     const result = await deleteCandidates(channel, candidates, auditReason(entry), action.authorId);
     return complete(entry, reportPurge(channel, result, action.authorId));
@@ -205,7 +231,9 @@ export async function applyChannelAction(
         ? `Slowmode is already ${seconds}s in <#${targetId}>.`
         : 'Slowmode is already off.';
     }
-    const { created, entry } = reserve();
+    const reservation = reserve();
+    if (!reservation) return notRecorded;
+    const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
     try {
       await channel.setRateLimitPerUser(seconds, auditReason(entry));
@@ -235,7 +263,9 @@ export async function applyChannelAction(
 
   if (action.type === 'unlock') {
     if (!lock) return `There is no saved lock for <#${targetId}>. I didn't change its permissions.`;
-    const { created, entry } = reserve();
+    const reservation = reserve();
+    if (!reservation) return notRecorded;
+    const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
     // A previous request may have restored Discord's state without clearing the snapshot.
     if (!original) {
@@ -274,13 +304,17 @@ export async function applyChannelAction(
     return `${scope} ${lockBypassNotice(channel)}`;
   }
   // Commit the case and original state before the remote write. Never replace a saved snapshot.
-  const { created, entry } = lock
+  const reservation = lock
     ? reserve()
-    : db.transaction((tx) => {
-        const result = reserve(tx);
-        if (result.created) saveChannelLock(tx, channel, current, result.entry.createdAt);
-        return result;
-      });
+    : reserve(() =>
+        db.transaction((tx) => {
+          const result = reserveIn(tx);
+          if (result.created) saveChannelLock(tx, channel, current, result.entry.createdAt);
+          return result;
+        }),
+      );
+  if (!reservation) return notRecorded;
+  const { created, entry } = reservation;
   if (!created) return alreadyRecorded(entry);
   try {
     await writeLockPermissions(channel, lockedPermissions, true, auditReason(entry));

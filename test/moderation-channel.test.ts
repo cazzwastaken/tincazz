@@ -1,4 +1,5 @@
 import { EventEmitter, once } from 'node:events';
+import { container } from '@sapphire/framework';
 import {
   ChannelType,
   type ChatInputCommandInteraction,
@@ -29,9 +30,11 @@ const lockBits =
   P.SendMessages | P.SendMessagesInThreads | P.CreatePublicThreads | P.CreatePrivateThreads;
 
 let db: Db;
+const logged = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
 beforeEach(() => {
   db = openDatabase(':memory:');
   vi.clearAllMocks();
+  container.logger = logged as never;
 });
 afterEach(() => closeDatabase(db));
 
@@ -540,5 +543,47 @@ describe('/mod-channel lock and unlock', () => {
       { action: 'unlock', status: 'unknown' },
       { action: 'unlock', status: 'applied' },
     ]);
+  });
+});
+
+describe('/mod-channel local storage failures', () => {
+  const reason = 'confidential channel reason';
+  const fail = (table: string, when: 'INSERT' | 'UPDATE') =>
+    db.$client.exec(`
+      CREATE TRIGGER fail_${table}_${when.toLowerCase()} BEFORE ${when} ON ${table}
+      BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END;
+    `);
+  const loggedText = () => JSON.stringify(logged.error.mock.calls.map((call) => call.map(String)));
+
+  it('does not touch Discord or log the reason when the case cannot be reserved', async () => {
+    const h = setup();
+    fail('moderation_cases', 'INSERT');
+    const reply = await h.run('slowmode', { seconds: 5, reason });
+    expect(reply.text).toContain("couldn't record the case");
+    expect(h.origin.setRateLimitPerUser).not.toHaveBeenCalled();
+    expect(logged.error).toHaveBeenCalled();
+    expect(loggedText()).not.toContain(reason);
+  });
+
+  it('does not lock or keep a case when the lock snapshot cannot be saved', async () => {
+    const h = setup();
+    fail('moderation_channel_locks', 'INSERT');
+    const reply = await h.run('lock', { reason });
+    expect(reply.text).toContain("couldn't record the case");
+    expect(h.origin.put).not.toHaveBeenCalled();
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+    expect(loggedText()).not.toContain(reason);
+  });
+
+  it('reports an unsaved outcome without logging the reason', async () => {
+    const h = setup();
+    fail('moderation_cases', 'UPDATE');
+    const reply = await h.run('slowmode', { seconds: 5, reason });
+    expect(h.origin.channel.rateLimitPerUser).toBe(5);
+    expect(reply.text).toContain("couldn't save the result of case #1");
+    expect(reply.text).toContain('audit log');
+    expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'pending' }]);
+    expect(logged.error).toHaveBeenCalled();
+    expect(loggedText()).not.toContain(reason);
   });
 });
