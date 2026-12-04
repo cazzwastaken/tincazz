@@ -51,8 +51,11 @@ export function parseMutation(
     durationMs = parsed;
   }
   const deleteHours = action === 'ban' ? options.getInteger('delete-hours') : null;
-  if (deleteHours !== null && (deleteHours < 1 || deleteHours > memberLimits.deleteHours)) {
-    return 'You can request deletion of 1 to 168 hours of messages.';
+  if (
+    deleteHours !== null &&
+    !memberLimits.deleteHourChoices.some((choice) => choice.value === deleteHours)
+  ) {
+    return 'Pick one of the choices for how many messages to delete.';
   }
   const defaults = moderationDmDefaults(db, guildId);
   const notify = options.getBoolean('notify');
@@ -67,7 +70,7 @@ export function parseMutation(
     deleteHours: deleteHours ?? 0,
   };
   if (action === 'revoke-warning') {
-    const relatedCaseId = options.getInteger('id', true);
+    const relatedCaseId = options.getInteger('case', true);
     const warning = getCase(db, guildId, relatedCaseId);
     if (warning?.action !== 'warn' || warning.status !== 'applied') {
       return 'That case is not a recorded warning in this server.';

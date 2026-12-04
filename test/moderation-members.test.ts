@@ -204,6 +204,29 @@ describe('/mod command permissions', () => {
     expect(builder.toJSON().default_member_permissions).toBe(ManageMessages.toString());
   });
 
+  it('offers ban message deletion as choices and names the revoked case `case`', () => {
+    const builder = new SlashCommandBuilder();
+    command.registerApplicationCommands({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+      registerContextMenuCommand: () => undefined,
+    } as never);
+    const subs = builder.toJSON().options as unknown as {
+      name: string;
+      options: { name: string; choices?: { name: string; value: number }[] }[];
+    }[];
+    const option = (sub: string, name: string) =>
+      subs.find((entry) => entry.name === sub)?.options.find((entry) => entry.name === name);
+    expect(option('ban', 'delete-hours')?.choices).toEqual([
+      { name: 'Don’t delete any', value: 0 },
+      { name: 'Last hour', value: 1 },
+      { name: 'Last 24 hours', value: 24 },
+      { name: 'Last 7 days', value: 168 },
+    ]);
+    expect(option('revoke-warning', 'case')).toBeDefined();
+    expect(option('revoke-warning', 'id')).toBeUndefined();
+    expect(option('case', 'id')).toBeDefined();
+  });
+
   it('registers as slash-only and server-only, hidden by default from members without Manage Messages', () => {
     const builder = new SlashCommandBuilder();
     command.registerApplicationCommands({
@@ -301,15 +324,23 @@ describe('/mod native actions', () => {
       deleteMessageSeconds: 0,
       reason: expect.stringContaining('case #1'),
     });
-    expect(await run('ban', { user, 'delete-hours': 169 })).toContain('1 to 168 hours');
+    expect(await run('ban', { user, 'delete-hours': 169 })).toContain('Pick one of the choices');
+    expect(await run('ban', { user, 'delete-hours': 2 })).toContain('Pick one of the choices');
+    // "Don't delete any" is an explicit 0: nothing is wiped and nothing is marked.
+    expect(await run('ban', { 'user-id': absentId, 'delete-hours': 0 })).toContain('Banned <@');
+    expect(world.banById).toHaveBeenLastCalledWith(absentId, {
+      deleteMessageSeconds: 0,
+      reason: expect.stringContaining('case #'),
+    });
+    expect(isOwnBanPurge(guildId, absentId)).toBe(false);
     expect(await run('ban', { user, 'user-id': absentId })).toContain('not both');
     expect(world.target.ban).toHaveBeenCalledOnce();
     expect(await run('ban', { 'user-id': targetId, 'delete-hours': 168 })).toContain('Banned <@');
     expect(world.target.ban).toHaveBeenLastCalledWith({
       deleteMessageSeconds: 604_800,
-      reason: expect.stringContaining('case #2'),
+      reason: expect.stringContaining('case #3'),
     });
-    expect(world.banById).not.toHaveBeenCalled();
+    expect(world.banById).toHaveBeenCalledOnce();
   });
 
   it('marks a requested message deletion as the bot’s own before the ban request', async () => {
@@ -705,15 +736,15 @@ describe('/mod staff records', () => {
     await run('warn', { user, reason: 'Original warning' });
     await run('warn', { user, reason: 'Second warning' });
     world.actor.permissions = new PermissionsBitField(0n);
-    expect(await run('revoke-warning', { id: 1 })).toContain('You need');
+    expect(await run('revoke-warning', { case: 1 })).toContain('You need');
     world.actor.permissions = new PermissionsBitField(ManageMessages);
     world.members.set(targetId, member(targetId, 8));
-    expect(await run('revoke-warning', { id: 1 })).toContain('at or above yours');
+    expect(await run('revoke-warning', { case: 1 })).toContain('at or above yours');
     world.members.delete(targetId);
-    expect(await run('revoke-warning', { id: 1 })).toContain(
+    expect(await run('revoke-warning', { case: 1 })).toContain(
       `Case #3: Revoked the warning for ${who}.`,
     );
-    expect(await run('revoke-warning', { id: 1 })).toContain('already been revoked');
+    expect(await run('revoke-warning', { case: 1 })).toContain('already been revoked');
     expect(await run('case', { id: 1 })).toContain('**Revoked by:** case #3');
     expect(await run('case', { id: 3 })).toContain('**Related case:** #1');
     const all = await run('history', { 'user-id': targetId });

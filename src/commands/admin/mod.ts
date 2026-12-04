@@ -19,22 +19,28 @@ import {
 const historyMenuName = 'Mod history';
 
 const selectedUser = (option: SlashCommandUserOption) =>
-  option.setName('user').setDescription('The user');
-const member = (option: SlashCommandUserOption) => selectedUser(option).setRequired(true);
+  option.setName('user').setDescription('Who to act on (or use user-id)');
+const member = (option: SlashCommandUserOption) =>
+  option.setName('user').setDescription('The member to act on').setRequired(true);
 const userId = (option: SlashCommandStringOption) =>
   option
     .setName('user-id')
-    .setDescription('Discord user ID (use Copy User ID)')
+    .setDescription(
+      'Their Discord user ID, for someone not in the server (right-click > Copy User ID)',
+    )
     .setMinLength(memberLimits.minIdLength)
     .setMaxLength(memberLimits.maxIdLength);
 const reason = (option: SlashCommandStringOption) =>
-  option.setName('reason').setDescription('Staff reason').setMaxLength(memberLimits.textLength);
-const caseId = (option: SlashCommandIntegerOption) =>
-  option.setName('id').setDescription('The case number').setMinValue(1).setRequired(true);
+  option
+    .setName('reason')
+    .setDescription('Why; saved in the case and the mod log, and put in the DM if one is sent')
+    .setMaxLength(memberLimits.textLength);
+const caseNumber = (name: string, description: string) => (option: SlashCommandIntegerOption) =>
+  option.setName(name).setDescription(description).setMinValue(1).setRequired(true);
 const notify = (option: SlashCommandBooleanOption) =>
   option
     .setName('notify')
-    .setDescription('DM the member (default: the server setting, on unless changed)');
+    .setDescription('DM them about it (default: the server setting, on unless changed)');
 const includeReason = (option: SlashCommandBooleanOption) =>
   option
     .setName('include-reason')
@@ -69,7 +75,7 @@ export class ModCommand extends Command {
           sub
             .setName('revoke-warning')
             .setDescription('Revoke a warning without erasing either record')
-            .addIntegerOption(caseId)
+            .addIntegerOption(caseNumber('case', 'The case number of the warning to revoke'))
             .addStringOption(reason),
         )
         .addSubcommand((sub) =>
@@ -105,9 +111,8 @@ export class ModCommand extends Command {
             .addIntegerOption((option) =>
               option
                 .setName('delete-hours')
-                .setDescription('Hours of messages to delete (default: keep all messages)')
-                .setMinValue(1)
-                .setMaxValue(memberLimits.deleteHours),
+                .setDescription('Also delete their recent messages (default: don’t delete any)')
+                .addChoices(...memberLimits.deleteHourChoices),
             )
             .addBooleanOption(notify)
             .addBooleanOption(includeReason),
@@ -115,7 +120,7 @@ export class ModCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('unban')
-            .setDescription('Remove a ban by user ID (Ban Members)')
+            .setDescription('Lift a ban, by user ID (Ban Members)')
             .addStringOption((option) => userId(option).setRequired(true))
             .addStringOption(reason),
         )
@@ -127,7 +132,7 @@ export class ModCommand extends Command {
             .addStringOption((option) =>
               option
                 .setName('duration')
-                .setDescription('How long, such as 30m, 12h, 7d or 2w (up to 28 days)')
+                .setDescription('How long, such as 30m, 12h, 7d or 2w (1 minute to 28 days)')
                 .setMaxLength(memberLimits.durationLength)
                 .setRequired(true),
             )
@@ -145,19 +150,21 @@ export class ModCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('case')
-            .setDescription('Privately view a staff case from this server')
-            .addIntegerOption(caseId),
+            .setDescription('Privately read one case from this server, note text included')
+            .addIntegerOption(
+              caseNumber('id', 'The case number, from /mod history or the mod log'),
+            ),
         )
         .addSubcommand((sub) =>
           sub
             .setName('history')
-            .setDescription('Privately view recent cases for a user, including departed members')
+            .setDescription('Privately browse a user’s cases, newest first, even after they left')
             .addUserOption(selectedUser)
             .addStringOption(userId)
             .addBooleanOption((option) =>
               option
                 .setName('active-warnings')
-                .setDescription('Only show warnings still in effect'),
+                .setDescription('Only show warnings that were not revoked'),
             ),
         ),
     );
