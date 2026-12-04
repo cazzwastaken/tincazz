@@ -127,7 +127,8 @@ src/
                   drift; `hp:*` custom IDs
     moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
                   hierarchy checks, channel lock state, the no-retry REST wrapper for case writes
-                  (`rest.ts`), and the mod log signals: message edits and deletes, the audience
+                  (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup
+                  recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget and Discord audit log and AutoMod events
     honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
                   warning card sync (debounced, re-posted when deleted), the store and copy

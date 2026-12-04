@@ -49,7 +49,9 @@ Check the case and Discord's current state if a punishment has an unconfirmed ou
 command was interrupted. Discord and the case store are separate systems: Tincazz does not replay
 an uncertain punishment after restart. If Discord answered but the bot couldn't save the outcome,
 the case stays pending and the mod log still gets a card saying what Discord did and that the local
-record wasn't saved.
+record wasn't saved. When the bot starts, any case still pending (cut off by a restart) is marked
+**unknown** and gets a mod log card; a large backlog is capped at five cards per server plus one
+summary card listing the rest.
 For locks, avoid editing the affected `@everyone` bits while a Tincazz lock is active. If Discord's
 current overwrite no longer matches the lock, inspect and reconcile it before attempting to restore.
 Locking can desynchronize a channel from its category. Check category permissions after unlocking,
