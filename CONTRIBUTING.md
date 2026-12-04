@@ -87,7 +87,10 @@ their permissions again on the press, and keys its case on the original command'
 so a repeated press finds the case instead of acting twice. An automatic action (such as the end
 of a timed ban) keys its case on a deterministic interaction ID (`expire:<ban case>`), names the
 bot as the actor, takes the same per-user guard as staff actions and leaves a refused or
-unconfirmed write to staff instead of retrying it.
+unconfirmed write to staff instead of retrying it. One that follows a staff action (a warning
+escalation, `escalate:<warning interaction>`) names that moderator instead, runs under the same
+guard right after it, applies only if the moderator and the bot both pass the action's own checks,
+and goes through the same write path as `/mod` rather than a copy of it.
 Configuration changes and bot-health alerts (a setting the bot can't carry out, for an admin to
 fix) belong in the config log; moderation actions and enforcement in mod; economy events in
 economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`
