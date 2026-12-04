@@ -21,6 +21,7 @@ import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
+import { escalationLimits } from '../moderation/escalation-rules.js';
 import { poll, pollDurationHint } from '../poll/config.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
@@ -333,6 +334,7 @@ function moderationPage(): Page {
         durationText(moderationDurations.ban.maxMs) +
         ') and Tincazz lifts it by itself; `ban` again on a banned user changes or removes the end. Warned, timed out, kicked and banned members get a DM with the reason: `notify:false` or `include-reason:false` per action, `/settings moderation dm` for the server default.',
       '### Cases\n`/mod case` and `history` reply privately to staff; history shows who acted and why, with Older and Newer buttons. Use `note` for an internal record (`warn` and `note` also take a `user-id` for someone who left) or `revoke-warning` to correct a warning without erasing history.',
+      `### Warning escalation\nOff until set up. \`/settings escalation add warnings:3 action:timeout duration:1d\` makes a warning that brings someone to exactly 3 active warnings also time them out (\`timeout\` up to ${durationText(moderationDurations.timeout.maxMs)}, \`kick\`, or \`ban\` with an optional duration), up to ${escalationLimits.maxRules} rules. It applies only if the moderator who warned and the bot both may take that action; otherwise the warning stands and the reply says why. One DM covers both.`,
       '### Channels\n`/mod-channel purge count:50` checks the newest messages and, once you press **Delete messages**, deletes the unpinned ones under 14 days old in one go (`author` keeps only one person’s). Use `slowmode` (such as `10s`, `5m` or `off`), `lock`, and `unlock` to manage a text channel. A lock only denies `@everyone`: roles or members the channel itself allows to post, and Administrators, still can, and the reply says how many.',
       '### Logs\n`/settings logs set` configures independent **mod**, **config**, and **economy** destinations (`type:all` sets all three to one channel). Case cards carry the reason, never a note. `/settings logs messages` opts in to deleted messages without text, or edits and deletions with text, and says how many channels pass the privacy check.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',

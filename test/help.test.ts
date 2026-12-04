@@ -127,6 +127,14 @@ describe('help pages', () => {
     expect(text).toContain('lifts it by itself');
   });
 
+  it('explains warning escalation from its limits', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings escalation add warnings:3 action:timeout duration:1d');
+    expect(text).toContain('`timeout` up to 4 weeks');
+    expect(text).toContain('up to 10 rules');
+    expect(text).toContain('the warning stands');
+  });
+
   it('documents polls from the poll config', () => {
     const text = page('polls', '!');
     expect(text).toContain('!poll');

@@ -8,14 +8,14 @@ const needs = [
   [
     PermissionFlagsBits.BanMembers,
     'Ban Members',
-    '`/mod ban` and `unban`, lifting timed bans, the honeypot',
+    '`/mod ban` and `unban`, lifting timed bans, ban escalation, the honeypot',
     'action',
   ],
-  [PermissionFlagsBits.KickMembers, 'Kick Members', '`/mod kick`', 'action'],
+  [PermissionFlagsBits.KickMembers, 'Kick Members', '`/mod kick`, kick escalation', 'action'],
   [
     PermissionFlagsBits.ModerateMembers,
     'Moderate Members',
-    '`/mod timeout` and `untimeout`',
+    '`/mod timeout` and `untimeout`, timeout escalation',
     'action',
   ],
   [PermissionFlagsBits.ManageMessages, 'Manage Messages', '`/mod-channel purge`', 'action'],
