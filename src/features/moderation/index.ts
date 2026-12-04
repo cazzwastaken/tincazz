@@ -6,8 +6,14 @@ export { forgetChannelLock } from './channel-locks.js';
 export { classifyDiscordError } from './discord-errors.js';
 export { memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
+export {
+  canLogChannelSignal,
+  type MessageLogCoverage,
+  messageLogCoverage,
+} from './message-audience.js';
 export { onModMessageBulkDelete, onModMessageDelete, onModMessageUpdate } from './messages.js';
 export { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from './own-deletes.js';
+export { type MissingPermission, missingModerationPermissions } from './permissions.js';
 export { logRecoveredCases, recoverPendingCases } from './recovery.js';
 export { moderationRequest } from './rest.js';
 export { dmDefaultsText, moderationDmCommand } from './settings.js';

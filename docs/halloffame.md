@@ -85,7 +85,7 @@ Anyone with **Manage Server** can set it up. All of it lives under `/settings ha
 | `/settings halloffame exempt channel:#spam`                  | Never induct messages from a channel or category        |
 | `/settings halloffame unexempt channel:#spam`                | Allow it again                                          |
 | `/settings halloffame clear`                                 | Stop inducting (existing posts stay)                    |
-| `/settings show`                                             | Show the channel, threshold, exemptions and any problem |
+| `/settings show section:Games and community`                 | Show the channel, threshold, exemptions and any problem |
 
 - `set` takes a text or announcement channel. It checks the bot's permissions, posts an intro card
   there (so you can see it works, and so members learn the rules) and only then saves the channel.
@@ -124,7 +124,7 @@ is missing a permission.
 
 These checks are automatic, and nothing tells the people who reacted. Staff are told about some of them
 in the config log (see below). They are also listed
-in the intro card, in `/settings show` and in `/help halloffame`.
+in the intro card, in the **Games and community** section of `/settings show` and in `/help halloffame`.
 
 | What              | Why                                                                                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -272,7 +272,8 @@ You can ignore this unless something looks slow or missing.
 
 If a message does not show up, check in this order:
 
-1. **Is it set?** `/settings show` should list a hall channel without a warning.
+1. **Is it set?** `/settings show` should list a hall channel without a warning (the overview puts
+   problems first).
 2. **Enough different people?** The author, bots and super reactions do not count, and one person
    counts once however many emoji they use. A new reaction triggers the check, so there is a delay
    of a few seconds (up to 30).

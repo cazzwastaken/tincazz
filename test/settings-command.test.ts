@@ -29,7 +29,7 @@ import {
   setLogChannel,
 } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
-import { makeChatInput, makeMe } from './support/interaction.js';
+import { makeChatInput, makeMe, makeSelect } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
 
 let client: ReturnType<typeof createClient>;
@@ -221,13 +221,15 @@ describe('/settings logs', () => {
 
   it('shows log settings with warnings', async () => {
     setLogChannel(container.db, '2', 'economy', '77', 1);
-    const result = await run(undefined, 'show');
+    const result = await run(undefined, 'show', { section: 'logs' });
     expect(result.text).toContain('**Economy log:**');
     expect(result.text).toContain('⚠️ channel no longer exists');
     expect(result.text).toContain('**Mod log:** not set');
     expect(result.text).toContain('**Config log:** not set');
-    expect(result.text).toContain('**Message logs:** off');
-    expect(result.text).toContain('**Auto-roles (members):** none');
+    const overview = await run(undefined, 'show');
+    expect(overview.text).toContain('⚠️ Economy log <#77>: channel no longer exists');
+    expect(overview.text).toContain('⚪ **Message logging:** off');
+    expect(overview.text).toContain('⚪ **Auto-roles:** none');
   });
 
   it('shows a healthy log channel without warning', async () => {
@@ -239,7 +241,7 @@ describe('/settings logs', () => {
       roles: { cache: new Map() },
       members: { me: makeMe() },
     };
-    const result = await run(undefined, 'show', {}, { guild });
+    const result = await run(undefined, 'show', { section: 'logs' }, { guild });
     expect(result.text).toContain('**Mod log:** <#50>');
     expect(result.text).not.toContain('⚠️');
   });
@@ -252,8 +254,8 @@ describe('/settings logs', () => {
     expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
     const content = await run('logs', 'messages', { mode: 'content' });
     expect(content.text).toContain('Keep the mod log private.');
-    const show = await run(undefined, 'show');
-    expect(show.text).toContain('**Message logs:** content');
+    const show = await run(undefined, 'show', { section: 'moderation' });
+    expect(show.text).toContain('**Message logging:** edits and deletions, with text');
     const unchanged = await run('logs', 'messages', { mode: 'content' });
     expect(unchanged.text).toContain('already set to content');
     await run('logs', 'messages', { mode: 'off' });
@@ -412,7 +414,7 @@ describe('/settings autorole', () => {
     const guild = guildWithBot(4, ['5']);
     guild.roles.cache.set('6', fakeRole('6', 9) as never);
     guild.roles.cache.set('5', fakeRole('5', 2) as never);
-    const result = await run(undefined, 'show', {}, { guild });
+    const result = await run(undefined, 'show', { section: 'members' }, { guild });
     expect(result.text).toContain('<@&5>');
     expect(result.text).not.toContain('<@&5> ⚠️');
     expect(result.text).toContain('<@&6> ⚠️ That role is at or above my highest role.');
@@ -425,7 +427,7 @@ describe('/settings autorole', () => {
       '5',
       fakeRole('5', 2, { permissions: { bitfield: PermissionFlagsBits.Administrator } }) as never,
     );
-    const result = await run(undefined, 'show', {}, { guild });
+    const result = await run(undefined, 'show', { section: 'members' }, { guild });
     expect(result.text).toContain(
       "<@&5> ⚠️ That role has moderator permissions, so it can't be an auto-role.",
     );
@@ -433,7 +435,7 @@ describe('/settings autorole', () => {
 
   it('flags a deleted auto-role in show', async () => {
     addAutoRole(container.db, '2', '7', 'member', 1);
-    const result = await run(undefined, 'show', {}, { guild: guildWithBot() });
+    const result = await run(undefined, 'show', { section: 'members' }, { guild: guildWithBot() });
     expect(result.text).toContain('<@&7> ⚠️ role no longer exists');
   });
 });
@@ -449,7 +451,7 @@ describe('/settings games', () => {
     const again = await run('games', 'allow', { channel });
     expect(again.text).toContain('already a game channel');
 
-    const show = await run(undefined, 'show');
+    const show = await run(undefined, 'show', { section: 'community' });
     expect(show.text).toContain('**Game channels:** <#c1>');
 
     const remove = await run('games', 'remove', { channel });
@@ -458,8 +460,8 @@ describe('/settings games', () => {
     expect(gameChannels(container.db, '2')).toEqual([]);
     expect(gameChannelDenied(container.db, '2', 'c1')).toContain('Games are paused');
 
-    const paused = await run(undefined, 'show');
-    expect(paused.text).toContain('**Game channels:** none (games are paused');
+    const paused = await run(undefined, 'show', { section: 'community' });
+    expect(paused.text).toContain('**Game channels:** none: games are paused');
 
     const missing = await run('games', 'remove', { channel });
     expect(missing.text).toContain("isn't a game channel");
@@ -467,8 +469,8 @@ describe('/settings games', () => {
     const reset = await run('games', 'reset');
     expect(reset.text).toContain('Games can be played in every channel again.');
     expect(gameChannelDenied(container.db, '2', 'c1')).toBeUndefined();
-    const unrestricted = await run(undefined, 'show');
-    expect(unrestricted.text).toContain('**Game channels:** all channels');
+    const unrestricted = await run(undefined, 'show', { section: 'community' });
+    expect(unrestricted.text).toContain('**Game channels:** every channel');
     expect(log.send).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(log.send.mock.calls)).toContain('Game channel allowed');
     expect(JSON.stringify(log.send.mock.calls)).toContain('Game channel removed');
@@ -736,25 +738,40 @@ describe('/settings honeypot', () => {
   });
 
   it('shows the honeypot with its kicks and problems', async () => {
-    const unset = await run(undefined, 'show', {}, { guild: honeypotGuild() });
+    const unset = await run(
+      undefined,
+      'show',
+      { section: 'protection' },
+      { guild: honeypotGuild() },
+    );
     expect(unset.text).toContain('**Honeypot:** not set');
 
     setHoneypot(container.db, '2', '70', 'card-70', 1);
     for (let i = 0; i < 3; i++) incrementKicks(container.db, '2', 2);
     const cache = new Map<string, unknown>([['70', fakeChannel('70')]]);
-    const ok = await run(undefined, 'show', {}, { guild: honeypotGuild(undefined, cache) });
+    const ok = await run(
+      undefined,
+      'show',
+      { section: 'protection' },
+      { guild: honeypotGuild(undefined, cache) },
+    );
     expect(ok.text).toContain('**Honeypot:** <#70> · 3 kicks');
     expect(ok.text).not.toContain('⚠️');
 
     const noBan = await run(
       undefined,
       'show',
-      {},
+      { section: 'protection' },
       { guild: honeypotGuild(PermissionFlagsBits.ManageRoles, cache) },
     );
     expect(noBan.text).toContain('⚠️ I need the Ban Members permission.');
 
-    const gone = await run(undefined, 'show', {}, { guild: honeypotGuild() });
+    const gone = await run(
+      undefined,
+      'show',
+      { section: 'protection' },
+      { guild: honeypotGuild() },
+    );
     expect(gone.text).toContain('⚠️ channel no longer exists');
   });
 
@@ -765,7 +782,12 @@ describe('/settings honeypot', () => {
     setHoneypot(container.db, '2', '70', 'card-70', 1);
     for (let i = 0; i < kicks; i++) incrementKicks(container.db, '2', 2);
     const cache = new Map<string, unknown>([['70', fakeChannel('70')]]);
-    const shown = await run(undefined, 'show', {}, { guild: honeypotGuild(undefined, cache) });
+    const shown = await run(
+      undefined,
+      'show',
+      { section: 'protection' },
+      { guild: honeypotGuild(undefined, cache) },
+    );
     expect(shown.text).toContain(line);
     expect(shown.text).not.toContain('1 kicks');
   });
@@ -882,13 +904,13 @@ describe('/settings alwaysrole', () => {
   });
 
   it('lists always-roles with their problems in show', async () => {
-    const empty = await run(undefined, 'show', {}, { guild: world.guild });
+    const empty = await run(undefined, 'show', { section: 'members' }, { guild: world.guild });
     expect(empty.text).toContain('**Always-roles:** none');
 
     addAlwaysRole(container.db, '2', '10', 1);
     addAlwaysRole(container.db, '2', '11', 2);
     addAlwaysRole(container.db, '2', '7', 3);
-    const shown = await run(undefined, 'show', {}, { guild: world.guild });
+    const shown = await run(undefined, 'show', { section: 'members' }, { guild: world.guild });
     expect(shown.text).toContain(
       '**Always-roles:** <@&10>, <@&11> ⚠️ That role has moderator permissions, <@&7> ⚠️ role no longer exists',
     );
@@ -922,5 +944,58 @@ describe('/settings moderation dm', () => {
     const reply = await run('moderation', 'dm', { notify: false }, { permissions: 0n });
     expect(reply.text).toContain('Manage Server');
     expect(moderationDmDefaults(container.db, '2').notify).toBe(true);
+  });
+});
+
+describe('/settings show section menu', () => {
+  function pick(
+    values: string[],
+    { customId = 'st:section', permissions = PermissionsBitField.All } = {},
+  ) {
+    return Object.assign(makeSelect(client, { customId, userId: '9', values }), {
+      memberPermissions: new PermissionsBitField(permissions),
+      guild: {
+        id: '2',
+        available: true,
+        channels: { cache: new Map() },
+        roles: { cache: new Map() },
+        members: { me: makeMe(), cache: new Map() },
+      },
+    });
+  }
+
+  async function settle(interaction: ReturnType<typeof pick>) {
+    client.emit(Events.InteractionCreate, interaction as never);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  it('opens the chosen section in place, from the overview menu', async () => {
+    const overview = await run(undefined, 'show');
+    expect(overview.text).toContain('"custom_id":"st:section"');
+    expect(overview.text).toContain('### Features');
+    setLogChannel(container.db, '2', 'mod', '50', 1);
+    const interaction = pick(['logs']);
+    await settle(interaction);
+    const [update] = interaction.update.mock.calls[0] as unknown as [
+      { components: { toJSON(): unknown }[] },
+    ];
+    const text = JSON.stringify(update.components[0]?.toJSON());
+    expect(text).toContain('## Settings · Logs');
+    expect(text).toContain('**Mod log:** <#50>');
+  });
+
+  it('checks Manage Server again on every press', async () => {
+    const interaction = pick(['logs'], { permissions: 0n });
+    await settle(interaction);
+    expect(interaction.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(interaction.reply.mock.calls[0])).toContain('Manage Server');
+  });
+
+  it('ignores other menus and unknown sections', async () => {
+    for (const interaction of [pick(['nope']), pick(['logs'], { customId: 'st:sectionx' })]) {
+      await settle(interaction);
+      expect(interaction.update).not.toHaveBeenCalled();
+      expect(interaction.reply).not.toHaveBeenCalled();
+    }
   });
 });

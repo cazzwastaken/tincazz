@@ -4,12 +4,20 @@ import type { AutoRoleTarget } from '../../db/schema.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
+import { messageLogCoverage } from '../moderation/message-audience.js';
+import { missingModerationPermissions } from '../moderation/permissions.js';
 import { alwaysRoleIds, assignProblem } from '../roles/index.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import type { SettingsView } from './cards.js';
 import { logChannelProblem } from './channels.js';
 import { areGameChannelsRestricted, gameChannels } from './game-channels.js';
-import { autoRoles, jackpotRoleId, logChannelId, messageLogsMode } from './store.js';
+import {
+  autoRoles,
+  jackpotRoleId,
+  logChannelId,
+  messageLogsMode,
+  moderationDmDefaults,
+} from './store.js';
 
 /**
  * Everything `/settings show` displays, with a problem next to each value the bot can't use. Read
@@ -64,7 +72,15 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
     const channel = guild?.channels.cache.get(hall.channelId);
     hallProblem = channel ? hallChannelProblem(channel as never, me) : 'channel no longer exists';
   }
+  const mode = messageLogsMode(db, guildId);
   return {
+    moderation: {
+      dm: moderationDmDefaults(db, guildId),
+      coverage: mode !== 'off' && guild ? messageLogCoverage(db, guild) : undefined,
+      missingPermissions: me?.permissions
+        ? missingModerationPermissions(me.permissions)
+        : undefined,
+    },
     hallOfFame: {
       channelId: hall.channelId,
       threshold: hall.threshold,
@@ -83,7 +99,7 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
     honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,
-    messageLogsMode: messageLogsMode(db, guildId),
+    messageLogsMode: mode,
     alwaysRoles: alwaysRoleView,
     gameChannels: areGameChannelsRestricted(db, guildId) ? gameChannels(db, guildId) : undefined,
   };

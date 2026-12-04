@@ -445,7 +445,7 @@ describe('hallChannelProblem', () => {
 
 describe('/settings show', () => {
   it('shows the hall as not set with its threshold and the automatic skips', async () => {
-    const result = await run('show', {}, { group: null, guild: guild() });
+    const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('**Hall of Fame:** not set (threshold 5 people)');
     expect(result.text).toContain('**Hall of Fame exempt:** none');
     expect(result.text).toContain('private threads');
@@ -461,7 +461,7 @@ describe('/settings show', () => {
     addHallExempt(container.db, '2', '81', 2);
     const result = await run(
       'show',
-      {},
+      { section: 'community' },
       { group: null, guild: guild(new Map([['70', channel('70')]])) },
     );
     expect(result.text).toContain('**Hall of Fame:** <#70> · 8 people');
@@ -472,15 +472,19 @@ describe('/settings show', () => {
   it('warns about a missing permission and a deleted channel', async () => {
     setHallChannel(container.db, '2', '70', 1);
     const noAttach = channel('70', { bits: fullBits & ~PermissionFlagsBits.AttachFiles });
-    const a = await run('show', {}, { group: null, guild: guild(new Map([['70', noAttach]])) });
+    const a = await run(
+      'show',
+      { section: 'community' },
+      { group: null, guild: guild(new Map([['70', noAttach]])) },
+    );
     expect(a.text).toContain("⚠️ I'm missing Attach Files in <#70>.");
-    const b = await run('show', {}, { group: null, guild: guild() });
+    const b = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(b.text).toContain('⚠️ channel no longer exists');
   });
 
   it('summarises a long exempt list', async () => {
     for (let i = 0; i < 20; i++) addHallExempt(container.db, '2', `${100 + i}`, i);
-    const result = await run('show', {}, { group: null, guild: guild() });
+    const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('and 5 more');
   });
 });

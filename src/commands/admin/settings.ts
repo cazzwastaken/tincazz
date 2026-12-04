@@ -55,11 +55,13 @@ import {
 } from '../../features/settings/game-channels.js';
 import {
   botFacts,
+  decodeSettingsSection,
   logChannelAlreadySet,
   logChannelProblem,
   roleFacts,
   settingsCard,
   settingsNeedsManageServer,
+  settingsSections,
   validateAutoRole,
 } from '../../features/settings/index.js';
 import {
@@ -119,7 +121,17 @@ export class SettingsCommand extends Command {
         .setIntegrationTypes(...serverOnly.integrationTypes)
         .setContexts(...serverOnly.contexts)
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-        .addSubcommand((sub) => sub.setName('show').setDescription('Show the current settings'))
+        .addSubcommand((sub) =>
+          sub
+            .setName('show')
+            .setDescription('Show the current settings: an overview, or one section')
+            .addStringOption((o) =>
+              o
+                .setName('section')
+                .setDescription('Open one section instead of the overview')
+                .addChoices(settingsSections.map(({ id, label }) => ({ name: label, value: id }))),
+            ),
+        )
         .addSubcommandGroup((group) =>
           group
             .setName('logs')
@@ -733,6 +745,7 @@ export class SettingsCommand extends Command {
       interaction.guild,
       interaction.guildId as string,
     );
-    return interaction.reply(cardReply(settingsCard(view), { ephemeral: true }));
+    const section = decodeSettingsSection(interaction.options.getString('section') ?? 'overview');
+    return interaction.reply(cardReply(settingsCard(view, section), { ephemeral: true }));
   }
 }

@@ -12,7 +12,10 @@ import {
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
-import { canLogChannelSignal } from '../src/features/moderation/message-audience.js';
+import {
+  canLogChannelSignal,
+  messageLogCoverage,
+} from '../src/features/moderation/message-audience.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import {
   botId,
@@ -51,9 +54,11 @@ function world(roles: Record<string, RoleSpec>, source: OverwriteSpec[], log: Ov
   };
   return {
     setup,
+    add,
     source: add(sourceId, source),
     log: add(logId, log),
     logs: () => canLogChannelSignal(container.db, guild as unknown as Guild, sourceId),
+    coverage: () => messageLogCoverage(container.db, guild as unknown as Guild),
   };
 }
 
@@ -205,5 +210,36 @@ describe('message log audience with discord.js permission math', () => {
     );
     // The property must not hold only because nothing is ever logged.
     expect(logged).toBeGreaterThan(0);
+  });
+});
+
+describe('message log coverage for /settings', () => {
+  it('counts the text channels that pass, leaving the log channels out', () => {
+    const w = world(
+      { [guildId]: { view: true, history: true }, staff: { view: true, history: true } },
+      [],
+      [role(guildId, 0n, V), role('staff', V)],
+    );
+    w.add('21', [role(guildId, 0n, V)]);
+    expect(w.coverage()).toEqual({ checked: 2, passing: 1 });
+  });
+
+  it('explains why none pass, naming a role and a channel', () => {
+    const w = world(
+      { [guildId]: { view: true, history: true }, staff: { view: true, history: true } },
+      [role(guildId, 0n, V)],
+      [role(guildId, 0n, V), role('staff', V)],
+    );
+    const coverage = w.coverage();
+    expect(coverage).toMatchObject({ checked: 1, passing: 0 });
+    expect(coverage.whyNone).toContain('<@&staff> can see the mod log channel');
+    expect(coverage.whyNone).toContain(`<#${sourceId}>`);
+    expect(coverage.whyNone).toContain('allow overwrite');
+  });
+
+  it('says when no mod log is set', () => {
+    const w = world({ [guildId]: { view: true, history: true } }, [], []);
+    setLogChannel(container.db, guildId, 'mod', null, 2);
+    expect(w.coverage().whyNone).toContain('No mod log is set');
   });
 });

@@ -14,7 +14,7 @@ With **Manage Server**, run `/settings logs set` for each route you want:
 | `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                               |
 
 You can use one staff-only channel for all three. The bot needs **View Channel** and **Send Messages**
-in each destination. Use `/settings show` to inspect the routes and `/settings logs clear` to turn
+in each destination. Use `/settings show section:Logs` to inspect the routes and `/settings logs clear` to turn
 one off. If you're upgrading, the existing `mod` and `economy` routes stay set, and a server with a `mod`
 route but no `config` route gets `config` set to the same channel once, by the upgrade. After that
 the routes are independent: clearing `config` doesn't send settings changes to `mod`. Commands and case storage work without a log destination.

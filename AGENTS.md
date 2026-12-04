@@ -164,13 +164,17 @@ src/
     settings/     per-guild settings store: log channels, auto-roles, game channels (unrestricted
                   by default; once restricted, an empty list pauses games until an admin allows
                   a channel or resets the restriction; `gameChannelDenied` gates game commands
-                  and buttons), their cards and role assignment
+                  and buttons), their cards and role assignment, and `/settings show`: `view.ts`
+                  builds the view, `cards.ts` holds the section registry (overview with problems
+                  first, then Logs, Moderation, Protection, Members and roles, Games and
+                  community, each line naming its command) and `st:section` is the menu's ID
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
-                  the poll Close poll button, the Hall of Fame exempt channel select)
+                  the poll Close poll button, the Hall of Fame exempt channel select, the
+                  `/settings show` section menu)
   listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
