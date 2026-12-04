@@ -91,14 +91,19 @@ export function onModAutoModExecution(execution: AutoModerationActionExecution) 
   const title = autoModTitles[action.type];
   // Unknown/private sources are not eligible even for the metadata of a rule match.
   if (!title || !channelId || !canLogChannelSignal(container.db, guild, channelId)) return;
-  return logNoisyModEvent(guild.id, () => ({
-    type: 'moderation_notice',
-    title,
-    lines: [
-      'Source: Discord AutoMod',
-      `Rule ID: \`${ruleId}\``,
-      `Target user ID: \`${userId}\``,
-      `Channel ID: \`${channelId}\``,
-    ],
-  }));
+  const options = { bucket: 'automod' } as const;
+  return logNoisyModEvent(
+    guild.id,
+    () => ({
+      type: 'moderation_notice',
+      title,
+      lines: [
+        'Source: Discord AutoMod',
+        `Rule ID: \`${ruleId}\``,
+        `Target user ID: \`${userId}\``,
+        `Channel ID: \`${channelId}\``,
+      ],
+    }),
+    options,
+  );
 }

@@ -63,8 +63,7 @@ beforeEach(() => {
   client = createClient(testEnv);
   client.user = { id: botId } as ClientUser;
   container.db = openDatabase(':memory:');
-  container.moderationSignalBudget = undefined;
-  container.moderationAuditBudget = undefined;
+  container.moderationLogBudgets = undefined;
   send.mockClear();
   fetchDeletedText.mockClear();
   const fixture = realGuild({ [guildId]: { view: true }, '35': { view: true } });

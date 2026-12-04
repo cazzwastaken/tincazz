@@ -4,56 +4,70 @@ import { logMod } from '../logs/send.js';
 
 export type ModerationNotice = Extract<ModEvent, { type: 'moderation_notice' }>;
 
-const windowMs = 30_000;
-const maxTotal = 120;
-const maxInFlight = 16;
+export const noisyLogLimits = {
+  windowMs: 30_000,
+  /** Cards per bucket per window across every server. */
+  maxTotal: 120,
+  /** Sends per server per bucket still waiting on Discord; one server can't hold up the others. */
+  maxInFlightPerGuild: 4,
+};
+
+// Audit entries and AutoMod actions are rarer and matter more than message signals, so each kind
+// has its own allowance: a burst of one never uses up another.
+const buckets = {
+  message: { maxPerGuild: 10 },
+  audit: { maxPerGuild: 30 },
+  automod: { maxPerGuild: 20 },
+} as const;
+
+export type NoisyLogBucket = keyof typeof buckets;
 
 interface SignalBudget {
   window: number;
   total: number;
-  active: number;
-  guilds: Map<string, number>;
+  /** Cards accepted per server in this window. */
+  sent: Map<string, number>;
+  /** Sends per server still in flight; entries are removed at zero. */
+  active: Map<string, number>;
 }
 
 declare module '@sapphire/pieces' {
   interface Container {
-    moderationSignalBudget?: SignalBudget;
-    moderationAuditBudget?: SignalBudget;
+    moderationLogBudgets?: Partial<Record<NoisyLogBucket, SignalBudget>>;
   }
 }
 
-// Audit entries are rarer and matter more than message signals, so they get their own allowance.
-const buckets = {
-  message: { key: 'moderationSignalBudget', maxPerGuild: 10 },
-  audit: { key: 'moderationAuditBudget', maxPerGuild: 30 },
-} as const;
-
-/** Drop excess events; never queue text or delay a checked audience. */
+/** Drop excess events; never queue text or delay a checked audience. Resolves whether it was sent. */
 export async function logNoisyModEvent(
   guildId: string,
   build: () => ModerationNotice,
-  { bucket = 'message' as keyof typeof buckets, at = Date.now() } = {},
-): Promise<void> {
+  { bucket = 'message' as NoisyLogBucket, at = Date.now() } = {},
+): Promise<boolean> {
   const now = Date.now();
-  const { key, maxPerGuild } = buckets[bucket];
-  const window = Math.floor(now / windowMs);
-  container[key] ??= { window, total: 0, active: 0, guilds: new Map() };
-  const budget = container[key];
-  if (budget.active >= maxInFlight) return;
+  const window = Math.floor(now / noisyLogLimits.windowMs);
+  container.moderationLogBudgets ??= {};
+  const budgets = container.moderationLogBudgets;
+  budgets[bucket] ??= { window, total: 0, sent: new Map(), active: new Map() };
+  const budget = budgets[bucket];
+  const active = budget.active.get(guildId) ?? 0;
+  if (active >= noisyLogLimits.maxInFlightPerGuild) return false;
   if (budget.window !== window) {
     budget.window = window;
     budget.total = 0;
-    budget.guilds.clear();
+    budget.sent.clear();
   }
-  if (budget.total >= maxTotal) return;
-  const sent = budget.guilds.get(guildId) ?? 0;
-  if (sent >= maxPerGuild) return;
-  budget.guilds.set(guildId, sent + 1);
+  if (budget.total >= noisyLogLimits.maxTotal) return false;
+  const sent = budget.sent.get(guildId) ?? 0;
+  if (sent >= buckets[bucket].maxPerGuild) return false;
+  budget.sent.set(guildId, sent + 1);
   budget.total++;
-  budget.active++;
+  budget.active.set(guildId, active + 1);
   try {
     await logMod(guildId, build(), at);
   } finally {
-    budget.active--;
+    const left = (budget.active.get(guildId) ?? 1) - 1;
+    if (left > 0) budget.active.set(guildId, left);
+    else budget.active.delete(guildId);
   }
+  return true;
 }

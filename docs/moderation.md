@@ -111,7 +111,10 @@ it, so such a delete can still appear with its IDs only. To avoid flooding Disco
 some events can be skipped. Do not use these logs as a complete evidence archive.
 
 External staff actions are capped too: past 30 per server in 30 seconds, further audit log cards are
-dropped without notice. In a raid or nuke, Discord's own audit log is the complete record.
+dropped without notice. AutoMod cards have their own allowance of 20 per server in 30 seconds, so a
+burst of message events can't crowd them out (or the other way round). Each server also has only a
+few cards waiting on Discord at once, so one busy server can't make another server's cards drop.
+In a raid or nuke, Discord's own audit log is the complete record.
 
 ## Replacing a moderation bot
 
