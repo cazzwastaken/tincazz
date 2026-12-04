@@ -65,7 +65,9 @@ The SQLite database is created under `./data/` on first start.
    channel and its exemptions) are per-guild
    settings in `src/features/settings/`, set by staff with `/settings`. Never hard-code role,
    channel, server or emoji IDs in the code (the reel emojis are application emojis found by name).
-   `/settings` subcommands use `set`/`clear` for a single value and `add`/`remove` for a list, and a
+   `/settings` subcommands use `set`/`clear` for a single value and `add`/`remove` for a list (Hall of
+   Fame `exempt`/`unexempt`, `threshold`, `games reset`, `logs messages` and `moderation dm` are
+   deliberate exceptions), and a
    new setting gets a line in a `/settings show` section (`settingsSections` in
    `src/features/settings/cards.ts`) that names the command changing it.
 10. Every command and context menu takes its install types and contexts from `everywhere` or

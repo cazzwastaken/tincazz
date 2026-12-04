@@ -301,7 +301,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   that imports such a module fails to load. Use plain fields and a `const` object (or a union of
   string literals) instead.
 - `/settings` configures, `/mod` and `/mod-channel` act. Settings subcommands use `set`/`clear` for
-  a single value and `add`/`remove` for a list. A new setting gets a line, naming the command that
+  a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
+  since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
+  and `moderation dm`, which change a value of a set feature). A new setting gets a line, naming the command that
   changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
   that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
   maximal configuration under 4000 characters per section.

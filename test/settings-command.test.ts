@@ -13,7 +13,14 @@ import { openDatabase } from '../src/db/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import { addAlwaysRole, alwaysRoleIds, whenRunsIdle } from '../src/features/roles/index.js';
-import { logChannelAlreadySet, settingsNeedsManageServer } from '../src/features/settings/cards.js';
+import {
+  logChannelAlreadySet,
+  type SettingsView,
+  settingsNeedsManageServer,
+  settingsOverviewText,
+  settingsSections,
+  settingsSectionText,
+} from '../src/features/settings/cards.js';
 import {
   addGameChannel,
   gameChannelDenied,
@@ -1046,5 +1053,58 @@ describe('/settings show section menu', () => {
       expect(interaction.update).not.toHaveBeenCalled();
       expect(interaction.reply).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('/settings show names only real commands', () => {
+  it('registers every `/settings group sub` the overview and sections mention', () => {
+    const builder = new SlashCommandBuilder();
+    client.stores
+      .get('commands')
+      .get('settings')
+      ?.registerApplicationCommands?.({
+        registerChatInputCommand: (build: (b: SlashCommandBuilder) => unknown) => build(builder),
+      } as never);
+    const registered = new Set<string>();
+    for (const option of builder.toJSON().options ?? []) {
+      registered.add(option.name);
+      for (const sub of 'options' in option ? (option.options ?? []) : []) {
+        registered.add(`${option.name} ${sub.name}`);
+      }
+    }
+    const view: SettingsView = {
+      autoRoles: { member: [{ roleId: '1', problem: 'x' }], bot: [{ roleId: '2' }] },
+      alwaysRoles: [{ roleId: '3', problem: 'x' }],
+      logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
+      messageLogsMode: 'content',
+      gameChannels: [],
+      honeypot: { channelId: '5', kicks: 1, problem: 'x' },
+      jackpotRole: { roleId: '6', problem: 'x' },
+      hallOfFame: { channelId: '7', threshold: 3, exempt: ['8'], problem: 'x' },
+      moderation: {
+        dm: { notify: true, includeReason: true },
+        coverage: { checked: 2, passing: 0, whyNone: 'x' },
+        missingPermissions: [{ name: 'Ban Members', blocks: 'x' }],
+      },
+    };
+    const texts = [
+      settingsOverviewText(view),
+      settingsOverviewText({ ...view, logs: { mod: {}, config: {}, economy: {} } }),
+      ...settingsSections.map(({ id }) => settingsSectionText(view, id)),
+    ];
+    const named = new Set<string>();
+    for (const text of texts) {
+      for (const [, path] of text.matchAll(/`\/settings ([a-z-]+(?: [a-z-]+)?)/g)) {
+        named.add(path as string);
+      }
+      // "`/settings x add` or `remove`" names a sibling.
+      for (const [, group, sibling] of text.matchAll(
+        /`\/settings ([a-z-]+) [a-z-]+` or `([a-z-]+)`/g,
+      )) {
+        named.add(`${group} ${sibling}`);
+      }
+    }
+    expect(named.size).toBeGreaterThan(10);
+    for (const path of named) expect(registered, path).toContain(path);
   });
 });
