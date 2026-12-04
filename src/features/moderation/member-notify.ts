@@ -1,30 +1,72 @@
-import type { GuildMember } from 'discord.js';
+import type { GuildMember, MessageCreateOptions } from 'discord.js';
 import { staffText } from './staff-text.js';
 
 const dmTimeoutMs = 3_000;
+const noReason = 'No reason provided.';
 
 export const dmSent = ' DM sent.';
 export const unconfirmedDm = " I couldn't confirm delivery of the DM.";
 
-/** Best effort and bounded, so a slow DM can't hold up a removal. Never includes the reason. */
+/** The member actions that can DM the member. Notes never do. */
+export type DmAction = 'warn' | 'timeout' | 'kick' | 'ban';
+
+/** Whether to DM, as staff chose or the server default says, and with the reason or not. */
+export interface DmChoice {
+  includeReason: boolean;
+  /** Staff set `notify` themselves, so a DM that can't be sent is worth a word in the reply. */
+  explicit: boolean;
+}
+
+export interface DmNotice {
+  action: DmAction;
+  server: string;
+  caseId: number;
+  reason: string;
+  includeReason: boolean;
+  /** When a timeout ends. */
+  until?: number | null;
+}
+
+function opening({ action, server, until }: DmNotice): string {
+  const name = `**${staffText(server)}**`;
+  switch (action) {
+    case 'warn':
+      return `You received a staff warning in ${name}.`;
+    case 'timeout':
+      return until
+        ? `You were timed out in ${name} until <t:${Math.floor(until / 1000)}:f>.`
+        : `You were timed out in ${name}.`;
+    case 'kick':
+      return `You are being kicked from ${name}.`;
+    case 'ban':
+      return `You are being banned from ${name}.`;
+  }
+}
+
+/**
+ * The DM to a punished member: what happened, the reason unless staff left it out (or gave none),
+ * and the case number. A message payload, so later features can add components such as a button.
+ */
+export function noticeMessage(notice: DmNotice): MessageCreateOptions {
+  const lines = [opening(notice)];
+  if (notice.includeReason && notice.reason !== noReason) {
+    lines.push(`**Reason:** ${staffText(notice.reason)}`);
+  }
+  lines.push(`-# Tincazz case #${notice.caseId}`);
+  return { content: lines.join('\n'), allowedMentions: { parse: [] } };
+}
+
+/** Best effort and bounded, so a slow DM can't hold up a removal. */
 export async function sendNotice(
   member: GuildMember,
-  notice: string,
-  server: string,
-  caseId: number,
+  message: MessageCreateOptions,
 ): Promise<boolean> {
-  const name = staffText(server);
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(resolve, dmTimeoutMs, false);
   });
   const send = Promise.resolve()
-    .then(() =>
-      member.send({
-        content: `${notice} in **${name}**. Tincazz case #${caseId}.`,
-        allowedMentions: { parse: [] },
-      }),
-    )
+    .then(() => member.send(message))
     .then(
       () => true,
       () => false,

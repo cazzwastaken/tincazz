@@ -17,7 +17,7 @@ import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { serverOnly } from '../src/features/install/index.js';
 import { getCase, listCases, reserveCase } from '../src/features/moderation/cases.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
-import { setLogChannel } from '../src/features/settings/store.js';
+import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -517,20 +517,57 @@ describe('/mod durable outcomes', () => {
 });
 
 describe('/mod staff records', () => {
-  it('sends only an opt-in, reason-free warning DM after recording the case', async () => {
-    const reason = 'private evidence';
-    await run('warn', { user, reason });
-    expect(world.target.send).not.toHaveBeenCalled();
+  it('DMs a warned member by default, with the reason, after recording the case', async () => {
+    const reason = 'Spamming <@&1> **here**';
     world.target.send.mockImplementationOnce(async () => {
-      expect(getCase(container.db, guildId, 2)?.status).toBe('applied');
+      expect(getCase(container.db, guildId, 1)?.status).toBe('applied');
       return undefined;
     });
-    expect(await run('warn', { user, reason, notify: true })).toContain('DM sent.');
+    expect(await run('warn', { user, reason })).toContain('DM sent.');
     expect(world.target.send).toHaveBeenCalledExactlyOnceWith({
       content: expect.stringContaining('staff warning in **Test Server**'),
       allowedMentions: { parse: [] },
     });
-    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain(reason);
+    const content = world.target.send.mock.calls[0]?.[0].content ?? '';
+    expect(content).toContain('**Reason:** Spamming ‹@&1> \\*\\*here\\*\\*');
+    expect(content).toContain('Tincazz case #1');
+  });
+
+  it('leaves the reason out or skips the DM when staff say so, per action', async () => {
+    await run('warn', { user, reason: 'private evidence', 'include-reason': false });
+    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain('private evidence');
+    await run('warn', { user, reason: 'Spam', notify: false });
+    expect(world.target.send).toHaveBeenCalledOnce();
+    // A missing reason is not spelled out as a placeholder.
+    await run('timeout', { user, duration: '10m' });
+    const timeout = world.target.send.mock.calls[1]?.[0].content ?? '';
+    expect(timeout).toMatch(/You were timed out in \*\*Test Server\*\* until <t:\d+:f>\./);
+    expect(timeout).not.toContain('Reason');
+  });
+
+  it('never DMs a note', async () => {
+    await run('note', { user, text: 'watch this one' });
+    expect(world.target.send).not.toHaveBeenCalled();
+  });
+
+  it('follows the server defaults, which a per-action option overrides', async () => {
+    setModerationDmDefaults(container.db, guildId, { notify: false }, 1);
+    await run('warn', { user, reason: 'Spam' });
+    expect(world.target.send).not.toHaveBeenCalled();
+    setModerationDmDefaults(container.db, guildId, { notify: true, includeReason: false }, 2);
+    await run('warn', { user, reason: 'Spam' });
+    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain('Spam');
+    await run('warn', { user, reason: 'Flood', 'include-reason': true });
+    expect(world.target.send.mock.calls[1]?.[0].content).toContain('Flood');
+    setModerationDmDefaults(container.db, guildId, { notify: false }, 3);
+    await run('warn', { user, reason: 'Spam', notify: true });
+    expect(world.target.send).toHaveBeenCalledTimes(3);
+  });
+
+  it('only mentions a missing DM when staff asked for one', async () => {
+    expect(await run('ban', { 'user-id': absentId })).not.toContain('DM');
+    expect(await run('unban', { 'user-id': absentId })).not.toContain('DM');
+    expect(await run('ban', { 'user-id': absentId, notify: true })).toContain('No DM was sent');
   });
 
   it('keeps note text out of a routed log and private cases inaccessible to non-staff', async () => {
@@ -540,7 +577,7 @@ describe('/mod staff records', () => {
     const text = 'confidential staff note';
     const reason = 'confidential warning reason';
     await run('note', { user, text });
-    await run('warn', { user, reason });
+    await run('warn', { user, reason, notify: false });
     expect(send).toHaveBeenCalledTimes(2);
     const notices = JSON.stringify(send.mock.calls);
     expect(notices).not.toContain(text);

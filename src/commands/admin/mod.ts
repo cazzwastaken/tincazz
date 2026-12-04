@@ -26,7 +26,11 @@ const caseId = (option: SlashCommandIntegerOption) =>
 const notify = (option: SlashCommandBooleanOption) =>
   option
     .setName('notify')
-    .setDescription('Try to DM the member after success (without the reason)');
+    .setDescription('DM the member (default: the server setting, on unless changed)');
+const includeReason = (option: SlashCommandBooleanOption) =>
+  option
+    .setName('include-reason')
+    .setDescription('Put the reason in the DM (default: the server setting, on unless changed)');
 
 export class ModCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -49,7 +53,8 @@ export class ModCommand extends Command {
             .setDescription('Record a warning against a member')
             .addUserOption(member)
             .addStringOption((option) => reason(option).setRequired(true))
-            .addBooleanOption(notify),
+            .addBooleanOption(notify)
+            .addBooleanOption(includeReason),
         )
         .addSubcommand((sub) =>
           sub
@@ -77,7 +82,8 @@ export class ModCommand extends Command {
             .setDescription('Kick a member (Kick Members)')
             .addUserOption(member)
             .addStringOption(reason)
-            .addBooleanOption(notify),
+            .addBooleanOption(notify)
+            .addBooleanOption(includeReason),
         )
         .addSubcommand((sub) =>
           sub
@@ -93,7 +99,8 @@ export class ModCommand extends Command {
                 .setMinValue(1)
                 .setMaxValue(memberLimits.deleteHours),
             )
-            .addBooleanOption(notify),
+            .addBooleanOption(notify)
+            .addBooleanOption(includeReason),
         )
         .addSubcommand((sub) =>
           sub
@@ -115,7 +122,8 @@ export class ModCommand extends Command {
                 .setRequired(true),
             )
             .addStringOption(reason)
-            .addBooleanOption(notify),
+            .addBooleanOption(notify)
+            .addBooleanOption(includeReason),
         )
         .addSubcommand((sub) =>
           sub

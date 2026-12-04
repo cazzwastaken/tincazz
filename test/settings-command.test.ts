@@ -25,6 +25,7 @@ import {
   jackpotRoleId,
   logChannelId,
   messageLogsMode,
+  moderationDmDefaults,
   setLogChannel,
 } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -891,5 +892,35 @@ describe('/settings alwaysrole', () => {
     expect(shown.text).toContain(
       '**Always-roles:** <@&10>, <@&11> ⚠️ That role has moderator permissions, <@&7> ⚠️ role no longer exists',
     );
+  });
+});
+
+describe('/settings moderation dm', () => {
+  it('changes the DM defaults, logs the change once and refuses a no-op', async () => {
+    const config = logAt('config', '50');
+    expect(moderationDmDefaults(container.db, '2')).toEqual({ notify: true, includeReason: true });
+    const off = await run('moderation', 'dm', { 'include-reason': false });
+    expect(off.text).toContain('now **on, without the reason**');
+    expect(off.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    expect(moderationDmDefaults(container.db, '2')).toEqual({
+      notify: true,
+      includeReason: false,
+    });
+    expect(config.send).toHaveBeenCalledOnce();
+    expect(JSON.stringify(config.send.mock.calls[0])).toContain(
+      'from **on, with the reason** to **on, without the reason**',
+    );
+    expect((await run('moderation', 'dm', { 'include-reason': false })).text).toContain(
+      'already **on, without the reason**',
+    );
+    expect((await run('moderation', 'dm')).text).toContain('Set `notify` or `include-reason`');
+    expect((await run('moderation', 'dm', { notify: false })).text).toContain('now **off**');
+    expect(config.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('needs Manage Server', async () => {
+    const reply = await run('moderation', 'dm', { notify: false }, { permissions: 0n });
+    expect(reply.text).toContain('Manage Server');
+    expect(moderationDmDefaults(container.db, '2').notify).toBe(true);
   });
 });

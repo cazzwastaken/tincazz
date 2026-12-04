@@ -291,8 +291,20 @@ export function economyLogCard(event: EconomyEvent, now: number): ContainerBuild
   }
 }
 
+const dmDefaults = ({ notify, includeReason }: { notify: boolean; includeReason: boolean }) =>
+  notify ? `on, ${includeReason ? 'with' : 'without'} the reason` : 'off';
+
 export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
+    case 'moderation_dm_changed':
+      return build(
+        accents.brand,
+        'Moderation DMs changed',
+        [
+          `${mention(event.actorId)} changed DMs to punished members from **${dmDefaults(event.from)}** to **${dmDefaults(event.to)}**`,
+        ],
+        now,
+      );
     case 'autorole_added':
     case 'autorole_removed':
       return build(

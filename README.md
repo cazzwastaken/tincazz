@@ -44,7 +44,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 **Server tools**
 
-- Staff can warn, time out, kick or ban members with `/mod`, review private case history, and use
+- Staff can warn, time out, kick or ban members with `/mod` (the member gets a DM with the reason
+  unless staff or the server turn it off), review private case history, and use
   `/mod-channel` to purge, slow or lock a channel. Configure separate moderation, configuration,
   and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).

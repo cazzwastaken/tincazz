@@ -205,6 +205,10 @@ export const guildSettings = sqliteTable('guild_settings', {
   gameChannelsRestricted: integer('game_channels_restricted', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** Whether `/mod` DMs a warned, timed out, kicked or banned member unless told otherwise. */
+  modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
+  /** Whether those DMs carry the case reason unless told otherwise. */
+  modDmReason: integer('mod_dm_reason', { mode: 'boolean' }).notNull().default(true),
   updatedAt: integer('updated_at').notNull(),
 });
 

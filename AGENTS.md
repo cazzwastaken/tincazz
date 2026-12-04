@@ -65,7 +65,7 @@ src/
   db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
   commands/       one file per command, grouped in folders by category
     admin/        `/mod` and `/mod-channel` (staff moderation, private replies);
-                  `/settings` (config, mod and economy log channels, message logging, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
+                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
@@ -131,8 +131,8 @@ src/
     moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
                   hierarchy checks (`/mod` is split into `member-parse.ts` for options,
                   `member-actions.ts`, one table entry per action, `member-write.ts` for the case and
-                  its outcome, `member-notify.ts` for DMs and `case-views.ts` for `case` and
-                  `history`), channel lock state, the no-retry REST wrapper for case writes
+                  its outcome, `member-notify.ts` for DMs (on by default, with the reason; notes never DM),
+                  `case-views.ts` for `case` and `history`, `settings.ts` for `/settings moderation dm`), channel lock state, the no-retry REST wrapper for case writes
                   (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup
                   recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget and Discord audit log and AutoMod events

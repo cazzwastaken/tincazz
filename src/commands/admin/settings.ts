@@ -48,6 +48,7 @@ import {
   logKinds,
   sendLog,
 } from '../../features/logs/index.js';
+import { moderationDmCommand } from '../../features/moderation/index.js';
 import {
   alwaysRoleAddCommand,
   alwaysRoleIds,
@@ -161,6 +162,26 @@ export class SettingsCommand extends Command {
                     .setDescription('Off, metadata only, or include message text')
                     .setRequired(true)
                     .addChoices(...messageLogsModes.map((mode) => ({ name: mode, value: mode }))),
+                ),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('moderation')
+            .setDescription('How /mod treats members')
+            .addSubcommand((sub) =>
+              sub
+                .setName('dm')
+                .setDescription(
+                  'Whether /mod DMs punished members, and with the reason (default: on)',
+                )
+                .addBooleanOption((o) =>
+                  o
+                    .setName('notify')
+                    .setDescription('DM warned, timed out, kicked or banned members'),
+                )
+                .addBooleanOption((o) =>
+                  o.setName('include-reason').setDescription('Put the case reason in the DM'),
                 ),
             ),
         )
@@ -321,6 +342,9 @@ export class SettingsCommand extends Command {
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
     if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
+    if (group === 'moderation' && sub === 'dm') {
+      return moderationDmCommand(interaction, this.container.db);
+    }
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
     if (group === 'alwaysrole') {

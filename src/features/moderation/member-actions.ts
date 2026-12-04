@@ -2,13 +2,15 @@ import type { Guild, GuildMember } from 'discord.js';
 import { auditReason, type ModerationCase } from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import type { MemberWriteAction } from './member-authority.js';
+import type { DmAction, DmChoice } from './member-notify.js';
 import { clearOwnBanPurge, markOwnBanPurge } from './own-deletes.js';
 
 /** A validated request to change a member's record, before any lookup in Discord. */
 export type Mutation = {
   targetId: string;
   reason: string;
-  notice: string | undefined;
+  /** Undefined when the member is not to be DMed. */
+  dm: DmChoice | undefined;
   /** The timeout length; 0 for every other action. */
   durationMs: number;
   deleteHours: number;
@@ -29,8 +31,8 @@ interface ActionSpec {
   textRequired: boolean;
   /** The reply once the case is applied. */
   applied: string;
-  /** The opening of the DM to the member, for the actions that can notify. */
-  notice?: string;
+  /** The DM this action can send the member; notes never send one. */
+  dm?: DmAction;
   /** Kicks and bans DM before the write: a bot can't DM someone it no longer shares a server with. */
   notifyFirst?: boolean;
   /**
@@ -53,7 +55,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
     input: 'reason',
     textRequired: true,
     applied: 'Warning recorded.',
-    notice: 'You received a staff warning',
+    dm: 'warn',
     write: recordOnly,
   },
   'revoke-warning': {
@@ -72,7 +74,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
     input: 'reason',
     textRequired: false,
     applied: 'Member kicked.',
-    notice: 'You are being kicked',
+    dm: 'kick',
     notifyFirst: true,
     write: (_guild, _request, member) => {
       if (!member) return notMember;
@@ -83,7 +85,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
     input: 'reason',
     textRequired: false,
     applied: 'User banned.',
-    notice: 'You are being banned',
+    dm: 'ban',
     notifyFirst: true,
     write: (guild, request, member) => (entry) => {
       const options = {
@@ -117,7 +119,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
     input: 'reason',
     textRequired: false,
     applied: 'Timeout applied.',
-    notice: 'You were timed out',
+    dm: 'timeout',
     write: (_guild, _request, member) => {
       if (!member) return notMember;
       return (entry) => member.disableCommunicationUntil(entry.expiresAt, auditReason(entry));

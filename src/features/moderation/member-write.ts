@@ -1,5 +1,11 @@
 import { container } from '@sapphire/framework';
-import { DiscordAPIError, type Guild, type GuildMember, RESTJSONErrorCodes } from 'discord.js';
+import {
+  DiscordAPIError,
+  type Guild,
+  type GuildMember,
+  type MessageCreateOptions,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { previousReceipt } from './case-views.js';
 import { finishCase, logCase, type ModerationCase, reserveCase, revokeWarning } from './cases.js';
@@ -11,7 +17,7 @@ import {
   nativeMemberPermissions,
   targetHierarchyProblem,
 } from './member-authority.js';
-import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
+import { dmSent, noticeMessage, sendNotice, unconfirmedDm } from './member-notify.js';
 
 export type WriteContext = {
   db: Db;
@@ -24,7 +30,7 @@ export type WriteContext = {
 /** The reply, or a DM still to send once the case is durable and the per-user guard is released. */
 export type Receipt =
   | string
-  | { text: string; recipient: GuildMember; caseId: number; notice: string };
+  | { text: string; recipient: GuildMember; message: MessageCreateOptions };
 
 /** A ban of an already-banned user would only add a misleading case. Fail closed if unsure. */
 async function existingBanProblem(guild: Guild, userId: string): Promise<string | undefined> {
@@ -148,9 +154,21 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     return "I couldn't record the case. No Discord action was sent.";
   }
 
+  const { dm } = request;
+  const message = (saved: ModerationCase) =>
+    spec.dm &&
+    noticeMessage({
+      action: spec.dm,
+      server: guild.name,
+      caseId: saved.id,
+      reason: saved.reason,
+      includeReason: dm?.includeReason ?? false,
+      until: saved.expiresAt,
+    });
   let early = '';
-  if (request.notice && member && !member.user.bot && spec.notifyFirst) {
-    const sent = await sendNotice(member, request.notice, guild.name, entry.id);
+  const dmMessage = message(entry);
+  if (dm && dmMessage && member && !member.user.bot && spec.notifyFirst) {
+    const sent = await sendNotice(member, dmMessage);
     early = sent ? dmSent : unconfirmedDm;
   }
   if (write) {
@@ -168,11 +186,11 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
   );
   const text = `Case #${entry.id}: ${spec.applied}`;
   if (early) return `${text}${early}`;
-  if (request.notice) {
-    if (!member || member.user.bot) {
-      return `${text} No DM was sent: the target was not a current human member.`;
-    }
-    return { text, recipient: member, caseId: entry.id, notice: request.notice };
+  const finalMessage = message(entry);
+  if (dm && finalMessage) {
+    if (member && !member.user.bot) return { text, recipient: member, message: finalMessage };
+    // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
+    if (dm.explicit) return `${text} No DM was sent: the target was not a current human member.`;
   }
   return text;
 }

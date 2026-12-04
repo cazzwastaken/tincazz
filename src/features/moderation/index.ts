@@ -10,3 +10,4 @@ export { onModMessageBulkDelete, onModMessageDelete, onModMessageUpdate } from '
 export { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from './own-deletes.js';
 export { logRecoveredCases, recoverPendingCases } from './recovery.js';
 export { moderationRequest } from './rest.js';
+export { dmDefaultsText, moderationDmCommand } from './settings.js';

@@ -2,7 +2,7 @@ import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { RoleTarget } from '../roles/config.js';
-import type { MessageLogsMode } from '../settings/store.js';
+import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { LogKind } from './config.js';
 
 export type EconomyEvent =
@@ -85,6 +85,12 @@ export type ConfigEvent =
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
   | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
   | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
+  | {
+      type: 'moderation_dm_changed';
+      actorId: string;
+      from: ModerationDmDefaults;
+      to: ModerationDmDefaults;
+    }
   // Alerts about a setting the bot can't carry out, for an admin to fix.
   | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }

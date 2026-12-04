@@ -65,7 +65,7 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   if (typeof receipt === 'string') return reply(receipt);
 
   // Notify only after success is durable and outside the mutation guard.
-  const { recipient, notice, caseId, text } = receipt;
-  const sent = await sendNotice(recipient, notice, guild.name, caseId);
+  const { recipient, message, text } = receipt;
+  const sent = await sendNotice(recipient, message);
   return reply(`${text}${sent ? dmSent : unconfirmedDm}`);
 }

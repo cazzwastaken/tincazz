@@ -37,10 +37,22 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
 as `1h30m` aren't accepted.
 
-For `warn`, `kick`, `ban`, and `timeout`, `notify:true` requests a best-effort DM to an eligible
-member. A kick or ban notice is sent just before the removal, so a member can receive it even if
-Discord then refuses the action; the private response says so. Check that response for delivery; a
-blocked DM does not stop or undo an action.
+### DMs to members
+
+`warn`, `kick`, `ban` and `timeout` send the member a best-effort DM by default: what happened, the
+server, the reason (unless none was given), the timeout's end and the case number. Each of these
+actions takes `notify:false` to skip the DM and `include-reason:false` to leave the reason out.
+Notes never send a DM, and neither do `unban`, `untimeout` or `revoke-warning`. Only current human
+members can get one; a user banned by ID gets none (the reply only says so when you set `notify`).
+
+With **Manage Server**, `/settings moderation dm notify:<on/off> include-reason:<on/off>` changes
+the server's defaults; the per-action options still override them. The change is posted to the
+config log.
+
+A kick or ban notice is sent just before the removal, so a member can receive it even if Discord then
+refuses the action; the private response says so. Check that response for delivery; a blocked DM
+does not stop or undo an action. Write reasons as if the member will read them, because by default
+they do.
 
 Actions that would change nothing are refused without a case: banning a user Discord already lists
 as banned (if Discord can't confirm either way, the ban is refused too) and removing a timeout from
@@ -83,7 +95,7 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 | Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel |
 | Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                     |
 | Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                        |
-| Configure routes or message logging    | Manage Server                                                      | View Channel and Send Messages in destinations                     |
+| Configure routes, message logging, DMs | Manage Server                                                      | View Channel and Send Messages in destinations                     |
 | Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
 | Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
 

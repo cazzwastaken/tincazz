@@ -200,3 +200,37 @@ export function removeRoleEverywhere(
   }
   return removed;
 }
+
+/** What `/mod` does about DMs when staff don't say: notify the member, and include the reason. */
+export interface ModerationDmDefaults {
+  notify: boolean;
+  includeReason: boolean;
+}
+
+export function moderationDmDefaults(db: DbOrTx, guildId: string): ModerationDmDefaults {
+  const row = db
+    .select({ notify: guildSettings.modDmNotify, includeReason: guildSettings.modDmReason })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row ?? { notify: true, includeReason: true };
+}
+
+/** Changes the given DM defaults and returns the previous ones. */
+export function setModerationDmDefaults(
+  db: DbOrTx,
+  guildId: string,
+  change: Partial<ModerationDmDefaults>,
+  now: number,
+): ModerationDmDefaults {
+  const previous = moderationDmDefaults(db, guildId);
+  const set = {
+    ...(change.notify === undefined ? {} : { modDmNotify: change.notify }),
+    ...(change.includeReason === undefined ? {} : { modDmReason: change.includeReason }),
+  };
+  db.insert(guildSettings)
+    .values({ guildId, ...set, updatedAt: now })
+    .onConflictDoUpdate({ target: guildSettings.guildId, set: { ...set, updatedAt: now } })
+    .run();
+  return previous;
+}

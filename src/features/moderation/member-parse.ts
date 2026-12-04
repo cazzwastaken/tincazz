@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
+import { moderationDmDefaults } from '../settings/store.js';
 import { getCase } from './cases.js';
 import { type Mutation, memberActions } from './member-actions.js';
 import type { MemberAction, MemberWriteAction } from './member-authority.js';
@@ -51,10 +52,15 @@ export function parseMutation(
   if (deleteHours !== null && (deleteHours < 1 || deleteHours > memberLimits.deleteHours)) {
     return 'You can request deletion of 1 to 168 hours of messages.';
   }
-  const { notice } = spec;
+  const defaults = moderationDmDefaults(db, guildId);
+  const notify = options.getBoolean('notify');
+  const includeReason = options.getBoolean('include-reason') ?? defaults.includeReason;
   const fields = {
     reason: reason ?? 'No reason provided.',
-    notice: notice && options.getBoolean('notify') === true ? notice : undefined,
+    dm:
+      spec.dm && (notify ?? defaults.notify)
+        ? { includeReason, explicit: notify !== null }
+        : undefined,
     durationMs,
     deleteHours: deleteHours ?? 0,
   };
