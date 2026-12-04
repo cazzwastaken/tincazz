@@ -388,13 +388,13 @@ const layouts: Layout[] = [
 ];
 
 /** The fullest layout that fits; the last one fits any configuration within the list limits. */
-function fit(render: (layout: Layout) => string): string {
+function fitLayout(render: (layout: Layout) => string): string {
   let text = '';
   for (const layout of layouts) {
     text = render(layout);
     if (text.length <= maxLength) return text;
   }
-  return text.slice(0, maxLength - 1).replace(/\p{Surrogate}$/u, '') + '…';
+  return `${text.slice(0, maxLength - 1).replace(/\p{Surrogate}$/u, '')}…`;
 }
 
 /** Whether nothing that needs a channel or role is set up yet. */
@@ -430,7 +430,7 @@ export function settingsOverviewText(view: SettingsView): string {
     }
   }
   lines.push('-# Open a section below for the details.');
-  return fit(() => lines.join('\n'));
+  return fitLayout(() => lines.join('\n'));
 }
 
 export function settingsSectionText(
@@ -439,7 +439,9 @@ export function settingsSectionText(
 ): string {
   const spec = settingsSections.find(({ id }) => id === section);
   if (!spec) return settingsOverviewText(view);
-  return fit((layout) => [`## Settings · ${spec.label}`, ...spec.lines(view, layout)].join('\n'));
+  return fitLayout((layout) =>
+    [`## Settings · ${spec.label}`, ...spec.lines(view, layout)].join('\n'),
+  );
 }
 
 function sectionMenu(current: SettingsSection) {
