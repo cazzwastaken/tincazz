@@ -2,6 +2,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   durationText,
+  type ModerationDurationKind,
+  moderationDurationHints,
   moderationDurations,
   parseDuration,
   parseModerationDuration,
@@ -195,6 +197,19 @@ describe('moderation durations', () => {
     expect(parseModerationDuration('off', 'timeout')).toBeNull();
   });
 
+  it('bounds a timed ban to 1 minute through 365 days', () => {
+    expect(parseModerationDuration('30m', 'ban')).toBe(30 * minute);
+    expect(parseModerationDuration('2w', 'ban')).toBe(14 * day);
+    expect(parseModerationDuration('59s', 'ban')).toBeNull();
+    expect(parseModerationDuration('60s', 'ban')).toBe(minute);
+    expect(parseModerationDuration('365d', 'ban')).toBe(365 * day);
+    expect(parseModerationDuration('366d', 'ban')).toBeNull();
+    expect(parseModerationDuration('53w', 'ban')).toBeNull();
+    expect(parseModerationDuration('0', 'ban')).toBeNull();
+    expect(parseModerationDuration('off', 'ban')).toBeNull();
+    expect(moderationDurationHints.ban).toContain('365 days');
+  });
+
   it('lets slowmode be off and take seconds up to 6 hours', () => {
     expect(parseModerationDuration('0', 'slowmode')).toBe(0);
     expect(parseModerationDuration('off', 'slowmode')).toBe(0);
@@ -215,7 +230,7 @@ describe('moderation durations', () => {
     fc.assert(
       fc.property(
         nearDuration,
-        fc.constantFrom('timeout', 'slowmode') as fc.Arbitrary<'timeout' | 'slowmode'>,
+        fc.constantFrom('timeout', 'slowmode', 'ban') as fc.Arbitrary<ModerationDurationKind>,
         (text, kind) => {
           const ms = parseModerationDuration(text, kind);
           if (ms === null) return;

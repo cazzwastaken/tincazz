@@ -13,14 +13,17 @@ export const moderationDurations = {
   units,
   /** Discord's own limit for a timeout. */
   timeout: { minMs: 60_000, maxMs: 28 * 86_400_000 },
+  /** A timed ban: Tincazz lifts it itself, so the year is its own limit. */
+  ban: { minMs: 60_000, maxMs: 365 * 86_400_000 },
   /** Discord's own limit for slowmode, 6 hours; 0 turns it off. */
   slowmode: { minMs: 0, maxMs: 6 * 3_600_000 },
 } as const;
 
-export type ModerationDurationKind = 'timeout' | 'slowmode';
+export type ModerationDurationKind = 'timeout' | 'ban' | 'slowmode';
 
 export const moderationDurationHints: Record<ModerationDurationKind, string> = {
   timeout: 'A timeout must be between 1 minute and 28 days, such as `30m`, `12h`, `7d` or `2w`.',
+  ban: 'A timed ban must be between 1 minute and 365 days, such as `30m`, `12h`, `7d` or `2w`.',
   slowmode:
     'Choose slowmode from `off` up to 6 hours, in seconds or as a duration such as `10s`, `5m` or `1h`.',
 };
