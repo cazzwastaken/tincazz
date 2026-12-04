@@ -47,8 +47,13 @@ as banned (if Discord can't confirm either way, the ban is refused too) and remo
 a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
 write is refused before a case is recorded or a DM is sent.
 
-Replies are private. Case numbers are scoped to the server. Case reasons and note text stay in
-private case views; Discord also stores the audit reason for native actions in its audit log.
+Replies are private. Case numbers are scoped to the server. Each case posts one card to the mod log,
+titled with its number and action (such as **Case #12 · Ban**) and coloured by severity: red for kicks
+and bans, gold for timeouts, warnings and channel restrictions, green for reversals, blue for notes.
+It names the member (or channel) and the moderator as mentions with their IDs, and carries the reason,
+with Markdown, links and mentions shown as plain text. Note text never leaves the case: the card only
+says to open it with `/mod case`. Keep the mod log staff-only. Discord also stores the audit reason
+for native actions in its audit log.
 Check the case and Discord's current state if a punishment has an unconfirmed outcome or if a
 command was interrupted. Discord and the case store are separate systems: Tincazz does not replay
 an uncertain punishment after restart. If Discord answered but the bot couldn't save the outcome,
@@ -98,7 +103,10 @@ Use only the permissions you need, not Administrator. Keep the bot's highest rol
 it may moderate, and below roles it shouldn't be able to affect. Staff cannot use the bot to bypass
 their own hierarchy. The owner cannot be moderated. Discord also prevents timeouts on administrators.
 
-Discord AutoMod provides moderation signals; Tincazz never forwards its matched text. If Discord
+Discord AutoMod provides moderation signals; Tincazz never forwards its matched text. Discord sends
+one event per action of a rule (block the message, send an alert, time out), so the bot collects them
+for a moment and posts one card per trigger, titled with the rule's name (fetched once and kept for 10
+minutes; the rule ID is shown if it can't be read). If Discord
 also records an AutoMod timeout as a member update in its audit log, that audit card is skipped when
 it comes within 10 seconds of the AutoMod card for the same member, ends at the same time (within 5
 seconds) and was not made by a moderator. Discord only says who made an audit entry by user ID, and
@@ -111,8 +119,11 @@ appear.
 
 Message edit and delete logs are **off** until an admin sets `/settings logs messages`:
 
-- `metadata`: log eligible edits and deletions without message text.
-- `content`: additionally include bounded text excerpts when already available. Tincazz does not
+- `metadata`: log deletions whose author is known (the message was cached), without message text.
+  Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
+  are still summarized.
+- `content`: also log edits, with a link to the message and the text before and after, and deletions
+  of uncached messages; include bounded text excerpts when already available. Tincazz does not
   keep a separate message archive, recover deleted files or text, or replay missed events.
 - `off`: do not create message-event logs. Existing log posts are not deleted.
 
@@ -145,7 +156,7 @@ Logging also skips private threads, spoiler channels, voice and stage text chats
 the log channels themselves, and never copies from an age-restricted source to a non-age-restricted
 destination. Only text and announcement channels and their public threads are supported.
 Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
-deletes may have author and text; uncached deletes have only the available IDs. Bulk deletions
+deletes may have author and text; uncached deletes have only the available IDs (content mode only). Bulk deletions
 are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a
 `/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
 a ban Discord refuses wipes nothing, so later deletes by that user are logged as usual;

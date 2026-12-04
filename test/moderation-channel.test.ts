@@ -15,6 +15,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
+import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
 import { modChannelCommand } from '../src/features/moderation/channel-command.js';
 
@@ -31,6 +32,8 @@ const lockBits =
 
 let db: Db;
 const logged = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const cardText = () =>
+  JSON.stringify(vi.mocked(logMod).mock.calls.map(([, event]) => modLogCard(event, 0)));
 beforeEach(() => {
   db = openDatabase(':memory:');
   vi.clearAllMocks();
@@ -295,7 +298,10 @@ describe('/mod-channel purge', () => {
     expect(h.origin.messages.has('38')).toBe(true);
     expect(logMod).toHaveBeenCalledWith(
       guildId,
-      expect.objectContaining({ lines: expect.arrayContaining(['**Confirmed deletions:** 1']) }),
+      expect.objectContaining({
+        type: 'case',
+        detail: { kind: 'purge', deleted: 1, authorId, stopped: undefined },
+      }),
       expect.any(Number),
     );
   });
@@ -434,8 +440,8 @@ describe('/mod-channel lock and unlock', () => {
     overwrites.set('52', overwrite('52', OverwriteType.Member, P.SendMessagesInThreads));
 
     const reply = await h.run('lock', { channel });
-    expect(reply.text).toContain('Matching allows: 1 role, 1 member');
-    expect(reply.text).toContain('will not inherit category permission changes');
+    expect(reply.text).toContain('1 role and 1 member can still post through their own allow');
+    expect(reply.text).toContain('may no longer sync with its category');
     expect(overwrites.get(guildId)?.allow.bitfield).toBe(P.ViewChannel);
     expect(overwrites.get(guildId)?.deny.bitfield).toBe(lockBits);
     expect(db.select().from(moderationChannelLocks).all()).toMatchObject([
@@ -454,8 +460,8 @@ describe('/mod-channel lock and unlock', () => {
       overwrite(guildId, OverwriteType.Role, P.AddReactions, lockBits | P.EmbedLinks),
     );
     const unlocked = await h.run('unlock', { channel });
-    expect(unlocked.text).toContain('Restored the saved');
-    expect(unlocked.text).toContain('Category permission sync is not guaranteed');
+    expect(unlocked.text).toContain('Unlocked <#');
+    expect(unlocked.text).toContain('Check that it syncs with its category again');
     expect(overwrites.get(guildId)?.allow.bitfield).toBe(
       P.AddReactions | P.SendMessages | P.CreatePrivateThreads,
     );
@@ -600,11 +606,12 @@ describe('/mod-channel local storage failures', () => {
     expect(logged.error).toHaveBeenCalled();
     expect(loggedText()).not.toContain(reason);
     expect(logMod).toHaveBeenCalledOnce();
-    const card = JSON.stringify(vi.mocked(logMod).mock.calls);
-    expect(card).toContain('Case #1');
-    expect(card).toContain('Applied in Discord');
-    expect(card).toContain('not saved');
-    expect(card).not.toContain(reason);
+    const card = cardText();
+    expect(card).toContain('Case #1 · Slowmode');
+    expect(card).toContain('Discord applied it');
+    expect(card).toContain('Not saved');
+    // The mod log is for staff and carries the reason; the bot's own logger never does.
+    expect(card).toContain(reason);
   });
 
   it('still logs a refused change whose outcome could not be saved', async () => {
@@ -618,8 +625,8 @@ describe('/mod-channel local storage failures', () => {
       }),
     );
     expect((await h.run('slowmode', { duration: '5' })).text).toContain("couldn't save the result");
-    const card = JSON.stringify(vi.mocked(logMod).mock.calls);
-    expect(card).toContain('Refused by Discord');
-    expect(card).toContain('not saved');
+    const card = cardText();
+    expect(card).toContain('Discord refused it');
+    expect(card).toContain('Not saved');
   });
 });

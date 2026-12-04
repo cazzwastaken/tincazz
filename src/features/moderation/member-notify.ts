@@ -1,4 +1,5 @@
-import { escapeMarkdown, type GuildMember } from 'discord.js';
+import type { GuildMember } from 'discord.js';
+import { staffText } from './staff-text.js';
 
 const dmTimeoutMs = 3_000;
 
@@ -12,7 +13,7 @@ export async function sendNotice(
   server: string,
   caseId: number,
 ): Promise<boolean> {
-  const name = escapeMarkdown(server.replaceAll('<', '‹'), { maskedLink: true });
+  const name = staffText(server);
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(resolve, dmTimeoutMs, false);

@@ -11,6 +11,7 @@ import {
 } from 'discord.js';
 import type { Db, DbOrTx } from '../../db/index.js';
 import { durationText } from '../duration/index.js';
+import type { CaseDetail } from '../logs/index.js';
 import {
   auditReason,
   caseByInteraction,
@@ -18,12 +19,12 @@ import {
   logCase,
   type ModerationCase,
   reserveCase,
-  unsavedOutcomeDetails,
 } from './cases.js';
 import {
   clearChannelLock,
   describeLockPermissions,
-  lockBypassNotice,
+  lockBypass,
+  lockBypassText,
   lockedPermissions,
   readLockPermissions,
   sameLockPermissions,
@@ -47,7 +48,7 @@ type Request = Pick<ModerationCase, 'actorId' | 'interactionId' | 'reason'>;
 type Outcome = {
   status: Exclude<ModerationCase['status'], 'pending'>;
   summary: string;
-  details?: readonly string[];
+  detail?: CaseDetail;
 };
 
 function eligibleForPurge(message: Message<true>, now: number, authorId?: string): boolean {
@@ -118,10 +119,9 @@ function reportPurge(
   authorId?: string,
 ): Outcome {
   const amount = `${deleted} ${deleted === 1 ? 'message' : 'messages'}`;
-  const details = [`**Confirmed deletions:** ${deleted}`];
-  if (authorId) details.push(`**Author filter:** <@${authorId}>`);
+  const detail: CaseDetail = { kind: 'purge', deleted, authorId, stopped };
   if (!stopped) {
-    return { status: 'applied', summary: `Deleted ${amount} in <#${channel.id}>.`, details };
+    return { status: 'applied', summary: `Deleted ${amount} in <#${channel.id}>.`, detail };
   }
   const why =
     stopped === 'unknown'
@@ -129,11 +129,10 @@ function reportPurge(
       : stopped === 'read'
         ? 'I could not verify the next message.'
         : 'Discord refused the next delete.';
-  details.push(`**Outcome:** Purge stopped. ${why}`);
   return {
     status: stopped === 'unknown' ? 'unknown' : deleted > 0 ? 'applied' : 'failed',
     summary: `Confirmed deletion of ${amount} in <#${channel.id}>. Purge stopped. ${why}`,
-    details,
+    detail,
   };
 }
 
@@ -155,7 +154,7 @@ function changeFailure(
   const summary = refused
     ? `Discord rejected the ${change}. ${permissions}${recovery}`
     : `I couldn't confirm the ${change}. Check the channel before retrying.${recovery}`;
-  return { status: refused ? 'failed' : 'unknown', summary, details: [`**Outcome:** ${summary}`] };
+  return { status: refused ? 'failed' : 'unknown', summary };
 }
 
 type Reservation = ReturnType<typeof reserveCase>;
@@ -206,10 +205,18 @@ export async function applyChannelAction(
     }
     if (!saved) {
       // Without a saved outcome the row stays pending; the mod log keeps the only trace.
-      void logCase(entry, [...(outcome.details ?? []), ...unsavedOutcomeDetails(outcome.status)]);
+      void logCase(entry, {
+        detail: outcome.detail,
+        outcome: { kind: 'unsaved', status: outcome.status },
+      });
       return `Case #${entry.id}: ${outcome.summary} I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
     }
-    if (saved.status !== 'failed') void logCase(saved, outcome.details);
+    if (saved.status !== 'failed') {
+      void logCase(saved, {
+        detail: outcome.detail,
+        outcome: saved.status === 'unknown' ? { kind: 'unconfirmed' } : undefined,
+      });
+    }
     return `Case #${entry.id}: ${outcome.summary}`;
   };
 
@@ -250,7 +257,7 @@ export async function applyChannelAction(
       summary: seconds
         ? `Set slowmode to ${length} in <#${targetId}>.`
         : `Turned off slowmode in <#${targetId}>.`,
-      details: [`**Slowmode:** ${seconds ? length : 'Off'}`],
+      detail: { kind: 'slowmode', seconds },
     });
   }
 
@@ -280,23 +287,20 @@ export async function applyChannelAction(
         return complete(entry, changeFailure(error, 'unlock'));
       }
     }
+    const sync = channel.parentId ? ' Check that it syncs with its category again.' : '';
     const summary = original
-      ? `The original @everyone sending permissions are already in place in <#${targetId}>. Cleared the saved lock.`
-      : `Restored the saved @everyone sending and thread permissions in <#${targetId}>.`;
-    const details = [
-      original
-        ? '**Outcome:** Original permissions already in place.'
-        : '**Outcome:** Saved permissions restored.',
-    ];
-    const sync =
-      "Category permission sync is not guaranteed; check this channel's permissions in Discord.";
-    if (channel.parentId) details.push(sync);
+      ? `The original permissions are already back in <#${targetId}>. Cleared the saved lock.${sync}`
+      : `Unlocked <#${targetId}>.${sync}`;
     return complete(
       entry,
       {
         status: 'applied',
-        summary: channel.parentId ? `${summary} ${sync}` : summary,
-        details,
+        summary,
+        detail: {
+          kind: 'unlock',
+          alreadyRestored: Boolean(original),
+          inCategory: !!channel.parentId,
+        },
       },
       lock.createdAt,
     );
@@ -304,9 +308,9 @@ export async function applyChannelAction(
 
   if (denied) {
     const scope = lock
-      ? 'This channel already has a saved lock.'
-      : 'These @everyone permissions are already denied; no lock was saved.';
-    return `${scope} ${lockBypassNotice(channel)}`;
+      ? `<#${targetId}> is already locked.`
+      : `@everyone already can't post in <#${targetId}>, so no lock was saved.`;
+    return `${scope}${lockBypassText(lockBypass(channel))}`;
   }
   // Commit the case and original state before the remote write. Never replace a saved snapshot.
   const reservation = lock
@@ -328,15 +332,16 @@ export async function applyChannelAction(
     const failedSnapshotAt = !lock && outcome.status === 'failed' ? entry.createdAt : undefined;
     return complete(entry, outcome, failedSnapshotAt);
   }
-  const bypass = lockBypassNotice(channel);
-  const summary = `Denied sending and thread permissions for @everyone in <#${targetId}>. ${bypass}`;
-  const details = ['**Scope:** @everyone sending and thread permissions only.', bypass];
-  const sync =
-    'Locking a category-synced channel can desync it. An unsynced channel will not inherit category permission changes.';
-  if (channel.parentId) details.push(sync);
+  const bypass = lockBypass(channel);
+  const sync = channel.parentId ? ' It may no longer sync with its category.' : '';
   return complete(entry, {
     status: 'applied',
-    summary: channel.parentId ? `${summary} ${sync}` : summary,
-    details,
+    summary: `Locked <#${targetId}>: @everyone can't send messages or create threads.${lockBypassText(bypass)}${sync}`,
+    detail: {
+      kind: 'lock',
+      bypassRoles: bypass.roles,
+      bypassMembers: bypass.members,
+      inCategory: !!channel.parentId,
+    },
   });
 }

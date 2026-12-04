@@ -126,7 +126,8 @@ export async function writeLockPermissions(
   }
 }
 
-export function lockBypassNotice(channel: BaseGuildTextChannel): string {
+/** Roles and members whose own allow overwrite still lets them post in a locked channel. */
+export function lockBypass(channel: BaseGuildTextChannel): { roles: number; members: number } {
   let roles = 0;
   let members = 0;
   for (const overwrite of channel.permissionOverwrites.cache.values()) {
@@ -134,5 +135,16 @@ export function lockBypassNotice(channel: BaseGuildTextChannel): string {
     if (overwrite.type === OverwriteType.Role) roles++;
     if (overwrite.type === OverwriteType.Member) members++;
   }
-  return `Administrators bypass channel locks. Explicit role or member allows can also bypass this one. Matching allows: ${roles} role, ${members} member.`;
+  return { roles, members };
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** The reply's bypass sentence, empty when nobody has their own allow. */
+export function lockBypassText({ roles, members }: { roles: number; members: number }): string {
+  const who = [roles > 0 ? count(roles, 'role') : '', members > 0 ? count(members, 'member') : '']
+    .filter(Boolean)
+    .join(' and ');
+  if (!who) return '';
+  return ` ${who} can still post through their own allow.`;
 }

@@ -1,6 +1,6 @@
-import { escapeMarkdown } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { listActiveWarnings, listCases, type ModerationCase, warningReversal } from './cases.js';
+import { staffText } from './staff-text.js';
 
 export const noCase = 'There is no case with that number in this server.';
 
@@ -27,7 +27,7 @@ export function showCase(db: Db, entry: ModerationCase): string {
     const reversal = warningReversal(db, entry.guildId, entry.id);
     if (reversal) lines.push(`**Revoked by:** case #${reversal.id}`);
   }
-  const text = escapeMarkdown(entry.reason.replaceAll('<', '‹'), { maskedLink: true });
+  const text = staffText(entry.reason);
   lines.push(`**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${text}`);
   if (entry.status === 'pending' || entry.status === 'unknown') {
     lines.push('The Discord result is not confirmed. Check its audit log before trying again.');

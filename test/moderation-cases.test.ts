@@ -99,7 +99,7 @@ describe('moderation case history', () => {
     ]);
   });
 
-  it('routes a case number but not private reasons to a shared log channel', async () => {
+  it('routes the case number and its reason to the mod log channel', async () => {
     const client = createClient(testEnv);
     container.db = db;
     const send = vi.fn(async (payload: unknown) => payload);
@@ -112,8 +112,8 @@ describe('moderation case history', () => {
 
     expect(send).toHaveBeenCalledOnce();
     const card = JSON.stringify(send.mock.calls[0]?.[0]);
-    expect(card).toContain('Case #1');
-    expect(card).not.toContain(input.reason);
+    expect(card).toContain('Case #1 · Warning');
+    expect(card).toContain(`**Reason:** ${input.reason}`);
   });
 
   it('keeps a bounded Discord audit reason intact when the stored reason contains emoji', () => {

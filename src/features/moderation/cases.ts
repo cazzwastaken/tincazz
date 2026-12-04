@@ -2,7 +2,7 @@ import { and, desc, eq, lt, notExists, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
-import { logMod } from '../logs/index.js';
+import { logMod, type ModEvent } from '../logs/index.js';
 import { moderationAuditPrefix } from './rest.js';
 
 export type ModerationCase = typeof moderationCases.$inferSelect;
@@ -175,41 +175,9 @@ export function auditReason(entry: ModerationCase): string {
   return reason.trimEnd();
 }
 
-const outcomeLabels: Record<TerminalStatus, string> = {
-  applied: 'Applied in Discord',
-  failed: 'Refused by Discord',
-  unknown: 'Unconfirmed. Check Discord’s audit log',
-};
+type CaseExtras = Omit<Extract<ModEvent, { type: 'case' }>, 'type' | 'entry'>;
 
-/** Card lines for a case whose outcome is known in memory but could not be saved locally. */
-export function unsavedOutcomeDetails(status: TerminalStatus): string[] {
-  return [
-    `**Outcome:** ${outcomeLabels[status]}.`,
-    '**Local record:** The outcome was not saved, so the case may still show as pending.',
-  ];
-}
-
-export function logCase(entry: ModerationCase, details: readonly string[] = []): Promise<void> {
-  const channel =
-    entry.action === 'purge' ||
-    entry.action === 'slowmode' ||
-    entry.action === 'lock' ||
-    entry.action === 'unlock';
-  const lines = [
-    `**Target:** ${channel ? `<#${entry.targetId}>` : `<@${entry.targetId}>`}`,
-    `**Moderator:** <@${entry.actorId}>`,
-  ];
-  if (entry.relatedCaseId !== null) lines.push(`**Related case:** #${entry.relatedCaseId}`);
-  if (entry.expiresAt !== null)
-    lines.push(`**Expires:** <t:${Math.floor(entry.expiresAt / 1000)}:R>`);
-  lines.push(...details);
-  return logMod(
-    entry.guildId,
-    {
-      type: 'moderation_notice',
-      title: `Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}`,
-      lines,
-    },
-    entry.createdAt,
-  );
+/** Posts the case card. Never throws; the card carries the reason, never a note's text. */
+export function logCase(entry: ModerationCase, extras: CaseExtras = {}): Promise<void> {
+  return logMod(entry.guildId, { type: 'case', entry, ...extras }, entry.createdAt);
 }

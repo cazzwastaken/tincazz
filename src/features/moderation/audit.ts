@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
@@ -6,13 +7,16 @@ import {
   type Guild,
   type GuildAuditLogsEntry,
 } from 'discord.js';
+import type { AuditAction, AutoModActionFacts, ModEvent } from '../logs/index.js';
 import { canLogChannelSignal } from './message-audience.js';
-import { logNoisyModEvent, type ModerationNotice } from './message-budget.js';
+import { logNoisyModEvent } from './message-budget.js';
 
 type AuditFacts = Pick<
   GuildAuditLogsEntry,
   'action' | 'changes' | 'createdTimestamp' | 'executorId' | 'id' | 'targetId'
 >;
+type AuditEvent = Extract<ModEvent, { type: 'audit_action' }>;
+type AutoModEvent = Extract<ModEvent, { type: 'automod' }>;
 
 function auditTimestamp(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
@@ -20,21 +24,22 @@ function auditTimestamp(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-export function auditLogNotice(entry: AuditFacts, botId: string): ModerationNotice | undefined {
+/** The mod log event for a native kick, ban, unban or timeout made outside this bot. */
+export function auditLogEvent(entry: AuditFacts, botId: string): AuditEvent | undefined {
   const { createdTimestamp, executorId, targetId } = entry;
   if (!executorId || executorId === botId || !targetId) return;
 
-  let title: string;
+  let action: AuditAction;
   let until: number | undefined;
   switch (entry.action) {
     case AuditLogEvent.MemberKick:
-      title = 'Member kicked';
+      action = 'kick';
       break;
     case AuditLogEvent.MemberBanAdd:
-      title = 'Member banned';
+      action = 'ban';
       break;
     case AuditLogEvent.MemberBanRemove:
-      title = 'Member unbanned';
+      action = 'unban';
       break;
     case AuditLogEvent.MemberUpdate: {
       const change = entry.changes.find(({ key }) => key === 'communication_disabled_until');
@@ -43,12 +48,12 @@ export function auditLogNotice(entry: AuditFacts, botId: string): ModerationNoti
       const wasActive = before !== undefined && before > createdTimestamp;
       until = auditTimestamp(change.new);
       if (until !== undefined && until > createdTimestamp && until !== before) {
-        title = wasActive ? 'Member timeout changed' : 'Member timed out';
+        action = wasActive ? 'timeout-changed' : 'timeout';
       } else if (
         wasActive &&
         (change.new == null || (until !== undefined && until <= createdTimestamp))
       ) {
-        title = 'Member timeout removed';
+        action = 'untimeout';
         until = undefined;
       } else {
         return;
@@ -59,32 +64,64 @@ export function auditLogNotice(entry: AuditFacts, botId: string): ModerationNoti
       // Message delete audit counts cannot identify who deleted a particular message.
       return;
   }
-
-  const lines = [
-    'Source: Discord audit log',
-    `Actor ID: \`${executorId}\``,
-    `Target user ID: \`${targetId}\``,
-    `Audit entry ID: \`${entry.id}\``,
-  ];
-  if (until !== undefined) lines.push(`Until: <t:${Math.floor(until / 1000)}:f>`);
-  return { type: 'moderation_notice', title, lines };
+  return {
+    type: 'audit_action',
+    action,
+    actorId: executorId,
+    targetId,
+    auditId: entry.id,
+    ...(until === undefined ? {} : { until }),
+  };
 }
 
 const autoModTimeoutMs = 10_000;
 /** How far apart the AutoMod timeout's expected end and the audit entry's `until` may be. */
 const untilToleranceMs = 5_000;
 
+export const autoModLimits = {
+  /**
+   * Discord sends one event per action of a rule (block, alert, timeout). They arrive together, so
+   * the first one waits this long for the rest and they share one card.
+   */
+  collectMs: 1_500,
+  /** How long a fetched rule name is reused. */
+  ruleNameTtlMs: 10 * 60_000,
+  /** Rule names remembered at most, across every server. */
+  maxRuleNames: 500,
+};
+
+interface PendingTrigger {
+  ruleId: string;
+  userId: string;
+  channelId: string;
+  actions: AutoModActionFacts[];
+  /** The card was accepted by the budget, so a timeout in it may stand in for its audit card. */
+  accepted: boolean;
+}
+
 declare module '@sapphire/pieces' {
   interface Container {
     /** `guildId:userId` to the AutoMod timeout whose card was accepted, and when to forget it. */
     moderationAutoModTimeouts?: Map<string, { forgetAt: number; until: number }>;
+    /** `guildId:ruleId:userId` to the AutoMod actions still being collected into one card. */
+    moderationAutoModTriggers?: Map<string, PendingTrigger>;
+    /** `guildId:ruleId` to the rule's name, and when it was fetched. */
+    moderationAutoModRuleNames?: Map<string, { name: string; at: number }>;
   }
 }
 
-// On the container so every loaded copy of this module shares it.
+// On the container so every loaded copy of this module shares them.
 const autoModTimeouts = () => {
   container.moderationAutoModTimeouts ??= new Map();
   return container.moderationAutoModTimeouts;
+};
+const pendingTriggers = () => {
+  container.moderationAutoModTriggers ??= new Map();
+  return container.moderationAutoModTriggers;
+};
+const ruleNames = () => {
+  container.moderationAutoModRuleNames ??= new Map();
+  return container.moderationAutoModRuleNames;
 };
 
 function rememberAutoModTimeout(
@@ -125,51 +162,103 @@ function repeatsAutoModTimeout(guildId: string, entry: TimeoutEntry, until: numb
 export function onModAuditEntry(entry: GuildAuditLogsEntry, guild: Guild) {
   const botId = container.client.user?.id;
   if (!botId) return;
-  const notice = auditLogNotice(entry, botId);
-  if (!notice) return;
+  const event = auditLogEvent(entry, botId);
+  if (!event) return;
   // Discord may also record an AutoMod timeout as a member update. Only this order is handled: an
   // audit entry that arrives before the AutoMod event still gets its own card.
-  if (notice.title === 'Member timed out') {
-    const change = entry.changes.find(({ key }) => key === 'communication_disabled_until');
-    if (repeatsAutoModTimeout(guild.id, entry, auditTimestamp(change?.new))) return;
-  }
+  if (event.action === 'timeout' && repeatsAutoModTimeout(guild.id, entry, event.until)) return;
   const options = { bucket: 'audit', at: entry.createdTimestamp } as const;
-  return logNoisyModEvent(guild.id, () => notice, options);
+  return logNoisyModEvent(guild.id, () => event, options);
 }
 
-const autoModTitles: Partial<Record<AutoModerationActionType, string>> = {
-  [AutoModerationActionType.BlockMessage]: 'AutoMod blocked a message',
-  [AutoModerationActionType.SendAlertMessage]: 'AutoMod sent an alert',
-  [AutoModerationActionType.Timeout]: 'AutoMod timed out a member',
-  [AutoModerationActionType.BlockMemberInteraction]: 'AutoMod blocked member interaction',
-};
+function actionFacts(execution: AutoModerationActionExecution): AutoModActionFacts | undefined {
+  switch (execution.action.type) {
+    case AutoModerationActionType.BlockMessage:
+      return { kind: 'block-message' };
+    case AutoModerationActionType.SendAlertMessage:
+      return { kind: 'alert' };
+    case AutoModerationActionType.Timeout:
+      return { kind: 'timeout', seconds: execution.action.metadata.durationSeconds ?? null };
+    case AutoModerationActionType.BlockMemberInteraction:
+      return { kind: 'block-interaction' };
+    default:
+      return undefined;
+  }
+}
 
+function markTimeout(guildId: string, trigger: PendingTrigger) {
+  const timeout = trigger.actions.find((action) => action.kind === 'timeout');
+  if (trigger.accepted && timeout?.kind === 'timeout' && timeout.seconds) {
+    rememberAutoModTimeout(guildId, trigger.userId, timeout.seconds);
+  }
+}
+
+/** The rule's name from the cache, or one fetch (the bot has Manage Server to get these events). */
+async function ruleName(execution: AutoModerationActionExecution): Promise<string | undefined> {
+  const { guild, ruleId } = execution;
+  const cached = execution.autoModerationRule?.name;
+  if (cached) return cached;
+  const names = ruleNames();
+  const key = `${guild.id}:${ruleId}`;
+  const known = names.get(key);
+  const now = Date.now();
+  if (known && now - known.at < autoModLimits.ruleNameTtlMs) return known.name;
+  try {
+    const rule = await guild.autoModerationRules.fetch({
+      autoModerationRule: ruleId,
+      cache: false,
+    });
+    if (names.size >= autoModLimits.maxRuleNames) names.clear();
+    names.set(key, { name: rule.name, at: now });
+    return rule.name;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One card per AutoMod trigger: the actions of one rule match share it. */
 export function onModAutoModExecution(execution: AutoModerationActionExecution) {
-  const { action, channelId, guild, ruleId, userId } = execution;
-  const title = autoModTitles[action.type];
+  const { channelId, guild, ruleId, userId } = execution;
+  const action = actionFacts(execution);
   // Unknown/private sources are not eligible even for the metadata of a rule match.
-  if (!title || !channelId || !canLogChannelSignal(container.db, guild, channelId)) return;
+  if (!action || !channelId || !canLogChannelSignal(container.db, guild, channelId)) return;
+
+  const triggers = pendingTriggers();
+  const key = `${guild.id}:${ruleId}:${userId}`;
+  const pending = triggers.get(key);
+  if (pending) {
+    if (!pending.actions.some(({ kind }) => kind === action.kind)) pending.actions.push(action);
+    markTimeout(guild.id, pending);
+    return;
+  }
+  const trigger: PendingTrigger = { ruleId, userId, channelId, actions: [action], accepted: false };
+  triggers.set(key, trigger);
+  const build = async (): Promise<AutoModEvent> => {
+    try {
+      if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
+    } finally {
+      triggers.delete(key);
+    }
+    return {
+      type: 'automod',
+      ruleId,
+      ruleName: await ruleName(execution),
+      userId,
+      channelId,
+      actions: trigger.actions,
+    };
+  };
   const options = {
     bucket: 'automod' as const,
     // Only an AutoMod card accepted for sending may stand in for the audit card, or the timeout
     // leaves no trace. Accepted is not delivered: a failed send loses both.
-    onAccepted:
-      action.type === AutoModerationActionType.Timeout && action.metadata.durationSeconds
-        ? () => rememberAutoModTimeout(guild.id, userId, action.metadata.durationSeconds ?? 0)
-        : undefined,
+    onAccepted: () => {
+      trigger.accepted = true;
+      markTimeout(guild.id, trigger);
+    },
   };
-  return logNoisyModEvent(
-    guild.id,
-    () => ({
-      type: 'moderation_notice',
-      title,
-      lines: [
-        'Source: Discord AutoMod',
-        `Rule ID: \`${ruleId}\``,
-        `Target user ID: \`${userId}\``,
-        `Channel ID: \`${channelId}\``,
-      ],
-    }),
-    options,
-  );
+  return logNoisyModEvent(guild.id, build, options).then((accepted) => {
+    if (!accepted) triggers.delete(key);
+    return accepted;
+  });
 }

@@ -14,6 +14,7 @@ import {
   type ModEvent,
   modLogCard,
 } from '../src/features/logs/index.js';
+import type { ModerationCase } from '../src/features/moderation/cases.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 
@@ -36,6 +37,25 @@ beforeEach(() => {
 });
 
 const json = (card: unknown) => JSON.stringify(card);
+
+function caseEntry(overrides: Partial<ModerationCase> = {}): ModerationCase {
+  return {
+    guildId: '2',
+    id: 1,
+    action: 'ban',
+    status: 'applied',
+    targetId: '1',
+    actorId: '9',
+    interactionId: 'i',
+    reason: 'No reason provided.',
+    createdAt: 1000,
+    expiresAt: null,
+    relatedCaseId: null,
+    ...overrides,
+  };
+}
+
+const modText = (event: ModEvent) => json(modLogCard(event, 1000));
 
 it('renders economy, configuration and moderation log details', () => {
   const economy: [EconomyEvent, string[]][] = [
@@ -159,8 +179,8 @@ it('renders economy, configuration and moderation log details', () => {
 
   const mod: [ModEvent, string[]][] = [
     [
-      { type: 'moderation_notice', title: 'Case #5', lines: ['Timeout applied', 'Reason: spam'] },
-      ['Case #5', 'Timeout applied', 'Reason: spam'],
+      { type: 'case', entry: caseEntry({ id: 5, action: 'timeout', reason: 'spam' }) },
+      ['Case #5 · Timeout', '<@1> · `1`', '<@9> · `9`', '**Reason:** spam'],
     ],
     [
       {
@@ -211,7 +231,12 @@ it('renders economy, configuration and moderation log details', () => {
 });
 
 const event: EconomyEvent = { type: 'member_restored', userId: '1', balance: 3 };
-const notice: ModEvent = { type: 'moderation_notice', title: 'Message deleted', lines: ['<@1>'] };
+const notice: ModEvent = {
+  type: 'message_deleted',
+  channelId: '7',
+  messageId: '8',
+  authorId: '1',
+};
 const change: ConfigEvent = {
   type: 'log_channel_cleared',
   actorId: '9',
@@ -259,18 +284,18 @@ it('does not expose the moderation card or request body when a send fails', asyn
   send.mockRejectedValueOnce(
     Object.assign(new Error(`refused ${secret}`), { requestBody: { json: secret } }),
   );
-  await logMod('2', { ...notice, lines: [secret] });
+  await logMod('2', { ...notice, text: secret });
   expect(json(send.mock.calls)).toContain(secret);
   expect(warn).toHaveBeenCalledExactlyOnceWith('Could not send to log channel 50');
 });
 
 it('keeps a lengthy moderation card and its timestamp within the message limit', () => {
-  const card = modLogCard({ ...notice, lines: ['Deleted:', '🎭'.repeat(2100)] }, 1000).toJSON();
+  const card = modLogCard({ ...notice, text: '🎭'.repeat(2100) }, 1000).toJSON();
   const text = card.components
     .map((component) => ('content' in component ? component.content : ''))
     .join('');
   expect(text.length).toBeLessThanOrEqual(4000);
-  expect(text).toContain('Deleted:\n🎭');
+  expect(text).toContain('**Text:** 🎭');
   expect(text).toMatch(/🎭…\n-# <t:1:f>$/u);
 });
 
@@ -342,4 +367,117 @@ it('says when a honeypot message could not be deleted', () => {
     ),
   );
   expect(out).toContain('Their message could not be deleted');
+});
+
+it('titles a case card with its number and action, and colours it by severity', () => {
+  const ban = modLogCard({ type: 'case', entry: caseEntry({ id: 12 }) }, 1000).toJSON();
+  expect(json(ban)).toContain('Case #12 · Ban');
+  expect(ban.accent_color).toBe(0xe74c3c);
+  const unban = modLogCard({ type: 'case', entry: caseEntry({ action: 'unban' }) }, 1000).toJSON();
+  expect(unban.accent_color).toBe(0x2ecc71);
+  const note = modLogCard({ type: 'case', entry: caseEntry({ action: 'note' }) }, 1000).toJSON();
+  expect(note.accent_color).toBe(0x5865f2);
+});
+
+it('shows a sanitised reason on a case card but never a note', () => {
+  const reason = '<@&1> **bold** [link](https://example.com) @everyone';
+  const out = modText({ type: 'case', entry: caseEntry({ reason }) });
+  expect(out).toContain('**Reason:**');
+  expect(out).not.toContain('<@&1>');
+  // The masked link is escaped, so it shows as text instead of a link.
+  expect(out).toContain('\\\\[link](');
+  expect(out).not.toContain('**bold**');
+  const secret = 'private staff note';
+  const note = modText({
+    type: 'case',
+    entry: caseEntry({ id: 4, action: 'note', reason: secret }),
+  });
+  expect(note).not.toContain(secret);
+  expect(note).toContain('/mod case id:4');
+  // The placeholder for a missing reason is left out.
+  expect(modText({ type: 'case', entry: caseEntry() })).not.toContain('Reason');
+});
+
+it('names channels, extra facts and outcomes on a case card', () => {
+  const lock = (bypassRoles: number, bypassMembers: number) =>
+    modText({
+      type: 'case',
+      entry: caseEntry({ action: 'lock', targetId: '70' }),
+      detail: { kind: 'lock', bypassRoles, bypassMembers, inCategory: false },
+    });
+  expect(lock(0, 0)).toContain('**Channel:** <#70>');
+  expect(lock(0, 0)).not.toContain('Can still post');
+  expect(lock(1, 0)).toContain('1 role with their own allow');
+  expect(lock(2, 1)).toContain('2 roles and 1 member with their own allow');
+  expect(lock(0, 3)).toContain('3 members with their own allow');
+  expect(
+    modText({
+      type: 'case',
+      entry: caseEntry({ action: 'purge', targetId: '70' }),
+      detail: { kind: 'purge', deleted: 1, authorId: '3', stopped: 'unknown' },
+    }),
+  ).toMatch(/1 message.*<@3> · `3`.*not confirmed/);
+  expect(
+    modText({
+      type: 'case',
+      entry: caseEntry({ action: 'slowmode', targetId: '70' }),
+      detail: { kind: 'slowmode', seconds: 300 },
+    }),
+  ).toContain('5 minutes');
+  expect(modText({ type: 'case', entry: caseEntry(), automatic: true })).toContain(
+    '**Moderator:** automatic',
+  );
+  expect(
+    modText({ type: 'case', entry: caseEntry(), outcome: { kind: 'unsaved', status: 'failed' } }),
+  ).toContain('Discord refused it');
+  expect(modText({ type: 'case', entry: caseEntry(), outcome: { kind: 'restarted' } })).toContain(
+    'restart or a failed save',
+  );
+});
+
+it('renders audit, AutoMod and message cards with mentions, IDs and a jump link', () => {
+  const audit = modText({
+    type: 'audit_action',
+    action: 'timeout',
+    actorId: '5',
+    targetId: '6',
+    auditId: '77',
+    until: 2_000_000,
+  });
+  expect(audit).toContain('Member timed out');
+  expect(audit).toContain('<@6> · `6`');
+  expect(audit).toContain('<@5> · `5`');
+  expect(audit).toContain('<t:2000:f>');
+  const automod = modText({
+    type: 'automod',
+    ruleId: '44',
+    ruleName: 'No **links**',
+    userId: '6',
+    channelId: '70',
+    actions: [{ kind: 'block-message' }, { kind: 'alert' }, { kind: 'timeout', seconds: 60 }],
+  });
+  expect(automod).toContain('AutoMod · No \\\\*\\\\*links');
+  expect(automod).toContain('Blocked the message, sent an alert and timed them out for 1 minute.');
+  expect(
+    modText({
+      type: 'automod',
+      ruleId: '44',
+      userId: '6',
+      channelId: '70',
+      actions: [{ kind: 'alert' }],
+    }),
+  ).toContain('Rule `44`');
+  const edit = modText({
+    type: 'message_edited',
+    guildId: '2',
+    channelId: '70',
+    messageId: '80',
+    authorId: '6',
+    before: '`a`',
+    after: '`b`',
+  });
+  expect(edit).toContain('https://discord.com/channels/2/70/80');
+  expect(modText({ type: 'message_deleted', channelId: '70', messageId: '80' })).toContain(
+    'unknown (not cached)',
+  );
 });

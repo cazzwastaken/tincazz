@@ -25,14 +25,6 @@ function loggable(message: DeletedMessage, botId: string | undefined): boolean {
   );
 }
 
-function messageLines({ channelId, id, author }: DeletedMessage): string[] {
-  return [
-    `Channel ID: \`${channelId}\``,
-    `Message ID: \`${id}\``,
-    author ? `Author ID: \`${author.id}\`` : 'Author unavailable (not cached).',
-  ];
-}
-
 function snippet(text: string): string {
   // Inline code renders Markdown as text. Remove links and neutralize its delimiter and mentions.
   const safe = text
@@ -53,19 +45,23 @@ function snippet(text: string): string {
 }
 
 export function onModMessageDelete(message: DeletedMessage) {
-  const { guild, channelId } = message;
+  const { guild, channelId, author } = message;
   if (!guild || !loggable(message, container.client.user?.id)) return;
   if (isOwnDelete(channelId, message.id)) return;
-  if (message.author && isOwnBanPurge(guild.id, message.author.id)) return;
+  if (author && isOwnBanPurge(guild.id, author.id)) return;
   const mode = modeFor(guild, channelId);
-  if (mode === 'off') return;
-  return logNoisyModEvent(guild.id, () => {
-    const lines = messageLines(message);
-    if (mode === 'content' && !message.partial && message.content) {
-      lines.push(`Deleted text: ${snippet(message.content)}`);
-    }
-    return { type: 'moderation_notice', title: 'Message deleted', lines };
-  });
+  // Metadata mode stays quiet about deletes it can't attribute: IDs alone tell staff nothing.
+  if (mode === 'off' || (mode === 'metadata' && !author)) return;
+  return logNoisyModEvent(guild.id, () => ({
+    type: 'message_deleted',
+    channelId,
+    messageId: message.id,
+    authorId: author?.id,
+    text:
+      mode === 'content' && !message.partial && message.content
+        ? snippet(message.content)
+        : undefined,
+  }));
 }
 
 export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['messageDeleteBulk']) {
@@ -80,9 +76,9 @@ export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['mes
   }
   if (count === 0) return;
   return logNoisyModEvent(guild.id, () => ({
-    type: 'moderation_notice',
-    title: 'Messages bulk deleted',
-    lines: [`Channel ID: \`${id}\``, `Messages recorded: ${count}`],
+    type: 'messages_bulk_deleted',
+    channelId: id,
+    count,
   }));
 }
 
@@ -91,13 +87,15 @@ export function onModMessageUpdate(...[previous, current]: ClientEvents['message
   if (!guild || previous.partial || current.partial || previous.content === current.content) return;
   const botId = container.client.user?.id;
   if (!loggable(previous, botId) || !loggable(current, botId)) return;
-  const mode = modeFor(guild, channelId);
-  if (mode === 'off') return;
-  return logNoisyModEvent(guild.id, () => {
-    const lines = messageLines(current);
-    if (mode === 'content') {
-      lines.push(`Before: ${snippet(previous.content)}`, `After: ${snippet(current.content)}`);
-    }
-    return { type: 'moderation_notice', title: 'Message edited', lines };
-  });
+  // An edit without its text is noise, so only content mode logs edits.
+  if (modeFor(guild, channelId) !== 'content') return;
+  return logNoisyModEvent(guild.id, () => ({
+    type: 'message_edited',
+    guildId: guild.id,
+    channelId,
+    messageId: current.id,
+    authorId: current.author.id,
+    before: snippet(previous.content),
+    after: snippet(current.content),
+  }));
 }

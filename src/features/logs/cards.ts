@@ -1,7 +1,18 @@
 import type { ContainerBuilder } from 'discord.js';
+import { durationText } from '../duration/index.js';
 import { members } from '../members/config.js';
+import type { ModerationCase } from '../moderation/cases.js';
+import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
-import type { ConfigEvent, EconomyEvent, ModEvent } from './events.js';
+import type {
+  AuditAction,
+  AutoModActionFacts,
+  CaseDetail,
+  CaseOutcome,
+  ConfigEvent,
+  EconomyEvent,
+  ModEvent,
+} from './events.js';
 
 function build(
   accent: number,
@@ -21,6 +32,178 @@ function build(
 }
 
 const mention = (id: string) => `<@${id}>`;
+/** A user both ways: the mention reads well, the ID survives a departed or uncached user. */
+const who = (id: string) => `<@${id}> · \`${id}\``;
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+const time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
+
+type CaseAction = ModerationCase['action'];
+
+const caseLabels: Record<CaseAction, string> = {
+  warn: 'Warning',
+  'revoke-warning': 'Warning revoked',
+  note: 'Staff note',
+  kick: 'Kick',
+  ban: 'Ban',
+  unban: 'Unban',
+  timeout: 'Timeout',
+  untimeout: 'Timeout removed',
+  purge: 'Purge',
+  slowmode: 'Slowmode',
+  lock: 'Lock',
+  unlock: 'Unlock',
+};
+
+/** Red removes someone, gold restricts, green undoes, blue only records. */
+const caseAccents: Record<CaseAction, number> = {
+  ban: accents.error,
+  kick: accents.error,
+  timeout: accents.gold,
+  warn: accents.gold,
+  purge: accents.gold,
+  lock: accents.gold,
+  slowmode: accents.gold,
+  unban: accents.win,
+  untimeout: accents.win,
+  'revoke-warning': accents.win,
+  unlock: accents.win,
+  note: accents.brand,
+};
+
+const channelActions: ReadonlySet<CaseAction> = new Set(['purge', 'slowmode', 'lock', 'unlock']);
+const noReason = 'No reason provided.';
+
+function caseDetailLines(detail: CaseDetail): string[] {
+  switch (detail.kind) {
+    case 'ban-deletion':
+      return [`**Messages deleted:** the last ${plural(detail.hours, 'hour')}`];
+    case 'purge': {
+      const lines = [`**Deleted:** ${plural(detail.deleted, 'message')}`];
+      if (detail.authorId) lines.push(`**From:** ${who(detail.authorId)}`);
+      if (detail.stopped) {
+        const why = {
+          read: 'the next message could not be checked',
+          rejected: 'Discord refused the next delete',
+          unknown: 'the last delete was not confirmed',
+        }[detail.stopped];
+        lines.push(`**Stopped early:** ${why}`);
+      }
+      return lines;
+    }
+    case 'slowmode':
+      return [`**Slowmode:** ${durationText(detail.seconds * 1000)}`];
+    case 'lock': {
+      const lines: string[] = [];
+      const bypass = [
+        detail.bypassRoles > 0 ? plural(detail.bypassRoles, 'role') : '',
+        detail.bypassMembers > 0 ? plural(detail.bypassMembers, 'member') : '',
+      ].filter(Boolean);
+      if (bypass.length > 0) {
+        lines.push(`**Can still post:** ${bypass.join(' and ')} with their own allow`);
+      }
+      if (detail.inCategory) lines.push('-# The channel may no longer sync with its category.');
+      return lines;
+    }
+    case 'unlock':
+      return [
+        ...(detail.alreadyRestored ? ['**Note:** the permissions were already restored'] : []),
+        ...(detail.inCategory ? ['-# Check that it syncs with its category again.'] : []),
+      ];
+  }
+}
+
+const unsavedLabels = {
+  applied: 'Discord applied it',
+  failed: 'Discord refused it',
+  unknown: 'Discord did not confirm it',
+} as const;
+
+function caseOutcomeLines(outcome: CaseOutcome): string[] {
+  switch (outcome.kind) {
+    case 'unconfirmed':
+      return ["⚠️ **Unconfirmed:** check Discord's audit log before trying again."];
+    case 'restarted':
+      return [
+        "⚠️ **Unconfirmed:** cut off by a restart or a failed save. Check Discord's audit log.",
+      ];
+    case 'unsaved':
+      return [
+        `⚠️ **Not saved:** ${unsavedLabels[outcome.status]}, but the case may still show as pending.`,
+      ];
+  }
+}
+
+function caseCard(event: Extract<ModEvent, { type: 'case' }>, now: number): ContainerBuilder {
+  const { entry } = event;
+  const lines = [
+    channelActions.has(entry.action)
+      ? `**Channel:** <#${entry.targetId}>`
+      : `**Member:** ${who(entry.targetId)}`,
+    event.automatic ? '**Moderator:** automatic' : `**Moderator:** ${who(entry.actorId)}`,
+  ];
+  if (entry.action === 'note') {
+    // Note text stays in the case: staff open it with /mod case.
+    lines.push(`**Note:** private, open it with \`/mod case id:${entry.id}\``);
+  } else if (entry.reason !== noReason) {
+    lines.push(`**Reason:** ${staffText(entry.reason)}`);
+  }
+  if (entry.expiresAt !== null) lines.push(`**Until:** ${time(entry.expiresAt)}`);
+  if (entry.relatedCaseId !== null) {
+    lines.push(
+      entry.action === 'revoke-warning'
+        ? `**Revokes:** case #${entry.relatedCaseId}`
+        : `**Related case:** #${entry.relatedCaseId}`,
+    );
+  }
+  if (event.detail) lines.push(...caseDetailLines(event.detail));
+  if (event.outcome) lines.push(...caseOutcomeLines(event.outcome));
+  return build(
+    caseAccents[entry.action],
+    `Case #${entry.id} · ${caseLabels[entry.action]}`,
+    lines,
+    now,
+  );
+}
+
+const auditTitles: Record<AuditAction, string> = {
+  kick: 'Member kicked',
+  ban: 'Member banned',
+  unban: 'Member unbanned',
+  timeout: 'Member timed out',
+  'timeout-changed': 'Timeout changed',
+  untimeout: 'Timeout removed',
+};
+
+const auditAccents: Record<AuditAction, number> = {
+  kick: accents.error,
+  ban: accents.error,
+  timeout: accents.gold,
+  'timeout-changed': accents.gold,
+  unban: accents.win,
+  untimeout: accents.win,
+};
+
+function autoModAction(action: AutoModActionFacts): string {
+  switch (action.kind) {
+    case 'block-message':
+      return 'blocked the message';
+    case 'alert':
+      return 'sent an alert';
+    case 'timeout':
+      return action.seconds
+        ? `timed them out for ${durationText(action.seconds * 1000)}`
+        : 'timed them out';
+    case 'block-interaction':
+      return 'blocked their interaction';
+  }
+}
+
+function sentence(parts: string[]): string {
+  const text =
+    parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
 
 /** Error text has no length limit, and a card does. */
 const short = (text: string) => (text.length > 100 ? `${text.slice(0, 99)}…` : text);
@@ -262,8 +445,82 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
 
 export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
-    case 'moderation_notice':
-      return build(accents.brand, event.title, event.lines, now);
+    case 'case':
+      return caseCard(event, now);
+    case 'cases_unconfirmed': {
+      const listed = event.ids.map((id) => `#${id}`);
+      if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);
+      return build(
+        accents.loss,
+        `${plural(event.count, 'more unconfirmed case', 'more unconfirmed cases')}`,
+        [
+          'These were still pending when the bot restarted and are now marked unknown.',
+          `**Cases:** ${listed.join(', ')}`,
+          "Check Discord's audit log and `/mod case` for each.",
+        ],
+        now,
+      );
+    }
+    case 'audit_action':
+      return build(
+        auditAccents[event.action],
+        auditTitles[event.action],
+        [
+          `**Member:** ${who(event.targetId)}`,
+          `**Moderator:** ${who(event.actorId)}`,
+          ...(event.until === undefined ? [] : [`**Until:** ${time(event.until)}`]),
+          `-# From Discord's audit log, not a Tincazz case · entry \`${event.auditId}\``,
+        ],
+        now,
+      );
+    case 'automod':
+      return build(
+        event.actions.some((action) => action.kind === 'timeout') ? accents.gold : accents.loss,
+        `AutoMod · ${event.ruleName === undefined ? 'a rule' : staffText(event.ruleName)}`,
+        [
+          `**Member:** ${who(event.userId)}`,
+          `**Channel:** <#${event.channelId}>`,
+          `**Action:** ${sentence(event.actions.map(autoModAction))}`,
+          ...(event.ruleName === undefined ? [`-# Rule \`${event.ruleId}\``] : []),
+        ],
+        now,
+      );
+    case 'message_deleted':
+      return build(
+        accents.loss,
+        'Message deleted',
+        [
+          event.authorId
+            ? `**Author:** ${who(event.authorId)}`
+            : '**Author:** unknown (not cached)',
+          `**Channel:** <#${event.channelId}>`,
+          ...(event.text === undefined ? [] : [`**Text:** ${event.text}`]),
+          `-# Message \`${event.messageId}\``,
+        ],
+        now,
+      );
+    case 'message_edited':
+      return build(
+        accents.loss,
+        'Message edited',
+        [
+          `**Author:** ${who(event.authorId)}`,
+          `**Channel:** <#${event.channelId}> · [Jump to message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId})`,
+          ...(event.before === undefined ? [] : [`**Before:** ${event.before}`]),
+          ...(event.after === undefined ? [] : [`**After:** ${event.after}`]),
+        ],
+        now,
+      );
+    case 'messages_bulk_deleted':
+      return build(
+        accents.loss,
+        'Messages bulk deleted',
+        [
+          `**Channel:** <#${event.channelId}>`,
+          `**Messages:** ${event.count.toLocaleString('en-US')}`,
+        ],
+        now,
+      );
     case 'autorole_failed':
       return build(
         accents.error,

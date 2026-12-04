@@ -1,15 +1,12 @@
 import { container } from '@sapphire/framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
-import {
-  logNoisyModEvent,
-  type ModerationNotice,
-  noisyLogLimits,
-} from '../src/features/moderation/message-budget.js';
+import { logNoisyModEvent, noisyLogLimits } from '../src/features/moderation/message-budget.js';
 
 vi.mock('../src/features/logs/send.js', () => ({ logMod: vi.fn(async () => undefined) }));
 
-const notice = (): ModerationNotice => ({ type: 'moderation_notice', title: 'Test', lines: [] });
+const notice = (): ModEvent => ({ type: 'messages_bulk_deleted', channelId: '1', count: 2 });
 
 /** Makes every send hang until `release` is called. */
 function hangSends() {

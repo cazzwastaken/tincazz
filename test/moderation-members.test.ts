@@ -489,8 +489,8 @@ describe('/mod durable outcomes', () => {
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
     const card = JSON.stringify(send.mock.calls);
     expect(card).toContain('Case #1');
-    expect(card).toContain('Applied in Discord');
-    expect(card).toContain('not saved');
+    expect(card).toContain('Discord applied it');
+    expect(card).toContain('Not saved');
   });
 
   it('serializes mutations for one member and releases the guard afterwards', async () => {
@@ -533,7 +533,7 @@ describe('/mod staff records', () => {
     expect(world.target.send.mock.calls[0]?.[0].content).not.toContain(reason);
   });
 
-  it('keeps private text out of a routed log and inaccessible to non-staff even via case number', async () => {
+  it('keeps note text out of a routed log and private cases inaccessible to non-staff', async () => {
     const send = vi.fn(async () => undefined);
     client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
     setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
@@ -544,7 +544,8 @@ describe('/mod staff records', () => {
     expect(send).toHaveBeenCalledTimes(2);
     const notices = JSON.stringify(send.mock.calls);
     expect(notices).not.toContain(text);
-    expect(notices).not.toContain(reason);
+    // The mod log is for staff: a case card carries the reason, never a note's text.
+    expect(notices).toContain(reason);
     expect(await run('case', { id: 1 })).toContain(text);
     expect(await run('case', { id: 2 })).toContain(reason);
     world.actor.permissions = new PermissionsBitField(0n);

@@ -15,11 +15,6 @@ export const recoveryLimits = {
   gapMs: 500,
 };
 
-// A failed outcome save also leaves a case pending (and already posted its own card), so don't
-// claim the restart was the cause.
-const restartOutcome =
-  '**Outcome:** Unconfirmed. Its result was never saved (cut off by a restart or a failed save). Check Discord’s audit log.';
-
 /**
  * Moves every `pending` case to `unknown`. Only call this once, at startup, before anything can
  * create a case: a single bot instance has nothing in flight then, so a pending case was cut off
@@ -55,21 +50,16 @@ export async function logRecoveredCases(
       cases.sort((a, b) => a.id - b.id);
       for (const entry of cases.slice(0, recoveryLimits.cardsPerGuild)) {
         await pace();
-        await logCase(entry, [restartOutcome]);
+        // A failed save also leaves a case pending, so the card names both causes.
+        await logCase(entry, { outcome: { kind: 'restarted' } });
       }
       const rest = cases.slice(recoveryLimits.cardsPerGuild);
       if (rest.length === 0) continue;
-      const listed = rest.slice(0, recoveryLimits.summaryIds).map(({ id }) => `#${id}`);
-      if (rest.length > listed.length) listed.push(`and ${rest.length - listed.length} more`);
       await pace();
       await logMod(guildId, {
-        type: 'moderation_notice',
-        title: `${rest.length} more unconfirmed ${rest.length === 1 ? 'case' : 'cases'}`,
-        lines: [
-          'These cases were still pending when the bot restarted and are now marked unknown.',
-          `**Cases:** ${listed.join(', ')}`,
-          'Check Discord’s audit log and `/mod case` for each.',
-        ],
+        type: 'cases_unconfirmed',
+        ids: rest.slice(0, recoveryLimits.summaryIds).map(({ id }) => id),
+        count: rest.length,
       });
     } catch {
       container.logger.warn(`Could not log recovered moderation cases in ${guildId}`);

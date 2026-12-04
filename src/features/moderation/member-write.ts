@@ -2,14 +2,7 @@ import { container } from '@sapphire/framework';
 import { DiscordAPIError, type Guild, type GuildMember, RESTJSONErrorCodes } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { previousReceipt } from './case-views.js';
-import {
-  finishCase,
-  logCase,
-  type ModerationCase,
-  reserveCase,
-  revokeWarning,
-  unsavedOutcomeDetails,
-} from './cases.js';
+import { finishCase, logCase, type ModerationCase, reserveCase, revokeWarning } from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { type DiscordWrite, type Mutation, memberActions, notMember } from './member-actions.js';
 import {
@@ -80,13 +73,13 @@ async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWri
   }
   if (!saved) {
     // Without a saved outcome the row stays pending; the mod log keeps the only trace.
-    void logCase(entry, unsavedOutcomeDetails(status));
+    void logCase(entry, { outcome: { kind: 'unsaved', status } });
     return `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
   }
   if (status === 'failed') return `${refusal} Case #${entry.id} (**failed**).`;
   if (status === 'unknown') {
     // The bot's own audit entries are ignored, so this card is the only trace in the mod log.
-    void logCase(saved, ['**Outcome:** Unconfirmed. Check Discord’s audit log.']);
+    void logCase(saved, { outcome: { kind: 'unconfirmed' } });
     return `Case #${entry.id} (**unknown**): I couldn't confirm the result. Check Discord’s audit log before trying again.`;
   }
   return saved;
@@ -171,9 +164,7 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
   }
   void logCase(
     entry,
-    request.deleteHours > 0
-      ? [`**Message deletion requested:** last ${request.deleteHours} hour(s)`]
-      : undefined,
+    request.deleteHours > 0 ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } } : {},
   );
   const text = `Case #${entry.id}: ${spec.applied}`;
   if (early) return `${text}${early}`;

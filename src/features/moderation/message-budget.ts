@@ -2,8 +2,6 @@ import { container } from '@sapphire/framework';
 import type { ModEvent } from '../logs/events.js';
 import { logMod } from '../logs/send.js';
 
-export type ModerationNotice = Extract<ModEvent, { type: 'moderation_notice' }>;
-
 export const noisyLogLimits = {
   windowMs: 30_000,
   /** Cards per bucket per window across every server. */
@@ -40,7 +38,7 @@ declare module '@sapphire/pieces' {
 /** Drop excess events; never queue text or delay a checked audience. Resolves whether it was sent. */
 export async function logNoisyModEvent(
   guildId: string,
-  build: () => ModerationNotice,
+  build: () => ModEvent | Promise<ModEvent>,
   {
     bucket = 'message' as NoisyLogBucket,
     at = Date.now(),
@@ -68,7 +66,11 @@ export async function logNoisyModEvent(
   budget.active.set(guildId, active + 1);
   onAccepted?.();
   try {
-    await logMod(guildId, build(), at);
+    // A plain event is sent at once; only an event still being collected (AutoMod) is awaited.
+    const event = build();
+    await (event instanceof Promise
+      ? event.then((ready) => logMod(guildId, ready, at))
+      : logMod(guildId, event, at));
   } finally {
     const left = (budget.active.get(guildId) ?? 1) - 1;
     if (left > 0) budget.active.set(guildId, left);

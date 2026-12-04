@@ -19,7 +19,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { guildSettings } from '../src/db/schema.js';
-import { onModAuditEntry, onModAutoModExecution } from '../src/features/moderation/audit.js';
+import {
+  autoModLimits,
+  onModAuditEntry,
+  onModAutoModExecution,
+} from '../src/features/moderation/audit.js';
 import {
   onModMessageBulkDelete,
   onModMessageDelete,
@@ -65,6 +69,9 @@ beforeEach(() => {
   container.db = openDatabase(':memory:');
   container.moderationLogBudgets = undefined;
   container.moderationAutoModTimeouts = undefined;
+  container.moderationAutoModTriggers = undefined;
+  container.moderationAutoModRuleNames = undefined;
+  autoModLimits.collectMs = 5;
   send.mockClear();
   fetchDeletedText.mockClear();
   const fixture = realGuild({ [guildId]: { view: true }, '35': { view: true } });
@@ -146,10 +153,17 @@ it('defaults to off and metadata does not reveal text or guess the deleter', asy
   mode('metadata');
   await deleted();
   expect(card()).toContain('Message deleted');
-  expect(card()).toContain('Channel ID: `20`');
-  expect(card()).toContain('Message ID: `40`');
-  expect(card()).toContain('Author ID: `30`');
-  expect(card()).not.toMatch(/cached message text|Deleted text|Actor ID|Deleted by|<@/);
+  expect(card()).toContain('**Channel:** <#20>');
+  expect(card()).toContain('Message `40`');
+  expect(card()).toContain('**Author:** <@30> · `30`');
+  expect(card()).not.toMatch(/cached message text|Text:|Deleted by/);
+});
+
+it('keeps metadata mode quiet about edits and deletes it cannot attribute', async () => {
+  mode('metadata');
+  await deleted(uncached());
+  await edited(message({ content: 'before' }), message({ content: 'after' }));
+  expect(send).not.toHaveBeenCalled();
 });
 
 it('does not fetch uncached deletes or infer edits from partial snapshots', async () => {
@@ -157,9 +171,9 @@ it('does not fetch uncached deletes or infer edits from partial snapshots', asyn
   await deleted(uncached());
   await edited(uncached(), message({ content: 'new text' }));
   expect(send).toHaveBeenCalledTimes(1);
-  expect(card()).toContain('Message ID: `40`');
-  expect(card()).toContain('Author unavailable');
-  expect(card()).not.toMatch(/Deleted text|Before:|Author ID/);
+  expect(card()).toContain('Message `40`');
+  expect(card()).toContain('unknown (not cached)');
+  expect(card()).not.toMatch(/Text:|Before:|<@/);
   expect(fetchDeletedText).not.toHaveBeenCalled();
 });
 
@@ -173,16 +187,17 @@ it('logs only real text changes, with bounded inert snippets in content mode', a
 
   await edited(before, message({ content: '' }));
   expect(card()).toContain('Message edited');
-  expect(card()).toContain('Before: `old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
+  expect(card()).toContain('**Before:** `old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
   expect(card()).toContain('…`');
-  expect(card()).toContain('After: (no text)');
-  expect(card()).not.toMatch(/https:\/\/|<@|@everyone|z{240}/);
+  expect(card()).toContain('**After:** (no text)');
+  expect(card()).toContain('https://discord.com/channels/10/20/40');
+  expect(card()).not.toMatch(/example\.test|<@123|@everyone|z{240}/);
 });
 
 it('logs stored delete snippets only when content mode is enabled', async () => {
   mode('content');
   await deleted();
-  expect(card()).toContain('Deleted text: `cached message text`');
+  expect(card()).toContain('**Text:** `cached message text`');
 });
 
 it('skips log channels and their threads and known non-user messages', async () => {
@@ -218,7 +233,7 @@ it('does not copy even IDs from unsupported, missing, or restricted source audie
   channel('28', { type: ChannelType.GuildForum });
   channel('29', { type: ChannelType.PublicThread, parentId: '28' });
   for (const channelId of ['22', '23', '24', '25', '26', '27', '28', '29', 'missing']) {
-    await deleted(uncached({ channelId }));
+    await deleted(message({ channelId }));
   }
   expect(send).not.toHaveBeenCalled();
   guild.channels.cache.delete(modId);
@@ -285,8 +300,8 @@ it('summarizes a bulk delete once, without texts or invented attribution', async
   await onModMessageBulkDelete(messages as never, guild.channels.cache.get(sourceId) as never);
   expect(send).toHaveBeenCalledTimes(1);
   expect(card()).toContain('Messages bulk deleted');
-  expect(card()).toContain('Messages recorded: 2');
-  expect(card()).not.toMatch(/cached message text|Author ID|Actor ID|Deleted by/);
+  expect(card()).toContain('**Messages:** 2');
+  expect(card()).not.toMatch(/cached message text|<@|Deleted by/);
 });
 
 it("does not report or quote the bot's own deletions", async () => {
@@ -321,7 +336,7 @@ it('drops a noisy burst without queuing old events into the next window', async 
   vi.setSystemTime(1_230_000);
   await deleted(message({ id: '90' }));
   expect(send).toHaveBeenCalledTimes(11);
-  expect(card()).toContain('Message ID: `90`');
+  expect(card()).toContain('Message `90`');
 });
 
 it('shares only native AutoMod metadata from a known public source, even if message logs are off', async () => {
@@ -343,12 +358,11 @@ it('shares only native AutoMod metadata from a known public source, even if mess
   expect(send).not.toHaveBeenCalled();
 
   await onModAutoModExecution({ ...execution, channelId: sourceId } as never);
-  expect(card()).toContain('Source: Discord AutoMod');
-  expect(card()).toContain('Rule ID: `44`');
-  expect(card()).toContain('Target user ID: `30`');
-  expect(card()).not.toMatch(
-    /rule text|original message text|private keyword|private match|Actor ID/,
-  );
+  expect(card()).toContain('AutoMod · a rule');
+  expect(card()).toContain('Rule `44`');
+  expect(card()).toContain('**Member:** <@30> · `30`');
+  expect(card()).toContain('Blocked the message.');
+  expect(card()).not.toMatch(/rule text|original message text|private keyword|private match/);
 });
 
 it('routes the external staff actor from Discord without leaking the audit reason or duplicating its own action', async () => {
@@ -363,8 +377,8 @@ it('routes the external staff actor from Discord without leaking the audit reaso
   await onModAuditEntry({ ...entry, executorId: botId } as never, guild);
   expect(send).not.toHaveBeenCalled();
   await onModAuditEntry({ ...entry, executorId: '55' } as never, guild);
-  expect(card()).toContain('Source: Discord audit log');
-  expect(card()).toContain('Actor ID: `55`');
+  expect(card()).toContain("From Discord's audit log");
+  expect(card()).toContain('**Moderator:** <@55> · `55`');
   expect(card()).not.toContain('private reason');
 });
 
@@ -390,9 +404,9 @@ it('does not report or count the messages a ban by the bot deletes', async () =>
     ]) as never,
     guild.channels.cache.get(sourceId) as never,
   );
-  expect(card()).toContain('Messages recorded: 1');
+  expect(card()).toContain('**Messages:** 1');
   await deleted(message({ id: '42' }));
-  expect(card()).toContain('Message ID: `42`');
+  expect(card()).toContain('Message `42`');
 });
 
 it('forgets a ban purge marker after a while and keeps servers apart', () => {
@@ -486,4 +500,30 @@ it('keeps the audit timeout card when a moderator, not AutoMod, set it', async (
   await audit(1_261_000, { id: '78', bot: false, system: true });
   await audit(1_259_000);
   expect(send).toHaveBeenCalledTimes(3);
+});
+
+it('posts one card for every action of one AutoMod trigger, with the rule name', async () => {
+  const fetchRule = vi.fn(async () => ({ name: 'No invites' }));
+  Object.assign(guild, { autoModerationRules: { fetch: fetchRule } });
+  const execution = (type: AutoModerationActionType, metadata = {}) =>
+    onModAutoModExecution({
+      action: { type, metadata },
+      guild,
+      ruleId: '44',
+      userId: authorId,
+      channelId: sourceId,
+    } as never);
+  await Promise.all([
+    execution(AutoModerationActionType.BlockMessage),
+    execution(AutoModerationActionType.SendAlertMessage),
+    execution(AutoModerationActionType.Timeout, { durationSeconds: 300 }),
+  ]);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(card()).toContain('AutoMod · No invites');
+  expect(card()).toContain('Blocked the message, sent an alert and timed them out for 5 minutes.');
+  expect(card()).not.toContain('Rule `44`');
+  // The name is fetched once and reused.
+  await execution(AutoModerationActionType.BlockMessage);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(fetchRule).toHaveBeenCalledTimes(1);
 });

@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
 import { getCase, reserveCase } from '../src/features/moderation/cases.js';
 import {
@@ -53,7 +54,7 @@ describe('pending case recovery at startup', () => {
     expect(recoverPendingCases(container.db)).toEqual([]);
   });
 
-  it('posts a card per case, capped per server, with one summary and no reason', async () => {
+  it('posts a card per case, capped per server, with one summary', async () => {
     const many = recoveryLimits.cardsPerGuild + 3;
     for (let i = 0; i < many; i++) seed('a', `a${i}`);
     seed('b', 'b0');
@@ -63,11 +64,13 @@ describe('pending case recovery at startup', () => {
     const forB = calls.filter(([guildId]) => guildId === 'b');
     expect(forA).toHaveLength(recoveryLimits.cardsPerGuild + 1);
     expect(forB).toHaveLength(1);
-    expect(JSON.stringify(forB)).toContain('Case #1');
-    expect(JSON.stringify(forA[0])).toContain('result was never saved');
-    expect(JSON.stringify(forA.at(-1))).toContain('3 more unconfirmed cases');
-    expect(JSON.stringify(forA.at(-1))).toContain('#6, #7, #8');
-    expect(JSON.stringify(calls)).not.toContain('private reason');
+    const text = (call: (typeof calls)[number] | undefined) =>
+      JSON.stringify(call && modLogCard(call[1], 0));
+    expect(text(forB[0])).toContain('Case #1');
+    expect(text(forA[0])).toContain('restart or a failed save');
+    expect(text(forA.at(-1))).toContain('3 more unconfirmed cases');
+    expect(text(forA.at(-1))).toContain('#6, #7, #8');
+    expect(text(forA.at(-1))).not.toContain('private reason');
   });
 
   it('keeps going when one server fails to log', async () => {

@@ -1,5 +1,6 @@
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
+import type { ModerationCase } from '../moderation/cases.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode } from '../settings/store.js';
 import type { LogKind } from './config.js';
@@ -85,8 +86,90 @@ export type ConfigEvent =
   | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
   | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string };
 
+/** Extra facts a case card shows for some actions. */
+export type CaseDetail =
+  | { kind: 'ban-deletion'; hours: number }
+  | {
+      kind: 'purge';
+      deleted: number;
+      authorId?: string;
+      /** Why the purge stopped early, if it did. */
+      stopped?: 'read' | 'rejected' | 'unknown';
+    }
+  | { kind: 'slowmode'; seconds: number }
+  | {
+      kind: 'lock';
+      /** Roles and members whose own allow overwrite still lets them post. */
+      bypassRoles: number;
+      bypassMembers: number;
+      inCategory: boolean;
+    }
+  | { kind: 'unlock'; alreadyRestored: boolean; inCategory: boolean };
+
+/** Why a case card is not a plain record of a confirmed action. */
+export type CaseOutcome =
+  /** Discord did not confirm the result. */
+  | { kind: 'unconfirmed' }
+  /** Still pending at startup: a restart (or a failed save) cut it off. */
+  | { kind: 'restarted' }
+  /** Discord answered, but the result could not be saved locally. */
+  | { kind: 'unsaved'; status: 'applied' | 'failed' | 'unknown' };
+
+export type AutoModActionFacts =
+  | { kind: 'block-message' }
+  | { kind: 'alert' }
+  | { kind: 'timeout'; seconds: number | null }
+  | { kind: 'block-interaction' };
+
+export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
+
 export type ModEvent =
-  | { type: 'moderation_notice'; title: string; lines: readonly string[] }
+  | {
+      type: 'case';
+      entry: ModerationCase;
+      /** Taken by the bot itself, not on a moderator's command. */
+      automatic?: boolean;
+      detail?: CaseDetail;
+      outcome?: CaseOutcome;
+    }
+  | { type: 'cases_unconfirmed'; ids: number[]; count: number }
+  | {
+      type: 'audit_action';
+      action: AuditAction;
+      actorId: string;
+      targetId: string;
+      auditId: string;
+      until?: number;
+    }
+  | {
+      type: 'automod';
+      ruleId: string;
+      /** Undefined when the rule could not be fetched. */
+      ruleName?: string;
+      userId: string;
+      channelId: string;
+      actions: AutoModActionFacts[];
+    }
+  | {
+      type: 'message_deleted';
+      channelId: string;
+      messageId: string;
+      /** Undefined when the message was not cached. */
+      authorId?: string;
+      /** A safe, clipped excerpt, only in content mode. */
+      text?: string;
+    }
+  | {
+      type: 'message_edited';
+      guildId: string;
+      channelId: string;
+      messageId: string;
+      authorId: string;
+      /** Safe, clipped excerpts, only in content mode. */
+      before?: string;
+      after?: string;
+    }
+  | { type: 'messages_bulk_deleted'; channelId: string; count: number }
   | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | {
       type: 'honeypot_kick';
