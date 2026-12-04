@@ -131,6 +131,7 @@ Message edits need a known text change; non-text changes such as embeds aren't l
 deletes may have author and text; uncached deletes have only the available IDs. Bulk deletions
 are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a
 `/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
+a ban Discord refuses wipes nothing, so later deletes by that user are logged as usual;
 for a ban's wipe that works only for cached messages, since an uncached delete doesn't say who wrote
 it, so such a delete can still appear with its IDs only. To avoid flooding Discord during a burst,
 some events can be skipped. Do not use these logs as a complete evidence archive.

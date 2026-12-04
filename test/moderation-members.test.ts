@@ -285,6 +285,21 @@ describe('/mod native actions', () => {
     expect(seen).toEqual([false, true]);
   });
 
+  it('clears the deletion marker when Discord refuses the ban, and keeps it when unsure', async () => {
+    const refusedId = '100000000000000010';
+    const unsureId = '100000000000000011';
+    world.banById.mockImplementationOnce(async () => {
+      throw apiError(RESTJSONErrorCodes.MissingPermissions, 403);
+    });
+    expect(await run('ban', { 'user-id': refusedId, 'delete-hours': 1 })).toContain('failed');
+    expect(isOwnBanPurge(guildId, refusedId)).toBe(false);
+    world.banById.mockImplementationOnce(async () => {
+      throw new Error('socket hang up');
+    });
+    expect(await run('ban', { 'user-id': unsureId, 'delete-hours': 1 })).toContain('unknown');
+    expect(isOwnBanPurge(guildId, unsureId)).toBe(true);
+  });
+
   it('allows ID-only operations when Discord confirms the user is absent', async () => {
     expect(await run('ban', { 'user-id': absentId })).toContain('User banned.');
     expect(world.fetch).toHaveBeenCalledWith({ user: absentId, force: true });

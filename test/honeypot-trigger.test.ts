@@ -1,5 +1,12 @@
 import { container } from '@sapphire/framework';
-import { type APIEmbed, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  type APIEmbed,
+  DiscordAPIError,
+  Events,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -402,6 +409,30 @@ describe('handleHoneypotMessage', () => {
       reason: banRequestFailed,
       messageDeleted: true,
     });
+  });
+
+  it('clears the wipe marker only when Discord refused the ban', async () => {
+    container.moderationOwnDeletes = undefined;
+    const refused = makeMessage();
+    refused.guild.bans.create.mockRejectedValue(
+      new DiscordAPIError(
+        { code: RESTJSONErrorCodes.MissingPermissions, message: 'Missing Permissions' },
+        RESTJSONErrorCodes.MissingPermissions,
+        403,
+        'PUT',
+        '/test',
+        {},
+      ),
+    );
+    expect(await handleHoneypotMessage(refused, deps)).toBe('failed');
+    expect(isOwnBanPurge('2', '5')).toBe(false);
+
+    resetGuard();
+    const unsure = makeMessage();
+    unsure.guild.bans.create.mockRejectedValue(new Error('socket hang up'));
+    expect(await handleHoneypotMessage(unsure, deps)).toBe('failed');
+    // The ban may have landed, so its wipe must stay out of the message logs.
+    expect(isOwnBanPurge('2', '5')).toBe(true);
   });
 
   it('flags a failed unban', async () => {

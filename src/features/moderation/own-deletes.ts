@@ -55,3 +55,8 @@ export function markOwnBanPurge(guildId: string, userId: string, now = Date.now(
 export function isOwnBanPurge(guildId: string, userId: string, now = Date.now()): boolean {
   return (state().banPurges.get(`${guildId}:${userId}`) ?? 0) > now;
 }
+
+/** Call when Discord refused the ban: nothing will be wiped, so real deletes must be logged again. */
+export function clearOwnBanPurge(guildId: string, userId: string): void {
+  state().banPurges.delete(`${guildId}:${userId}`);
+}

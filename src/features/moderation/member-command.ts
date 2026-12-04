@@ -35,7 +35,7 @@ import {
   targetHierarchyProblem,
 } from './member-authority.js';
 import { memberLimits, parseModerationUserId } from './member-inputs.js';
-import { markOwnBanPurge } from './own-deletes.js';
+import { clearOwnBanPurge, markOwnBanPurge } from './own-deletes.js';
 
 type Options = ChatInputCommandInteraction['options'];
 type Context = { db: Db; guild: Guild; actor: GuildMember; interactionId: string; botId: string };
@@ -139,8 +139,18 @@ function prepareDiscordWrite(
           reason: auditReason(entry),
           deleteMessageSeconds: request.deleteHours * 3600,
         };
-        if (request.deleteHours > 0) markOwnBanPurge(guild.id, request.targetId);
-        return member ? member.ban(options) : guild.bans.create(request.targetId, options);
+        if (request.deleteHours === 0) {
+          return member ? member.ban(options) : guild.bans.create(request.targetId, options);
+        }
+        markOwnBanPurge(guild.id, request.targetId);
+        const ban = member ? member.ban(options) : guild.bans.create(request.targetId, options);
+        return ban.catch((error: unknown) => {
+          // A refused ban wipes nothing. An unconfirmed one may have, so its marker stays.
+          if (classifyDiscordError(error) === 'refused') {
+            clearOwnBanPurge(guild.id, request.targetId);
+          }
+          throw error;
+        });
       };
     case 'unban':
       if (member) return 'That user is already in this server and is not banned.';

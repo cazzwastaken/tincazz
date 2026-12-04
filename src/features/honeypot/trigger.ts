@@ -2,7 +2,8 @@ import { container } from '@sapphire/framework';
 import { type APIEmbed, PermissionFlagsBits } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
-import { markOwnBanPurge, markOwnDelete } from '../moderation/own-deletes.js';
+import { classifyDiscordError } from '../moderation/discord-errors.js';
+import { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from '../moderation/own-deletes.js';
 import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -186,7 +187,11 @@ export async function handleHoneypotMessage(
         )
         .then(
           () => true,
-          () => false,
+          (error: unknown) => {
+            // A refused ban wipes nothing. An unconfirmed one may have, so its marker stays.
+            if (classifyDiscordError(error) === 'refused') clearOwnBanPurge(guildId, author.id);
+            return false;
+          },
         );
       if (!banned) {
         return await failed(banRequestFailed);
