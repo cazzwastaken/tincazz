@@ -5,6 +5,7 @@ import type { DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
 import { logMod } from '../logs/index.js';
 import { logCase, type ModerationCase } from './cases.js';
+import { isEscalationCase } from './escalation-rules.js';
 import { isExpiryCase } from './temp-ban-timer.js';
 
 export const recoveryLimits = {
@@ -56,6 +57,9 @@ export async function logRecoveredCases(
           outcome: { kind: 'restarted' },
           // The end of a timed ban was the bot's own action, not the moderator's.
           ...(isExpiryCase(entry) ? { automatic: true } : {}),
+          ...(isEscalationCase(entry)
+            ? { automatic: true, detail: { kind: 'escalation' as const } }
+            : {}),
         });
       }
       const rest = cases.slice(recoveryLimits.cardsPerGuild);

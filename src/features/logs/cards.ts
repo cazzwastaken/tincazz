@@ -2,7 +2,11 @@ import type { ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
 import { members } from '../members/config.js';
 import type { ModerationCase } from '../moderation/cases.js';
-import { escalationActionText, escalationRuleText } from '../moderation/escalation-rules.js';
+import {
+  escalationActionText,
+  escalationRuleText,
+  escalationSkipText,
+} from '../moderation/escalation-rules.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import type {
@@ -120,6 +124,12 @@ function caseDetailLines(detail: CaseDetail): string[] {
         ...(detail.alreadyRestored ? ['**Note:** the permissions were already restored'] : []),
         ...(detail.inCategory ? ['-# Check that it syncs with its category again.'] : []),
       ];
+    case 'escalation':
+      return [
+        detail.warnings === undefined
+          ? '**Escalation:** applied by a warning escalation rule'
+          : `**Escalation:** ${plural(detail.warnings, 'active warning')} reached a warning escalation rule`,
+      ];
   }
 }
 
@@ -131,10 +141,18 @@ const unsavedLabels = {
 
 function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
   const { entry } = event;
-  // An automatic unban is the end of a timed ban; it is never retried, so staff take over.
+  // An automatic action is never retried, so staff take over: the end of a timed ban, or a
+  // warning escalation.
+  const escalation = event.detail?.kind === 'escalation';
+  const label = caseLabels[entry.action].toLowerCase();
   const lift = `\`/mod unban user-id:${entry.targetId}\``;
   switch (outcome.kind) {
     case 'unconfirmed':
+      if (event.automatic && escalation) {
+        return [
+          `⚠️ **Unconfirmed:** Discord did not confirm this automatic ${label}, and it won't be retried. Check Discord's audit log; the warning stands either way.`,
+        ];
+      }
       if (event.automatic) {
         return [
           `⚠️ **Unconfirmed:** Discord did not confirm this automatic unban, and it won't be retried. Check the server's ban list: if they are still banned, lift it with ${lift}.`,
@@ -142,6 +160,11 @@ function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
       }
       return ["⚠️ **Unconfirmed:** check Discord's audit log before trying again."];
     case 'refused':
+      if (escalation) {
+        return [
+          `⚠️ **Refused:** Discord refused this automatic ${label}, and it won't be retried. The warning stands. Check my permissions and role position, then apply it by hand if it should still happen.`,
+        ];
+      }
       if (outcome.why === 'not-banned') {
         return ['**Result:** they were no longer banned, so there was nothing to lift.'];
       }
@@ -167,7 +190,11 @@ function caseCard(event: CaseEvent, now: number): ContainerBuilder {
     channelActions.has(entry.action)
       ? `**Channel:** <#${entry.targetId}>`
       : `**Member:** ${who(entry.targetId)}`,
-    event.automatic ? '**Moderator:** automatic' : `**Moderator:** ${who(entry.actorId)}`,
+    event.automatic
+      ? event.detail?.kind === 'escalation'
+        ? `**Moderator:** automatic, after a warning by ${who(entry.actorId)}`
+        : '**Moderator:** automatic'
+      : `**Moderator:** ${who(entry.actorId)}`,
   ];
   if (entry.action === 'note') {
     // Note text stays in the case: staff open it with /mod case.
@@ -542,6 +569,20 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
       return caseCard(event, now);
+    case 'escalation_skipped':
+      return build(
+        accents.gold,
+        'Escalation skipped',
+        [
+          `**Member:** ${who(event.userId)}`,
+          `**Moderator:** ${who(event.actorId)}`,
+          `**Warning:** case #${event.warningCaseId}, making ${plural(event.warnings, 'active warning')}`,
+          `**Rule:** ${escalationActionText(event.rule)}`,
+          `**Why:** ${escalationSkipText(event, 'log')}`,
+          `The warning stands. If the rule should still apply, use \`/mod ${event.rule.action}\` by hand.`,
+        ],
+        now,
+      );
     case 'temp_ban_kept':
       return build(
         accents.gold,

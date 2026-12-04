@@ -164,3 +164,51 @@ export function removeEscalationRule(
     })
     .get();
 }
+
+/** The interaction ID of the case a warning escalates to, so it can only ever run once. */
+export const escalationInteractionId = (warningInteractionId: string) =>
+  `escalate:${warningInteractionId}`;
+
+/** Whether a case was reserved by warning escalation rather than by staff directly. */
+export const isEscalationCase = (entry: { interactionId: string }) =>
+  entry.interactionId.startsWith('escalate:');
+
+/** Why a rule did not apply to a warning. */
+export type EscalationSkip =
+  | { why: 'moderator-permission' | 'bot-permission'; permission: string }
+  | {
+      why:
+        | 'moderator-hierarchy'
+        | 'bot-hierarchy'
+        | 'administrator'
+        | 'not-member'
+        | 'already-banned'
+        | 'ban-unknown';
+    };
+
+/** The reason, said to the moderator who warned (`staff`) or in the mod log (`log`). */
+export function escalationSkipText(skip: EscalationSkip, audience: 'staff' | 'log'): string {
+  const staff = audience === 'staff';
+  switch (skip.why) {
+    case 'moderator-permission':
+      return staff
+        ? `you need **${skip.permission}**`
+        : `the moderator who warned lacks **${skip.permission}**`;
+    case 'bot-permission':
+      return `I need **${skip.permission}**`;
+    case 'moderator-hierarchy':
+      return staff
+        ? 'their highest role is at or above yours'
+        : "their highest role is at or above the moderator's";
+    case 'bot-hierarchy':
+      return 'their highest role is at or above mine';
+    case 'administrator':
+      return "Discord doesn't allow timeouts for members with Administrator";
+    case 'not-member':
+      return 'they are not in this server';
+    case 'already-banned':
+      return 'they are already banned';
+    case 'ban-unknown':
+      return "I couldn't check whether they are already banned";
+  }
+}

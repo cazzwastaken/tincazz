@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, notExists, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, lt, notExists, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
@@ -153,6 +153,16 @@ export function listCases(db: DbOrTx, guildId: string, targetId: string, before?
 export function listActiveWarnings(db: DbOrTx, guildId: string, targetId: string, before?: number) {
   const cursor = before === undefined ? undefined : { direction: 'older' as const, id: before };
   return historyPage(db, guildId, targetId, { activeWarnings: true, cursor }).entries;
+}
+
+/** How many active warnings a user has: applied and not revoked, as `/mod history` shows them. */
+export function countActiveWarnings(db: DbOrTx, guildId: string, targetId: string): number {
+  const row = db
+    .select({ n: count() })
+    .from(moderationCases)
+    .where(historyFilter(db, guildId, targetId, true))
+    .get();
+  return row?.n ?? 0;
 }
 
 type RevokeInput = Omit<

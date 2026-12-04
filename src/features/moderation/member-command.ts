@@ -11,6 +11,7 @@ import { addBotText } from '../install/index.js';
 import { noCase, previousReceipt, showCase, showHistory } from './case-views.js';
 import { caseByInteraction, getCase } from './cases.js';
 import type { HistoryButtonId } from './custom-ids.js';
+import { escalateWarning } from './escalation.js';
 import { authorizeModerator, type MemberAction } from './member-authority.js';
 import { lockMember, unlockMember } from './member-locks.js';
 import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
@@ -60,10 +61,18 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   }
   let result: WriteResult;
   try {
-    result = await runMemberWrite(
-      { db, guild, actor, interactionId: interaction.id, botId: interaction.client.user.id },
-      request,
-    );
+    const context = {
+      db,
+      guild,
+      actor,
+      interactionId: interaction.id,
+      botId: interaction.client.user.id,
+    };
+    result = await runMemberWrite(context, request);
+    // Still under the guard, so a second warning can't count the same warnings.
+    if (request.action === 'warn' && result.kind === 'recorded') {
+      result = await escalateWarning(context, request, result);
+    }
   } finally {
     unlockMember(guild.id, request.targetId);
   }

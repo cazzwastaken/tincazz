@@ -8,6 +8,7 @@ import {
   warningReversal,
 } from './cases.js';
 import { encodeHistoryId } from './custom-ids.js';
+import { isEscalationCase } from './escalation-rules.js';
 import { staffText } from './staff-text.js';
 
 const noReason = 'No reason provided.';
@@ -57,9 +58,15 @@ export function showCase(db: Db, entry: ModerationCase): string {
   if (entry.expiresAt !== null)
     lines.push(`**Expires:** <t:${Math.floor(entry.expiresAt / 1000)}:f>`);
   if (entry.relatedCaseId !== null) lines.push(`**Related case:** #${entry.relatedCaseId}`);
+  if (isEscalationCase(entry)) {
+    lines.push('**Automatic:** applied by a warning escalation rule after the related warning');
+  }
   if (entry.action === 'warn') {
     const reversal = warningReversal(db, entry.guildId, entry.id);
     if (reversal) lines.push(`**Revoked by:** case #${reversal.id}`);
+    for (const later of laterCases(db, entry.guildId, entry.id)) {
+      if (later.action !== 'revoke-warning') lines.push(`**Escalated to:** case #${later.id}`);
+    }
   }
   if (entry.action === 'ban') {
     // A later case may have changed this ban's expiry or lifted it.

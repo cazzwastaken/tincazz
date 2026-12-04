@@ -1,7 +1,7 @@
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
-import type { EscalationRule } from '../moderation/escalation-rules.js';
+import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { LogKind } from './config.js';
@@ -134,7 +134,9 @@ export type CaseDetail =
       bypassMembers: number;
       inCategory: boolean;
     }
-  | { kind: 'unlock'; alreadyRestored: boolean; inCategory: boolean };
+  | { kind: 'unlock'; alreadyRestored: boolean; inCategory: boolean }
+  /** Applied by a warning escalation rule; `warnings` is unknown for a case recovered at startup. */
+  | { kind: 'escalation'; warnings?: number };
 
 /** Why a case card is not a plain record of a confirmed action. */
 export type CaseOutcome =
@@ -165,6 +167,15 @@ export type ModEvent =
       outcome?: CaseOutcome;
     }
   | { type: 'cases_unconfirmed'; ids: number[]; count: number }
+  /** A warning reached an escalation rule, but the rule could not apply. The warning stands. */
+  | ({
+      type: 'escalation_skipped';
+      userId: string;
+      actorId: string;
+      warningCaseId: number;
+      warnings: number;
+      rule: EscalationRule;
+    } & EscalationSkip)
   /** A timed ban left in place because Discord now holds a different ban for the user. */
   | { type: 'temp_ban_kept'; userId: string; caseId: number }
   | {

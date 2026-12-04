@@ -25,6 +25,32 @@ export interface DmNotice {
   includeReason: boolean;
   /** When a timeout or a timed ban ends. */
   until?: number | null;
+  /** A warning that escalated: one DM covers both cases. */
+  escalation?: {
+    action: 'timeout' | 'kick' | 'ban';
+    caseId: number;
+    warnings: number;
+    until?: number | null;
+  };
+}
+
+const at = (until: number) => `<t:${Math.floor(until / 1000)}:f>`;
+
+/** The line that says what a warning escalated to. */
+function escalationLine({ action, warnings, until }: NonNullable<DmNotice['escalation']>) {
+  const count = `You now have ${warnings} active warnings, so you`;
+  switch (action) {
+    case 'timeout':
+      return until
+        ? `${count} were also timed out until ${at(until)}.`
+        : `${count} were also timed out.`;
+    case 'kick':
+      return `${count} are also being kicked from the server.`;
+    case 'ban':
+      return until
+        ? `${count} are also being banned from the server until ${at(until)}.`
+        : `${count} are also being banned from the server.`;
+  }
 }
 
 function opening({ action, server, until }: DmNotice): string {
@@ -51,10 +77,15 @@ function opening({ action, server, until }: DmNotice): string {
  */
 export function noticeMessage(notice: DmNotice): MessageCreateOptions {
   const lines = [opening(notice)];
+  if (notice.escalation) lines.push(escalationLine(notice.escalation));
   if (notice.includeReason && notice.reason !== noReason) {
     lines.push(`**Reason:** ${staffText(notice.reason)}`);
   }
-  lines.push(`-# Tincazz case #${notice.caseId}`);
+  lines.push(
+    notice.escalation
+      ? `-# Tincazz cases #${notice.caseId} and #${notice.escalation.caseId}`
+      : `-# Tincazz case #${notice.caseId}`,
+  );
   return { content: lines.join('\n'), allowedMentions: { parse: [] } };
 }
 
