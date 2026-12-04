@@ -114,6 +114,14 @@ export class ModCommand extends Command {
                 .setDescription('Also delete their recent messages (default: don’t delete any)')
                 .addChoices(...memberLimits.deleteHourChoices),
             )
+            .addStringOption((option) =>
+              option
+                .setName('duration')
+                .setDescription(
+                  'Lift it after, such as 30m, 12h, 7d or 2w (1 minute to 365 days; default: never)',
+                )
+                .setMaxLength(memberLimits.durationLength),
+            )
             .addBooleanOption(notify)
             .addBooleanOption(includeReason),
         )

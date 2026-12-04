@@ -67,6 +67,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
         whyNone: `<@&${id(3)}> can see the mod log channel but can't read <#${id(4)}> on its own. ${'x'.repeat(300)}`,
       },
       missingPermissions: missingModerationPermissions({ has: () => false }),
+      timedBans: Number.MAX_SAFE_INTEGER,
     },
   };
 }
@@ -82,7 +83,7 @@ function emptyView(): SettingsView {
     honeypot: { kicks: 0 },
     jackpotRole: {},
     hallOfFame: { threshold: 5, exempt: [] },
-    moderation: { dm: { notify: true, includeReason: true }, missingPermissions: [] },
+    moderation: { dm: { notify: true, includeReason: true }, missingPermissions: [], timedBans: 0 },
   };
 }
 
@@ -199,6 +200,19 @@ describe('settings overview', () => {
     expect(text).not.toContain('Kick Members');
     // A member action permission is listed in Moderation, not raised on the overview.
     expect(settingsOverviewText(view)).not.toContain('Ban Members');
+  });
+
+  it('shows how many timed bans are waiting to be lifted, and when Ban Members is missing', () => {
+    const view = emptyView();
+    expect(settingsSectionText(view, 'moderation')).toContain('**Timed bans:** none');
+    view.moderation.timedBans = 3;
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      '**Timed bans:** 3 waiting to be lifted',
+    );
+    view.moderation.missingPermissions = missingModerationPermissions({ has: () => false });
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      "3 waiting to be lifted ⚠️ I can't lift them without **Ban Members**",
+    );
   });
 
   it('raises missing log permissions on the overview only while a mod log is set', () => {

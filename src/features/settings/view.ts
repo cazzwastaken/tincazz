@@ -6,6 +6,7 @@ import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
 import { missingModerationPermissions } from '../moderation/permissions.js';
+import { countTempBans } from '../moderation/temp-bans.js';
 import { alwaysRoleIds, assignProblem } from '../roles/index.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import type { SettingsView } from './cards.js';
@@ -80,6 +81,7 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
       missingPermissions: me?.permissions
         ? missingModerationPermissions(me.permissions)
         : undefined,
+      timedBans: countTempBans(db, guildId),
     },
     hallOfFame: {
       channelId: hall.channelId,

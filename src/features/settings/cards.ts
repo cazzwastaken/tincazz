@@ -32,6 +32,8 @@ export interface SettingsView {
     coverage?: { checked: number; passing: number; whyNone?: string };
     /** Server-level bot permissions moderation lacks; undefined when they could not be read. */
     missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
+    /** Timed bans waiting for Tincazz to lift them. */
+    timedBans: number;
   };
 }
 
@@ -237,7 +239,11 @@ export const settingsSections: readonly SectionSpec[] = [
           if (coverage.whyNone) lines.push(`⚠️ ${coverage.whyNone}`);
         }
       }
+      const { timedBans } = view.moderation;
+      const cannotLift = missingPermissions?.some(({ name }) => name === 'Ban Members');
       lines.push(
+        `**Timed bans:** ${timedBans === 0 ? 'none' : `${timedBans.toLocaleString('en-US')} waiting to be lifted`}${timedBans > 0 && cannotLift ? " ⚠️ I can't lift them without **Ban Members**" : ''}`,
+        '-# `/mod ban duration` bans until a set time; `/mod ban` again changes or removes it.',
         `**DMs to punished members:** ${dmText(dm)}${cmd('/settings moderation dm')}`,
         '-# Staff can still choose per action with `notify` and `include-reason`. Notes never DM.',
       );

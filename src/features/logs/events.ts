@@ -106,6 +106,9 @@ export type ConfigEvent =
 /** Extra facts a case card shows for some actions. */
 export type CaseDetail =
   | { kind: 'ban-deletion'; hours: number }
+  /** A ban case for a user already banned: only the expiry changed, and no ban was sent. */
+  | { kind: 'ban-expiry'; change: 'set' }
+  | { kind: 'ban-expiry'; change: 'replaced' | 'removed'; from: number }
   | {
       kind: 'purge';
       /** How many of the newest messages were looked at. */
@@ -131,7 +134,9 @@ export type CaseOutcome =
   /** Still pending at startup: a restart (or a failed save) cut it off. */
   | { kind: 'restarted' }
   /** Discord answered, but the result could not be saved locally. */
-  | { kind: 'unsaved'; status: 'applied' | 'failed' | 'unknown' };
+  | { kind: 'unsaved'; status: 'applied' | 'failed' | 'unknown' }
+  /** Discord refused an automatic action; `not-banned` means there was nothing left to lift. */
+  | { kind: 'refused'; why: 'not-banned' | 'denied' };
 
 export type AutoModActionFacts =
   | { kind: 'block-message' }
@@ -151,6 +156,8 @@ export type ModEvent =
       outcome?: CaseOutcome;
     }
   | { type: 'cases_unconfirmed'; ids: number[]; count: number }
+  /** A timed ban left in place because Discord now holds a different ban for the user. */
+  | { type: 'temp_ban_kept'; userId: string; caseId: number }
   | {
       type: 'audit_action';
       action: AuditAction;

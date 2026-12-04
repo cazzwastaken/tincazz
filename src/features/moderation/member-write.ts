@@ -8,7 +8,15 @@ import {
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { previousReceipt, userText } from './case-views.js';
-import { finishCase, logCase, type ModerationCase, reserveCase, revokeWarning } from './cases.js';
+import {
+  auditReason,
+  finishCase,
+  getCase,
+  logCase,
+  type ModerationCase,
+  reserveCase,
+  revokeWarning,
+} from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { type DiscordWrite, type Mutation, memberActions, notMember } from './member-actions.js';
 import {
@@ -18,6 +26,7 @@ import {
   targetHierarchyProblem,
 } from './member-authority.js';
 import { dmSent, noticeMessage, sendNotice, unconfirmedDm } from './member-notify.js';
+import { getTempBan, removeTempBan, setTempBan } from './temp-bans.js';
 
 export type WriteContext = {
   db: Db;
@@ -32,16 +41,108 @@ export type Receipt =
   | string
   | { text: string; recipient: GuildMember; message: MessageCreateOptions };
 
-/** A ban of an already-banned user would only add a misleading case. Fail closed if unsure. */
-async function existingBanProblem(guild: Guild, userId: string): Promise<string | undefined> {
+type BanState = { banned: false } | { banned: true; reason: string | null } | 'unknown';
+
+/** Whether the user is banned, and the reason Discord holds. Unknown on any other error. */
+async function banState(guild: Guild, userId: string): Promise<BanState> {
   try {
-    await guild.bans.fetch({ user: userId, force: true });
-    return 'That user is already banned. No case was recorded.';
+    const ban = await guild.bans.fetch({ user: userId, force: true });
+    return { banned: true, reason: ban.reason ?? null };
   } catch (error) {
     if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
-      return undefined;
+      return { banned: false };
     }
-    return "I couldn't check whether that user is already banned. No action was taken.";
+    return 'unknown';
+  }
+}
+
+const time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
+
+/** What the reply says about a DM that staff asked for but that was not sent. */
+function noDmNote(request: Mutation): string {
+  if (request.dm?.explicit) return ' No DM was sent: the target was not a current human member.';
+  if (request.unusedIncludeReason) {
+    return ' No DM was sent (DMs are off for this action), so `include-reason` had no effect.';
+  }
+  return '';
+}
+
+/**
+ * `/mod ban` for a user who is already banned: only the expiry can change, so the case records the
+ * change and no ban is sent. The ban was just confirmed, and sending it again would add an audit
+ * entry for nothing (and could delete messages), so a database-only case is enough.
+ */
+function changeBanExpiry(
+  context: WriteContext,
+  request: Mutation,
+  banReason: string | null,
+): Receipt {
+  const { db, guild, actor, interactionId } = context;
+  const { targetId, durationMs, reason } = request;
+  if (request.deleteHours > 0) {
+    return 'That user is already banned, so no messages can be deleted. No case was recorded.';
+  }
+  const previous = getTempBan(db, guild.id, targetId);
+  if (durationMs === 0 && !previous) return 'That user is already banned. No case was recorded.';
+  const createdAt = Date.now();
+  const expiresAt = durationMs > 0 ? createdAt + durationMs : undefined;
+  let result: ReturnType<typeof reserveCase>;
+  try {
+    result = db.transaction((tx) => {
+      const reserved = reserveCase(tx, {
+        guildId: guild.id,
+        actorId: actor.id,
+        interactionId,
+        reason,
+        createdAt,
+        action: 'ban',
+        targetId,
+        expiresAt,
+        relatedCaseId: previous?.caseId,
+        status: 'applied',
+      });
+      // A replayed interaction finds its case and changes nothing again.
+      if (!reserved.created) return reserved;
+      if (expiresAt === undefined) removeTempBan(tx, guild.id, targetId);
+      else {
+        const caseId = reserved.entry.id;
+        setTempBan(tx, { guildId: guild.id, userId: targetId, caseId, expiresAt, banReason });
+      }
+      return reserved;
+    });
+  } catch {
+    // A database error can include the reason as a SQL parameter. Don't log it.
+    container.logger.error(
+      `Could not record moderation interaction ${interactionId} in ${guild.id}`,
+    );
+    return "I couldn't record the case. Nothing was changed.";
+  }
+  if (!result.created) return previousReceipt(result.entry);
+  const { entry } = result;
+  const who = userText(targetId);
+  let text: string;
+  if (!previous && expiresAt !== undefined) {
+    void logCase(entry, { detail: { kind: 'ban-expiry', change: 'set' } });
+    text = `Case #${entry.id}: ${who} was already banned permanently. That ban now ends ${time(expiresAt)}; no new ban was sent.`;
+  } else if (previous && expiresAt !== undefined) {
+    void logCase(entry, {
+      detail: { kind: 'ban-expiry', change: 'replaced', from: previous.expiresAt },
+    });
+    text = `Case #${entry.id}: The ban on ${who} now ends ${time(expiresAt)} instead of ${time(previous.expiresAt)}; no new ban was sent.`;
+  } else {
+    const from = previous?.expiresAt ?? createdAt;
+    void logCase(entry, { detail: { kind: 'ban-expiry', change: 'removed', from } });
+    text = `Case #${entry.id}: The ban on ${who} is now permanent; it no longer ends ${time(from)}. No new ban was sent.`;
+  }
+  return `${text}${noDmNote(request)}`;
+}
+
+/** Runs a database write that must not fail the reply: the case is already settled. */
+function bestEffort(what: string, write: () => unknown) {
+  try {
+    write();
+  } catch {
+    container.logger.error(`Could not ${what}`);
   }
 }
 
@@ -121,12 +222,17 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
   const write = spec.write(guild, request, member);
   if (typeof write === 'string') return write;
   if (action === 'ban') {
-    const problem = await existingBanProblem(guild, targetId);
-    if (problem) return problem;
+    const state = await banState(guild, targetId);
+    if (state === 'unknown') {
+      return "I couldn't check whether that user is already banned. No action was taken.";
+    }
+    if (state.banned) return changeBanExpiry(context, request, state.reason);
   }
 
   const createdAt = Date.now();
   const common = { guildId: guild.id, actorId: actor.id, interactionId, reason, createdAt };
+  const timed = action === 'timeout' || (action === 'ban' && request.durationMs > 0);
+  const expiresAt = timed ? createdAt + request.durationMs : undefined;
   let entry: ModerationCase;
   try {
     if (request.action === 'revoke-warning') {
@@ -136,12 +242,29 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
       if (result.kind === 'duplicate') return previousReceipt(result.entry);
       entry = result.entry;
     } else {
-      const result = reserveCase(db, {
-        ...common,
-        action,
-        targetId,
-        expiresAt: action === 'timeout' ? createdAt + request.durationMs : undefined,
-        status: write ? undefined : 'applied',
+      const result = db.transaction((tx) => {
+        const reserved = reserveCase(tx, {
+          ...common,
+          action,
+          targetId,
+          expiresAt,
+          // Lifting a timed ban by hand is linked to the ban it ends.
+          relatedCaseId:
+            action === 'unban' ? getTempBan(tx, guild.id, targetId)?.caseId : undefined,
+          status: write ? undefined : 'applied',
+        });
+        // Saved with the case, before the ban: a restart mid-ban still leaves the expiry, which
+        // checks that the ban exists before lifting it.
+        if (reserved.created && action === 'ban' && expiresAt !== undefined) {
+          setTempBan(tx, {
+            guildId: guild.id,
+            userId: targetId,
+            caseId: reserved.entry.id,
+            expiresAt,
+            banReason: auditReason(reserved.entry),
+          });
+        }
+        return reserved;
       });
       if (!result.created) return previousReceipt(result.entry);
       entry = result.entry;
@@ -173,6 +296,16 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
   }
   if (write) {
     const result = await applyDiscordCase(db, entry, write);
+    const settled = typeof result === 'string' ? getCase(db, guild.id, entry.id) : result;
+    if (action === 'ban' && expiresAt !== undefined && settled?.status === 'failed') {
+      // A refused ban has nothing to lift. An unconfirmed one keeps its expiry, which checks first.
+      bestEffort('forget a refused timed ban', () =>
+        removeTempBan(db, guild.id, targetId, entry.id),
+      );
+    }
+    if (action === 'unban' && settled?.status === 'applied') {
+      bestEffort('forget a lifted timed ban', () => removeTempBan(db, guild.id, targetId));
+    }
     if (typeof result === 'string') {
       return early === dmSent
         ? `${result} The member had already been sent the DM notice.`
@@ -184,16 +317,12 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     entry,
     request.deleteHours > 0 ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } } : {},
   );
-  const text = `Case #${entry.id}: ${spec.applied(userText(targetId))}`;
+  const text = `Case #${entry.id}: ${spec.applied(userText(targetId), entry)}`;
   if (early) return `${text}${early}`;
   const finalMessage = message(entry);
-  if (dm && finalMessage) {
-    if (member && !member.user.bot) return { text, recipient: member, message: finalMessage };
-    // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
-    if (dm.explicit) return `${text} No DM was sent: the target was not a current human member.`;
+  if (dm && finalMessage && member && !member.user.bot) {
+    return { text, recipient: member, message: finalMessage };
   }
-  if (request.unusedIncludeReason) {
-    return `${text} No DM was sent (DMs are off for this action), so \`include-reason\` had no effect.`;
-  }
-  return text;
+  // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
+  return `${text}${noDmNote(request)}`;
 }

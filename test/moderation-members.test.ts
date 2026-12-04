@@ -26,6 +26,7 @@ import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
 import { historyButton } from '../src/features/moderation/member-command.js';
 import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
+import { countTempBans, getTempBan, removeTempBan } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -509,6 +510,123 @@ describe('/mod native actions', () => {
   });
 });
 
+describe('/mod timed bans', () => {
+  const now = 1_800_000_000_000;
+  const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
+  const row = (id = targetId) => getTempBan(container.db, guildId, id);
+  const banned = (reason: string | null) =>
+    world.fetchBan.mockResolvedValue({ user: makeUser(targetId), reason });
+
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+  });
+
+  it('bans for a duration, records the expiry, and says when it ends in the reply and DM', async () => {
+    const reply = await run('ban', { user, duration: '7d', reason: 'Raid' });
+    expect(reply).toBe(`Case #1: Banned ${who} until ${at(now + 7 * day)}. DM sent.`);
+    expect(records()).toMatchObject([
+      { action: 'ban', status: 'applied', expiresAt: now + 7 * day },
+    ]);
+    const reason = world.target.ban.mock.calls[0]?.[0].reason;
+    expect(row()).toMatchObject({ caseId: 1, expiresAt: now + 7 * day, banReason: reason });
+    expect(world.target.send.mock.calls[0]?.[0].content).toContain(
+      `You are being banned from **Test Server** until ${at(now + 7 * day)}.`,
+    );
+    expect(await run('ban', { 'user-id': absentId, duration: '366d' })).toContain(
+      'between 1 minute and 365 days',
+    );
+    expect(records(absentId)).toEqual([]);
+  });
+
+  it('forgets the expiry of a refused ban and keeps it for an unconfirmed one', async () => {
+    world.banById.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    expect(await run('ban', { 'user-id': absentId, duration: '1h' })).toContain('failed');
+    expect(row(absentId)).toBeUndefined();
+    world.banById.mockRejectedValueOnce(new Error('socket hang up'));
+    expect(await run('ban', { 'user-id': absentId, duration: '1h' })).toContain('unconfirmed');
+    // The expiry checks that the ban exists before lifting it, so keeping the row is safe.
+    expect(row(absentId)).toMatchObject({ caseId: 2, expiresAt: now + 3_600_000 });
+  });
+
+  it('makes a permanent ban timed without a new ban, and says it was permanent', async () => {
+    world.members.delete(targetId);
+    banned('Spam bot');
+    const reply = await run('ban', { 'user-id': targetId, duration: '2w' });
+    expect(reply).toBe(
+      `Case #1: ${who} was already banned permanently. That ban now ends ${at(now + 14 * day)}; no new ban was sent.`,
+    );
+    expect(world.banById).not.toHaveBeenCalled();
+    expect(records()).toMatchObject([
+      { action: 'ban', status: 'applied', expiresAt: now + 14 * day },
+    ]);
+    expect(row()).toMatchObject({ caseId: 1, banReason: 'Spam bot' });
+  });
+
+  it('replaces or removes the expiry of a timed ban, each with a case', async () => {
+    await run('ban', { user, duration: '1d' });
+    world.members.delete(targetId);
+    banned(world.target.ban.mock.calls[0]?.[0].reason ?? null);
+    expect(await run('ban', { 'user-id': targetId, duration: '3d' })).toBe(
+      `Case #2: The ban on ${who} now ends ${at(now + 3 * day)} instead of ${at(now + day)}; no new ban was sent.`,
+    );
+    expect(row()).toMatchObject({ caseId: 2, expiresAt: now + 3 * day });
+    expect(await run('ban', { 'user-id': targetId })).toBe(
+      `Case #3: The ban on ${who} is now permanent; it no longer ends ${at(now + 3 * day)}. No new ban was sent.`,
+    );
+    expect(row()).toBeUndefined();
+    expect(records().map(({ relatedCaseId }) => relatedCaseId)).toEqual([2, 1, null]);
+    expect(world.target.ban).toHaveBeenCalledOnce();
+    expect(world.banById).not.toHaveBeenCalled();
+    // With no expiry left to remove, a ban without a duration is refused again.
+    expect(await run('ban', { 'user-id': targetId })).toContain('already banned');
+    expect(records()).toHaveLength(3);
+  });
+
+  it('refuses message deletion for a user who is already banned', async () => {
+    world.members.delete(targetId);
+    banned(null);
+    expect(await run('ban', { 'user-id': targetId, duration: '1d', 'delete-hours': 24 })).toContain(
+      'already banned, so no messages can be deleted',
+    );
+    expect(records()).toEqual([]);
+    expect(row()).toBeUndefined();
+  });
+
+  it('does not change the expiry again when the interaction is replayed', async () => {
+    world.members.delete(targetId);
+    banned(null);
+    const replay = { interactionId: 'once' };
+    await run('ban', { 'user-id': targetId, duration: '1d' }, replay);
+    removeTempBan(container.db, guildId, targetId);
+    expect(await run('ban', { 'user-id': targetId, duration: '1d' }, replay)).toContain(
+      'already has case #1',
+    );
+    expect(row()).toBeUndefined();
+  });
+
+  it('forgets the expiry when staff lift the ban, and links the unban to its ban', async () => {
+    await run('ban', { 'user-id': absentId, duration: '1d' });
+    world.unban.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    expect(await run('unban', { 'user-id': absentId })).toContain('failed');
+    expect(row(absentId)).toBeDefined();
+    expect(await run('unban', { 'user-id': absentId })).toContain('Unbanned');
+    expect(row(absentId)).toBeUndefined();
+    expect(records(absentId)[0]).toMatchObject({ action: 'unban', relatedCaseId: 1 });
+  });
+
+  it('shows the expiry in the case, history and settings, and what changed it', async () => {
+    await run('ban', { 'user-id': absentId, duration: '1d' });
+    world.fetchBan.mockResolvedValue({ user: makeUser(absentId), reason: null });
+    await run('ban', { 'user-id': absentId, duration: '2d' });
+    const first = await run('case', { id: 1 });
+    expect(first).toContain(`**Expires:** ${at(now + day)}`);
+    expect(first).toContain('**Ban changed by:** case #2');
+    const history = await run('history', { 'user-id': absentId });
+    expect(history).toContain(`· until <t:${Math.floor((now + 2 * day) / 1000)}:d> ·`);
+    expect(countTempBans(container.db, guildId)).toBe(1);
+  });
+});
+
 describe('/mod durable outcomes', () => {
   it.each([
     [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'failed', 'failed'],
@@ -861,6 +979,8 @@ describe('/mod staff records', () => {
         action: 'revoke-warning',
         reason: markdown,
         createdAt: 1,
+        // The longest expiry a line can show.
+        expiresAt: 9_999_999_999_000,
         status: 'applied',
       });
     }

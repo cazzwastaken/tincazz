@@ -12,13 +12,12 @@ import { noCase, previousReceipt, showCase, showHistory } from './case-views.js'
 import { caseByInteraction, getCase } from './cases.js';
 import type { HistoryButtonId } from './custom-ids.js';
 import { authorizeModerator, type MemberAction } from './member-authority.js';
+import { lockMember, unlockMember } from './member-locks.js';
 import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
 import { parseMutation, selectTarget } from './member-parse.js';
 import { type Receipt, runMemberWrite } from './member-write.js';
 
 type ActionRow = ActionRowBuilder<ButtonBuilder>;
-
-const inFlight = new Set<string>();
 
 /** `/mod`: member actions and private case views. */
 export async function memberModerationCommand(interaction: ChatInputCommandInteraction, db: Db) {
@@ -55,9 +54,10 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   const request = parseMutation(db, guild.id, options, action);
   if (typeof request === 'string') return reply(request);
 
-  const key = `${guild.id}:${request.targetId}`;
-  if (inFlight.has(key)) return reply('Another moderation action for this user is still running.');
-  inFlight.add(key);
+  // Shared with the timed ban timer, so an expiry and a staff action never overlap.
+  if (!lockMember(guild.id, request.targetId)) {
+    return reply('Another moderation action for this user is still running.');
+  }
   let receipt: Receipt;
   try {
     receipt = await runMemberWrite(
@@ -65,7 +65,7 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
       request,
     );
   } finally {
-    inFlight.delete(key);
+    unlockMember(guild.id, request.targetId);
   }
   if (typeof receipt === 'string') return reply(receipt);
 

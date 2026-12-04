@@ -451,6 +451,29 @@ export const moderationCases = sqliteTable(
   ],
 );
 
+/**
+ * A ban that Tincazz lifts by itself: one row per banned user, removed when the ban ends, is lifted
+ * or replaced by hand. `banReason` is the reason Discord holds for the ban, so a ban replaced while
+ * the bot was not watching is left alone.
+ */
+export const moderationTempBans = sqliteTable(
+  'moderation_temp_bans',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** The case that set the current expiry. */
+    caseId: integer('case_id').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    /** When to try next: the expiry, or later after a failed read. */
+    nextAttemptAt: integer('next_attempt_at').notNull(),
+    banReason: text('ban_reason'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.userId] }),
+    index('moderation_temp_bans_next_idx').on(table.nextAttemptAt),
+  ],
+);
+
 /** The prior @everyone permissions of a channel locked by the bot; null means inherit. */
 export const moderationChannelLocks = sqliteTable(
   'moderation_channel_locks',

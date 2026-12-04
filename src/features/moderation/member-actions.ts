@@ -13,7 +13,7 @@ export type Mutation = {
   dm: DmChoice | undefined;
   /** Staff set `include-reason` although no DM is to be sent, so the reply says it had no effect. */
   unusedIncludeReason: boolean;
-  /** The timeout length; 0 for every other action. */
+  /** The timeout length, or how long a timed ban lasts; 0 for a permanent ban and other actions. */
   durationMs: number;
   deleteHours: number;
 } & (
@@ -32,7 +32,7 @@ interface ActionSpec {
   /** Whether the staff text must be given. */
   textRequired: boolean;
   /** The reply once the case is applied, naming the target. */
-  applied: (who: string) => string;
+  applied: (who: string, entry: ModerationCase) => string;
   /** The DM this action can send the member; notes never send one. */
   dm?: DmAction;
   /** Kicks and bans DM before the write: a bot can't DM someone it no longer shares a server with. */
@@ -86,7 +86,10 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   ban: {
     input: 'reason',
     textRequired: false,
-    applied: (who) => `Banned ${who}.`,
+    applied: (who, entry) =>
+      entry.expiresAt === null
+        ? `Banned ${who}.`
+        : `Banned ${who} until <t:${Math.floor(entry.expiresAt / 1000)}:f>.`,
     dm: 'ban',
     notifyFirst: true,
     write: (guild, request, member) => (entry) => {

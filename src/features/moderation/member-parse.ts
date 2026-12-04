@@ -50,6 +50,12 @@ export function parseMutation(
     if (parsed === null) return moderationDurationHints.timeout;
     durationMs = parsed;
   }
+  const banDuration = action === 'ban' ? options.getString('duration') : null;
+  if (banDuration !== null) {
+    const parsed = parseModerationDuration(banDuration, 'ban');
+    if (parsed === null) return moderationDurationHints.ban;
+    durationMs = parsed;
+  }
   const deleteHours = action === 'ban' ? options.getInteger('delete-hours') : null;
   if (
     deleteHours !== null &&

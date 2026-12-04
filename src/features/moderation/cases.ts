@@ -181,6 +181,16 @@ export function warningReversal(db: DbOrTx, guildId: string, warningId: number) 
     .get();
 }
 
+/** The cases that name this one as their related case, oldest first. */
+export function laterCases(db: DbOrTx, guildId: string, id: number) {
+  return db
+    .select({ id: moderationCases.id, action: moderationCases.action })
+    .from(moderationCases)
+    .where(and(eq(moderationCases.guildId, guildId), eq(moderationCases.relatedCaseId, id)))
+    .orderBy(asc(moderationCases.id))
+    .all();
+}
+
 /** The original warning remains in history; the reversal is a separate, attributable case. */
 export function revokeWarning(db: DbOrTx, input: RevokeInput): RevokeResult {
   return db.transaction((tx) => {

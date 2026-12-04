@@ -176,6 +176,13 @@
       "when": 1796417440441,
       "tag": "0024_moderation_dm_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796420965309,
+      "tag": "0025_moderation_temp_bans",
+      "breakpoints": true
     }
   ]
 }

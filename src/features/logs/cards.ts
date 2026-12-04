@@ -78,6 +78,18 @@ function caseDetailLines(detail: CaseDetail): string[] {
   switch (detail.kind) {
     case 'ban-deletion':
       return [`**Messages deleted:** the last ${plural(detail.hours, 'hour')}`];
+    case 'ban-expiry':
+      switch (detail.change) {
+        case 'set':
+          return ['**Changed:** the ban was permanent and now ends. No new ban was sent.'];
+        case 'replaced':
+          return [`**Changed:** the ban was to end ${time(detail.from)}. No new ban was sent.`];
+        case 'removed':
+          return [
+            `**Changed:** the ban no longer ends ${time(detail.from)}; it is permanent. No new ban was sent.`,
+          ];
+      }
+      break;
     case 'purge': {
       const lines = [
         `**Checked:** ${plural(detail.checked, 'message')}`,
@@ -116,10 +128,25 @@ const unsavedLabels = {
   unknown: 'Discord did not confirm it',
 } as const;
 
-function caseOutcomeLines(outcome: CaseOutcome): string[] {
+function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
+  const { entry } = event;
+  // An automatic unban is the end of a timed ban; it is never retried, so staff take over.
+  const lift = `\`/mod unban user-id:${entry.targetId}\``;
   switch (outcome.kind) {
     case 'unconfirmed':
+      if (event.automatic) {
+        return [
+          `⚠️ **Unconfirmed:** Discord did not confirm this automatic unban, and it won't be retried. Check the server's ban list: if they are still banned, lift it with ${lift}.`,
+        ];
+      }
       return ["⚠️ **Unconfirmed:** check Discord's audit log before trying again."];
+    case 'refused':
+      if (outcome.why === 'not-banned') {
+        return ['**Result:** they were no longer banned, so there was nothing to lift.'];
+      }
+      return [
+        `⚠️ **Refused:** Discord refused this automatic unban, and it won't be retried. Check that I have Ban Members, then lift it with ${lift} if the ban should end.`,
+      ];
     case 'restarted':
       return [
         "⚠️ **Unconfirmed:** cut off by a restart or a failed save. Check Discord's audit log.",
@@ -131,7 +158,9 @@ function caseOutcomeLines(outcome: CaseOutcome): string[] {
   }
 }
 
-function caseCard(event: Extract<ModEvent, { type: 'case' }>, now: number): ContainerBuilder {
+type CaseEvent = Extract<ModEvent, { type: 'case' }>;
+
+function caseCard(event: CaseEvent, now: number): ContainerBuilder {
   const { entry } = event;
   const lines = [
     channelActions.has(entry.action)
@@ -154,7 +183,7 @@ function caseCard(event: Extract<ModEvent, { type: 'case' }>, now: number): Cont
     );
   }
   if (event.detail) lines.push(...caseDetailLines(event.detail));
-  if (event.outcome) lines.push(...caseOutcomeLines(event.outcome));
+  if (event.outcome) lines.push(...caseOutcomeLines(event.outcome, event));
   return build(
     caseAccents[entry.action],
     `Case #${entry.id} · ${caseLabels[entry.action]}`,
@@ -496,6 +525,18 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
       return caseCard(event, now);
+    case 'temp_ban_kept':
+      return build(
+        accents.gold,
+        'Timed ban not lifted',
+        [
+          `**Member:** ${who(event.userId)}`,
+          '**Moderator:** automatic',
+          `The ban from case #${event.caseId} was due to end, but Discord now holds a different ban for this user (someone replaced it while I wasn't watching), so I left it in place.`,
+          `If the ban should end, lift it with \`/mod unban user-id:${event.userId}\`.`,
+        ],
+        now,
+      );
     case 'cases_unconfirmed': {
       const listed = event.ids.map((id) => `#${id}`);
       if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);

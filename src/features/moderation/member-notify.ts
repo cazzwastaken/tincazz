@@ -23,7 +23,7 @@ export interface DmNotice {
   caseId: number;
   reason: string;
   includeReason: boolean;
-  /** When a timeout ends. */
+  /** When a timeout or a timed ban ends. */
   until?: number | null;
 }
 
@@ -39,7 +39,9 @@ function opening({ action, server, until }: DmNotice): string {
     case 'kick':
       return `You are being kicked from ${name}.`;
     case 'ban':
-      return `You are being banned from ${name}.`;
+      return until
+        ? `You are being banned from ${name} until <t:${Math.floor(until / 1000)}:f>.`
+        : `You are being banned from ${name}.`;
   }
 }
 

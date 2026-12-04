@@ -483,3 +483,37 @@ it('renders audit, AutoMod and message cards with mentions, IDs and a jump link'
     'unknown (not cached)',
   );
 });
+
+it('shows how a timed ban changed, and what staff do when an automatic unban fails', () => {
+  const ban = (detail: Extract<ModEvent, { type: 'case' }>['detail']) =>
+    modText({ type: 'case', entry: caseEntry({ expiresAt: 5_000_000 }), detail });
+  expect(ban({ kind: 'ban-expiry', change: 'set' })).toContain(
+    'the ban was permanent and now ends',
+  );
+  expect(ban({ kind: 'ban-expiry', change: 'replaced', from: 4_000_000 })).toContain(
+    'the ban was to end <t:4000:f>',
+  );
+  expect(ban({ kind: 'ban-expiry', change: 'removed', from: 4_000_000 })).toContain(
+    'no longer ends <t:4000:f>; it is permanent',
+  );
+  expect(ban({ kind: 'ban-expiry', change: 'set' })).toContain('**Until:** <t:5000:f>');
+
+  const unban = caseEntry({ action: 'unban', targetId: '77', relatedCaseId: 3 });
+  const automatic = (outcome: Extract<ModEvent, { type: 'case' }>['outcome']) =>
+    modText({ type: 'case', entry: unban, automatic: true, outcome });
+  const denied = automatic({ kind: 'refused', why: 'denied' });
+  expect(denied).toContain('**Moderator:** automatic');
+  expect(denied).toContain("won't be retried");
+  expect(denied).toContain('/mod unban user-id:77');
+  expect(automatic({ kind: 'refused', why: 'not-banned' })).toContain('nothing to lift');
+  const unsure = automatic({ kind: 'unconfirmed' });
+  expect(unsure).toContain("Check the server's ban list");
+  expect(unsure).toContain('/mod unban user-id:77');
+  // A staff action's unconfirmed card keeps its own advice.
+  expect(modText({ type: 'case', entry: unban, outcome: { kind: 'unconfirmed' } })).not.toContain(
+    'automatic unban',
+  );
+  const kept = modText({ type: 'temp_ban_kept', userId: '77', caseId: 3 });
+  expect(kept).toContain('Timed ban not lifted');
+  expect(kept).toContain('/mod unban user-id:77');
+});

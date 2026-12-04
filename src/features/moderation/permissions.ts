@@ -5,7 +5,12 @@ import { PermissionFlagsBits } from 'discord.js';
  * block a staff command, which says so when used; `log` ones silently leave cards out of the mod log.
  */
 const needs = [
-  [PermissionFlagsBits.BanMembers, 'Ban Members', '`/mod ban` and `unban`, the honeypot', 'action'],
+  [
+    PermissionFlagsBits.BanMembers,
+    'Ban Members',
+    '`/mod ban` and `unban`, lifting timed bans, the honeypot',
+    'action',
+  ],
   [PermissionFlagsBits.KickMembers, 'Kick Members', '`/mod kick`', 'action'],
   [
     PermissionFlagsBits.ModerateMembers,

@@ -1085,6 +1085,7 @@ describe('/settings show names only real commands', () => {
         dm: { notify: true, includeReason: true },
         coverage: { checked: 2, passing: 0, whyNone: 'x' },
         missingPermissions: [{ name: 'Ban Members', blocks: 'x', kind: 'action' }],
+        timedBans: 1,
       },
     };
     const texts = [

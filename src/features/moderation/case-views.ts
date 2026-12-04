@@ -1,6 +1,12 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { type HistoryCursor, historyPage, type ModerationCase, warningReversal } from './cases.js';
+import {
+  type HistoryCursor,
+  historyPage,
+  laterCases,
+  type ModerationCase,
+  warningReversal,
+} from './cases.js';
 import { encodeHistoryId } from './custom-ids.js';
 import { staffText } from './staff-text.js';
 
@@ -55,6 +61,13 @@ export function showCase(db: Db, entry: ModerationCase): string {
     const reversal = warningReversal(db, entry.guildId, entry.id);
     if (reversal) lines.push(`**Revoked by:** case #${reversal.id}`);
   }
+  if (entry.action === 'ban') {
+    // A later case may have changed this ban's expiry or lifted it.
+    for (const later of laterCases(db, entry.guildId, entry.id)) {
+      if (later.action === 'ban') lines.push(`**Ban changed by:** case #${later.id}`);
+      if (later.action === 'unban') lines.push(`**Lifted by:** case #${later.id}`);
+    }
+  }
   const text = staffText(entry.reason);
   lines.push(`**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${text}`);
   if (entry.status === 'pending' || entry.status === 'unknown') {
@@ -89,7 +102,9 @@ function historyLine(db: Db, entry: ModerationCase): string {
       : entry.reason === noReason
         ? '*(no reason)*'
         : clippedReason(entry.reason);
-  return `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${status} · <@${entry.actorId}> · <t:${Math.floor(entry.createdAt / 1000)}:d> · ${why}`;
+  const until =
+    entry.expiresAt === null ? '' : ` · until <t:${Math.floor(entry.expiresAt / 1000)}:d>`;
+  return `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${status} · <@${entry.actorId}> · <t:${Math.floor(entry.createdAt / 1000)}:d>${until} · ${why}`;
 }
 
 /** A private `/mod history` page with Older and Newer buttons. */
