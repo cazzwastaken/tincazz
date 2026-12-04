@@ -5,7 +5,8 @@ moderation commands only work in a server that has installed the bot.
 
 ## Set up the logs
 
-With **Manage Server**, run `/settings logs set` for each route you want:
+With **Manage Server**, run `/settings logs set` for each route you want, or
+`/settings logs set type:all` to send all three to one channel (it posts one confirmation there):
 
 | Kind      | What goes there                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -131,13 +132,13 @@ appear.
 
 Message edit and delete logs are **off** until an admin sets `/settings logs messages`:
 
-- `metadata`: log deletions whose author is known (the message was cached), without message text.
+- **Deleted messages, without text** (`metadata`): log deletions whose author is known (the message was cached), without message text.
   Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
   are still summarized.
-- `content`: also log edits, with a link to the message and the text before and after, and deletions
+- **Edits and deletions, with text** (`content`): also log edits, with a link to the message and the text before and after, and deletions
   of uncached messages; include bounded text excerpts when already available. Tincazz does not
   keep a separate message archive, recover deleted files or text, or replay missed events.
-- `off`: do not create message-event logs. Existing log posts are not deleted.
+- **Off**: do not create message-event logs. Existing log posts are not deleted.
 
 Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
 the mod log channel could already see the source channel and read its history, judged from the

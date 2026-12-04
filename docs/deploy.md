@@ -117,7 +117,8 @@ in every server that had a mod log and no config log, so settings changes keep r
 place. To split them, run `/settings logs set` with `type:config` and pick another channel. This is a
 one-time copy: at run time there is no fallback, so a server whose config route is cleared later
 gets no configuration cards.
-Message edit/delete logging starts off; use `/settings logs messages` only after checking who can
+Message edit/delete logging starts off; use `/settings logs messages` (it reports how many text
+channels pass the privacy check) only after checking who can
 read the destination. See the [moderation guide](moderation.md) for rollout and privacy limits.
 
 ### Any server and user app

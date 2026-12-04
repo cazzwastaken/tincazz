@@ -45,7 +45,7 @@ import {
   logKinds,
   sendLog,
 } from '../../features/logs/index.js';
-import { moderationDmCommand } from '../../features/moderation/index.js';
+import { messageLogCoverage, moderationDmCommand } from '../../features/moderation/index.js';
 import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
 import {
   addGameChannel,
@@ -58,6 +58,8 @@ import {
   decodeSettingsSection,
   logChannelAlreadySet,
   logChannelProblem,
+  messageLogsChoiceNames,
+  messageLogsLabels,
   roleFacts,
   settingsCard,
   settingsNeedsManageServer,
@@ -78,6 +80,13 @@ import {
 import { buildSettingsView } from '../../features/settings/view.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
+/** `mod`, `mod and config`, `mod, config and economy`. */
+function listText(items: string[]): string {
+  return items.length <= 1
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
 const targetLabel: Record<AutoRoleTarget, string> = { member: 'members', bot: 'bots' };
 
 export class SettingsCommand extends Command {
@@ -92,6 +101,10 @@ export class SettingsCommand extends Command {
         .setDescription('Which log')
         .setRequired(true)
         .addChoices(...logKinds.map((k) => ({ name: k, value: k })));
+    const setTypeOption = (o: import('discord.js').SlashCommandStringOption) =>
+      typeOption(o)
+        .setDescription('Which log (all: every log in this channel)')
+        .addChoices({ name: 'all', value: 'all' });
 
     const gameChannelOption = (o: import('discord.js').SlashCommandChannelOption) =>
       o
@@ -139,8 +152,8 @@ export class SettingsCommand extends Command {
             .addSubcommand((sub) =>
               sub
                 .setName('set')
-                .setDescription('Send a log to a channel')
-                .addStringOption(typeOption)
+                .setDescription('Send a log, or all of them, to a channel')
+                .addStringOption(setTypeOption)
                 .addChannelOption((o) =>
                   o
                     .setName('channel')
@@ -159,9 +172,16 @@ export class SettingsCommand extends Command {
                 .addStringOption((o) =>
                   o
                     .setName('mode')
-                    .setDescription('Off, metadata only, or include message text')
+                    .setDescription(
+                      'Off, deleted messages without text, or edits and deletions with text',
+                    )
                     .setRequired(true)
-                    .addChoices(...messageLogsModes.map((mode) => ({ name: mode, value: mode }))),
+                    .addChoices(
+                      ...messageLogsModes.map((mode) => ({
+                        name: messageLogsChoiceNames[mode],
+                        value: mode,
+                      })),
+                    ),
                 ),
             ),
         )
@@ -372,28 +392,38 @@ export class SettingsCommand extends Command {
   }
 
   private async logsSet(interaction: ChatInputCommandInteraction) {
-    const kind = interaction.options.getString('type', true) as LogKind;
+    const type = interaction.options.getString('type', true) as LogKind | 'all';
     const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
       typeof logChannelProblem
     >[0] & { send(options: unknown): Promise<unknown> };
     const guildId = interaction.guildId as string;
+    const db = this.container.db;
     const me = interaction.guild?.members.me as GuildMember;
 
-    if (isHoneypotChannel(this.container.db, guildId, channel.id)) {
+    if (isHoneypotChannel(db, guildId, channel.id)) {
       return interaction.reply(errorReply(honeypotTaken(channel.id, 'a log channel')));
     }
-    if (logChannelId(this.container.db, guildId, kind) === channel.id) {
-      return interaction.reply(errorReply(logChannelAlreadySet(kind, channel.id)));
+    const asked = type === 'all' ? [...logKinds] : [type];
+    const kinds = asked.filter((kind) => logChannelId(db, guildId, kind) !== channel.id);
+    if (kinds.length === 0) {
+      return interaction.reply(
+        errorReply(
+          type === 'all'
+            ? `<#${channel.id}> already receives every log.`
+            : logChannelAlreadySet(type, channel.id),
+        ),
+      );
     }
     const problem = logChannelProblem(channel, me);
     if (problem) return interaction.reply(errorReply(problem));
 
+    const names = listText(kinds);
     try {
       await channel.send(
         cardReply(
           card(
             accents.brand,
-            `This channel now receives ${kind} logs. Set by <@${interaction.user.id}>.`,
+            `This channel now receives ${names} logs. Set by <@${interaction.user.id}>.`,
           ),
         ),
       );
@@ -405,30 +435,38 @@ export class SettingsCommand extends Command {
     }
 
     const now = Date.now();
-    const previous = setLogChannel(this.container.db, guildId, kind, channel.id, now);
-
-    const event: ConfigEvent = {
-      type: 'log_channel_set',
-      actorId: interaction.user.id,
-      kind,
-      fromChannelId: previous,
-      toChannelId: channel.id,
-    };
-    // The destination confirmation is already the notice if the config log is there.
-    const audit = kind === 'config' ? previous : logChannelId(this.container.db, guildId, 'config');
+    const previousConfig = logChannelId(db, guildId, 'config');
+    const events = kinds.map((kind): ConfigEvent => {
+      const previous = setLogChannel(db, guildId, kind, channel.id, now);
+      return {
+        type: 'log_channel_set',
+        actorId: interaction.user.id,
+        kind,
+        fromChannelId: previous,
+        toChannelId: channel.id,
+      };
+    });
+    // The destination's confirmation is already the notice if the config log is there now, and a
+    // moved config log tells its old channel.
+    const audit = kinds.includes('config') ? previousConfig : logChannelId(db, guildId, 'config');
     if (audit && audit !== channel.id) {
-      void sendLog(audit, configLogCard(event, now));
+      for (const event of events) void sendLog(audit, configLogCard(event, now));
     }
     // Message text starts flowing to a new destination: say so rather than do it silently.
-    const copying = kind === 'mod' ? messageLogsMode(this.container.db, guildId) : 'off';
+    const copying = kinds.includes('mod') ? messageLogsMode(db, guildId) : 'off';
     const warning =
       copying === 'off'
         ? ''
-        : ` Message logging is on (**${copying}**) and now posts there: check who can read it.`;
+        : ` Message logging is on (**${messageLogsLabels[copying]}**) and now posts there: check who can read it.`;
+    const already = asked.length > kinds.length ? ` The others were already there.` : '';
     return interaction.reply(
-      cardReply(card(accents.brand, `Set the ${kind} log to <#${channel.id}>.${warning}`), {
-        ephemeral: true,
-      }),
+      cardReply(
+        card(
+          accents.brand,
+          `Set the ${names} log${kinds.length > 1 ? 's' : ''} to <#${channel.id}>.${already}${warning}`,
+        ),
+        { ephemeral: true },
+      ),
     );
   }
 
@@ -465,7 +503,9 @@ export class SettingsCommand extends Command {
     const now = Date.now();
     const from = setMessageLogsMode(db, guildId, mode, now);
     if (from === mode) {
-      return interaction.reply(errorReply(`Message logging is already set to ${mode}.`));
+      return interaction.reply(
+        errorReply(`Message logging is already **${messageLogsLabels[mode]}**.`),
+      );
     }
     void logConfig(
       guildId,
@@ -476,16 +516,26 @@ export class SettingsCommand extends Command {
       mode === 'off'
         ? ''
         : mode === 'metadata'
-          ? ' Edits and deletions are logged without message text.'
-          : ' Logs can include message text when available. Keep the mod log private.';
-    const hint =
-      mode !== 'off' && !logChannelId(db, guildId, 'mod')
-        ? ' Set a mod log with `/settings logs set` to receive these logs.'
-        : '';
+          ? ' Deleted messages are logged without their text when their author is known; edits are not logged.'
+          : ' Edits and deletions are logged with message text when available. Keep the mod log private.';
+    let coverage = '';
+    if (mode !== 'off' && !logChannelId(db, guildId, 'mod')) {
+      coverage = ' Set a mod log with `/settings logs set` to receive these logs.';
+    } else if (mode !== 'off' && interaction.guild) {
+      const { checked, passing, whyNone } = messageLogCoverage(db, interaction.guild);
+      if (checked > 0) {
+        coverage = `\n**${passing} of ${checked}** text channels pass the privacy check and are logged.`;
+      }
+      if (whyNone) coverage += `\n⚠️ ${whyNone}`;
+    }
     return interaction.reply(
-      cardReply(card(accents.brand, `Message logging is now **${mode}**.${description}${hint}`), {
-        ephemeral: true,
-      }),
+      cardReply(
+        card(
+          accents.brand,
+          `Message logging is now **${messageLogsLabels[mode]}**.${description}${coverage}`,
+        ),
+        { ephemeral: true },
+      ),
     );
   }
 

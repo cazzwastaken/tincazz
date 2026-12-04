@@ -99,16 +99,23 @@ describe('/settings logs', () => {
       options: expect.arrayContaining([
         expect.objectContaining({
           name: 'type',
-          choices: ['economy', 'mod', 'config'].map((value) => ({ name: value, value })),
+          choices: ['economy', 'mod', 'config', 'all'].map((value) => ({ name: value, value })),
         }),
       ]),
+    });
+    expect(options?.find((option) => option.name === 'clear')).toMatchObject({
+      options: [{ choices: ['economy', 'mod', 'config'].map((value) => ({ name: value, value })) }],
     });
     expect(options?.find((option) => option.name === 'messages')).toMatchObject({
       options: [
         {
           name: 'mode',
           required: true,
-          choices: ['off', 'metadata', 'content'].map((value) => ({ name: value, value })),
+          choices: [
+            { name: 'Off', value: 'off' },
+            { name: 'Deleted messages, without text', value: 'metadata' },
+            { name: 'Edits and deletions, with text', value: 'content' },
+          ],
         },
       ],
     });
@@ -250,14 +257,15 @@ describe('/settings logs', () => {
     const config = logAt('config', '50');
     const mod = logAt('mod', '60');
     const result = await run('logs', 'messages', { mode: 'metadata' });
-    expect(result.text).toContain('Message logging is now **metadata**.');
+    expect(result.text).toContain('Message logging is now **deleted messages, without text**.');
+    expect(result.text).toContain('edits are not logged');
     expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
     const content = await run('logs', 'messages', { mode: 'content' });
     expect(content.text).toContain('Keep the mod log private.');
     const show = await run(undefined, 'show', { section: 'moderation' });
     expect(show.text).toContain('**Message logging:** edits and deletions, with text');
     const unchanged = await run('logs', 'messages', { mode: 'content' });
-    expect(unchanged.text).toContain('already set to content');
+    expect(unchanged.text).toContain('already **edits and deletions, with text**');
     await run('logs', 'messages', { mode: 'off' });
     expect(messageLogsMode(container.db, '2')).toBe('off');
     expect(config.send).toHaveBeenCalledTimes(3);
@@ -265,6 +273,47 @@ describe('/settings logs', () => {
     expect(JSON.stringify(config.send.mock.calls[1])).toContain('from **metadata** to **content**');
     expect(JSON.stringify(config.send.mock.calls[2])).toContain('from **content** to **off**');
     expect(mod.send).not.toHaveBeenCalled();
+  });
+
+  it('reports how many channels pass the privacy check when logging turns on', async () => {
+    logAt('mod', '60');
+    const source = {
+      ...fakeChannel('70'),
+      flags: { any: () => false },
+      nsfw: false,
+      permissionOverwrites: { cache: new Map() },
+    };
+    const guild = {
+      id: '2',
+      available: true,
+      channels: { cache: new Map([['70', source]]) },
+      roles: { cache: new Map() },
+      members: { me: makeMe(), cache: new Map() },
+    };
+    const result = await run('logs', 'messages', { mode: 'metadata' }, { guild });
+    expect(result.text).toContain('**0 of 1** text channels pass the privacy check');
+    expect(result.text).toContain('⚠️');
+  });
+
+  it('sets every log to one channel with one confirmation', async () => {
+    const old = logAt('config', '40');
+    logAt('mod', '50');
+    const channel = fakeChannel('50');
+    const result = await run('logs', 'set', { type: 'all', channel });
+    expect(result.text).toContain('Set the economy and config logs to <#50>.');
+    expect(result.text).toContain('The others were already there.');
+    expect(channel.send).toHaveBeenCalledOnce();
+    expect(JSON.stringify(channel.send.mock.calls[0])).toContain(
+      'now receives economy and config logs',
+    );
+    for (const kind of ['mod', 'config', 'economy'] as const) {
+      expect(logChannelId(container.db, '2', kind)).toBe('50');
+    }
+    // The old config log hears about both moves.
+    expect(old.send).toHaveBeenCalledTimes(2);
+    const again = await run('logs', 'set', { type: 'all', channel });
+    expect(again.text).toContain('already receives every log');
+    expect(channel.send).toHaveBeenCalledOnce();
   });
 
   it('requires Manage Server to enable message logging', async () => {

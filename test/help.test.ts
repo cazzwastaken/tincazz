@@ -117,7 +117,7 @@ describe('help pages', () => {
     expect(text).toContain('/mod case');
     expect(text).toContain('/mod-channel purge');
     expect(text).toContain('/settings logs messages');
-    expect(text).toContain('private sources are restricted');
+    expect(text).toContain('how many channels pass the privacy check');
   });
 
   it('documents polls from the poll config', () => {

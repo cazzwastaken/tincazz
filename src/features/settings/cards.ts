@@ -55,6 +55,13 @@ export const messageLogsLabels: Record<MessageLogsMode, string> = {
   content: 'edits and deletions, with text',
 };
 
+/** The `/settings logs messages` choices as Discord shows them. */
+export const messageLogsChoiceNames: Record<MessageLogsMode, string> = {
+  off: 'Off',
+  metadata: 'Deleted messages, without text',
+  content: 'Edits and deletions, with text',
+};
+
 const dmText = ({ notify, includeReason }: ModerationDmDefaults) =>
   notify ? `on, ${includeReason ? 'with' : 'without'} the reason` : 'off';
 
