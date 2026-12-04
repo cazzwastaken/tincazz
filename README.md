@@ -95,7 +95,17 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    privileged intents. The bot cannot log in without Server Members.
    For the user app, also enable **User Install** on the **Installation** tab with the
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
-3. Invite it with the `bot` and `applications.commands` scopes and the **Manage Roles**, **Ban Members** and **Manage Messages** permissions.
+3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
+   - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
+     History** for its cards, polls, the Hall of Fame and the log channels;
+   - **Manage Roles** for the jackpot role, auto-roles, always-roles, `/role` and `/mod-channel lock`;
+   - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, the honeypot), **Kick
+     Members** (`/mod kick`), **Moderate Members** (`/mod timeout` and `untimeout`), **Manage
+     Messages** (`/mod-channel purge`, the honeypot), **Manage Channels** (`/mod-channel slowmode`),
+     **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz) and **Manage
+     Server** (only to receive AutoMod events for the mod log).
+
+   Leave out the ones for features you won't use; `/settings show` lists what's missing.
    Keep its highest role above the jackpot, auto-roles, always-roles and roles managed with `/role`. The `bot` scope is required for every
    server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
 4. As someone with Manage Server, run `/settings show`: it lists what needs attention first, one
