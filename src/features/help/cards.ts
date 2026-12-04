@@ -74,6 +74,8 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return `Ask a question, people vote with reactions and a live bar chart tracks the result`;
     case 'halloffame':
       return 'A message enough people react to is kept in the Hall of Fame channel';
+    case 'moderation':
+      return 'Staff actions, case history, channel controls, and logs';
   }
 }
 
@@ -322,6 +324,19 @@ function hallOfFamePage(): Page {
   };
 }
 
+function moderationPage(): Page {
+  return {
+    title: '# 🛡️ Moderation',
+    body: [
+      '### Members\n`/mod warn`, `timeout`, `untimeout`, `kick`, `ban`, and `unban` use Discord permissions and role hierarchy. Bans preserve messages unless you explicitly request deletion.',
+      '### Cases\n`/mod case` and `history` reply privately to staff. Use `note` for an internal record or `revoke-warning` to correct a warning without erasing history.',
+      '### Channels\n`/mod-channel purge` removes recent unpinned messages after confirmation. Use `slowmode`, `lock`, and `unlock` to manage a text channel. Locks do not override every role permission.',
+      '### Logs\n`/settings logs set` configures independent **mod**, **config**, and **economy** destinations. `/settings logs messages` opts in to edit and delete logging; content is best effort and private sources are restricted.',
+      '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
+    ],
+  };
+}
+
 const builders: Record<HelpPage, (prefix: string) => Page> = {
   home,
   games,
@@ -332,6 +347,7 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   giveaways: giveawaysPage,
   polls: pollsPage,
   halloffame: hallOfFamePage,
+  moderation: moderationPage,
 };
 
 /**

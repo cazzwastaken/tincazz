@@ -8,6 +8,7 @@ export const helpPages = [
   'giveaways',
   'polls',
   'halloffame',
+  'moderation',
 ] as const;
 export type HelpPage = (typeof helpPages)[number];
 
@@ -61,6 +62,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     label: 'Hall of Fame',
     description: 'Messages many people reacted to, kept in one channel',
   },
+  moderation: {
+    emoji: '🛡️',
+    label: 'Moderation',
+    description: 'Staff actions, case history, channel controls and logs',
+  },
 };
 
 const aliases: Record<string, HelpPage> = {
@@ -102,6 +108,8 @@ const aliases: Record<string, HelpPage> = {
   fame: 'halloffame',
   starboard: 'halloffame',
   star: 'halloffame',
+  moderation: 'moderation',
+  mod: 'moderation',
 };
 
 /** A forgiving topic lookup for `?help <topic>`; anything unknown opens the home page. */

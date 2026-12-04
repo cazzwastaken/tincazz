@@ -1,0 +1,542 @@
+import { EventEmitter, once } from 'node:events';
+import { container } from '@sapphire/framework';
+import {
+  type BanOptions,
+  DiscordAPIError,
+  HTTPError,
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+  SlashCommandBuilder,
+} from 'discord.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import type { ModCommand } from '../src/commands/admin/mod.js';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { serverOnly } from '../src/features/install/index.js';
+import { getCase, listCases, reserveCase } from '../src/features/moderation/cases.js';
+import { setLogChannel } from '../src/features/settings/store.js';
+import { testEnv } from './support/env.js';
+import { makeChatInput, makeUser } from './support/interaction.js';
+
+const guildId = '100000000000000001';
+const actorId = '100000000000000002';
+const targetId = '100000000000000003';
+const botId = '100000000000000004';
+const ownerId = '100000000000000005';
+const absentId = '100000000000000006';
+const logChannelId = '100000000000000007';
+const otherGuildId = '100000000000000008';
+const { Administrator, BanMembers, KickMembers, ManageMessages, ModerateMembers } =
+  PermissionFlagsBits;
+const day = 24 * 60 * 60 * 1000;
+
+let client: ReturnType<typeof createClient>;
+let command: ModCommand;
+let world: ReturnType<typeof makeWorld>;
+let nextInteraction = 0;
+
+function apiError(code: RESTJSONErrorCodes, status: number) {
+  return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
+}
+
+function member(id: string, position: number, bits = 0n) {
+  return {
+    id,
+    user: makeUser(id, id === botId),
+    permissions: new PermissionsBitField(bits),
+    roles: {
+      highest: {
+        position,
+        comparePositionTo: (other: { position: number }) => position - other.position,
+      },
+    },
+    ban: vi.fn(async (_options: BanOptions) => undefined),
+    kick: vi.fn(async (_reason: string) => undefined),
+    disableCommunicationUntil: vi.fn(async (_expires: number | null, _reason: string) => undefined),
+    send: vi.fn(async (_options: { content: string }) => undefined),
+  };
+}
+
+function makeWorld() {
+  const actor = member(actorId, 8, ManageMessages | KickMembers | BanMembers | ModerateMembers);
+  const target = member(targetId, 2);
+  const bot = member(botId, 10, KickMembers | BanMembers | ModerateMembers);
+  const members = new Map(
+    [actor, target, bot, member(ownerId, 1, Administrator)].map((m) => [m.id, m]),
+  );
+  const fetch = vi.fn(async ({ user }: { user: string; force: boolean }) => {
+    const found = members.get(user);
+    if (!found) throw apiError(RESTJSONErrorCodes.UnknownMember, 404);
+    return found;
+  });
+  const banById = vi.fn(async (_user: string, _options: BanOptions) => undefined);
+  const unban = vi.fn(async (_user: string, _reason: string) => undefined);
+  const guild = {
+    id: guildId,
+    name: 'Test Server',
+    ownerId,
+    members: { fetch, me: member(botId, 10, Administrator) },
+    bans: { create: banById, remove: unban },
+    fetch: vi.fn(async () => undefined),
+  };
+  return { actor, target, bot, members, fetch, banById, unban, guild };
+}
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+  const piece = client.stores.get('commands').get('mod');
+  if (!piece) throw new Error('Sapphire did not load /mod');
+  command = piece as ModCommand;
+});
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  world = makeWorld();
+});
+
+afterEach(() => {
+  client.channels.cache.delete(logChannelId);
+  closeDatabase(container.db);
+  vi.restoreAllMocks();
+});
+
+type RunOptions = { interactionId?: string; caller?: string };
+function makeInteraction(
+  action: string,
+  options: Record<string, unknown> = {},
+  { interactionId = String(++nextInteraction), caller = actorId }: RunOptions = {},
+) {
+  return {
+    ...makeChatInput(client, {
+      commandName: 'mod',
+      subcommand: action,
+      userId: caller,
+      guild: world.guild,
+      guildId,
+      options,
+    }),
+    id: interactionId,
+    client: { user: makeUser(botId, true) },
+  };
+}
+
+async function run(
+  action: string,
+  options?: Record<string, unknown>,
+  extras?: RunOptions,
+): Promise<string> {
+  const interaction = makeInteraction(action, options, extras);
+  await command.chatInputRun(interaction as never);
+  expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+  expect(interaction.reply).not.toHaveBeenCalled();
+  expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+    content: expect.any(String),
+    allowedMentions: { parse: [] },
+  });
+  return interaction.editReply.mock.calls[0]?.[0].content;
+}
+
+function records(id = targetId) {
+  return listCases(container.db, guildId, id);
+}
+
+const user = makeUser(targetId);
+
+describe('/mod command permissions', () => {
+  it('registers as slash-only and server-only without a conjunctive permission gate', () => {
+    const builder = new SlashCommandBuilder();
+    command.registerApplicationCommands({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+    } as never);
+    const data = builder.toJSON();
+    expect(command.messageRun).toBeUndefined();
+    expect(data.integration_types).toEqual(serverOnly.integrationTypes);
+    expect(data.contexts).toEqual(serverOnly.contexts);
+    expect(data.default_member_permissions ?? null).toBeNull();
+    expect(data.options?.map((option) => option.name)).toEqual([
+      'warn',
+      'revoke-warning',
+      'note',
+      'kick',
+      'ban',
+      'unban',
+      'timeout',
+      'untimeout',
+      'case',
+      'history',
+    ]);
+  });
+
+  it('lets a Kick Members-only actor kick and uses fresh authority and target facts', async () => {
+    world.actor.permissions = new PermissionsBitField(KickMembers);
+    world.bot.permissions = new PermissionsBitField(KickMembers);
+    expect(await run('kick', { user, reason: 'Raid' })).toContain('Case #1: Member kicked.');
+    expect(world.guild.fetch).toHaveBeenCalledOnce();
+    expect(world.fetch.mock.calls.map(([arg]) => arg)).toEqual([
+      { user: actorId, force: true },
+      { user: botId, force: true },
+      { user: targetId, force: true },
+    ]);
+    expect(world.target.kick).toHaveBeenCalledExactlyOnceWith(`Tincazz case #1 (${actorId}): Raid`);
+    expect(records().map(({ action, status }) => [action, status])).toEqual([['kick', 'applied']]);
+  });
+
+  it('does not trust channel permissions or a stale bot member', async () => {
+    world.actor.permissions = new PermissionsBitField(ManageMessages);
+    expect(await run('kick', { user })).toContain('You need **Kick Members**');
+    world.actor.permissions = new PermissionsBitField(KickMembers);
+    world.bot.permissions = new PermissionsBitField(0n);
+    expect(await run('kick', { user })).toContain('I need **Kick Members**');
+    expect(world.target.kick).not.toHaveBeenCalled();
+    expect(records()).toEqual([]);
+  });
+
+  it.each([
+    [actorId, 'yourself'],
+    [ownerId, 'the server owner'],
+    [botId, 'this bot'],
+  ])('does not let a moderator target %s', async (id, rejection) => {
+    expect(await run('ban', { 'user-id': id })).toContain(`can't target ${rejection}`);
+    expect(world.banById).not.toHaveBeenCalled();
+    expect(records(id)).toEqual([]);
+  });
+
+  it('enforces caller and bot hierarchy independently, including for an administrator', async () => {
+    world.actor.permissions = new PermissionsBitField(Administrator);
+    world.members.set(targetId, member(targetId, 8));
+    expect(await run('kick', { user })).toContain('at or above yours');
+    world.members.set(actorId, member(actorId, 11, Administrator));
+    world.members.set(targetId, member(targetId, 10));
+    expect(await run('kick', { user })).toContain('at or above mine');
+    expect(records()).toEqual([]);
+  });
+
+  it('lets the owner bypass only their own hierarchy', async () => {
+    expect(await run('kick', { user }, { caller: ownerId })).toContain('Member kicked.');
+    const high = member(targetId, 11);
+    world.members.set(targetId, high);
+    expect(await run('kick', { user }, { caller: ownerId })).toContain('at or above mine');
+    expect(high.kick).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the current guild owner before taking an action', async () => {
+    world.guild.fetch.mockImplementationOnce(async () => {
+      world.guild.ownerId = targetId;
+    });
+    expect(await run('kick', { user })).toContain("can't target the server owner");
+    expect(world.target.kick).not.toHaveBeenCalled();
+  });
+});
+
+describe('/mod native actions', () => {
+  it('preserves messages by default and only uses the requested bounded deletion', async () => {
+    world.actor.permissions = new PermissionsBitField(BanMembers);
+    world.bot.permissions = new PermissionsBitField(BanMembers);
+    expect(await run('ban', { user })).toContain('User banned.');
+    expect(world.target.ban).toHaveBeenCalledWith({
+      deleteMessageSeconds: 0,
+      reason: expect.stringContaining('case #1'),
+    });
+    expect(await run('ban', { user, 'delete-hours': 169 })).toContain('1 to 168 hours');
+    expect(await run('ban', { user, 'user-id': absentId })).toContain('not both');
+    expect(world.target.ban).toHaveBeenCalledOnce();
+    expect(await run('ban', { 'user-id': targetId, 'delete-hours': 168 })).toContain(
+      'User banned.',
+    );
+    expect(world.target.ban).toHaveBeenLastCalledWith({
+      deleteMessageSeconds: 604_800,
+      reason: expect.stringContaining('case #2'),
+    });
+    expect(world.banById).not.toHaveBeenCalled();
+  });
+
+  it('allows ID-only operations when Discord confirms the user is absent', async () => {
+    expect(await run('ban', { 'user-id': absentId })).toContain('User banned.');
+    expect(world.fetch).toHaveBeenCalledWith({ user: absentId, force: true });
+    expect(world.banById).toHaveBeenCalledExactlyOnceWith(absentId, {
+      deleteMessageSeconds: 0,
+      reason: expect.stringContaining('case #1'),
+    });
+    expect(await run('unban', { 'user-id': absentId })).toContain('Ban lifted.');
+    expect(world.unban).toHaveBeenCalledExactlyOnceWith(
+      absentId,
+      expect.stringContaining('case #2'),
+    );
+    const absent = await run('ban', { user: makeUser(absentId), notify: true });
+    expect(absent).toContain('No DM was sent');
+  });
+
+  it.each(['ban', 'unban'])('does not treat an API failure as absence for %s', async (action) => {
+    const original = world.fetch.getMockImplementation();
+    world.fetch.mockImplementation(async (request) => {
+      if (request.user === absentId) throw apiError(RESTJSONErrorCodes.UnknownUser, 404);
+      if (!original) throw new Error('Missing fixture fetch');
+      return original(request);
+    });
+    expect(await run(action, { 'user-id': absentId })).toContain("couldn't verify");
+    expect(world.banById).not.toHaveBeenCalled();
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(records(absentId)).toEqual([]);
+  });
+
+  it('records a Discord rejection for an absent user with no ban', async () => {
+    world.unban.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.UnknownBan, 404));
+    expect(await run('unban', { 'user-id': absentId })).toContain('this user is not banned');
+    expect(records(absentId)).toMatchObject([{ action: 'unban', status: 'failed' }]);
+  });
+
+  it('uses the same expiry in the Discord request and history, limits duration, and clears it', async () => {
+    world.actor.permissions = new PermissionsBitField(ModerateMembers);
+    world.bot.permissions = new PermissionsBitField(ModerateMembers);
+    expect(await run('timeout', { user, minutes: 40_321 })).toContain(
+      'between 1 minute and 28 days',
+    );
+    expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+    const now = 1_800_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    expect(await run('timeout', { user, minutes: 40_320 })).toContain('Timeout applied.');
+    expect(world.target.disableCommunicationUntil).toHaveBeenCalledExactlyOnceWith(
+      now + 28 * day,
+      expect.stringContaining('case #1'),
+    );
+    expect(records()).toMatchObject([{ expiresAt: now + 28 * day, status: 'applied' }]);
+    expect(await run('untimeout', { user })).toContain('Timeout removed.');
+    expect(world.target.disableCommunicationUntil).toHaveBeenLastCalledWith(
+      null,
+      expect.stringContaining('case #2'),
+    );
+  });
+
+  it('protects administrators from timeouts even when both hierarchies pass', async () => {
+    const admin = member(targetId, 2, Administrator);
+    world.members.set(targetId, admin);
+    expect(await run('timeout', { user, minutes: 10 })).toContain("doesn't allow timeouts");
+    expect(admin.disableCommunicationUntil).not.toHaveBeenCalled();
+    expect(records()).toEqual([]);
+  });
+});
+
+describe('/mod durable outcomes', () => {
+  it.each([
+    [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'failed'],
+    [new HTTPError(503, 'Unavailable', 'DELETE', '/test', {}), 'unknown'],
+    [new Error('Connection reset'), 'unknown'],
+  ] as const)('records %s as %s and does not repeat or notify', async (error, status) => {
+    world.target.kick.mockRejectedValueOnce(error);
+    const options = { user, notify: true };
+    const replay = { interactionId: 'original' };
+    expect(await run('kick', options, replay)).toContain(`**${status}**`);
+    expect(await run('kick', options, replay)).toContain(`already has case #1 (**${status}**)`);
+    expect(records()).toMatchObject([{ action: 'kick', status }]);
+    expect(world.target.kick).toHaveBeenCalledOnce();
+    // Removal notices go out first, while the member can still be reached.
+    expect(world.target.send).toHaveBeenCalledOnce();
+  });
+
+  it('DMs a kicked member before removing them', async () => {
+    expect(await run('kick', { user, notify: true })).toContain('Member kicked. DM sent.');
+    expect(world.target.send.mock.invocationCallOrder[0]).toBeLessThan(
+      world.target.kick.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('still bans when the DM is blocked', async () => {
+    world.target.send.mockRejectedValueOnce(new Error('blocked'));
+    expect(await run('ban', { user, notify: true })).toContain("couldn't confirm delivery");
+    expect(world.target.ban).toHaveBeenCalledOnce();
+  });
+
+  it('puts an unconfirmed outcome in the mod log', async () => {
+    const send = vi.fn(async () => undefined);
+    client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    world.target.kick.mockRejectedValueOnce(new Error('Connection reset'));
+    await run('kick', { user });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(JSON.stringify(send.mock.calls)).toContain('Unconfirmed');
+  });
+
+  it('refuses timed-out staff', async () => {
+    Object.assign(world.actor, { communicationDisabledUntilTimestamp: Date.now() + day });
+    expect(await run('kick', { user })).toContain('timed out');
+    expect(world.target.kick).not.toHaveBeenCalled();
+  });
+
+  it('returns the original applied case on replay even after a kick removes the member', async () => {
+    const replay = { interactionId: 'original' };
+    await run('kick', { user }, replay);
+    world.members.delete(targetId);
+    expect(await run('kick', { user }, replay)).toContain('already has case #1 (**applied**)');
+    expect(world.target.kick).toHaveBeenCalledOnce();
+    expect(records()).toHaveLength(1);
+  });
+
+  it('keeps a pending case when Discord accepts the write but local finalization fails', async () => {
+    container.db.$client.exec(`
+      CREATE TRIGGER fail_case_finalization BEFORE UPDATE ON moderation_cases
+      BEGIN SELECT RAISE(ABORT, 'simulated finalization failure'); END;
+    `);
+    const result = await run('kick', { user, notify: true });
+    expect(result).toContain("couldn't save the result of case #1");
+    expect(result).toContain('audit log before trying again');
+    expect(records()).toMatchObject([{ status: 'pending' }]);
+    expect(world.target.kick).toHaveBeenCalledOnce();
+  });
+
+  it('serializes mutations for one member and releases the guard afterwards', async () => {
+    const discord = new EventEmitter();
+    const discordCalled = once(discord, 'called');
+    const discordResult = once(discord, 'accepted');
+    world.target.kick.mockImplementationOnce(async () => {
+      discord.emit('called');
+      await discordResult;
+      return undefined;
+    });
+    const first = run('kick', { user });
+    try {
+      await Promise.race([discordCalled, first]);
+      expect(records()).toMatchObject([{ status: 'pending' }]);
+      expect(await run('ban', { user })).toContain('still running');
+      expect(world.target.ban).not.toHaveBeenCalled();
+    } finally {
+      discord.emit('accepted');
+      await first;
+    }
+    expect(await run('ban', { user })).toContain('Case #2: User banned.');
+  });
+});
+
+describe('/mod staff records', () => {
+  it('sends only an opt-in, reason-free warning DM after recording the case', async () => {
+    const reason = 'private evidence';
+    await run('warn', { user, reason });
+    expect(world.target.send).not.toHaveBeenCalled();
+    world.target.send.mockImplementationOnce(async () => {
+      expect(getCase(container.db, guildId, 2)?.status).toBe('applied');
+      return undefined;
+    });
+    expect(await run('warn', { user, reason, notify: true })).toContain('DM sent.');
+    expect(world.target.send).toHaveBeenCalledExactlyOnceWith({
+      content: expect.stringContaining('staff warning in **Test Server**'),
+      allowedMentions: { parse: [] },
+    });
+    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain(reason);
+  });
+
+  it('keeps private text out of a routed log and inaccessible to non-staff even via case number', async () => {
+    const send = vi.fn(async () => undefined);
+    client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    const text = 'confidential staff note';
+    const reason = 'confidential warning reason';
+    await run('note', { user, text });
+    await run('warn', { user, reason });
+    expect(send).toHaveBeenCalledTimes(2);
+    const notices = JSON.stringify(send.mock.calls);
+    expect(notices).not.toContain(text);
+    expect(notices).not.toContain(reason);
+    expect(await run('case', { id: 1 })).toContain(text);
+    expect(await run('case', { id: 2 })).toContain(reason);
+    world.actor.permissions = new PermissionsBitField(0n);
+    expect(await run('case', { id: 1 })).toContain('You need');
+    expect(await run('history', { user })).toContain('You need');
+    expect(world.target.send).not.toHaveBeenCalled();
+  });
+
+  it('does not pass private case text to Sapphire when Discord rejects the reply', async () => {
+    const text = 'private case evidence';
+    await run('note', { user, text });
+    const interaction = makeInteraction('case', { id: 1 });
+    interaction.editReply.mockImplementationOnce(async (body) => {
+      throw new DiscordAPIError(
+        { code: RESTJSONErrorCodes.UnknownWebhook, message: 'Unknown Webhook' },
+        RESTJSONErrorCodes.UnknownWebhook,
+        404,
+        'PATCH',
+        '/test',
+        { body },
+      );
+    });
+
+    const result = command.chatInputRun(interaction as never);
+    await expect(result).rejects.toThrow(
+      `Could not send private moderation reply for interaction ${interaction.id}`,
+    );
+    const error = await result.catch((error: unknown) => error);
+    expect(error).not.toHaveProperty('requestBody');
+    expect(error).not.toHaveProperty('cause');
+    expect(interaction.editReply).toHaveBeenCalledWith({
+      content: expect.stringContaining(text),
+      allowedMentions: { parse: [] },
+    });
+  });
+
+  it('keeps a revoked warning in history but hides it from active warnings', async () => {
+    await run('warn', { user, reason: 'Original warning' });
+    await run('warn', { user, reason: 'Second warning' });
+    world.actor.permissions = new PermissionsBitField(0n);
+    expect(await run('revoke-warning', { id: 1 })).toContain('You need');
+    world.actor.permissions = new PermissionsBitField(ManageMessages);
+    world.members.set(targetId, member(targetId, 8));
+    expect(await run('revoke-warning', { id: 1 })).toContain('at or above yours');
+    world.members.delete(targetId);
+    expect(await run('revoke-warning', { id: 1 })).toContain('Case #3: Warning revoked.');
+    expect(await run('revoke-warning', { id: 1 })).toContain('already been revoked');
+    expect(await run('case', { id: 1 })).toContain('**Revoked by:** case #3');
+    expect(await run('case', { id: 3 })).toContain('**Related case:** #1');
+    const all = await run('history', { 'user-id': targetId });
+    expect(all).toContain('#1 · warn');
+    expect(all).toContain('#3 · revoke warning');
+    const active = await run('history', { 'user-id': targetId, 'active-warnings': true });
+    expect(active).toContain('#2 · warn');
+    expect(active).not.toMatch(/#[13] ·/u);
+  });
+
+  it('paginates departed-user history by exclusive case number without including other servers', async () => {
+    for (let i = 1; i <= 12; i++) {
+      reserveCase(container.db, {
+        guildId,
+        interactionId: `seed${i}`,
+        targetId,
+        actorId,
+        action: 'warn',
+        reason: 'Seed warning',
+        createdAt: 1,
+        status: 'applied',
+      });
+    }
+    reserveCase(container.db, {
+      guildId: otherGuildId,
+      interactionId: 'other',
+      targetId,
+      actorId,
+      action: 'note',
+      reason: 'Other guild',
+      createdAt: 1,
+      status: 'applied',
+    });
+    world.members.delete(targetId);
+    const first = await run('history', { 'user-id': targetId, 'active-warnings': true });
+    expect(first.match(/#\d+ ·/gu)).toEqual([
+      '#12 ·',
+      '#11 ·',
+      '#10 ·',
+      '#9 ·',
+      '#8 ·',
+      '#7 ·',
+      '#6 ·',
+      '#5 ·',
+      '#4 ·',
+      '#3 ·',
+    ]);
+    expect(first).toContain('before:3 active-warnings:true');
+    const older = await run('history', { 'user-id': targetId, before: 3, 'active-warnings': true });
+    expect(older.match(/#\d+ ·/gu)).toEqual(['#2 ·', '#1 ·']);
+    const unfiltered = await run('history', { 'user-id': targetId, before: 3 });
+    expect(unfiltered).not.toContain('note');
+    expect(await run('case', { id: 1 })).not.toContain('Other guild');
+  });
+});

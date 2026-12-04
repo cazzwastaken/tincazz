@@ -111,6 +111,15 @@ describe('help pages', () => {
     expect(text).toContain('`/role` (Manage Roles)');
   });
 
+  it('guides staff to moderation actions, case history, and opt-in logging', () => {
+    const text = page('moderation');
+    expect(text).toContain('/mod warn');
+    expect(text).toContain('/mod case');
+    expect(text).toContain('/mod-channel purge');
+    expect(text).toContain('/settings logs messages');
+    expect(text).toContain('private sources are restricted');
+  });
+
   it('documents polls from the poll config', () => {
     const text = page('polls', '!');
     expect(text).toContain('!poll');
