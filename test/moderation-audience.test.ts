@@ -111,6 +111,25 @@ describe('message log audience with discord.js permission math', () => {
     );
   });
 
+  it('needs a staff allow on a source that hides itself from @everyone by overwrite', () => {
+    // The source is gated by an @everyone View deny and lets Member back in by overwrite. Staff
+    // has View and history at server level, but the @everyone deny removes it in that channel.
+    const roles = {
+      [guildId]: { view: true, history: true },
+      member: { view: false },
+      staff: { view: true, history: true },
+    };
+    const gated = [role(guildId, 0n, V), role('member', V | H)];
+    const staffOnly = [role(guildId, 0n, V), role('staff', V)];
+    const w = world(roles, gated, staffOnly);
+    expect(hasIn(w.setup, w.source, '5', ['staff'], V)).toBe(false);
+    expect(w.logs()).toBe(false);
+    // An allow overwrite for Staff on the source closes the gap.
+    const opened = world(roles, [...gated, role('staff', V | H)], staffOnly);
+    expect(hasIn(opened.setup, opened.source, '5', ['staff'], V | H)).toBe(true);
+    expect(opened.logs()).toBe(true);
+  });
+
   it('refuses a source a role can see but not read the history of, unless the log denies it too', () => {
     const roles = { [guildId]: { view: true, history: true }, muted: { view: false } };
     const hideHistory = [role('muted', 0n, H)];

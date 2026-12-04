@@ -124,9 +124,19 @@ channels' current permissions the same way as the [Hall of Fame](halloffame.md):
 - when the source denies a role, every role the mod log channel allows by overwrite must be allowed
   View Channel and Read Message History on the source.
 
-This works on gated servers where `@everyone` can't see anything: give the staff role that can see the
-mod log channel View Channel and Read Message History at the server level (or on each source). A
-staff role that only sees a channel through another role, such as a Member role, isn't proven to,
+On a gated server, how you grant staff access matters:
+
+- If `@everyone` simply lacks View Channel at the server level (no channel overwrite hides the
+  sources), giving the staff role View Channel and Read Message History at the server level is
+  enough.
+- If the sources hide themselves with a View Channel deny for `@everyone` on the channel (or its
+  category) and let a Member role back in, a server-level grant does not help: Discord applies the
+  `@everyone` channel deny on top of it, so the staff role can't open the channel on its own. Give the
+  staff role an allow overwrite for View Channel and Read Message History on each source, or on its
+  category when the channels are synced with it (a category overwrite does nothing for a channel that
+  isn't synced).
+
+A staff role that only sees a channel through another role, such as a Member role, isn't proven to,
 so nothing from that channel is logged. When roles or overwrites can't be read, nothing is logged.
 Logging also skips private threads, spoiler channels, voice and stage text chats, forum posts and
 the log channels themselves, and never copies from an age-restricted source to a non-age-restricted
