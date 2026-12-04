@@ -1,0 +1,137 @@
+import type { Guild, GuildMember } from 'discord.js';
+import { auditReason, type ModerationCase } from './cases.js';
+import { classifyDiscordError } from './discord-errors.js';
+import type { MemberWriteAction } from './member-authority.js';
+import { clearOwnBanPurge, markOwnBanPurge } from './own-deletes.js';
+
+/** A validated request to change a member's record, before any lookup in Discord. */
+export type Mutation = {
+  targetId: string;
+  reason: string;
+  notice: string | undefined;
+  minutes: number;
+  deleteHours: number;
+} & (
+  | { action: 'revoke-warning'; relatedCaseId: number }
+  | { action: Exclude<MemberWriteAction, 'revoke-warning'> }
+);
+
+/** The Discord write for a reserved case. */
+export type DiscordWrite = (entry: ModerationCase) => Promise<unknown>;
+
+export const notMember = 'That user is not a member of this server.';
+
+interface ActionSpec {
+  /** The option holding the staff text. */
+  input: 'reason' | 'text';
+  /** Whether the staff text must be given. */
+  textRequired: boolean;
+  /** The reply once the case is applied. */
+  applied: string;
+  /** The opening of the DM to the member, for the actions that can notify. */
+  notice?: string;
+  /** Kicks and bans DM before the write: a bot can't DM someone it no longer shares a server with. */
+  notifyFirst?: boolean;
+  /**
+   * The Discord write for this action, a refusal to show staff, or undefined for a case that only
+   * lives in the database. `member` is null when Discord confirmed the user is not in the server.
+   */
+  write(
+    guild: Guild,
+    request: Mutation,
+    member: GuildMember | null,
+  ): DiscordWrite | string | undefined;
+}
+
+const recordOnly = (_guild: Guild, _request: Mutation, member: GuildMember | null) =>
+  member ? undefined : notMember;
+
+/** Everything that differs between member actions, so each one is described in one place. */
+export const memberActions: Record<MemberWriteAction, ActionSpec> = {
+  warn: {
+    input: 'reason',
+    textRequired: true,
+    applied: 'Warning recorded.',
+    notice: 'You received a staff warning',
+    write: recordOnly,
+  },
+  'revoke-warning': {
+    input: 'reason',
+    textRequired: false,
+    applied: 'Warning revoked. Both cases remain in history.',
+    write: () => undefined,
+  },
+  note: {
+    input: 'text',
+    textRequired: true,
+    applied: 'Staff note recorded.',
+    write: recordOnly,
+  },
+  kick: {
+    input: 'reason',
+    textRequired: false,
+    applied: 'Member kicked.',
+    notice: 'You are being kicked',
+    notifyFirst: true,
+    write: (_guild, _request, member) => {
+      if (!member) return notMember;
+      return (entry) => member.kick(auditReason(entry));
+    },
+  },
+  ban: {
+    input: 'reason',
+    textRequired: false,
+    applied: 'User banned.',
+    notice: 'You are being banned',
+    notifyFirst: true,
+    write: (guild, request, member) => (entry) => {
+      const options = {
+        reason: auditReason(entry),
+        deleteMessageSeconds: request.deleteHours * 3600,
+      };
+      if (request.deleteHours === 0) {
+        return member ? member.ban(options) : guild.bans.create(request.targetId, options);
+      }
+      markOwnBanPurge(guild.id, request.targetId);
+      const ban = member ? member.ban(options) : guild.bans.create(request.targetId, options);
+      return ban.catch((error: unknown) => {
+        // A refused ban wipes nothing. An unconfirmed one may have, so its marker stays.
+        if (classifyDiscordError(error) === 'refused') {
+          clearOwnBanPurge(guild.id, request.targetId);
+        }
+        throw error;
+      });
+    },
+  },
+  unban: {
+    input: 'reason',
+    textRequired: false,
+    applied: 'Ban lifted.',
+    write: (guild, request, member) => {
+      if (member) return 'That user is already in this server and is not banned.';
+      return (entry) => guild.bans.remove(request.targetId, auditReason(entry));
+    },
+  },
+  timeout: {
+    input: 'reason',
+    textRequired: false,
+    applied: 'Timeout applied.',
+    notice: 'You were timed out',
+    write: (_guild, _request, member) => {
+      if (!member) return notMember;
+      return (entry) => member.disableCommunicationUntil(entry.expiresAt, auditReason(entry));
+    },
+  },
+  untimeout: {
+    input: 'reason',
+    textRequired: false,
+    applied: 'Timeout removed.',
+    write: (_guild, _request, member) => {
+      if (!member) return notMember;
+      if ((member.communicationDisabledUntilTimestamp ?? 0) <= Date.now()) {
+        return 'That member is not timed out. No case was recorded.';
+      }
+      return (entry) => member.disableCommunicationUntil(entry.expiresAt, auditReason(entry));
+    },
+  },
+};

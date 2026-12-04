@@ -1,13 +1,12 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { DMChannel, NonThreadGuildBasedChannel } from 'discord.js';
-import { and, eq } from 'drizzle-orm';
-import { moderationChannelLocks } from '../db/schema.js';
 import {
   clearHallChannelEverywhere,
   removeExemptEverywhere,
 } from '../features/halloffame/index.js';
 import { clearHoneypotChannelEverywhere } from '../features/honeypot/index.js';
 import { type LogKind, logConfig } from '../features/logs/index.js';
+import { forgetChannelLock } from '../features/moderation/index.js';
 import { removeGameChannelEverywhere } from '../features/settings/game-channels.js';
 import { clearChannelEverywhere } from '../features/settings/store.js';
 
@@ -22,16 +21,7 @@ export class ChannelDeleteListener extends Listener {
       const now = Date.now();
       const { removedGames, clearedLogs, clearedHoneypots, clearedHalls, clearedExempt } =
         db.transaction((tx) => {
-          if ('guild' in channel) {
-            tx.delete(moderationChannelLocks)
-              .where(
-                and(
-                  eq(moderationChannelLocks.guildId, channel.guild.id),
-                  eq(moderationChannelLocks.channelId, channel.id),
-                ),
-              )
-              .run();
-          }
+          if ('guild' in channel) forgetChannelLock(tx, channel.guild.id, channel.id);
           return {
             removedGames: removeGameChannelEverywhere(tx, channel.id),
             clearedLogs: clearChannelEverywhere(tx, channel.id, now),

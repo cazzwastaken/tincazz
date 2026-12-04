@@ -6,8 +6,7 @@ import {
   type SlashCommandSubcommandBuilder,
 } from 'discord.js';
 import { serverOnly } from '../../features/install/index.js';
-import { channelLimits } from '../../features/moderation/channel-actions.js';
-import { modChannelCommand } from '../../features/moderation/channel-command.js';
+import { channelLimits, modChannelCommand } from '../../features/moderation/index.js';
 
 function channelOptions(sub: SlashCommandSubcommandBuilder, textOnly = false) {
   return sub

@@ -8,8 +8,7 @@ import {
   type SlashCommandUserOption,
 } from 'discord.js';
 import { serverOnly } from '../../features/install/index.js';
-import { memberModerationCommand } from '../../features/moderation/member-command.js';
-import { memberLimits } from '../../features/moderation/member-inputs.js';
+import { memberLimits, memberModerationCommand } from '../../features/moderation/index.js';
 
 const selectedUser = (option: SlashCommandUserOption) =>
   option.setName('user').setDescription('The user');

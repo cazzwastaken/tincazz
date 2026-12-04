@@ -1,6 +1,6 @@
 import { Listener } from '@sapphire/framework';
 import { type ClientEvents, Events } from 'discord.js';
-import { onModAutoModExecution } from '../features/moderation/audit.js';
+import { onModAutoModExecution } from '../features/moderation/index.js';
 
 export class ModAutoModListener extends Listener {
   public constructor(context: Listener.LoaderContext) {

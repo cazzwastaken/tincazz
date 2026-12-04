@@ -63,6 +63,18 @@ export function clearChannelLock(db: DbOrTx, channel: BaseGuildTextChannel, crea
     .run();
 }
 
+/** Drops the saved lock of a deleted channel: there is nothing left to restore. */
+export function forgetChannelLock(db: DbOrTx, guildId: string, channelId: string) {
+  db.delete(moderationChannelLocks)
+    .where(
+      and(
+        eq(moderationChannelLocks.guildId, guildId),
+        eq(moderationChannelLocks.channelId, channelId),
+      ),
+    )
+    .run();
+}
+
 export function readLockPermissions(channel: BaseGuildTextChannel): LockState {
   const everyone = channel.permissionOverwrites.cache.get(channel.guildId);
   const state = { ...lockedPermissions };

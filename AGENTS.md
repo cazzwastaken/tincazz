@@ -126,7 +126,10 @@ src/
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs
     moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
-                  hierarchy checks, channel lock state, the no-retry REST wrapper for case writes
+                  hierarchy checks (`/mod` is split into `member-parse.ts` for options,
+                  `member-actions.ts`, one table entry per action, `member-write.ts` for the case and
+                  its outcome, `member-notify.ts` for DMs and `case-views.ts` for `case` and
+                  `history`), channel lock state, the no-retry REST wrapper for case writes
                   (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup
                   recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget and Discord audit log and AutoMod events

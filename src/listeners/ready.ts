@@ -7,8 +7,11 @@ import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/inde
 import { startHallOfFame } from '../features/halloffame/index.js';
 import { ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
-import type { ModerationCase } from '../features/moderation/cases.js';
-import { logRecoveredCases, recoverPendingCases } from '../features/moderation/recovery.js';
+import {
+  logRecoveredCases,
+  type ModerationCase,
+  recoverPendingCases,
+} from '../features/moderation/index.js';
 import { startPolls } from '../features/poll/index.js';
 import { startPresence } from '../features/presence/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';

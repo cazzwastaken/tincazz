@@ -1,6 +1,6 @@
 import { Listener } from '@sapphire/framework';
 import { type ClientEvents, Events } from 'discord.js';
-import { onModMessageDelete } from '../features/moderation/messages.js';
+import { onModMessageDelete } from '../features/moderation/index.js';
 
 export class ModMessageDeleteListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
