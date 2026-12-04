@@ -38,6 +38,11 @@ member. A kick or ban notice is sent just before the removal, so a member can re
 Discord then refuses the action; the private response says so. Check that response for delivery; a
 blocked DM does not stop or undo an action.
 
+Actions that would change nothing are refused without a case: banning a user Discord already lists
+as banned (if Discord can't confirm either way, the ban is refused too) and removing a timeout from
+a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
+write is refused before a case is recorded or a DM is sent.
+
 Replies are private. Case numbers are scoped to the server. Case reasons and note text stay in
 private case views; Discord also stores the audit reason for native actions in its audit log.
 Check the case and Discord's current state if a punishment has an unconfirmed outcome or if a

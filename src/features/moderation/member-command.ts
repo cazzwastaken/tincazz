@@ -148,6 +148,12 @@ function prepareDiscordWrite(
     case 'timeout':
     case 'untimeout':
       if (!member) return notMember;
+      if (
+        request.action === 'untimeout' &&
+        (member.communicationDisabledUntilTimestamp ?? 0) <= Date.now()
+      ) {
+        return 'That member is not timed out. No case was recorded.';
+      }
       return (entry) => member.disableCommunicationUntil(entry.expiresAt, auditReason(entry));
     case 'warn':
     case 'note':
@@ -155,6 +161,19 @@ function prepareDiscordWrite(
       return undefined;
     case 'revoke-warning':
       return undefined;
+  }
+}
+
+/** A ban of an already-banned user would only add a misleading case. Fail closed if unsure. */
+async function existingBanProblem(guild: Guild, userId: string): Promise<string | undefined> {
+  try {
+    await guild.bans.fetch({ user: userId, force: true });
+    return 'That user is already banned. No case was recorded.';
+  } catch (error) {
+    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
+      return undefined;
+    }
+    return "I couldn't check whether that user is already banned. No action was taken.";
   }
 }
 
@@ -261,6 +280,10 @@ async function runMemberWrite(context: Context, request: Mutation): Promise<Rece
   }
   const write = prepareDiscordWrite(guild, request, member);
   if (typeof write === 'string') return write;
+  if (action === 'ban') {
+    const problem = await existingBanProblem(guild, targetId);
+    if (problem) return problem;
+  }
 
   const createdAt = Date.now();
   const common = { guildId: guild.id, actorId: actor.id, interactionId, reason, createdAt };

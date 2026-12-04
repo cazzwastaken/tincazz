@@ -338,6 +338,37 @@ describe('/mod native actions', () => {
     expect(await run('kick', { user })).toContain('Member kicked.');
   });
 
+  it('refuses to ban an already-banned user without a case or DM', async () => {
+    world.fetchBan.mockResolvedValue({ user: makeUser(absentId) });
+    expect(await run('ban', { 'user-id': absentId })).toContain('already banned');
+    expect(await run('ban', { user, notify: true })).toContain('already banned');
+    expect(world.fetchBan).toHaveBeenCalledWith({ user: absentId, force: true });
+    expect(world.banById).not.toHaveBeenCalled();
+    expect(world.target.ban).not.toHaveBeenCalled();
+    expect(world.target.send).not.toHaveBeenCalled();
+    expect(records(absentId)).toEqual([]);
+    expect(records()).toEqual([]);
+  });
+
+  it('refuses a ban when Discord cannot say whether the user is already banned', async () => {
+    world.fetchBan.mockRejectedValue(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    expect(await run('ban', { 'user-id': absentId })).toContain("couldn't check");
+    world.fetchBan.mockRejectedValue(new Error('Connection reset'));
+    expect(await run('ban', { user })).toContain("couldn't check");
+    expect(world.banById).not.toHaveBeenCalled();
+    expect(world.target.ban).not.toHaveBeenCalled();
+    expect(records(absentId)).toEqual([]);
+    expect(records()).toEqual([]);
+  });
+
+  it('refuses to remove a timeout from a member who is not timed out, without a case', async () => {
+    expect(await run('untimeout', { user })).toContain('not timed out');
+    world.target.communicationDisabledUntilTimestamp = Date.now() - 1;
+    expect(await run('untimeout', { user })).toContain('not timed out');
+    expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+    expect(records()).toEqual([]);
+  });
+
   it('protects administrators from timeouts even when both hierarchies pass', async () => {
     const admin = member(targetId, 2, Administrator);
     world.members.set(targetId, admin);
