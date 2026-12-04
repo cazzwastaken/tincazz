@@ -15,8 +15,10 @@ export const recoveryLimits = {
   gapMs: 500,
 };
 
+// A failed outcome save also leaves a case pending (and already posted its own card), so don't
+// claim the restart was the cause.
 const restartOutcome =
-  '**Outcome:** Unconfirmed. The bot restarted before it saved the result. Check Discord’s audit log.';
+  '**Outcome:** Unconfirmed. Its result was never saved (cut off by a restart or a failed save). Check Discord’s audit log.';
 
 /**
  * Moves every `pending` case to `unknown`. Only call this once, at startup, before anything can

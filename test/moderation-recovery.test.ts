@@ -64,7 +64,7 @@ describe('pending case recovery at startup', () => {
     expect(forA).toHaveLength(recoveryLimits.cardsPerGuild + 1);
     expect(forB).toHaveLength(1);
     expect(JSON.stringify(forB)).toContain('Case #1');
-    expect(JSON.stringify(forA[0])).toContain('restarted before it saved the result');
+    expect(JSON.stringify(forA[0])).toContain('result was never saved');
     expect(JSON.stringify(forA.at(-1))).toContain('3 more unconfirmed cases');
     expect(JSON.stringify(forA.at(-1))).toContain('#6, #7, #8');
     expect(JSON.stringify(calls)).not.toContain('private reason');
