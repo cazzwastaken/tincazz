@@ -3,7 +3,7 @@ import { type ClientEvents, type Guild, MessageType } from 'discord.js';
 import { messageLogsMode } from '../settings/store.js';
 import { canLogChannelSignal } from './message-audience.js';
 import { logNoisyModEvent } from './message-budget.js';
-import { isOwnDelete } from './own-deletes.js';
+import { isOwnBanPurge, isOwnDelete } from './own-deletes.js';
 
 type DeletedMessage = ClientEvents['messageDelete'][0];
 const snippetLimit = 240;
@@ -56,6 +56,7 @@ export function onModMessageDelete(message: DeletedMessage) {
   const { guild, channelId } = message;
   if (!guild || !loggable(message, container.client.user?.id)) return;
   if (isOwnDelete(channelId, message.id)) return;
+  if (message.author && isOwnBanPurge(guild.id, message.author.id)) return;
   const mode = modeFor(guild, channelId);
   if (mode === 'off') return;
   return logNoisyModEvent(guild.id, () => {
@@ -73,6 +74,8 @@ export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['mes
   const botId = container.client.user?.id;
   let count = 0;
   for (const message of messages.values()) {
+    // An uncached message has no author, so a ban purge can only be subtracted when cached.
+    if (message.author && isOwnBanPurge(guild.id, message.author.id)) continue;
     if (loggable(message, botId)) count++;
   }
   if (count === 0) return;

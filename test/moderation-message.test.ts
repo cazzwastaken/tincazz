@@ -25,7 +25,11 @@ import {
   onModMessageDelete,
   onModMessageUpdate,
 } from '../src/features/moderation/messages.js';
-import { markOwnDelete } from '../src/features/moderation/own-deletes.js';
+import {
+  isOwnBanPurge,
+  markOwnBanPurge,
+  markOwnDelete,
+} from '../src/features/moderation/own-deletes.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import {
@@ -349,4 +353,38 @@ it('routes the external staff actor from Discord without leaking the audit reaso
   expect(card()).toContain('Source: Discord audit log');
   expect(card()).toContain('Actor ID: `55`');
   expect(card()).not.toContain('private reason');
+});
+
+it('does not report or count the messages a ban by the bot deletes', async () => {
+  mode('content');
+  const purged = '31';
+  markOwnBanPurge(guildId, purged);
+  const author = { id: purged, bot: false, system: false };
+  await deleted(message({ author }));
+  expect(send).not.toHaveBeenCalled();
+  await onModMessageBulkDelete(
+    new Collection([
+      ['40', message({ author })],
+      ['41', message({ id: '41', author })],
+    ]) as never,
+    guild.channels.cache.get(sourceId) as never,
+  );
+  expect(send).not.toHaveBeenCalled();
+  await onModMessageBulkDelete(
+    new Collection([
+      ['40', message({ author })],
+      ['41', message({ id: '41' })],
+    ]) as never,
+    guild.channels.cache.get(sourceId) as never,
+  );
+  expect(card()).toContain('Messages recorded: 1');
+  await deleted(message({ id: '42' }));
+  expect(card()).toContain('Message ID: `42`');
+});
+
+it('forgets a ban purge marker after a while and keeps servers apart', () => {
+  markOwnBanPurge(guildId, '31', 1_000);
+  expect(isOwnBanPurge(guildId, '31', 1_001)).toBe(true);
+  expect(isOwnBanPurge('other', '31', 1_001)).toBe(false);
+  expect(isOwnBanPurge(guildId, '31', 1_000 + 10 * 60_000)).toBe(false);
 });

@@ -17,6 +17,7 @@ import {
   scheduleCardRefresh,
   setHoneypot,
 } from '../src/features/honeypot/index.js';
+import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { testEnv } from './support/env.js';
 
 describe('honeypot copy', () => {
@@ -216,6 +217,10 @@ describe('honeypot card sync', () => {
   });
 
   it('deletes a card best effort', async () => {
+    channel.messages.delete.mockImplementationOnce(async () => {
+      // Marked before the delete, so the message logs never report the bot's own card.
+      expect(isOwnDelete('70', 'card-1')).toBe(true);
+    });
     expect(await deleteCard('70', 'card-1')).toBe(true);
     expect(channel.messages.delete).toHaveBeenCalledWith('card-1');
     channel.messages.delete.mockRejectedValueOnce(unknownMessage);

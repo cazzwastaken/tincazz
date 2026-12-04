@@ -231,7 +231,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `/settings logs messages` turns them on, and must never widen who can read the source
   (`message-audience.ts`). Audit log events need View Audit Log; AutoMod events need Manage Server.
   Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Anything that
-  makes the bot delete a user's message calls `markOwnDelete` first.
+  makes the bot delete a user's message calls `markOwnDelete` first, and any ban the bot sends with
+  `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first (`own-deletes.ts`).
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
   again/Double buttons), `/settings autorole`, always-role assignment and `/role`. The bot's
   highest role must sit above every role it assigns or removes. Staff need Manage Roles to use

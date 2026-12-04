@@ -35,6 +35,7 @@ import {
   targetHierarchyProblem,
 } from './member-authority.js';
 import { memberLimits, parseModerationUserId } from './member-inputs.js';
+import { markOwnBanPurge } from './own-deletes.js';
 
 type Options = ChatInputCommandInteraction['options'];
 type Context = { db: Db; guild: Guild; actor: GuildMember; interactionId: string; botId: string };
@@ -138,6 +139,7 @@ function prepareDiscordWrite(
           reason: auditReason(entry),
           deleteMessageSeconds: request.deleteHours * 3600,
         };
+        if (request.deleteHours > 0) markOwnBanPurge(guild.id, request.targetId);
         return member ? member.ban(options) : guild.bans.create(request.targetId, options);
       };
     case 'unban':

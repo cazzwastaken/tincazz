@@ -16,6 +16,7 @@ import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { serverOnly } from '../src/features/install/index.js';
 import { getCase, listCases, reserveCase } from '../src/features/moderation/cases.js';
+import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -259,6 +260,17 @@ describe('/mod native actions', () => {
       reason: expect.stringContaining('case #2'),
     });
     expect(world.banById).not.toHaveBeenCalled();
+  });
+
+  it('marks a requested message deletion as the bot’s own before the ban request', async () => {
+    const seen: boolean[] = [];
+    world.banById.mockImplementation(async (id) => {
+      seen.push(isOwnBanPurge(guildId, id));
+      return undefined;
+    });
+    await run('ban', { 'user-id': '100000000000000009' });
+    await run('ban', { 'user-id': absentId, 'delete-hours': 1 });
+    expect(seen).toEqual([false, true]);
   });
 
   it('allows ID-only operations when Discord confirms the user is absent', async () => {

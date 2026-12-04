@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { type APIEmbed, PermissionFlagsBits } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
-import { markOwnDelete } from '../moderation/own-deletes.js';
+import { markOwnBanPurge, markOwnDelete } from '../moderation/own-deletes.js';
 import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -175,6 +175,8 @@ export async function handleHoneypotMessage(
 
       const dmSent = await sendDm(message, honeypotDm(guild.name), dmTimeoutMs);
 
+      // The one hour wipe is the bot's own deletion: keep it out of the message logs.
+      markOwnBanPurge(guildId, author.id);
       const banned = await Promise.resolve()
         .then(() =>
           guild.bans.create(author.id, {

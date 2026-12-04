@@ -104,7 +104,10 @@ sources, and never copies from an age-restricted source to a non-age-restricted 
 Only ordinary public text and announcement sources and their public threads are supported.
 Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
 deletes may have author and text; uncached deletes have only the available IDs. Bulk deletions
-are summarized instead of posting a card per message. To avoid flooding Discord during a burst,
+are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a
+`/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
+for a ban's wipe that works only for cached messages, since an uncached delete doesn't say who wrote
+it, so such a delete can still appear with its IDs only. To avoid flooding Discord during a burst,
 some events can be skipped. Do not use these logs as a complete evidence archive.
 
 External staff actions are capped too: past 30 per server in 30 seconds, further audit log cards are

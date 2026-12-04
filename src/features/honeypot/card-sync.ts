@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import { RESTJSONErrorCodes } from 'discord.js';
+import { markOwnDelete } from '../moderation/own-deletes.js';
 import { cardReply } from '../ui/index.js';
 import { honeypotWarningCard } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -119,6 +120,7 @@ export async function deleteCard(channelId: string, messageId: string): Promise<
     if (!channel) {
       return false;
     }
+    markOwnDelete(channelId, messageId);
     await channel.messages.delete(messageId);
     return true;
   } catch (error) {

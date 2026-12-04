@@ -14,6 +14,7 @@ import {
   type TriggerDeps,
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
+import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { testEnv } from './support/env.js';
 
 const plain = {
@@ -117,6 +118,11 @@ afterEach(() => {
 describe('handleHoneypotMessage', () => {
   it('softbans with a one hour wipe, unbans, counts and logs', async () => {
     const m = makeMessage();
+    m.guild.bans.create.mockImplementationOnce(async () => {
+      // The ban wipe is the bot's own deletion: message logs must not copy it.
+      expect(isOwnBanPurge('2', '5')).toBe(true);
+      return {};
+    });
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(m.author.send).toHaveBeenCalledExactlyOnceWith({
       embeds: [
