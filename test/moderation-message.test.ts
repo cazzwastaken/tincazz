@@ -1,0 +1,352 @@
+import { container } from '@sapphire/framework';
+import {
+  AuditLogEvent,
+  AutoModerationActionType,
+  ChannelFlags,
+  ChannelFlagsBitField,
+  ChannelType,
+  type Client,
+  type ClientUser,
+  Collection,
+  type Guild,
+  type GuildBasedChannel,
+  MessageType,
+  OverwriteType,
+  PermissionFlagsBits,
+} from 'discord.js';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { guildSettings } from '../src/db/schema.js';
+import { onModAuditEntry, onModAutoModExecution } from '../src/features/moderation/audit.js';
+import {
+  onModMessageBulkDelete,
+  onModMessageDelete,
+  onModMessageUpdate,
+} from '../src/features/moderation/messages.js';
+import { markOwnDelete } from '../src/features/moderation/own-deletes.js';
+import { setLogChannel } from '../src/features/settings/store.js';
+import { testEnv } from './support/env.js';
+import {
+  botId,
+  guildId,
+  type OverwriteSpec,
+  realChannel,
+  realGuild,
+} from './support/hall-permissions.js';
+
+const sourceId = '20';
+const modId = '21';
+const authorId = '30';
+const history = PermissionFlagsBits.ReadMessageHistory;
+const send = vi.fn(async (_payload: unknown) => ({}));
+const fetchDeletedText = vi.fn();
+let client: Client;
+let channel: (id: string, options?: ChannelOptions) => GuildBasedChannel;
+let guild: Guild;
+
+interface ChannelOptions {
+  type?: ChannelType;
+  parentId?: string;
+  nsfw?: boolean;
+  flags?: ChannelFlags;
+  history?: boolean;
+  overwrites?: OverwriteSpec[];
+}
+
+beforeEach(() => {
+  client = createClient(testEnv);
+  client.user = { id: botId } as ClientUser;
+  container.db = openDatabase(':memory:');
+  container.moderationSignalBudget = undefined;
+  container.moderationAuditBudget = undefined;
+  send.mockClear();
+  fetchDeletedText.mockClear();
+  const fixture = realGuild({ [guildId]: { view: true }, '35': { view: true } });
+  guild = Object.assign(fixture.guild, {
+    available: true,
+    channels: { cache: new Collection<string, GuildBasedChannel>() },
+  }) as unknown as Guild;
+  channel = (id, options = {}) => {
+    const { overwrites = [], history: allowHistory = true } = options;
+    const permissions: OverwriteSpec[] = allowHistory
+      ? [{ id: guildId, type: OverwriteType.Role, allow: history }, ...overwrites]
+      : overwrites;
+    const stub = Object.assign(realChannel(fixture, id, permissions, options), {
+      type: options.type ?? ChannelType.GuildText,
+      flags: new ChannelFlagsBitField(options.flags ?? 0),
+      isSendable: () => true,
+      send,
+    }) as unknown as GuildBasedChannel;
+    client.channels.cache.set(id, stub);
+    guild.channels.cache.set(id, stub);
+    return stub;
+  };
+  channel(sourceId);
+  channel(modId);
+  setLogChannel(container.db, guildId, 'mod', modId, 1);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  closeDatabase(container.db);
+  await client.destroy();
+});
+
+function mode(value: 'metadata' | 'content') {
+  container.db
+    .update(guildSettings)
+    .set({ messageLogsMode: value })
+    .where(eq(guildSettings.guildId, guildId))
+    .run();
+}
+
+function message(overrides: Record<string, unknown> = {}) {
+  return {
+    author: { id: authorId, bot: false, system: false },
+    channelId: sourceId,
+    content: 'cached message text',
+    fetch: fetchDeletedText,
+    guild,
+    guildId,
+    id: '40',
+    partial: false,
+    system: false,
+    type: MessageType.Default,
+    webhookId: null,
+    ...overrides,
+  };
+}
+
+function uncached(overrides: Record<string, unknown> = {}) {
+  return message({
+    author: null,
+    content: null,
+    partial: true,
+    system: null,
+    type: null,
+    ...overrides,
+  });
+}
+
+const deleted = (snapshot = message()) => onModMessageDelete(snapshot as never);
+const edited = (before: Record<string, unknown>, after: Record<string, unknown>) =>
+  onModMessageUpdate(before as never, after as never);
+const card = () => JSON.stringify(send.mock.lastCall?.[0]);
+
+it('defaults to off and metadata does not reveal text or guess the deleter', async () => {
+  await deleted();
+  expect(send).not.toHaveBeenCalled();
+
+  mode('metadata');
+  await deleted();
+  expect(card()).toContain('Message deleted');
+  expect(card()).toContain('Channel ID: `20`');
+  expect(card()).toContain('Message ID: `40`');
+  expect(card()).toContain('Author ID: `30`');
+  expect(card()).not.toMatch(/cached message text|Deleted text|Actor ID|Deleted by|<@/);
+});
+
+it('does not fetch uncached deletes or infer edits from partial snapshots', async () => {
+  mode('content');
+  await deleted(uncached());
+  await edited(uncached(), message({ content: 'new text' }));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(card()).toContain('Message ID: `40`');
+  expect(card()).toContain('Author unavailable');
+  expect(card()).not.toMatch(/Deleted text|Before:|Author ID/);
+  expect(fetchDeletedText).not.toHaveBeenCalled();
+});
+
+it('logs only real text changes, with bounded inert snippets in content mode', async () => {
+  mode('content');
+  const before = message({
+    content: `old text @everyone <@123> \`**spoof**\` https://example.test/private\n${'z'.repeat(900)}`,
+  });
+  await edited(before, { ...before, embeds: ['new embed'] });
+  expect(send).not.toHaveBeenCalled();
+
+  await edited(before, message({ content: '' }));
+  expect(card()).toContain('Message edited');
+  expect(card()).toContain('Before: `old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
+  expect(card()).toContain('…`');
+  expect(card()).toContain('After: (no text)');
+  expect(card()).not.toMatch(/https:\/\/|<@|@everyone|z{240}/);
+});
+
+it('logs stored delete snippets only when content mode is enabled', async () => {
+  mode('content');
+  await deleted();
+  expect(card()).toContain('Deleted text: `cached message text`');
+});
+
+it('skips log channels and their threads and known non-user messages', async () => {
+  mode('content');
+  const config = channel('22');
+  const economy = channel('23');
+  const thread = channel('24', { type: ChannelType.PublicThread, parentId: config.id });
+  setLogChannel(container.db, guildId, 'config', config.id, 1);
+  setLogChannel(container.db, guildId, 'economy', economy.id, 1);
+  for (const channelId of [modId, config.id, economy.id, thread.id]) {
+    await deleted(uncached({ channelId }));
+  }
+  await deleted(message({ author: { id: '31', bot: true } }));
+  await deleted(message({ author: { id: botId, bot: false } }));
+  await deleted(message({ webhookId: '31' }));
+  await deleted(message({ system: true, type: MessageType.ChannelPinnedMessage }));
+  await edited(message({ content: 'previous', webhookId: '31' }), message({ webhookId: '31' }));
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('does not copy even IDs from unsupported, missing, or restricted source audiences', async () => {
+  mode('metadata');
+  channel('22', { history: false });
+  channel('23', { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+  channel('24', {
+    overwrites: [
+      { id: authorId, type: OverwriteType.Member, deny: PermissionFlagsBits.ViewChannel },
+    ],
+  });
+  channel('25', { type: ChannelType.PrivateThread, parentId: sourceId });
+  channel('26', { type: ChannelType.GuildVoice });
+  channel('27', { type: ChannelType.GuildStageVoice });
+  channel('28', { type: ChannelType.GuildForum });
+  channel('29', { type: ChannelType.PublicThread, parentId: '28' });
+  for (const channelId of ['22', '23', '24', '25', '26', '27', '28', '29', 'missing']) {
+    await deleted(uncached({ channelId }));
+  }
+  expect(send).not.toHaveBeenCalled();
+  guild.channels.cache.delete(modId);
+  await deleted();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('uses current category permissions rather than the cached message’s earlier audience', async () => {
+  mode('metadata');
+  const category = '22';
+  channel(category, { type: ChannelType.GuildCategory });
+  channel(sourceId, { parentId: category });
+  const messageInCategory = message();
+  await deleted(messageInCategory);
+  expect(send).toHaveBeenCalledTimes(1);
+
+  channel(category, {
+    type: ChannelType.GuildCategory,
+    overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }],
+  });
+  await deleted(messageInCategory);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('checks the text parent’s NSFW setting and suppresses spoiler and obfuscated sources', async () => {
+  mode('content');
+  channel(sourceId, { nsfw: true });
+  const thread = channel('22', { type: ChannelType.PublicThread, parentId: sourceId });
+  await deleted(message({ channelId: thread.id }));
+  expect(send).not.toHaveBeenCalled();
+
+  channel(modId, { nsfw: true });
+  await deleted(message({ channelId: thread.id }));
+  expect(send).toHaveBeenCalledTimes(1);
+
+  channel(sourceId, { flags: ChannelFlags.IsSpoilerChannel });
+  await deleted(message({ channelId: thread.id }));
+  await deleted();
+  channel(sourceId, { flags: ChannelFlags.ChannelObfuscated });
+  await deleted();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('summarizes a bulk delete once, without texts or invented attribution', async () => {
+  mode('content');
+  const messages = new Collection([
+    ['40', message()],
+    ['41', uncached({ id: '41' })],
+    ['42', message({ id: '42', author: { id: botId, bot: true } })],
+  ]);
+  await onModMessageBulkDelete(messages as never, guild.channels.cache.get(sourceId) as never);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(card()).toContain('Messages bulk deleted');
+  expect(card()).toContain('Messages recorded: 2');
+  expect(card()).not.toMatch(/cached message text|Author ID|Actor ID|Deleted by/);
+});
+
+it("does not report or quote the bot's own deletions", async () => {
+  mode('content');
+  markOwnDelete(sourceId, '40');
+  await deleted();
+  expect(send).not.toHaveBeenCalled();
+  await deleted(message({ id: '41' }));
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('caps a burst of external audit entries', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(1_200_000);
+  const entry = { action: AuditLogEvent.MemberBanAdd, executorId: '55', createdTimestamp: 1000 };
+  for (let i = 0; i < 40; i++) {
+    await onModAuditEntry(
+      { ...entry, id: String(i), targetId: authorId, changes: [] } as never,
+      guild,
+    );
+  }
+  expect(send).toHaveBeenCalledTimes(30);
+});
+
+it('drops a noisy burst without queuing old events into the next window', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(1_200_000);
+  mode('metadata');
+  for (let i = 0; i < 12; i++) await deleted(message({ id: String(40 + i) }));
+  expect(send).toHaveBeenCalledTimes(10);
+
+  vi.setSystemTime(1_230_000);
+  await deleted(message({ id: '90' }));
+  expect(send).toHaveBeenCalledTimes(11);
+  expect(card()).toContain('Message ID: `90`');
+});
+
+it('shares only native AutoMod metadata from a known public source, even if message logs are off', async () => {
+  const restricted = channel('22', { history: false });
+  const execution = {
+    action: {
+      type: AutoModerationActionType.BlockMessage,
+      metadata: { customMessage: 'rule text' },
+    },
+    guild,
+    ruleId: '44',
+    userId: authorId,
+    content: 'original message text',
+    matchedKeyword: 'private keyword',
+    matchedContent: 'private match',
+  };
+  await onModAutoModExecution({ ...execution, channelId: restricted.id } as never);
+  await onModAutoModExecution({ ...execution, channelId: null } as never);
+  expect(send).not.toHaveBeenCalled();
+
+  await onModAutoModExecution({ ...execution, channelId: sourceId } as never);
+  expect(card()).toContain('Source: Discord AutoMod');
+  expect(card()).toContain('Rule ID: `44`');
+  expect(card()).toContain('Target user ID: `30`');
+  expect(card()).not.toMatch(
+    /rule text|original message text|private keyword|private match|Actor ID/,
+  );
+});
+
+it('routes the external staff actor from Discord without leaking the audit reason or duplicating its own action', async () => {
+  const entry = {
+    action: AuditLogEvent.MemberKick,
+    id: '42',
+    targetId: authorId,
+    createdTimestamp: 1000,
+    reason: 'private reason',
+    changes: [],
+  };
+  await onModAuditEntry({ ...entry, executorId: botId } as never, guild);
+  expect(send).not.toHaveBeenCalled();
+  await onModAuditEntry({ ...entry, executorId: '55' } as never, guild);
+  expect(card()).toContain('Source: Discord audit log');
+  expect(card()).toContain('Actor ID: `55`');
+  expect(card()).not.toContain('private reason');
+});

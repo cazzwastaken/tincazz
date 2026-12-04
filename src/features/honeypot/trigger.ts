@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import { type APIEmbed, PermissionFlagsBits } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
+import { markOwnDelete } from '../moderation/own-deletes.js';
 import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -30,6 +31,7 @@ export interface HoneypotGuild {
 }
 
 export interface HoneypotMessage {
+  id: string;
   guildId: string | null;
   channelId: string;
   webhookId: string | null;
@@ -61,6 +63,7 @@ export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 export const banRequestFailed = 'the ban request failed';
 
 function deleteMessage(message: HoneypotMessage): Promise<boolean> {
+  markOwnDelete(message.channelId, message.id);
   try {
     return message.delete().then(
       () => true,

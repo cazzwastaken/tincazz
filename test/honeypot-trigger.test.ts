@@ -64,6 +64,7 @@ function makeMessage(overrides: MessageOverrides = {}) {
     },
   };
   return {
+    id: '80',
     guildId: '2' as string | null,
     channelId: '70',
     webhookId: null as string | null,
