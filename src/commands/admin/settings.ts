@@ -8,15 +8,12 @@ import {
 } from 'discord.js';
 import { type AutoRoleTarget, messageLogsModes } from '../../db/schema.js';
 import {
-  hallChannelProblem,
   hallChannelTypes,
   hallClearCommand,
-  hallExemptChannels,
   hallExemptChannelTypes,
   hallExemptCommand,
   hallOfFame,
   hallSetCommand,
-  hallSettings,
   hallThresholdCommand,
   hallUnexemptCommand,
 } from '../../features/halloffame/index.js';
@@ -49,34 +46,24 @@ import {
   sendLog,
 } from '../../features/logs/index.js';
 import { moderationDmCommand } from '../../features/moderation/index.js';
-import {
-  alwaysRoleAddCommand,
-  alwaysRoleIds,
-  alwaysRoleRemoveCommand,
-  assignProblem,
-} from '../../features/roles/index.js';
+import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
 import {
   addGameChannel,
-  areGameChannelsRestricted,
   clearGameChannels,
   gameChannels,
   removeGameChannel,
 } from '../../features/settings/game-channels.js';
 import {
-  botCannotAssign,
   botFacts,
   logChannelAlreadySet,
   logChannelProblem,
-  moderatorPermissionProblem,
   roleFacts,
-  type SettingsView,
   settingsCard,
   settingsNeedsManageServer,
   validateAutoRole,
 } from '../../features/settings/index.js';
 import {
   addAutoRole,
-  autoRoles,
   jackpotRoleId,
   logChannelId,
   type MessageLogsMode,
@@ -86,6 +73,7 @@ import {
   setLogChannel,
   setMessageLogsMode,
 } from '../../features/settings/store.js';
+import { buildSettingsView } from '../../features/settings/view.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
 const targetLabel: Record<AutoRoleTarget, string> = { member: 'members', bot: 'bots' };
@@ -740,89 +728,11 @@ export class SettingsCommand extends Command {
   }
 
   private async show(interaction: ChatInputCommandInteraction) {
-    const guild = interaction.guild;
-    const guildId = interaction.guildId as string;
-    const logs = {} as SettingsView['logs'];
-    for (const kind of logKinds) {
-      const channelId = logChannelId(this.container.db, guildId, kind);
-      let problem: string | undefined;
-      if (channelId) {
-        const channel = guild?.channels.cache.get(channelId);
-        problem = channel
-          ? logChannelProblem(channel as never, guild?.members.me as GuildMember)
-          : 'channel no longer exists';
-      }
-      logs[kind] = { channelId, problem };
-    }
-    const bot = guild ? botFacts(guild) : { highest: -1, canManageRoles: false };
-    const roleView = (target: AutoRoleTarget) =>
-      autoRoles(this.container.db, guildId, target).map((roleId) => {
-        const role = guild?.roles.cache.get(roleId);
-        return {
-          roleId,
-          problem: role
-            ? (botCannotAssign(roleFacts(role), bot) ?? moderatorPermissionProblem(roleFacts(role)))
-            : 'role no longer exists',
-        };
-      });
-    const alwaysRoleView = alwaysRoleIds(this.container.db, guildId).map((roleId) => {
-      const role = guild?.roles.cache.get(roleId);
-      if (!role) return { roleId, problem: 'role no longer exists' };
-      const facts = roleFacts(role);
-      const dangerous = moderatorPermissionProblem(facts)
-        ? 'That role has moderator permissions'
-        : undefined;
-      return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
-    });
-    const jackpotRole = jackpotRoleId(this.container.db, guildId);
-    const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
-    const pot = honeypot(this.container.db, guildId);
-    let potProblem: string | undefined;
-    if (pot.channelId) {
-      const channel = guild?.channels.cache.get(pot.channelId);
-      potProblem = channel
-        ? honeypotChannelProblem(channel as never, guild?.members.me as GuildMember)
-        : 'channel no longer exists';
-    }
-    const hall = hallSettings(this.container.db, guildId);
-    let hallProblem: string | undefined;
-    if (hall.channelId) {
-      const channel = guild?.channels.cache.get(hall.channelId);
-      hallProblem = channel
-        ? hallChannelProblem(channel as never, guild?.members.me as GuildMember)
-        : 'channel no longer exists';
-    }
-    return interaction.reply(
-      cardReply(
-        settingsCard({
-          hallOfFame: {
-            channelId: hall.channelId,
-            threshold: hall.threshold,
-            exempt: hallExemptChannels(this.container.db, guildId),
-            problem: hallProblem,
-          },
-          jackpotRole: {
-            roleId: jackpotRole,
-            problem: jackpotRole
-              ? jackpotRoleObject
-                ? (botCannotAssign(roleFacts(jackpotRoleObject), bot) ??
-                  moderatorPermissionProblem(roleFacts(jackpotRoleObject)))
-                : 'role no longer exists'
-              : undefined,
-          },
-          honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
-          autoRoles: { member: roleView('member'), bot: roleView('bot') },
-          logs,
-          messageLogsMode: messageLogsMode(this.container.db, guildId),
-          alwaysRoles: alwaysRoleView,
-          gameChannels: areGameChannelsRestricted(this.container.db, guildId)
-            ? gameChannels(this.container.db, guildId)
-            : undefined,
-        }),
-        {
-          ephemeral: true,
-        },
-      ),
+    const view = buildSettingsView(
+      this.container.db,
+      interaction.guild,
+      interaction.guildId as string,
     );
+    return interaction.reply(cardReply(settingsCard(view), { ephemeral: true }));
   }
 }

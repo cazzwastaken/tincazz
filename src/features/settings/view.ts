@@ -1,0 +1,90 @@
+import type { Guild, GuildMember } from 'discord.js';
+import type { Db } from '../../db/index.js';
+import type { AutoRoleTarget } from '../../db/schema.js';
+import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
+import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
+import { logKinds } from '../logs/config.js';
+import { alwaysRoleIds, assignProblem } from '../roles/index.js';
+import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
+import type { SettingsView } from './cards.js';
+import { logChannelProblem } from './channels.js';
+import { areGameChannelsRestricted, gameChannels } from './game-channels.js';
+import { autoRoles, jackpotRoleId, logChannelId, messageLogsMode } from './store.js';
+
+/**
+ * Everything `/settings show` displays, with a problem next to each value the bot can't use. Read
+ * from the database and the guild cache; kept out of `index.ts` because it imports the features
+ * whose settings it shows.
+ */
+export function buildSettingsView(db: Db, guild: Guild | null, guildId: string): SettingsView {
+  const me = guild?.members.me as GuildMember;
+  const logs = {} as SettingsView['logs'];
+  for (const kind of logKinds) {
+    const channelId = logChannelId(db, guildId, kind);
+    let problem: string | undefined;
+    if (channelId) {
+      const channel = guild?.channels.cache.get(channelId);
+      problem = channel ? logChannelProblem(channel as never, me) : 'channel no longer exists';
+    }
+    logs[kind] = { channelId, problem };
+  }
+  const bot = guild ? botFacts(guild) : { highest: -1, canManageRoles: false };
+  const roleView = (target: AutoRoleTarget) =>
+    autoRoles(db, guildId, target).map((roleId) => {
+      const role = guild?.roles.cache.get(roleId);
+      return {
+        roleId,
+        problem: role
+          ? (botCannotAssign(roleFacts(role), bot) ?? moderatorPermissionProblem(roleFacts(role)))
+          : 'role no longer exists',
+      };
+    });
+  const alwaysRoleView = alwaysRoleIds(db, guildId).map((roleId) => {
+    const role = guild?.roles.cache.get(roleId);
+    if (!role) return { roleId, problem: 'role no longer exists' };
+    const facts = roleFacts(role);
+    const dangerous = moderatorPermissionProblem(facts)
+      ? 'That role has moderator permissions'
+      : undefined;
+    return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
+  });
+  const jackpotRole = jackpotRoleId(db, guildId);
+  const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
+  const pot = honeypot(db, guildId);
+  let potProblem: string | undefined;
+  if (pot.channelId) {
+    const channel = guild?.channels.cache.get(pot.channelId);
+    potProblem = channel
+      ? honeypotChannelProblem(channel as never, me)
+      : 'channel no longer exists';
+  }
+  const hall = hallSettings(db, guildId);
+  let hallProblem: string | undefined;
+  if (hall.channelId) {
+    const channel = guild?.channels.cache.get(hall.channelId);
+    hallProblem = channel ? hallChannelProblem(channel as never, me) : 'channel no longer exists';
+  }
+  return {
+    hallOfFame: {
+      channelId: hall.channelId,
+      threshold: hall.threshold,
+      exempt: hallExemptChannels(db, guildId),
+      problem: hallProblem,
+    },
+    jackpotRole: {
+      roleId: jackpotRole,
+      problem: jackpotRole
+        ? jackpotRoleObject
+          ? (botCannotAssign(roleFacts(jackpotRoleObject), bot) ??
+            moderatorPermissionProblem(roleFacts(jackpotRoleObject)))
+          : 'role no longer exists'
+        : undefined,
+    },
+    honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
+    autoRoles: { member: roleView('member'), bot: roleView('bot') },
+    logs,
+    messageLogsMode: messageLogsMode(db, guildId),
+    alwaysRoles: alwaysRoleView,
+    gameChannels: areGameChannelsRestricted(db, guildId) ? gameChannels(db, guildId) : undefined,
+  };
+}
