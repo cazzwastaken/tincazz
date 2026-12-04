@@ -75,6 +75,11 @@ The SQLite database is created under `./data/` on first start.
     [docs/games.md](docs/games.md) for rule or payout changes, and AGENTS.md (layout, conventions)
     plus this file when a convention changes.
 
+For moderation, enforce the staff member's authority separately from the bot's. Use the
+guild-scoped case store before making a Discord mutation, and don't replay unresolved actions.
+Configuration changes belong in the config log; moderation actions in mod; economy events in
+economy. Message evidence is opt-in and must not widen access to its source.
+
 ## Checks
 
 CI runs exactly this, and a pull request cannot be merged until it passes:

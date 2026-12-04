@@ -1,0 +1,115 @@
+# Moderation
+
+Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
+moderation commands only work in a server that has installed the bot.
+
+## Set up the logs
+
+With **Manage Server**, run `/settings logs set` for each route you want:
+
+| Kind      | What goes there                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mod`     | Staff actions, role changes, honeypot enforcement, and supported Discord-native moderation events. Optional message edit and delete logs also go here. |
+| `config`  | Tincazz settings changes and automatic cleanup of deleted settings targets.                                                                            |
+| `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                        |
+
+You can use one staff-only channel for all three. The bot needs **View Channel** and **Send Messages**
+in each destination. Use `/settings show` to inspect the routes and `/settings logs clear` to turn
+one off. If you're upgrading, the existing `mod` and `economy` routes stay set; `config` starts unset
+and isn't routed to `mod` as a fallback. Commands and case storage work without a log destination.
+
+## Staff commands
+
+| Command                                    | Use it to                                                                                                                                                                                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/mod warn`                                | Record a warning with a reason. A warning does not automatically punish the member.                                                                                                                                                   |
+| `/mod revoke-warning`                      | Reverse a warning by case number. The original warning and its reversal remain in the history.                                                                                                                                        |
+| `/mod note`                                | Add an internal note. The note itself stays in the case.                                                                                                                                                                              |
+| `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. Discord handles expiry, up to 28 days.                                                                                                                                                         |
+| `/mod kick`                                | Remove a current member without banning them.                                                                                                                                                                                         |
+| `/mod ban`, `/mod unban`                   | Add or remove a permanent ban. An explicit user ID works for departed users. A ban preserves existing messages unless you request a deletion window.                                                                                  |
+| `/mod case`, `/mod history`                | Read a case by number or browse a user's history, newest first. Use `active-warnings:true` to see only unreversed warnings and `before` to continue with older cases.                                                                 |
+| `/mod-channel purge`                       | With `confirm:true`, scan up to 100 recent messages in one channel, optionally filtering by author. Pinned messages and messages at least 14 days old are skipped. The reply reports the result.                                      |
+| `/mod-channel slowmode`                    | Set a text channel's slowmode from 0 (off) to 21,600 seconds.                                                                                                                                                                         |
+| `/mod-channel lock`, `/mod-channel unlock` | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Explicit role/member allows and Administrator can bypass the lock; this is not a server lockdown. |
+
+For `warn`, `kick`, `ban`, and `timeout`, `notify:true` requests a best-effort DM to an eligible
+member. A kick or ban notice is sent just before the removal, so a member can receive it even if
+Discord then refuses the action; the private response says so. Check that response for delivery; a
+blocked DM does not stop or undo an action.
+
+Replies are private. Case numbers are scoped to the server. Case reasons and note text stay in
+private case views; Discord also stores the audit reason for native actions in its audit log.
+Check the case and Discord's current state if a punishment has an unconfirmed outcome or if a
+command was interrupted. Discord and the case store are separate systems: Tincazz does not replay
+an uncertain punishment after restart.
+For locks, avoid editing the affected `@everyone` bits while a Tincazz lock is active. If Discord's
+current overwrite no longer matches the lock, inspect and reconcile it before attempting to restore.
+Locking can desynchronize a channel from its category. Check category permissions after unlocking,
+especially if the category changed while the channel was locked.
+
+Discord-native moderation performed outside Tincazz can appear in the mod log but does not create a
+Tincazz case. Delete events don't reliably say who deleted a message; they are not staff attribution.
+Case records remain in the server's database until the server's data is purged. Discord log posts
+are ordinary channel messages; decide how long to keep them and who should be able to read them.
+
+## Permissions
+
+| Action                                 | Staff permission                                                   | Bot permission                                                     |
+| -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Warn, revoke a warning, add a note     | A server moderation permission                                     | No Discord member mutation                                         |
+| Timeout or remove a timeout            | Moderate Members                                                   | Moderate Members                                                   |
+| Kick                                   | Kick Members                                                       | Kick Members                                                       |
+| Ban or unban                           | Ban Members                                                        | Ban Members                                                        |
+| Review cases                           | A server moderation permission                                     | No additional permission                                           |
+| Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel |
+| Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                     |
+| Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                        |
+| Configure routes or message logging    | Manage Server                                                      | View Channel and Send Messages in destinations                     |
+| Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
+| Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
+
+A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
+or **Moderate Members**, granted at the server level.
+
+Discord also limits which permission bits a bot can edit. If a lock is refused despite Manage
+Roles, check that the bot has the posting and thread permissions it needs to modify.
+
+Use only the permissions you need, not Administrator. Keep the bot's highest role above the members
+it may moderate, and below roles it shouldn't be able to affect. Staff cannot use the bot to bypass
+their own hierarchy. The owner cannot be moderated. Discord also prevents timeouts on administrators.
+
+Discord AutoMod provides moderation signals; Tincazz never forwards its matched text.
+
+## Message logging and privacy
+
+Message edit and delete logs are **off** until an admin sets `/settings logs messages`:
+
+- `metadata`: log eligible edits and deletions without message text.
+- `content`: additionally include bounded text excerpts when already available. Tincazz does not
+  keep a separate message archive, recover deleted files or text, or replay missed events.
+- `off`: do not create message-event logs. Existing log posts are not deleted.
+
+Use a staff-only log channel. Logging skips private threads, spoiler channels and restricted
+sources, and never copies from an age-restricted source to a non-age-restricted destination.
+Only ordinary public text and announcement sources and their public threads are supported.
+Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
+deletes may have author and text; uncached deletes have only the available IDs. Bulk deletions
+are summarized instead of posting a card per message. To avoid flooding Discord during a burst,
+some events can be skipped. Do not use these logs as a complete evidence archive.
+
+## Replacing a moderation bot
+
+1. In a test server, configure the three routes and try a warning, timeout, reversal, purge, and
+   lock/unlock with real staff and bot roles. Check that a lower-ranked moderator cannot affect a
+   peer or superior. Verify a restricted source never produces a public log post.
+2. Keep [Discord AutoMod](https://support.discord.com/hc/en-us/articles/4421269296535-AutoMod-FAQ)
+   enabled for spam, mention and keyword rules. Set up [raid alerts and Security Actions](https://support.discord.com/hc/en-us/articles/17439993574167-Activity-Alerts-Security-Actions)
+   for emergency invite and DM pauses. Tincazz does not manage or duplicate those rules.
+3. Inventory your Dyno workflows (especially timed bans, appeals, automatic warning escalation and
+   open cases) before disabling Dyno. This release does not import cases or replace those workflows.
+   Avoid running two bots that enforce the same rule. Keep access to existing records.
+4. Keep Wick or equivalent protections if you rely on
+   [join gating, verification, anti-nuke quarantine, or server restoration](https://docs.wickbot.com/intro/features/).
+   A manual moderation suite, a honeypot, and native raid controls do not replace those features.
+   Test any future handover in alert-only mode before replacing security enforcement.

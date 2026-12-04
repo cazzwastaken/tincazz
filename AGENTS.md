@@ -40,7 +40,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 | Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                               |
 | Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`               |
 | Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                    |
-| Add a log event            | event type in `src/features/logs/events.ts`, card in `cards.ts`, emit through `sendLog` after the transaction                                                                                                                                                                                                             |
+| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), `/mod` or `/mod-channel`, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                        |
+| Add a log event            | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                       |
 | Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler`                                                                                                                                                                         |
 
 ## Before you finish
@@ -63,7 +64,8 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
   commands/       one file per command, grouped in folders by category
-    admin/        `/settings` (log channels, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
+    admin/        `/mod` and `/mod-channel` (staff moderation, private replies);
+                  `/settings` (config, mod and economy log channels, message logging, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
                   and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
@@ -123,6 +125,10 @@ src/
     help/         the paged help card (home, games, images, coins, gamba, coinflip and dice, giveaways, polls, Hall of Fame), the
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs
+    moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
+                  hierarchy checks, channel lock state, the no-retry REST wrapper for case writes
+                  (`rest.ts`), and the mod log signals: message edits and deletes, the audience
+                  guard, the rate budget and Discord audit log and AutoMod events
     honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
                   warning card sync (debounced, re-posted when deleted), the store and copy
     imaging/      `/bubble`, `/caption`, `/quote` and `/gif` logic: the URL allowlist (`urls.ts`), the capped
@@ -137,7 +143,8 @@ src/
                   15 minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters
     install/      `everywhere` and `serverOnly` (install types and contexts), `utilityCommands`,
                   `utilityHandlers`, `botMissing` and the `ServerInteractionHandler` base class
-    logs/         log channels: event types and cards, fire-and-forget `sendLog`, economy events
+    logs/         log channels (`config`, `mod`, `economy`; may share one): event types and cards,
+                  fire-and-forget `sendLog`, economy events
                   (admin adjustments, jackpots and member events)
     members/      departed-member tracking: hidden from boards and ranks, a daily reconcile of each
                   server and purge after a 30 day grace period
@@ -157,7 +164,7 @@ src/
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select)
-  listeners/      one file per Discord/Sapphire event listener (member join, leave, screening and always-role restoration,
+  listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
                   `honeypot-card-bulk-delete.ts`), ready, server departure and return (`guild-leave.ts`,
@@ -169,7 +176,8 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `polls.md`, `halloffame.md` and `deploy.md` (operator guide)
+docs/             `games.md` (player-facing rules), `giveaways.md`, `polls.md`, `halloffame.md`, `moderation.md` and
+                  `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
 
@@ -211,11 +219,18 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - **Server components and modals** extend `ServerInteractionHandler` and implement `parseServer`
   (not `parse`), which answers privately in a server without the bot. Only utility handlers skip it,
   and they are listed in `utilityHandlers`.
-- **Intents** (`src/client.ts`): Guilds, GuildMessages, GuildMessageReactions, MessageContent and GuildMembers. Request
+- **Intents** (`src/client.ts`): Guilds, GuildModeration, GuildMessages, GuildMessageReactions,
+  AutoModerationExecution, MessageContent and GuildMembers. Request
   only what a feature needs. `MessageContent` (prefix commands) and `GuildMembers` (joins, leaves,
   member fetches) are privileged and must be enabled in the Developer Portal (Bot tab). With
   Server Members off, Discord closes the gateway (4014, disallowed intents) and the bot exits at
   startup. Prefer slash commands for new user-facing features.
+- **Moderation** checks the staff member's permission and role hierarchy separately from the bot's
+  (permissions table in `docs/moderation.md`). Message edit and delete logs are off until
+  `/settings logs messages` turns them on, and must never widen who can read the source
+  (`message-audience.ts`). Audit log events need View Audit Log; AutoMod events need Manage Server.
+  Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Anything that
+  makes the bot delete a user's message calls `markOwnDelete` first.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
   again/Double buttons), `/settings autorole`, always-role assignment and `/role`. The bot's
   highest role must sit above every role it assigns or removes. Staff need Manage Roles to use
@@ -302,6 +317,11 @@ prose).
   cooldown or rate check in `expectCooldownsHeld`.
 - A new way to move coins with user impact should consider an economy log event. Logging is
   fire-and-forget after the transaction commits: it must never block or fail the action.
+
+### Logs
+
+- Tincazz settings changes go to `config`, moderation to `mod`, coin events to `economy`. There is
+  no fallback between routes. Never log Discord errors from log sends: they can carry message text.
 
 ### Images
 

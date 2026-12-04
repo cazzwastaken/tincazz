@@ -44,6 +44,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 **Server tools**
 
+- Staff can warn, time out, kick or ban members with `/mod`, review private case history, and use
+  `/mod-channel` to purge, slow or lock a channel. Configure separate moderation, configuration,
+  and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
 - `/poll` (or `?poll`): ask a question, members vote with reactions and a live bar chart shows the result. Yes/no or up to 9 options, optional anonymity and a timer up to 7 days. See [polls](docs/polls.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in
@@ -51,7 +54,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- `/settings`: log channels, join roles, the jackpot role, which channels the games may be played in, and the Hall of Fame
+- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, and the Hall of Fame
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
   with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
@@ -92,7 +95,7 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
 3. Invite it with the `bot` and `applications.commands` scopes and the **Manage Roles**, **Ban Members** and **Manage Messages** permissions.
    Keep its highest role above the jackpot, auto-roles, always-roles and roles managed with `/role`. The `bot` scope is required for every
-   server feature.
+   server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
 4. As someone with Manage Server, run `/settings show`, then `/settings logs set` and
    `/settings autorole add` to taste, `/settings jackpot set` to choose the gamba jackpot role and
    `/settings halloffame set` to pick the Hall of Fame channel (the bot needs View Channel, Send

@@ -18,7 +18,7 @@ enabled first: the bot always requests it and cannot log in without it.
 Bot permissions:
 
 - **Manage Roles**: gamba jackpot roles (`/settings jackpot`) and `/settings autorole`.
-- **Ban Members**: honeypot softbans.
+- **Ban Members**: honeypot softbans and `/mod ban` or `unban`.
 - **View Channel**, **Send Messages** and **Manage Messages** in the honeypot channel: to post and
   re-post the warning card and delete what the guard blocks.
 
@@ -27,6 +27,11 @@ Bot permissions:
 
 - **View Channel**, **Send Messages**, **Add Reactions** and **Read Message History** in poll
   channels, plus optional **Manage Messages** to remove a voter's old reaction when they switch.
+
+- **Kick Members**, **Moderate Members**, and channel-specific permissions: grant only the ones
+  needed for the [moderation features](moderation.md#permissions) staff use.
+- **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log. It isn't
+  required to use the slash commands.
 
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 
@@ -103,6 +108,14 @@ docker compose pull && docker compose up -d
 the new file too (the same `curl` as in the setup) before running `up -d`.
 
 ## Upgrade notes
+
+### Moderation logging upgrade
+
+The migration preserves existing economy and moderation destinations. Configuration changes now
+have a separate route: run `/settings logs set` with `type:config`, choosing the same staff-only
+channel as mod or a separate one. Until then, configuration audit cards are not forwarded to mod.
+Message edit/delete logging starts off; use `/settings logs messages` only after checking who can
+read the destination. See the [moderation guide](moderation.md) for rollout and privacy limits.
 
 ### Any server and user app
 
