@@ -95,7 +95,9 @@ function caseDetailLines(detail: CaseDetail): string[] {
         detail.bypassMembers > 0 ? plural(detail.bypassMembers, 'member') : '',
       ].filter(Boolean);
       if (bypass.length > 0) {
-        lines.push(`**Can still post:** ${bypass.join(' and ')} with their own allow`);
+        lines.push(
+          `**Can still post:** ${bypass.join(' and ')}, allowed by this channel’s own permissions`,
+        );
       }
       if (detail.inCategory) lines.push('-# The channel may no longer sync with its category.');
       return lines;

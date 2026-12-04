@@ -146,5 +146,5 @@ export function lockBypassText({ roles, members }: { roles: number; members: num
     .filter(Boolean)
     .join(' and ');
   if (!who) return '';
-  return ` ${who} can still post through their own allow.`;
+  return ` Not locked out: ${who}, because this channel’s permissions allow them to send messages or use threads. Remove those allows to lock them out too.`;
 }

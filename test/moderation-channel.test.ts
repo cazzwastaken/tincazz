@@ -576,7 +576,9 @@ describe('/mod-channel lock and unlock', () => {
     overwrites.set('52', overwrite('52', OverwriteType.Member, P.SendMessagesInThreads));
 
     const reply = await h.run('lock', { channel });
-    expect(reply.text).toContain('1 role and 1 member can still post through their own allow');
+    expect(reply.text).toContain(
+      'Not locked out: 1 role and 1 member, because this channel’s permissions allow them to send messages or use threads. Remove those allows to lock them out too.',
+    );
     expect(reply.text).toContain('may no longer sync with its category');
     expect(overwrites.get(guildId)?.allow.bitfield).toBe(P.ViewChannel);
     expect(overwrites.get(guildId)?.deny.bitfield).toBe(lockBits);

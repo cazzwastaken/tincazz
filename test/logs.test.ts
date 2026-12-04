@@ -407,9 +407,11 @@ it('names channels, extra facts and outcomes on a case card', () => {
     });
   expect(lock(0, 0)).toContain('**Channel:** <#70>');
   expect(lock(0, 0)).not.toContain('Can still post');
-  expect(lock(1, 0)).toContain('1 role with their own allow');
-  expect(lock(2, 1)).toContain('2 roles and 1 member with their own allow');
-  expect(lock(0, 3)).toContain('3 members with their own allow');
+  expect(lock(1, 0)).toContain(
+    '**Can still post:** 1 role, allowed by this channel’s own permissions',
+  );
+  expect(lock(2, 1)).toContain('2 roles and 1 member, allowed by this channel’s own permissions');
+  expect(lock(0, 3)).toContain('3 members, allowed by this channel’s own permissions');
   expect(
     modText({
       type: 'case',
