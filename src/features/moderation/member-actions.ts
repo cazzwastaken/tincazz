@@ -11,6 +11,8 @@ export type Mutation = {
   reason: string;
   /** Undefined when the member is not to be DMed. */
   dm: DmChoice | undefined;
+  /** Staff set `include-reason` although no DM is to be sent, so the reply says it had no effect. */
+  unusedIncludeReason: boolean;
   /** The timeout length; 0 for every other action. */
   durationMs: number;
   deleteHours: number;

@@ -192,5 +192,8 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
     if (dm.explicit) return `${text} No DM was sent: the target was not a current human member.`;
   }
+  if (request.unusedIncludeReason) {
+    return `${text} No DM was sent (DMs are off for this action), so \`include-reason\` had no effect.`;
+  }
   return text;
 }

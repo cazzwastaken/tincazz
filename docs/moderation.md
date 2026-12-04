@@ -44,7 +44,9 @@ as `1h30m` aren't accepted.
 server, the reason (unless none was given), the timeout's end and the case number. Each of these
 actions takes `notify:false` to skip the DM and `include-reason:false` to leave the reason out.
 Notes never send a DM, and neither do `unban`, `untimeout` or `revoke-warning`. Only current human
-members can get one; a user warned or banned after leaving gets none (the reply only says so when you set `notify`).
+members can get one; a user warned or banned after leaving gets none (the reply only says so when you
+set `notify` or `include-reason`). When you set `include-reason` but no DM is sent because DMs are
+off (by `notify:false` or the server default), the reply says the option had no effect.
 
 With **Manage Server**, `/settings moderation dm notify:<on/off> include-reason:<on/off>` changes
 the server's defaults; the per-action options still override them. The change is posted to the

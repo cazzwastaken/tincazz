@@ -59,13 +59,17 @@ export function parseMutation(
   }
   const defaults = moderationDmDefaults(db, guildId);
   const notify = options.getBoolean('notify');
-  const includeReason = options.getBoolean('include-reason') ?? defaults.includeReason;
+  const includeReasonOption = options.getBoolean('include-reason');
+  const includeReason = includeReasonOption ?? defaults.includeReason;
+  const dm =
+    spec.dm && (notify ?? defaults.notify)
+      ? // Either option shows staff expect a DM, so one that can't be sent is worth a word.
+        { includeReason, explicit: notify !== null || includeReasonOption !== null }
+      : undefined;
   const fields = {
     reason: reason ?? 'No reason provided.',
-    dm:
-      spec.dm && (notify ?? defaults.notify)
-        ? { includeReason, explicit: notify !== null }
-        : undefined,
+    dm,
+    unusedIncludeReason: Boolean(spec.dm) && !dm && includeReasonOption !== null,
     durationMs,
     deleteHours: deleteHours ?? 0,
   };

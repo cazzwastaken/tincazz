@@ -677,6 +677,25 @@ describe('/mod staff records', () => {
     expect(world.target.send).toHaveBeenCalledTimes(3);
   });
 
+  it('says include-reason had no effect when no DM is sent', async () => {
+    const unused =
+      'No DM was sent (DMs are off for this action), so `include-reason` had no effect.';
+    expect(await run('warn', { user, reason: 'Spam', notify: false, 'include-reason': true })).toBe(
+      `Case #1: Warned ${who}. ${unused}`,
+    );
+    setModerationDmDefaults(container.db, guildId, { notify: false }, 1);
+    expect(await run('kick', { user, 'include-reason': false })).toBe(
+      `Case #2: Kicked ${who}. ${unused}`,
+    );
+    setModerationDmDefaults(container.db, guildId, { notify: true }, 2);
+    expect(await run('warn', { 'user-id': absentId, reason: 'Spam', 'include-reason': true })).toBe(
+      `Case #3: Warned ${userText(absentId)}. No DM was sent: the target was not a current human member.`,
+    );
+    // Without include-reason, a DM that is off by default is not worth a word.
+    setModerationDmDefaults(container.db, guildId, { notify: false }, 3);
+    expect(await run('warn', { user, reason: 'Spam' })).toBe(`Case #4: Warned ${who}.`);
+  });
+
   it('only mentions a missing DM when staff asked for one', async () => {
     expect(await run('ban', { 'user-id': absentId })).not.toContain('DM');
     expect(await run('unban', { 'user-id': absentId })).not.toContain('DM');
