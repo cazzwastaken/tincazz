@@ -155,7 +155,17 @@ function records(id = targetId) {
 const user = makeUser(targetId);
 
 describe('/mod command permissions', () => {
-  it('registers as slash-only and server-only without a conjunctive permission gate', () => {
+  it('registers /mod-channel hidden by default from members without Manage Messages', async () => {
+    const piece = client.stores.get('commands').get('mod-channel');
+    if (!piece) throw new Error('Sapphire did not load /mod-channel');
+    const builder = new SlashCommandBuilder();
+    piece.registerApplicationCommands?.({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+    } as never);
+    expect(builder.toJSON().default_member_permissions).toBe(ManageMessages.toString());
+  });
+
+  it('registers as slash-only and server-only, hidden by default from members without Manage Messages', () => {
     const builder = new SlashCommandBuilder();
     command.registerApplicationCommands({
       registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
@@ -164,7 +174,9 @@ describe('/mod command permissions', () => {
     expect(command.messageRun).toBeUndefined();
     expect(data.integration_types).toEqual(serverOnly.integrationTypes);
     expect(data.contexts).toEqual(serverOnly.contexts);
-    expect(data.default_member_permissions ?? null).toBeNull();
+    // Deliberate: the list is hidden from ordinary members. Admins can widen it in Integrations,
+    // and every subcommand still checks its own permission at run time.
+    expect(data.default_member_permissions).toBe(ManageMessages.toString());
     expect(data.options?.map((option) => option.name)).toEqual([
       'warn',
       'revoke-warning',

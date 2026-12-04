@@ -1,10 +1,11 @@
 import { Command } from '@sapphire/framework';
-import type {
-  ChatInputCommandInteraction,
-  SlashCommandBooleanOption,
-  SlashCommandIntegerOption,
-  SlashCommandStringOption,
-  SlashCommandUserOption,
+import {
+  type ChatInputCommandInteraction,
+  PermissionFlagsBits,
+  type SlashCommandBooleanOption,
+  type SlashCommandIntegerOption,
+  type SlashCommandStringOption,
+  type SlashCommandUserOption,
 } from 'discord.js';
 import { serverOnly } from '../../features/install/index.js';
 import { memberModerationCommand } from '../../features/moderation/member-command.js';
@@ -40,6 +41,9 @@ export class ModCommand extends Command {
         .setDescription(this.description)
         .setIntegrationTypes(...serverOnly.integrationTypes)
         .setContexts(...serverOnly.contexts)
+        // Hidden from ordinary members by default; admins can change it in Integrations. Each
+        // subcommand still checks its own permission when it runs.
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .addSubcommand((sub) =>
           sub
             .setName('warn')

@@ -227,7 +227,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   Server Members off, Discord closes the gateway (4014, disallowed intents) and the bot exits at
   startup. Prefer slash commands for new user-facing features.
 - **Moderation** checks the staff member's permission and role hierarchy separately from the bot's
-  (permissions table in `docs/moderation.md`). Message edit and delete logs are off until
+  (permissions table in `docs/moderation.md`). `/mod` and `/mod-channel` default to Manage Messages
+  for visibility only; the runtime checks stay. Message edit and delete logs are off until
   `/settings logs messages` turns them on, and must never widen who can read the source
   (`message-audience.ts`). Audit log events need View Audit Log; AutoMod events need Manage Server.
   Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Anything that

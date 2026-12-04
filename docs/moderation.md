@@ -81,6 +81,12 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.
 
+`/mod` and `/mod-channel` are hidden by default from members without **Manage Messages** (Discord
+applies one permission per command). Staff whose roles only have Kick Members, Ban Members, Moderate
+Members, Manage Channels or Manage Roles won't see them until an admin allows those roles or members
+under **Server Settings > Integrations > Tincazz**. That setting only controls who sees the commands;
+each action still checks the permissions in the table above when it runs.
+
 Discord also limits which permission bits a bot can edit. If a lock is refused despite Manage
 Roles, check that the bot has the posting and thread permissions it needs to modify.
 

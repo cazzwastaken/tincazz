@@ -2,6 +2,7 @@ import { Command } from '@sapphire/framework';
 import {
   ChannelType,
   type ChatInputCommandInteraction,
+  PermissionFlagsBits,
   type SlashCommandSubcommandBuilder,
 } from 'discord.js';
 import { serverOnly } from '../../features/install/index.js';
@@ -39,6 +40,9 @@ export class ModChannelCommand extends Command {
         .setDescription(this.description)
         .setIntegrationTypes(...serverOnly.integrationTypes)
         .setContexts(...serverOnly.contexts)
+        // Hidden from ordinary members by default; admins can change it in Integrations. Each
+        // subcommand still checks its own permission when it runs.
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .addSubcommand((sub) =>
           channelOptions(
             sub
