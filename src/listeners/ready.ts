@@ -11,6 +11,7 @@ import {
   logRecoveredCases,
   type ModerationCase,
   recoverPendingCases,
+  startTempBanTimer,
 } from '../features/moderation/index.js';
 import { startPolls } from '../features/poll/index.js';
 import { startPresence } from '../features/presence/index.js';
@@ -42,6 +43,8 @@ export class ReadyListener extends Listener {
     } catch (error) {
       this.container.logger.error('clearing the marks of present servers failed', error);
     }
+    // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
+    startTempBanTimer(client);
     startPresence(client);
     startJobs(client, [
       createMemberReconcileJob(),

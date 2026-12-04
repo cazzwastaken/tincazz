@@ -1,0 +1,208 @@
+import { container } from '@sapphire/framework';
+import { type Client, DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
+import type { CaseOutcome } from '../logs/events.js';
+import { logMod } from '../logs/index.js';
+import { auditReason, finishCase, logCase, type ModerationCase, reserveCase } from './cases.js';
+import { classifyDiscordError } from './discord-errors.js';
+import { lockMember, unlockMember } from './member-locks.js';
+import {
+  deferTempBan,
+  dueTempBans,
+  getTempBan,
+  nextTempBanAt,
+  removeTempBan,
+  type TempBan,
+} from './temp-bans.js';
+
+export const tempBanTimerLimits = {
+  /** The longest sleep, so a clock change or a missed re-arm is caught within the hour. */
+  maxSleepMs: 60 * 60_000,
+  /** When to try again after the ban could not be read or the server is unavailable. */
+  retryMs: 5 * 60_000,
+  /** When to try again while a staff action for the same user is running. */
+  busyRetryMs: 30_000,
+  /** Pause between two expiries that asked Discord, so a backlog can't flood it. */
+  gapMs: 1_000,
+  /** Rows handled per wake; the timer wakes again at once while more are due. */
+  perWake: 25,
+};
+
+/** The interaction ID of the unban that ends a timed ban, so it can only ever run once. */
+export const expiryInteractionId = (banCaseId: number) => `expire:${banCaseId}`;
+
+/** Whether a case was reserved by the timed ban timer rather than by staff. */
+export const isExpiryCase = (entry: Pick<ModerationCase, 'interactionId'>) =>
+  entry.interactionId.startsWith('expire:');
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
+
+const sameReason = (a: string | null, b: string | null) => (a ?? '').trim() === (b ?? '').trim();
+
+/**
+ * Ends one timed ban: confirms the ban still exists and is the one Tincazz knows, reserves the
+ * `unban` case (whose interaction ID stops a second run), and unbans once. Never replays an
+ * uncertain write; a refused or uncertain one is left to staff through the mod log. Returns
+ * whether it asked Discord anything, for pacing.
+ */
+async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
+  const { db, logger } = container;
+  const { guildId, userId, caseId } = row;
+  const botId = client.user?.id;
+  const guild = client.guilds.cache.get(guildId);
+  // Unavailable, or the bot was removed: keep the row. A departed server's data is purged later.
+  if (!botId || !guild?.available) {
+    deferTempBan(db, row, Date.now() + tempBanTimerLimits.retryMs);
+    return false;
+  }
+  if (!lockMember(guildId, userId)) {
+    deferTempBan(db, row, Date.now() + tempBanTimerLimits.busyRetryMs);
+    return false;
+  }
+  try {
+    // A staff action may have changed or removed it while it waited.
+    const current = getTempBan(db, guildId, userId);
+    if (current?.caseId !== caseId || current.expiresAt > Date.now()) return false;
+
+    let banReason: string | null;
+    try {
+      banReason = (await guild.bans.fetch({ user: userId, force: true })).reason ?? null;
+    } catch (error) {
+      if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
+        // Lifted while nobody was watching: nothing left to do.
+        removeTempBan(db, guildId, userId, caseId);
+      } else {
+        deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
+      }
+      return true;
+    }
+    if (!sameReason(banReason, current.banReason)) {
+      // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
+      removeTempBan(db, guildId, userId, caseId);
+      void logMod(guildId, { type: 'temp_ban_kept', userId, caseId });
+      return true;
+    }
+
+    let reserved: ReturnType<typeof reserveCase>;
+    try {
+      reserved = db.transaction((tx) => {
+        const result = reserveCase(tx, {
+          guildId,
+          interactionId: expiryInteractionId(caseId),
+          actorId: botId,
+          targetId: userId,
+          action: 'unban',
+          reason: `The timed ban from case #${caseId} ended.`,
+          relatedCaseId: caseId,
+          createdAt: Date.now(),
+        });
+        // Gone with the reservation: the case alone now decides whether it ran.
+        removeTempBan(tx, guildId, userId, caseId);
+        return result;
+      });
+    } catch {
+      logger.error(`Could not record the end of timed ban case ${guildId}/${caseId}`);
+      deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
+      return true;
+    }
+    // An earlier run already reserved it; its result is in that case. Never send it again.
+    if (!reserved.created) return true;
+    const { entry } = reserved;
+
+    let status: 'applied' | 'failed' | 'unknown' = 'applied';
+    let outcome: CaseOutcome | undefined;
+    try {
+      await guild.bans.remove(userId, auditReason(entry));
+    } catch (error) {
+      if (classifyDiscordError(error) === 'refused') {
+        status = 'failed';
+        const gone =
+          error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan;
+        outcome = { kind: 'refused', why: gone ? 'not-banned' : 'denied' };
+      } else {
+        status = 'unknown';
+        outcome = { kind: 'unconfirmed' };
+      }
+    }
+    let saved: ModerationCase | undefined;
+    try {
+      saved = finishCase(db, guildId, entry.id, status);
+    } catch {
+      logger.error(`Could not save moderation outcome for case ${guildId}/${entry.id}`);
+    }
+    if (!saved) outcome = { kind: 'unsaved', status };
+    void logCase(saved ?? entry, { automatic: true, ...(outcome ? { outcome } : {}) });
+    return true;
+  } finally {
+    unlockMember(guildId, userId);
+  }
+}
+
+/** Lifts the timed bans due now, a few at a time and paced. */
+async function liftDueTempBans(client: Client, stopped: () => boolean) {
+  let asked = false;
+  for (const row of dueTempBans(container.db, Date.now(), tempBanTimerLimits.perWake)) {
+    if (stopped()) return;
+    if (asked && tempBanTimerLimits.gapMs > 0) await wait(tempBanTimerLimits.gapMs);
+    asked = await liftTempBan(client, row);
+  }
+}
+
+/**
+ * Starts the timed ban timer: it sleeps until the next expiry (at most an hour), lifts what is due
+ * and sleeps again, and is re-armed whenever a timed ban changes. Due rows are caught up at once,
+ * so call it after pending cases were recovered at startup. Returns a stop function.
+ */
+export function startTempBanTimer(client: Client): () => void {
+  container.moderationTempBanTimer?.stop();
+  const { logger } = container;
+  let timer: NodeJS.Timeout | undefined;
+  let running = false;
+  let stopped = false;
+  let failed = false;
+
+  const arm = () => {
+    if (stopped || running) return;
+    clearTimeout(timer);
+    timer = undefined;
+    let next: number | undefined;
+    try {
+      next = nextTempBanAt(container.db);
+    } catch {
+      logger.warn('Could not read the next timed ban');
+      next = Date.now() + tempBanTimerLimits.retryMs;
+    }
+    if (next === undefined) return;
+    let delay = Math.min(Math.max(next - Date.now(), 0), tempBanTimerLimits.maxSleepMs);
+    // After a failed run, wait before trying the same rows again instead of spinning.
+    if (failed) delay = Math.max(delay, tempBanTimerLimits.retryMs);
+    timer = setTimeout(() => void wake(), delay);
+    timer.unref?.();
+  };
+
+  const wake = async () => {
+    timer = undefined;
+    running = true;
+    failed = false;
+    try {
+      await liftDueTempBans(client, () => stopped);
+    } catch {
+      failed = true;
+      logger.warn('Lifting timed bans failed');
+    } finally {
+      running = false;
+      arm();
+    }
+  };
+
+  const handle = {
+    rearm: arm,
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+      if (container.moderationTempBanTimer === handle) container.moderationTempBanTimer = undefined;
+    },
+  };
+  container.moderationTempBanTimer = handle;
+  arm();
+  return handle.stop;
+}

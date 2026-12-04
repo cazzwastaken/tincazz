@@ -1,0 +1,287 @@
+import { container } from '@sapphire/framework';
+import { DiscordAPIError, HTTPError, RESTJSONErrorCodes } from 'discord.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import type { ModEvent } from '../src/features/logs/events.js';
+import { logMod } from '../src/features/logs/send.js';
+import {
+  auditReason,
+  caseByInteraction,
+  listCases,
+  reserveCase,
+} from '../src/features/moderation/cases.js';
+import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
+import { logRecoveredCases, recoverPendingCases } from '../src/features/moderation/recovery.js';
+import {
+  startTempBanTimer,
+  tempBanTimerLimits,
+} from '../src/features/moderation/temp-ban-timer.js';
+import { getTempBan, removeTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+
+vi.mock('../src/features/logs/send.js', () => ({
+  logMod: vi.fn(async () => undefined),
+  logConfig: vi.fn(async () => undefined),
+  logEconomy: vi.fn(async () => undefined),
+  sendLog: vi.fn(async () => true),
+}));
+
+const guildId = '100000000000000001';
+const staffId = '100000000000000002';
+const userId = '100000000000000003';
+const otherId = '100000000000000009';
+const botId = '100000000000000004';
+const minute = 60_000;
+const hour = 60 * minute;
+const t0 = 1_800_000_000_000;
+
+function apiError(code: RESTJSONErrorCodes, status: number) {
+  return new DiscordAPIError({ code, message: 'Test' }, code, status, 'GET', '/test', {});
+}
+
+let guild: {
+  id: string;
+  available: boolean;
+  bans: { fetch: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
+};
+let client: { user: { id: string }; guilds: { cache: Map<string, unknown> } };
+let stop: (() => void) | undefined;
+/** The reason Discord holds for each banned user. */
+let bans: Map<string, string | null>;
+
+/** A staff ban case with its expiry, as `/mod ban duration` saves them. */
+function timedBan(target: string, expiresAt: number) {
+  const { entry } = reserveCase(container.db, {
+    guildId,
+    interactionId: `ban-${target}-${expiresAt}`,
+    actorId: staffId,
+    targetId: target,
+    action: 'ban',
+    reason: 'Raid',
+    createdAt: t0 - 2 * hour,
+    expiresAt,
+    status: 'applied',
+  });
+  const banReason = auditReason(entry);
+  bans.set(target, banReason);
+  setTempBan(container.db, { guildId, userId: target, caseId: entry.id, expiresAt, banReason });
+  return entry;
+}
+
+const start = () => {
+  stop = startTempBanTimer(client as never);
+};
+const cases = (target = userId) => listCases(container.db, guildId, target);
+const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as ModEvent);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.setSystemTime(t0);
+  container.db = openDatabase(':memory:');
+  container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
+  container.moderationMemberLocks = undefined;
+  vi.mocked(logMod).mockClear();
+  bans = new Map();
+  guild = {
+    id: guildId,
+    available: true,
+    bans: {
+      fetch: vi.fn(async ({ user }: { user: string }) => {
+        if (!bans.has(user)) throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
+        return { user: { id: user }, reason: bans.get(user) };
+      }),
+      remove: vi.fn(async (user: string) => {
+        bans.delete(user);
+      }),
+    },
+  };
+  client = { user: { id: botId }, guilds: { cache: new Map([[guildId, guild]]) } };
+});
+
+afterEach(() => {
+  stop?.();
+  stop = undefined;
+  closeDatabase(container.db);
+  vi.useRealTimers();
+});
+
+describe('timed ban expiry', () => {
+  it('catches up on bans that ended while the bot was off, paced, as automatic unbans', async () => {
+    const first = timedBan(userId, t0 - hour);
+    const second = timedBan(otherId, t0 - minute);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.remove).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.gapMs);
+    expect(guild.bans.remove).toHaveBeenCalledTimes(2);
+
+    const unban = caseByInteraction(container.db, guildId, `expire:${first.id}`);
+    expect(unban).toMatchObject({
+      action: 'unban',
+      actorId: botId,
+      targetId: userId,
+      relatedCaseId: first.id,
+      status: 'applied',
+    });
+    expect(guild.bans.remove).toHaveBeenCalledWith(
+      userId,
+      expect.stringContaining('Tincazz case #'),
+    );
+    expect(caseByInteraction(container.db, guildId, `expire:${second.id}`)?.status).toBe('applied');
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(getTempBan(container.db, guildId, otherId)).toBeUndefined();
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ type: 'case', automatic: true }),
+      expect.objectContaining({ type: 'case', automatic: true }),
+    ]);
+    expect(modEvents()[0]).not.toHaveProperty('outcome');
+  });
+
+  it('sleeps at most an hour at a time and wakes for a ban set while it sleeps', async () => {
+    timedBan(userId, t0 + 3 * hour);
+    start();
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(guild.bans.fetch).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+    // A shorter ban set later re-arms the timer for its own end.
+    timedBan(otherId, t0 + hour + 10 * minute);
+    await vi.advanceTimersByTimeAsync(10 * minute);
+    expect(guild.bans.remove).toHaveBeenCalledExactlyOnceWith(otherId, expect.any(String));
+    await vi.advanceTimersByTimeAsync(2 * hour);
+    expect(guild.bans.remove).toHaveBeenLastCalledWith(userId, expect.any(String));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never replays an unban cut off by a restart', async () => {
+    const ban = timedBan(userId, t0 - minute);
+    // The last run reserved the unban, then the process died before Discord answered.
+    reserveCase(container.db, {
+      guildId,
+      interactionId: `expire:${ban.id}`,
+      actorId: botId,
+      targetId: userId,
+      action: 'unban',
+      reason: 'x',
+      relatedCaseId: ban.id,
+      createdAt: t0 - minute,
+    });
+    const recovered = recoverPendingCases(container.db);
+    expect(recovered).toMatchObject([{ status: 'unknown', interactionId: `expire:${ban.id}` }]);
+    await logRecoveredCases(recovered, 0);
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ automatic: true, outcome: { kind: 'restarted' } }),
+    ]);
+    start();
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(cases().filter(({ action }) => action === 'unban')).toHaveLength(1);
+  });
+
+  it('retries in 5 minutes when the ban cannot be read, or the server is unavailable', async () => {
+    timedBan(userId, t0);
+    guild.bans.fetch.mockRejectedValueOnce(new HTTPError(503, 'Unavailable', 'GET', '/x', {}));
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.fetch).toHaveBeenCalledOnce();
+    expect(getTempBan(container.db, guildId, userId)?.nextAttemptAt).toBe(
+      t0 + tempBanTimerLimits.retryMs,
+    );
+    guild.available = false;
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.retryMs);
+    expect(guild.bans.fetch).toHaveBeenCalledOnce();
+    // Removed from the server: still kept, for when it comes back or the data is purged.
+    client.guilds.cache.delete(guildId);
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.retryMs);
+    expect(getTempBan(container.db, guildId, userId)).toBeDefined();
+    client.guilds.cache.set(guildId, guild);
+    guild.available = true;
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.retryMs);
+    expect(guild.bans.remove).toHaveBeenCalledOnce();
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(cases()[0]).toMatchObject({ action: 'unban', status: 'applied' });
+  });
+
+  it('waits for a staff action on the same user, and does nothing after a staff unban', async () => {
+    timedBan(userId, t0);
+    lockMember(guildId, userId);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.fetch).not.toHaveBeenCalled();
+    // Staff lift the ban themselves, which forgets the expiry, then release the guard.
+    bans.delete(userId);
+    removeTempBan(container.db, guildId, userId);
+    unlockMember(guildId, userId);
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.busyRetryMs + hour);
+    expect(guild.bans.fetch).not.toHaveBeenCalled();
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(cases().map(({ action }) => action)).toEqual(['ban']);
+  });
+
+  it('forgets a ban someone already lifted, without a case', async () => {
+    timedBan(userId, t0);
+    bans.delete(userId);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(cases().map(({ action }) => action)).toEqual(['ban']);
+    expect(modEvents()).toEqual([]);
+  });
+
+  it('leaves a ban that was replaced unseen in place and tells staff', async () => {
+    const ban = timedBan(userId, t0);
+    bans.set(userId, 'Banned for good by another bot');
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(modEvents()).toEqual([{ type: 'temp_ban_kept', userId, caseId: ban.id }]);
+  });
+
+  it.each([
+    [
+      'refused',
+      apiError(RESTJSONErrorCodes.MissingPermissions, 403),
+      'failed',
+      { kind: 'refused', why: 'denied' },
+    ],
+    [
+      'already lifted',
+      apiError(RESTJSONErrorCodes.UnknownBan, 404),
+      'failed',
+      { kind: 'refused', why: 'not-banned' },
+    ],
+    ['uncertain', new Error('socket hang up'), 'unknown', { kind: 'unconfirmed' }],
+    [
+      'uncertain 5xx',
+      new HTTPError(502, 'Bad Gateway', 'DELETE', '/x', {}),
+      'unknown',
+      { kind: 'unconfirmed' },
+    ],
+  ] as const)(
+    'logs a %s unban for staff and never retries it',
+    async (_name, error, status, outcome) => {
+      const ban = timedBan(userId, t0);
+      guild.bans.remove.mockRejectedValueOnce(error);
+      start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(caseByInteraction(container.db, guildId, `expire:${ban.id}`)?.status).toBe(status);
+      expect(modEvents()).toEqual([
+        expect.objectContaining({ type: 'case', automatic: true, outcome }),
+      ]);
+      expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(7 * 24 * hour);
+      expect(guild.bans.remove).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('stops cleanly and starts again as one timer', async () => {
+    timedBan(userId, t0 + hour);
+    start();
+    start();
+    expect(vi.getTimerCount()).toBe(1);
+    stop?.();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(container.moderationTempBanTimer).toBeUndefined();
+  });
+});

@@ -5,6 +5,7 @@ import type { DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
 import { logMod } from '../logs/index.js';
 import { logCase, type ModerationCase } from './cases.js';
+import { isExpiryCase } from './temp-ban-timer.js';
 
 export const recoveryLimits = {
   /** Cards per server; the rest are summed up in one more card. */
@@ -51,7 +52,11 @@ export async function logRecoveredCases(
       for (const entry of cases.slice(0, recoveryLimits.cardsPerGuild)) {
         await pace();
         // A failed save also leaves a case pending, so the card names both causes.
-        await logCase(entry, { outcome: { kind: 'restarted' } });
+        await logCase(entry, {
+          outcome: { kind: 'restarted' },
+          // The end of a timed ban was the bot's own action, not the moderator's.
+          ...(isExpiryCase(entry) ? { automatic: true } : {}),
+        });
       }
       const rest = cases.slice(recoveryLimits.cardsPerGuild);
       if (rest.length === 0) continue;
