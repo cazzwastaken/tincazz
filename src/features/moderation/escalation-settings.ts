@@ -3,6 +3,7 @@ import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
+  activeWarningsText,
   escalationActionText,
   escalationLimits,
   escalationRuleText,
@@ -28,7 +29,7 @@ export async function escalationAddCommand(interaction: ChatInputCommandInteract
   const what = escalationActionText(rule);
   if (result.kind === 'unchanged') {
     return interaction.reply(
-      errorReply(`At ${rule.warnings} warnings the rule is already **${what}**.`),
+      errorReply(`At ${activeWarningsText(rule.warnings)} the rule is already **${what}**.`),
     );
   }
   if (result.kind === 'full') {
@@ -47,7 +48,7 @@ export async function escalationAddCommand(interaction: ChatInputCommandInteract
   const instead = previous ? ` instead of **${escalationActionText(previous)}**` : '';
   return interaction.reply(
     done(
-      `At **${rule.warnings}** active warnings, a new warning now means **${what}**${instead}. It applies only when the moderator who warns and I both have the permission and role position for it; otherwise the warning stands and the reply says why.`,
+      `At **${activeWarningsText(rule.warnings)}**, a new warning now means **${what}**${instead}. It applies only when the moderator who warns and I both have the permission and role position for it; otherwise the warning stands and the reply says why.`,
     ),
   );
 }
@@ -58,7 +59,9 @@ export async function escalationRemoveCommand(interaction: ChatInputCommandInter
   const warnings = interaction.options.getInteger('warnings', true);
   const removed = removeEscalationRule(db, guildId, warnings);
   if (!removed) {
-    return interaction.reply(errorReply(`There is no rule at ${warnings} warnings.`));
+    return interaction.reply(
+      errorReply(`There is no rule at ${warnings} warning${warnings === 1 ? '' : 's'}.`),
+    );
   }
   const now = Date.now();
   void logConfig(

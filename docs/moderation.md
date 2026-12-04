@@ -70,7 +70,7 @@ Warning escalation is off until a server adds a rule. With **Manage Server**:
   also time the member out for a day. `action` is `timeout` (a `duration` is required, up to 28
   days), `kick` (no duration) or `ban` (a `duration` from 1 minute to 365 days makes it a
   [timed ban](#timed-bans); without one the ban is permanent).
-- `warnings` is 2 to 20, one rule per count and at most 10 rules per server. Adding a rule for a
+- `warnings` is 1 to 20, one rule per count and at most 10 rules per server. Adding a rule for a
   count that already has one replaces it.
 - `/settings escalation remove warnings:3` removes the rule. `/settings show section:Moderation`
   lists the rules, and the overview says whether escalation is on. Changes go to the config log.
@@ -89,7 +89,8 @@ can't both trigger it: the second is told another action is still running.
 The staff member who warned and the bot must both be allowed to take the action, exactly as if the
 moderator had run it: the action's permission (see [Permissions](#permissions)) and a role above the
 member's (the owner is exempt from their own check). A member who left can still be banned, but not
-timed out or kicked, and a ban rule leaves a user who is already banned alone. Otherwise the warning stands, the
+timed out or kicked, a ban rule leaves a user who is already banned alone, and a timeout rule
+leaves a member already timed out for longer alone. Otherwise the warning stands, the
 reply says the escalation was skipped and why, and the mod log gets an **Escalation skipped** card
 naming the warning, the rule and what to do. If Discord refuses the action or its answer is lost, the
 case is **failed** or **unconfirmed**, its card says it was automatic, and it is not retried.

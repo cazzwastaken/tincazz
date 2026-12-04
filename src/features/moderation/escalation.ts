@@ -3,6 +3,7 @@ import type { GuildMember } from 'discord.js';
 import { logMod } from '../logs/index.js';
 import { countActiveWarnings } from './cases.js';
 import {
+  activeWarningsText,
   type EscalationRule,
   type EscalationSkip,
   escalationInteractionId,
@@ -45,6 +46,11 @@ async function skipReason(
   if (target) {
     const problem = hierarchyProblem(actor, bot, target, rule.action, guild.ownerId);
     if (problem) return { why: hierarchySkips[problem] };
+    // A rule's timeout must not cut short a longer one staff already gave.
+    const until = target.communicationDisabledUntilTimestamp ?? 0;
+    if (rule.action === 'timeout' && until > Date.now() + (rule.durationMs ?? 0)) {
+      return { why: 'longer-timeout' };
+    }
   } else if (rule.action !== 'ban') {
     return { why: 'not-member' };
   }
@@ -96,7 +102,7 @@ export async function escalateWarning(
     });
     return {
       ...warned,
-      text: `${warned.text} Escalation skipped at ${warnings} active warnings: ${escalationSkipText(skip, 'staff')}. The warning stands.`,
+      text: `${warned.text} Escalation skipped at ${activeWarningsText(warnings)}: ${escalationSkipText(skip, 'staff')}. The warning stands.`,
     };
   }
 
@@ -104,7 +110,7 @@ export async function escalateWarning(
   const request: Mutation = {
     action: rule.action,
     targetId: warning.targetId,
-    reason: `Automatic: ${warnings} active warnings, the last in case #${warning.id}.`,
+    reason: `Automatic: ${activeWarningsText(warnings)}, the last in case #${warning.id}.`,
     // The warning's DM choice, which already follows the staff options and server defaults.
     dm: reachable ? warnRequest.dm : undefined,
     unusedIncludeReason: false,
@@ -132,7 +138,7 @@ export async function escalateWarning(
         }),
     },
   );
-  const text = `${warned.text} That makes ${warnings} active warnings, so the escalation rule applied: ${result.text}`;
+  const text = `${warned.text} That makes ${activeWarningsText(warnings)}, so the escalation rule applied: ${result.text}`;
   if (result.kind === 'reply') return { ...warned, text };
   // A kick or ban DM already went out, covering the warning too.
   if (result.notifiedEarly) return { ...warned, text, notice: undefined };

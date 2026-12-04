@@ -60,9 +60,9 @@ describe('parseEscalationRule', () => {
   });
 
   it('keeps the warning count in range', () => {
-    for (const warnings of [1, 21, 2.5, Number.NaN]) {
+    for (const warnings of [0, 21, 2.5, Number.NaN]) {
       expect(parseEscalationRule({ warnings, action: 'kick', duration: null })).toBe(
-        'Choose a warning count from 2 to 20.',
+        'Choose a warning count from 1 to 20.',
       );
     }
     expect(parseEscalationRule({ warnings: 3, action: 'mute', duration: null })).toBe(

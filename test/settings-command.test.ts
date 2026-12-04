@@ -1017,7 +1017,7 @@ describe('/settings escalation', () => {
       duration: '1d',
     });
     expect(added.text).toContain(
-      'At **3** active warnings, a new warning now means **timeout for 1 day**',
+      'At **3 active warnings**, a new warning now means **timeout for 1 day**',
     );
     expect(added.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
     expect(escalationRules(container.db, '2')).toEqual([

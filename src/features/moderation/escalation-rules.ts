@@ -12,8 +12,7 @@ import {
 } from '../duration/index.js';
 
 export const escalationLimits = {
-  /** One warning is already its own step; a rule starts at the second. */
-  minWarnings: 2,
+  minWarnings: 1,
   maxWarnings: 20,
   /** Rules per server. */
   maxRules: 10,
@@ -66,9 +65,13 @@ export function escalationActionText({ action, durationMs }: Omit<EscalationRule
   return `${action} for ${durationText(durationMs)}`;
 }
 
+/** `3 active warnings`, `1 active warning`. */
+export const activeWarningsText = (warnings: number) =>
+  `${warnings} active warning${warnings === 1 ? '' : 's'}`;
+
 /** `3 warnings: timeout for 1 day`. */
 export const escalationRuleText = (rule: EscalationRule) =>
-  `${rule.warnings} warnings: ${escalationActionText(rule)}`;
+  `${rule.warnings} warning${rule.warnings === 1 ? '' : 's'}: ${escalationActionText(rule)}`;
 
 export function escalationRules(db: DbOrTx, guildId: string): EscalationRule[] {
   return db
@@ -181,6 +184,7 @@ export type EscalationSkip =
         | 'moderator-hierarchy'
         | 'bot-hierarchy'
         | 'administrator'
+        | 'longer-timeout'
         | 'not-member'
         | 'already-banned'
         | 'ban-unknown';
@@ -204,6 +208,8 @@ export function escalationSkipText(skip: EscalationSkip, audience: 'staff' | 'lo
       return 'their highest role is at or above mine';
     case 'administrator':
       return "Discord doesn't allow timeouts for members with Administrator";
+    case 'longer-timeout':
+      return 'they are already timed out until a later time';
     case 'not-member':
       return 'they are not in this server';
     case 'already-banned':

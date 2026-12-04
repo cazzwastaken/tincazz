@@ -229,6 +229,13 @@ describe('warning escalation', () => {
     expect(card).toContain('2 active warnings reached a warning escalation rule');
   });
 
+  it('can apply at the first warning', async () => {
+    rule(1, 'kick', null);
+    expect(await warn('first')).toContain('Kicked');
+    expect(world.target.send).toHaveBeenCalledOnce();
+    expect(dms()[0]).toContain('1 active warning,');
+  });
+
   describe('skips, and the warning stands', () => {
     async function skipped(expectReply: string, expectLog: string) {
       const reply = await warn('second');
@@ -275,6 +282,17 @@ describe('warning escalation', () => {
       world.members.set(targetId, member(targetId, 2, PermissionFlagsBits.Administrator));
       world.target = world.members.get(targetId) as typeof world.target;
       await skipped('Administrator', 'members with Administrator');
+    });
+
+    it('when the member is already timed out for longer', async () => {
+      rule(2, 'timeout', day);
+      await warn('first', { notify: false });
+      world.target.communicationDisabledUntilTimestamp = Date.now() + 2 * day;
+      await skipped(
+        'they are already timed out until a later time',
+        'they are already timed out until a later time',
+      );
+      expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
     });
 
     it('when the user is already banned, or the ban list cannot be read', async () => {

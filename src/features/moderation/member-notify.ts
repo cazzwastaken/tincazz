@@ -38,7 +38,7 @@ const at = (until: number) => `<t:${Math.floor(until / 1000)}:f>`;
 
 /** The line that says what a warning escalated to. */
 function escalationLine({ action, warnings, until }: NonNullable<DmNotice['escalation']>) {
-  const count = `You now have ${warnings} active warnings, so you`;
+  const count = `You now have ${warnings} active warning${warnings === 1 ? '' : 's'}, so you`;
   switch (action) {
     case 'timeout':
       return until
