@@ -36,15 +36,10 @@ export type WriteContext = {
   botId: string;
 };
 
-/** The reply, or a DM still to send once the case is durable and the per-user guard is released. */
-export type Receipt =
-  | string
-  | { text: string; recipient: GuildMember; message: MessageCreateOptions };
-
-type BanState = { banned: false } | { banned: true; reason: string | null } | 'unknown';
+export type BanState = { banned: false } | { banned: true; reason: string | null } | 'unknown';
 
 /** Whether the user is banned, and the reason Discord holds. Unknown on any other error. */
-async function banState(guild: Guild, userId: string): Promise<BanState> {
+export async function banState(guild: Guild, userId: string): Promise<BanState> {
   try {
     const ban = await guild.bans.fetch({ user: userId, force: true });
     return { banned: true, reason: ban.reason ?? null };
@@ -76,7 +71,7 @@ function changeBanExpiry(
   context: WriteContext,
   request: Mutation,
   banReason: string | null,
-): Receipt {
+): string {
   const { db, guild, actor, interactionId } = context;
   const { targetId, durationMs, reason } = request;
   if (request.deleteHours > 0) {
@@ -146,7 +141,14 @@ function bestEffort(what: string, write: () => unknown) {
   }
 }
 
-async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWrite) {
+type CaseExtras = NonNullable<Parameters<typeof logCase>[1]>;
+
+async function applyDiscordCase(
+  db: Db,
+  entry: ModerationCase,
+  write: DiscordWrite,
+  extras: CaseExtras,
+) {
   let status: 'applied' | 'failed' | 'unknown' = 'applied';
   let refusal = 'Discord rejected the action.';
   try {
@@ -180,23 +182,72 @@ async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWri
   }
   if (!saved) {
     // Without a saved outcome the row stays pending; the mod log keeps the only trace.
-    void logCase(entry, { outcome: { kind: 'unsaved', status } });
+    void logCase(entry, { ...extras, outcome: { kind: 'unsaved', status } });
     return `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
   }
-  if (status === 'failed') return `${refusal} Case #${entry.id} (**failed**).`;
+  if (status === 'failed') {
+    // Staff see a refusal in their reply; an automatic action has nobody watching but the log.
+    if (extras.automatic) {
+      void logCase(saved, { ...extras, outcome: { kind: 'refused', why: 'denied' } });
+    }
+    return `${refusal} Case #${entry.id} (**failed**).`;
+  }
   if (status === 'unknown') {
     // The bot's own audit entries are ignored, so this card is the only trace in the mod log.
-    void logCase(saved, { outcome: { kind: 'unconfirmed' } });
+    void logCase(saved, { ...extras, outcome: { kind: 'unconfirmed' } });
     return `Case #${entry.id} (**unconfirmed**): I couldn't confirm the result. Check Discord’s audit log before trying again.`;
   }
   return saved;
 }
 
-/** Checks, reserves the case, writes to Discord once and reports. Run under the per-user guard. */
-export async function runMemberWrite(context: WriteContext, request: Mutation): Promise<Receipt> {
-  const { guild, db, actor, botId, interactionId } = context;
-  const { action, targetId, reason } = request;
-  const spec = memberActions[action];
+/** A DM to send once the case is durable and the per-user guard is released. */
+export interface PendingNotice {
+  recipient: GuildMember;
+  message: MessageCreateOptions;
+}
+
+/** What a member write did: only a reply, or a new case with its reply and DM. */
+export type WriteResult =
+  | { kind: 'reply'; text: string }
+  | {
+      kind: 'recorded';
+      /** The case as last saved; its status says whether Discord applied it. */
+      entry: ModerationCase;
+      text: string;
+      notice?: PendingNotice;
+      /** The DM went out before the Discord write (kicks and bans), whatever its delivery. */
+      notifiedEarly: boolean;
+      /** The target as fetched for this write; null when they are not in the server. */
+      target: GuildMember | null;
+      bot: GuildMember;
+    };
+
+/** Everything the checks found, for the write. */
+export interface CheckedWrite {
+  bot: GuildMember;
+  target: GuildMember | null;
+  /** Undefined for a case that only lives in the database. */
+  write: DiscordWrite | undefined;
+}
+
+/** Options for a case Tincazz takes on its own, on top of a staff action. */
+export interface WriteOptions {
+  relatedCaseId?: number;
+  /** Logged as automatic, with these facts on the card. */
+  automatic?: CaseExtras['detail'];
+  /** Replaces the action's own DM. */
+  notice?: (saved: ModerationCase) => MessageCreateOptions;
+}
+
+const reply = (text: string): WriteResult => ({ kind: 'reply', text });
+
+/** Checks a staff request against the target, the bot and Discord. A string refuses it. */
+async function checkMemberWrite(
+  context: WriteContext,
+  request: Mutation,
+): Promise<CheckedWrite | { banned: string | null; bot: GuildMember } | string> {
+  const { guild, actor, botId } = context;
+  const { action, targetId } = request;
   if (targetId === actor.id) return "You can't target yourself.";
   if (targetId === guild.ownerId) return "You can't target the server owner.";
   if (targetId === botId) return "You can't target this bot.";
@@ -219,16 +270,42 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     const problem = targetHierarchyProblem(actor, bot, member, action, guild.ownerId);
     if (problem) return problem;
   }
-  const write = spec.write(guild, request, member);
+  const write = memberActions[action].write(guild, request, member);
   if (typeof write === 'string') return write;
   if (action === 'ban') {
     const state = await banState(guild, targetId);
     if (state === 'unknown') {
       return "I couldn't check whether that user is already banned. No action was taken.";
     }
-    if (state.banned) return changeBanExpiry(context, request, state.reason);
+    if (state.banned) return { banned: state.reason, bot };
   }
+  return { bot, target: member, write };
+}
 
+/** Checks, reserves the case, writes to Discord once and reports. Run under the per-user guard. */
+export async function runMemberWrite(
+  context: WriteContext,
+  request: Mutation,
+): Promise<WriteResult> {
+  const checked = await checkMemberWrite(context, request);
+  if (typeof checked === 'string') return reply(checked);
+  if ('banned' in checked) return reply(changeBanExpiry(context, request, checked.banned));
+  return writeCheckedMember(context, request, checked);
+}
+
+/**
+ * Reserves the case, sends a kick or ban DM first, writes to Discord once, records the outcome
+ * and logs it. The caller has checked the request and holds the per-user guard.
+ */
+export async function writeCheckedMember(
+  context: WriteContext,
+  request: Mutation,
+  { bot, target: member, write }: CheckedWrite,
+  options: WriteOptions = {},
+): Promise<WriteResult> {
+  const { guild, db, actor, interactionId } = context;
+  const { action, targetId, reason } = request;
+  const spec = memberActions[action];
   const createdAt = Date.now();
   const common = { guildId: guild.id, actorId: actor.id, interactionId, reason, createdAt };
   const timed = action === 'timeout' || (action === 'ban' && request.durationMs > 0);
@@ -237,9 +314,11 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
   try {
     if (request.action === 'revoke-warning') {
       const result = revokeWarning(db, { ...common, relatedCaseId: request.relatedCaseId });
-      if (result.kind === 'already-revoked') return 'That warning has already been revoked.';
-      if (result.kind === 'not-found') return 'That case is not a recorded warning in this server.';
-      if (result.kind === 'duplicate') return previousReceipt(result.entry);
+      if (result.kind === 'already-revoked') return reply('That warning has already been revoked.');
+      if (result.kind === 'not-found') {
+        return reply('That case is not a recorded warning in this server.');
+      }
+      if (result.kind === 'duplicate') return reply(previousReceipt(result.entry));
       entry = result.entry;
     } else {
       const result = db.transaction((tx) => {
@@ -250,7 +329,8 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
           expiresAt,
           // Lifting a timed ban by hand is linked to the ban it ends.
           relatedCaseId:
-            action === 'unban' ? getTempBan(tx, guild.id, targetId)?.caseId : undefined,
+            options.relatedCaseId ??
+            (action === 'unban' ? getTempBan(tx, guild.id, targetId)?.caseId : undefined),
           status: write ? undefined : 'applied',
         });
         // Saved with the case, before the ban: a restart mid-ban still leaves the expiry, which
@@ -266,7 +346,7 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
         }
         return reserved;
       });
-      if (!result.created) return previousReceipt(result.entry);
+      if (!result.created) return reply(previousReceipt(result.entry));
       entry = result.entry;
     }
   } catch {
@@ -274,28 +354,43 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     container.logger.error(
       `Could not record moderation interaction ${interactionId} in ${guild.id}`,
     );
-    return "I couldn't record the case. No Discord action was sent.";
+    return reply("I couldn't record the case. No Discord action was sent.");
   }
 
+  const extras: CaseExtras = options.automatic
+    ? { automatic: true, detail: options.automatic }
+    : request.deleteHours > 0
+      ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } }
+      : {};
   const { dm } = request;
   const message = (saved: ModerationCase) =>
-    spec.dm &&
-    noticeMessage({
-      action: spec.dm,
-      server: guild.name,
-      caseId: saved.id,
-      reason: saved.reason,
-      includeReason: dm?.includeReason ?? false,
-      until: saved.expiresAt,
-    });
+    options.notice?.(saved) ??
+    (spec.dm &&
+      noticeMessage({
+        action: spec.dm,
+        server: guild.name,
+        caseId: saved.id,
+        reason: saved.reason,
+        includeReason: dm?.includeReason ?? false,
+        until: saved.expiresAt,
+      }));
   let early = '';
+  const recorded = (text: string, notice?: PendingNotice): WriteResult => ({
+    kind: 'recorded',
+    entry,
+    text,
+    notice,
+    notifiedEarly: early !== '',
+    target: member,
+    bot,
+  });
   const dmMessage = message(entry);
   if (dm && dmMessage && member && !member.user.bot && spec.notifyFirst) {
     const sent = await sendNotice(member, dmMessage);
     early = sent ? dmSent : unconfirmedDm;
   }
   if (write) {
-    const result = await applyDiscordCase(db, entry, write);
+    const result = await applyDiscordCase(db, entry, write, extras);
     const settled = typeof result === 'string' ? getCase(db, guild.id, entry.id) : result;
     if (action === 'ban' && expiresAt !== undefined && settled?.status === 'failed') {
       // A refused ban has nothing to lift. An unconfirmed one keeps its expiry, which checks first.
@@ -307,22 +402,20 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
       bestEffort('forget a lifted timed ban', () => removeTempBan(db, guild.id, targetId));
     }
     if (typeof result === 'string') {
-      return early === dmSent
-        ? `${result} The member had already been sent the DM notice.`
-        : result;
+      entry = settled ?? entry;
+      return recorded(
+        early === dmSent ? `${result} The member had already been sent the DM notice.` : result,
+      );
     }
     entry = result;
   }
-  void logCase(
-    entry,
-    request.deleteHours > 0 ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } } : {},
-  );
+  void logCase(entry, extras);
   const text = `Case #${entry.id}: ${spec.applied(userText(targetId), entry)}`;
-  if (early) return `${text}${early}`;
+  if (early) return recorded(`${text}${early}`);
   const finalMessage = message(entry);
   if (dm && finalMessage && member && !member.user.bot) {
-    return { text, recipient: member, message: finalMessage };
+    return recorded(text, { recipient: member, message: finalMessage });
   }
   // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
-  return `${text}${noDmNote(request)}`;
+  return recorded(`${text}${noDmNote(request)}`);
 }

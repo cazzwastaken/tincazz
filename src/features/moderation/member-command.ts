@@ -15,7 +15,7 @@ import { authorizeModerator, type MemberAction } from './member-authority.js';
 import { lockMember, unlockMember } from './member-locks.js';
 import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
 import { parseMutation, selectTarget } from './member-parse.js';
-import { type Receipt, runMemberWrite } from './member-write.js';
+import { runMemberWrite, type WriteResult } from './member-write.js';
 
 type ActionRow = ActionRowBuilder<ButtonBuilder>;
 
@@ -58,21 +58,21 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   if (!lockMember(guild.id, request.targetId)) {
     return reply('Another moderation action for this user is still running.');
   }
-  let receipt: Receipt;
+  let result: WriteResult;
   try {
-    receipt = await runMemberWrite(
+    result = await runMemberWrite(
       { db, guild, actor, interactionId: interaction.id, botId: interaction.client.user.id },
       request,
     );
   } finally {
     unlockMember(guild.id, request.targetId);
   }
-  if (typeof receipt === 'string') return reply(receipt);
+  if (result.kind === 'reply' || !result.notice) return reply(result.text);
 
   // Notify only after success is durable and outside the mutation guard.
-  const { recipient, message, text } = receipt;
+  const { recipient, message } = result.notice;
   const sent = await sendNotice(recipient, message);
-  return reply(`${text}${sent ? dmSent : unconfirmedDm}`);
+  return reply(`${result.text}${sent ? dmSent : unconfirmedDm}`);
 }
 
 /** The "Mod history" user menu: the same private history as `/mod history`, for the same staff. */

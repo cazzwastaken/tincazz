@@ -66,6 +66,34 @@ export async function fetchModerationTarget(guild: Guild, id: string) {
   }
 }
 
+/** Why the actor or the bot may not act on this member, as a code. */
+export type HierarchyProblem = 'actor' | 'bot' | 'administrator';
+
+export function hierarchyProblem(
+  actor: GuildMember,
+  bot: GuildMember,
+  target: GuildMember,
+  action: MemberWriteAction,
+  ownerId: string,
+): HierarchyProblem | undefined {
+  const highest = target.roles.highest;
+  if (actor.id !== ownerId && highest.comparePositionTo(actor.roles.highest) >= 0) return 'actor';
+  if (highest.comparePositionTo(bot.roles.highest) >= 0) return 'bot';
+  if (
+    (action === 'timeout' || action === 'untimeout') &&
+    target.permissions.has(PermissionFlagsBits.Administrator)
+  ) {
+    return 'administrator';
+  }
+  return undefined;
+}
+
+const hierarchyText: Record<HierarchyProblem, string> = {
+  actor: "That member's highest role is at or above yours.",
+  bot: "That member's highest role is at or above mine.",
+  administrator: "Discord doesn't allow timeouts for members with Administrator.",
+};
+
 export function targetHierarchyProblem(
   actor: GuildMember,
   bot: GuildMember,
@@ -73,18 +101,6 @@ export function targetHierarchyProblem(
   action: MemberWriteAction,
   ownerId: string,
 ): string | undefined {
-  const highest = target.roles.highest;
-  if (actor.id !== ownerId && highest.comparePositionTo(actor.roles.highest) >= 0) {
-    return "That member's highest role is at or above yours.";
-  }
-  if (highest.comparePositionTo(bot.roles.highest) >= 0) {
-    return "That member's highest role is at or above mine.";
-  }
-  if (
-    (action === 'timeout' || action === 'untimeout') &&
-    target.permissions.has(PermissionFlagsBits.Administrator)
-  ) {
-    return "Discord doesn't allow timeouts for members with Administrator.";
-  }
-  return undefined;
+  const problem = hierarchyProblem(actor, bot, target, action, ownerId);
+  return problem && hierarchyText[problem];
 }
