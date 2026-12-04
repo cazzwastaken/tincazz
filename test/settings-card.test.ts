@@ -36,7 +36,8 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
   return {
     autoRoles: { member: roles(100), bot: roles(200) },
     alwaysRoles: roles(300),
-    logs: { economy: log, mod: log },
+    logs: { economy: log, mod: log, config: log },
+    messageLogsMode: 'content',
     gameChannels: ids(25, 400),
     honeypot: {
       channelId: id(1),

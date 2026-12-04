@@ -1,10 +1,23 @@
 import type { ContainerBuilder } from 'discord.js';
 import { members } from '../members/config.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
-import type { EconomyEvent, ModEvent } from './events.js';
+import type { ConfigEvent, EconomyEvent, ModEvent } from './events.js';
 
-function build(accent: number, title: string, lines: string[], now: number): ContainerBuilder {
-  return card(accent, [`### ${title}`, ...lines, `-# <t:${Math.floor(now / 1000)}:f>`].join('\n'));
+function build(
+  accent: number,
+  title: string,
+  lines: readonly string[],
+  now: number,
+): ContainerBuilder {
+  const time = `-# <t:${Math.floor(now / 1000)}:f>`;
+  const text = [`### ${title}`, ...lines, time].join('\n');
+  const maxLength = 4000;
+  if (text.length <= maxLength) return card(accent, text);
+  const cutoff = maxLength - time.length - 2;
+  const last = text.charCodeAt(cutoff - 1);
+  // Don't cut a surrogate pair in half.
+  const end = last >= 0xd800 && last <= 0xdbff ? cutoff - 1 : cutoff;
+  return card(accent, `${text.slice(0, end)}…\n${time}`);
 }
 
 const mention = (id: string) => `<@${id}>`;
@@ -95,7 +108,7 @@ export function economyLogCard(event: EconomyEvent, now: number): ContainerBuild
   }
 }
 
-export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
+export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'autorole_added':
     case 'autorole_removed':
@@ -124,43 +137,56 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [`${mention(event.actorId)} cleared the ${event.kind} log (was <#${event.fromChannelId}>)`],
         now,
       );
+    case 'message_logs_mode_changed':
+      return build(
+        accents.brand,
+        'Message logging changed',
+        [
+          `${mention(event.actorId)} changed message logging from **${event.from}** to **${event.to}**`,
+        ],
+        now,
+      );
+    case 'jackpot_role_set':
+      return build(
+        accents.brand,
+        'Jackpot role set',
+        [
+          `${mention(event.actorId)} set the jackpot role to <@&${event.roleId}>`,
+          ...(event.previousRoleId ? [`Previously <@&${event.previousRoleId}>`] : []),
+        ],
+        now,
+      );
+    case 'jackpot_role_cleared':
+      return build(
+        accents.brand,
+        'Jackpot role cleared',
+        [`${mention(event.actorId)} cleared the jackpot role (was <@&${event.roleId}>)`],
+        now,
+      );
+    case 'game_channel_allowed':
+    case 'game_channel_removed': {
+      const allowed = event.type === 'game_channel_allowed';
+      return build(
+        accents.brand,
+        allowed ? 'Game channel allowed' : 'Game channel removed',
+        [
+          `${mention(event.actorId)} ${allowed ? 'added' : 'removed'} <#${event.channelId}> ${allowed ? 'to' : 'from'} the game channel list`,
+        ],
+        now,
+      );
+    }
+    case 'game_channels_reset':
+      return build(
+        accents.brand,
+        'Game channels reset',
+        [`${mention(event.actorId)} allowed games in every channel`],
+        now,
+      );
     case 'setting_auto_cleared':
       return build(
         accents.loss,
         'Setting cleared automatically',
         [`${clearedSettingLabels[event.setting](event.id)} was removed`, event.detail],
-        now,
-      );
-    case 'autorole_failed':
-      return build(
-        accents.error,
-        'Auto-role failed',
-        [
-          `Could not give roles to ${mention(event.userId)}`,
-          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
-        ],
-        now,
-      );
-    case 'honeypot_kick':
-      return build(
-        accents.loss,
-        'Honeypot kick',
-        [
-          `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
-          `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
-          ...(event.dmSent ? [] : ['DM not delivered']),
-          ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
-        ],
-        now,
-      );
-    case 'honeypot_failed':
-      return build(
-        accents.error,
-        'Honeypot failed',
-        [
-          `Could not softban ${mention(event.userId)} after they posted in <#${event.channelId}>: ${event.reason}`,
-          event.messageDeleted ? 'Their message was deleted' : 'Their message could not be deleted',
-        ],
         now,
       );
     case 'honeypot_set':
@@ -187,17 +213,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.actorId)} set the Hall of Fame to <#${event.toChannelId}> (${event.threshold} people)`,
           ...(event.fromChannelId ? [`Previously <#${event.fromChannelId}>`] : []),
-        ],
-        now,
-      );
-    case 'hall_blocked':
-      return build(
-        accents.loss,
-        'Hall of Fame blocked',
-        [
-          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
-          ...event.reasons,
-          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
         ],
         now,
       );
@@ -239,6 +254,56 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         event.type === 'alwaysrole_added' ? 'Always-role added' : 'Always-role removed',
         [
           `${mention(event.actorId)} ${event.type === 'alwaysrole_added' ? 'added' : 'removed'} <@&${event.roleId}> as an always-role`,
+        ],
+        now,
+      );
+  }
+}
+
+export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
+  switch (event.type) {
+    case 'moderation_notice':
+      return build(accents.brand, event.title, event.lines, now);
+    case 'autorole_failed':
+      return build(
+        accents.error,
+        'Auto-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
+        ],
+        now,
+      );
+    case 'honeypot_kick':
+      return build(
+        accents.loss,
+        'Honeypot kick',
+        [
+          `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
+          `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
+          ...(event.dmSent ? [] : ['DM not delivered']),
+          ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
+        ],
+        now,
+      );
+    case 'honeypot_failed':
+      return build(
+        accents.error,
+        'Honeypot failed',
+        [
+          `Could not softban ${mention(event.userId)} after they posted in <#${event.channelId}>: ${event.reason}`,
+          event.messageDeleted ? 'Their message was deleted' : 'Their message could not be deleted',
+        ],
+        now,
+      );
+    case 'hall_blocked':
+      return build(
+        accents.loss,
+        'Hall of Fame blocked',
+        [
+          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
+          ...event.reasons,
+          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
         ],
         now,
       );

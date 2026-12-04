@@ -3,6 +3,7 @@ import { Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { moderationChannelLocks } from '../src/db/schema.js';
 import {
   addHallExempt,
   hallExemptChannels,
@@ -35,21 +36,40 @@ beforeEach(() => {
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
 });
 
-it('preserves the game restriction and never sends to the deleted mod log', async () => {
+it('preserves the game restriction and clears every route to a deleted log channel', async () => {
   setLogChannel(container.db, '2', 'economy', '50', 1);
   setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
   addGameChannel(container.db, '2', '50', 1);
   client.emit(Events.ChannelDelete, { id: '50', guildId: '2' } as never);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(logChannelId(container.db, '2', 'economy')).toBeUndefined();
   expect(logChannelId(container.db, '2', 'mod')).toBeUndefined();
+  expect(logChannelId(container.db, '2', 'config')).toBeUndefined();
   expect(gameChannels(container.db, '2')).toEqual([]);
   expect(gameChannelDenied(container.db, '2', '50')).toContain('Games are paused');
   expect(send).not.toHaveBeenCalled();
 });
 
-it('notifies the mod log of a removed game channel while another is still allowed', async () => {
-  setLogChannel(container.db, '2', 'mod', '50', 1);
+it('drops the saved moderation overwrite for a deleted channel only', async () => {
+  const lock = { guildId: '2', overwriteExisted: true, sendMessages: true, createdAt: 1 };
+  container.db
+    .insert(moderationChannelLocks)
+    .values([
+      { ...lock, channelId: '70' },
+      { ...lock, channelId: '71' },
+    ])
+    .run();
+  client.emit(Events.ChannelDelete, { id: '70', guild: { id: '2' } } as never);
+  await vi.waitFor(() =>
+    expect(container.db.select().from(moderationChannelLocks).all()).toMatchObject([
+      { ...lock, channelId: '71' },
+    ]),
+  );
+});
+
+it('notifies the config log of a removed game channel while another is still allowed', async () => {
+  setLogChannel(container.db, '2', 'config', '50', 1);
   addGameChannel(container.db, '2', '70', 1);
   addGameChannel(container.db, '2', '71', 2);
   client.emit(Events.ChannelDelete, { id: '70', guildId: '2' } as never);
@@ -63,17 +83,20 @@ it('notifies the mod log of a removed game channel while another is still allowe
 });
 
 it('logs the pause only after the deleted channel settings are committed', async () => {
-  setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
   setLogChannel(container.db, '2', 'economy', '70', 1);
+  setLogChannel(container.db, '2', 'mod', '70', 1);
   addGameChannel(container.db, '2', '70', 1);
   send.mockImplementation(async () => ({
     inTransaction: container.db.$client.inTransaction,
     economyLog: logChannelId(container.db, '2', 'economy'),
+    modLog: logChannelId(container.db, '2', 'mod'),
     denial: gameChannelDenied(container.db, '2', '71'),
   }));
   client.emit(Events.ChannelDelete, { id: '70', guildId: '2' } as never);
 
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(JSON.stringify(send.mock.calls)).toContain('Cleared the economy and mod log routes.');
   const gameNotice = send.mock.calls.findIndex((args) =>
     JSON.stringify(args).includes('Game channel <#70> was removed'),
   );
@@ -82,12 +105,13 @@ it('logs the pause only after the deleted channel settings are committed', async
   await expect(send.mock.results[gameNotice]?.value).resolves.toEqual({
     inTransaction: false,
     economyLog: undefined,
+    modLog: undefined,
     denial: expect.stringContaining('Games are paused'),
   });
 });
 
 it('clears a deleted honeypot channel, keeps the kicks and logs it', async () => {
-  setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   incrementKicks(container.db, '2', 2);
   client.emit(Events.ChannelDelete, { id: '70', guildId: '2' } as never);
@@ -104,7 +128,7 @@ describe('hall of fame channel deletes', () => {
   let runner: ReturnType<typeof stubHallRunner>;
   let uninstall: () => void;
   beforeEach(() => {
-    setLogChannel(container.db, '2', 'mod', '50', 1);
+    setLogChannel(container.db, '2', 'config', '50', 1);
     runner = stubHallRunner();
     uninstall = installNativeHallRunner(runner);
   });

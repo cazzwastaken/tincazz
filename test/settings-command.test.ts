@@ -5,11 +5,13 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
+  SlashCommandBuilder,
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
+import type { LogKind } from '../src/features/logs/config.js';
 import { addAlwaysRole, alwaysRoleIds, whenRunsIdle } from '../src/features/roles/index.js';
 import { logChannelAlreadySet, settingsNeedsManageServer } from '../src/features/settings/cards.js';
 import {
@@ -22,6 +24,7 @@ import {
   autoRoles,
   jackpotRoleId,
   logChannelId,
+  messageLogsMode,
   setLogChannel,
 } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -50,6 +53,13 @@ function fakeChannel(id: string, bits: bigint = PermissionsBitField.All) {
   };
 }
 
+function logAt(kind: LogKind, id: string) {
+  const channel = fakeChannel(id);
+  client.channels.cache.set(id, channel as never);
+  setLogChannel(container.db, '2', kind, id, 1);
+  return channel;
+}
+
 async function run(
   group: string | undefined,
   sub: string,
@@ -73,6 +83,36 @@ async function run(
 }
 
 describe('/settings logs', () => {
+  it('registers the config route and opt-in message logging modes', () => {
+    const builder = new SlashCommandBuilder();
+    const registry = {
+      registerChatInputCommand: (build: (b: SlashCommandBuilder) => unknown) => build(builder),
+    };
+    client.stores
+      .get('commands')
+      .get('settings')
+      ?.registerApplicationCommands?.(registry as never);
+    const logs = builder.toJSON().options?.find((option) => option.name === 'logs');
+    const options = logs && 'options' in logs ? logs.options : undefined;
+    expect(options?.find((option) => option.name === 'set')).toMatchObject({
+      options: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'type',
+          choices: ['economy', 'mod', 'config'].map((value) => ({ name: value, value })),
+        }),
+      ]),
+    });
+    expect(options?.find((option) => option.name === 'messages')).toMatchObject({
+      options: [
+        {
+          name: 'mode',
+          required: true,
+          choices: ['off', 'metadata', 'content'].map((value) => ({ name: value, value })),
+        },
+      ],
+    });
+  });
+
   it('refuses without Manage Server', async () => {
     const result = await run(
       'logs',
@@ -119,23 +159,58 @@ describe('/settings logs', () => {
     expect(channel.send).not.toHaveBeenCalled();
   });
 
-  it('tells the old mod log when the mod log moves', async () => {
-    setLogChannel(container.db, '2', 'mod', '60', 1);
-    const old = fakeChannel('60');
-    client.channels.cache.set('60', old as never);
+  it('audits a mod move in the config log without notifying the old mod log', async () => {
+    const old = logAt('mod', '60');
+    const config = logAt('config', '70');
     const channel = fakeChannel('50');
-    client.channels.cache.set('50', channel as never);
     await run('logs', 'set', { type: 'mod', channel });
     expect(logChannelId(container.db, '2', 'mod')).toBe('50');
-    expect(old.send).toHaveBeenCalled();
-    expect(channel.send).toHaveBeenCalled();
+    expect(old.send).not.toHaveBeenCalled();
+    expect(channel.send).toHaveBeenCalledTimes(1);
+    expect(config.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(config.send.mock.calls)).toContain('Previously <#60>');
   });
 
-  it('clears a log', async () => {
+  it('notifies each end of a config move and clear once, even with shared destinations', async () => {
+    const old = logAt('config', '60');
+    const shared = logAt('mod', '50');
     setLogChannel(container.db, '2', 'economy', '50', 1);
+
+    const moved = await run('logs', 'set', { type: 'config', channel: shared });
+    expect(moved.text).toContain('Set the config log to <#50>.');
+    expect(logChannelId(container.db, '2', 'config')).toBe('50');
+    expect(old.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(old.send.mock.calls)).toContain('set the config log to <#50>');
+    expect(shared.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(shared.send.mock.calls)).toContain('now receives config logs');
+
+    const cleared = await run('logs', 'clear', { type: 'config' });
+    expect(cleared.text).toContain('Cleared the config log.');
+    expect(logChannelId(container.db, '2', 'config')).toBeUndefined();
+    expect(logChannelId(container.db, '2', 'mod')).toBe('50');
+    expect(logChannelId(container.db, '2', 'economy')).toBe('50');
+    expect(old.send).toHaveBeenCalledTimes(1);
+    expect(shared.send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(shared.send.mock.calls[1])).toContain('cleared the config log');
+  });
+
+  it('uses the set confirmation as the one audit when config shares the new destination', async () => {
+    const config = logAt('config', '50');
+    await run('logs', 'set', { type: 'economy', channel: config });
+    expect(logChannelId(container.db, '2', 'economy')).toBe('50');
+    expect(config.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(config.send.mock.calls)).toContain('now receives economy logs');
+  });
+
+  it('audits clearing the economy log once, to config only', async () => {
+    const economy = logAt('economy', '50');
+    const config = logAt('config', '60');
     const result = await run('logs', 'clear', { type: 'economy' });
     expect(result.text).toContain('Cleared the economy log.');
     expect(logChannelId(container.db, '2', 'economy')).toBeUndefined();
+    expect(economy.send).not.toHaveBeenCalled();
+    expect(config.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(config.send.mock.calls)).toContain('cleared the economy log');
   });
 
   it('explains clearing an unset log', async () => {
@@ -149,6 +224,8 @@ describe('/settings logs', () => {
     expect(result.text).toContain('**Economy log:**');
     expect(result.text).toContain('⚠️ channel no longer exists');
     expect(result.text).toContain('**Mod log:** not set');
+    expect(result.text).toContain('**Config log:** not set');
+    expect(result.text).toContain('**Message logs:** off');
     expect(result.text).toContain('**Auto-roles (members):** none');
   });
 
@@ -164,6 +241,35 @@ describe('/settings logs', () => {
     const result = await run(undefined, 'show', {}, { guild });
     expect(result.text).toContain('**Mod log:** <#50>');
     expect(result.text).not.toContain('⚠️');
+  });
+
+  it('audits opt-in mode changes in config only, and shows the active mode', async () => {
+    const config = logAt('config', '50');
+    const mod = logAt('mod', '60');
+    const result = await run('logs', 'messages', { mode: 'metadata' });
+    expect(result.text).toContain('Message logging is now **metadata**.');
+    expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
+    const content = await run('logs', 'messages', { mode: 'content' });
+    expect(content.text).toContain('Keep the mod log private.');
+    const show = await run(undefined, 'show');
+    expect(show.text).toContain('**Message logs:** content');
+    const unchanged = await run('logs', 'messages', { mode: 'content' });
+    expect(unchanged.text).toContain('already set to content');
+    await run('logs', 'messages', { mode: 'off' });
+    expect(messageLogsMode(container.db, '2')).toBe('off');
+    expect(config.send).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(config.send.mock.calls[0])).toContain('from **off** to **metadata**');
+    expect(JSON.stringify(config.send.mock.calls[1])).toContain('from **metadata** to **content**');
+    expect(JSON.stringify(config.send.mock.calls[2])).toContain('from **content** to **off**');
+    expect(mod.send).not.toHaveBeenCalled();
+  });
+
+  it('requires Manage Server to enable message logging', async () => {
+    const config = logAt('config', '50');
+    const denied = await run('logs', 'messages', { mode: 'content' }, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    expect(messageLogsMode(container.db, '2')).toBe('off');
+    expect(config.send).not.toHaveBeenCalled();
   });
 });
 
@@ -219,25 +325,29 @@ describe('/settings jackpot', () => {
   });
 
   it('clears the role, and explains clearing an unset one', async () => {
+    const log = logAt('config', '60');
     const unset = await run('jackpot', 'clear');
     expect(unset.text).toContain("The jackpot role isn't set.");
     await run('jackpot', 'set', { role: fakeRole('5') }, { guild: guildWithBot() });
     const result = await run('jackpot', 'clear');
     expect(result.text).toContain('Gamba jackpots no longer give a role.');
     expect(jackpotRoleId(container.db, '2')).toBeUndefined();
+    expect(log.send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(log.send.mock.calls)).toContain('set the jackpot role to <@&5>');
+    expect(JSON.stringify(log.send.mock.calls)).toContain('cleared the jackpot role (was <@&5>)');
   });
 });
 
 describe('/settings autorole', () => {
-  it('adds a role and logs to the mod channel', async () => {
-    const modChannel = fakeChannel('60');
-    client.channels.cache.set('60', modChannel as never);
-    setLogChannel(container.db, '2', 'mod', '60', 1);
+  it('adds a role and logs to config rather than mod', async () => {
+    const config = logAt('config', '60');
+    const mod = logAt('mod', '61');
     const result = await run('autorole', 'add', { role: fakeRole('5') }, { guild: guildWithBot() });
     expect(result.text).toContain('New members will get <@&5>.');
     expect(autoRoles(container.db, '2', 'member')).toEqual(['5']);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(modChannel.send).toHaveBeenCalledTimes(1);
+    expect(config.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(config.send.mock.calls)).toContain('Auto-role added');
+    expect(mod.send).not.toHaveBeenCalled();
   });
 
   it('adds a bot role when target is bots', async () => {
@@ -329,6 +439,7 @@ describe('/settings autorole', () => {
 
 describe('/settings games', () => {
   it('lists the allowed channel and pauses the games when it is removed', async () => {
+    const log = logAt('config', '60');
     const channel = fakeChannel('c1');
     const allow = await run('games', 'allow', { channel });
     expect(allow.text).toContain('limited to <#c1>');
@@ -357,6 +468,10 @@ describe('/settings games', () => {
     expect(gameChannelDenied(container.db, '2', 'c1')).toBeUndefined();
     const unrestricted = await run(undefined, 'show');
     expect(unrestricted.text).toContain('**Game channels:** all channels');
+    expect(log.send).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(log.send.mock.calls)).toContain('Game channel allowed');
+    expect(JSON.stringify(log.send.mock.calls)).toContain('Game channel removed');
+    expect(JSON.stringify(log.send.mock.calls)).toContain('Game channels reset');
   });
 
   it('resets the list and needs Manage Server', async () => {
@@ -402,17 +517,10 @@ describe('/settings honeypot', () => {
     return channel;
   }
 
-  function modLog() {
-    setLogChannel(container.db, '2', 'mod', '60', 1);
-    const channel = fakeChannel('60');
-    client.channels.cache.set('60', channel as never);
-    return channel;
-  }
-
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   it('sets the honeypot, posts the card and logs it', async () => {
-    const log = modLog();
+    const log = logAt('config', '60');
     const channel = honeypotChannel('70');
     const result = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
     expect(result.text).toContain('Set the honeypot to <#70>.');
@@ -430,7 +538,7 @@ describe('/settings honeypot', () => {
   });
 
   it('moves the honeypot, keeps the kicks and deletes the old card after storing the new one', async () => {
-    const log = modLog();
+    const log = logAt('config', '60');
     const old = honeypotChannel('69');
     setHoneypot(container.db, '2', '69', 'card-69', 1);
     for (let i = 0; i < 4; i++) incrementKicks(container.db, '2', 2);
@@ -510,7 +618,7 @@ describe('/settings honeypot', () => {
   });
 
   it('refuses a log channel or a game channel as the honeypot', async () => {
-    setLogChannel(container.db, '2', 'economy', '70', 1);
+    setLogChannel(container.db, '2', 'config', '70', 1);
     const a = await run(
       'honeypot',
       'set',
@@ -531,9 +639,9 @@ describe('/settings honeypot', () => {
 
   it('refuses the honeypot as a log channel or a game channel', async () => {
     setHoneypot(container.db, '2', '70', 'card-70', 1);
-    const a = await run('logs', 'set', { type: 'economy', channel: fakeChannel('70') });
+    const a = await run('logs', 'set', { type: 'config', channel: fakeChannel('70') });
     expect(a.text).toContain("<#70> is the honeypot channel, so it can't be a log channel.");
-    expect(logChannelId(container.db, '2', 'economy')).toBeUndefined();
+    expect(logChannelId(container.db, '2', 'config')).toBeUndefined();
     const b = await run('games', 'allow', { channel: fakeChannel('70') });
     expect(b.text).toContain("<#70> is the honeypot channel, so it can't be a game channel.");
     expect(gameChannels(container.db, '2')).toEqual([]);
@@ -548,7 +656,7 @@ describe('/settings honeypot', () => {
   });
 
   it('clears the honeypot, keeps the kicks, deletes the card and logs it', async () => {
-    const log = modLog();
+    const log = logAt('config', '60');
     const channel = honeypotChannel('70');
     setHoneypot(container.db, '2', '70', 'card-70', 1);
     for (let i = 0; i < 4; i++) incrementKicks(container.db, '2', 2);
@@ -594,7 +702,7 @@ describe('/settings honeypot', () => {
   }
 
   it('still deletes the old card and logs the move when the reply fails', async () => {
-    const log = modLog();
+    const log = logAt('config', '60');
     const old = honeypotChannel('69');
     setHoneypot(container.db, '2', '69', 'card-69', 1);
     await runWithFailingReply('set', { channel: honeypotChannel('70') });
@@ -604,7 +712,7 @@ describe('/settings honeypot', () => {
   });
 
   it('still deletes the card and logs the clear when the reply fails', async () => {
-    const log = modLog();
+    const log = logAt('config', '60');
     const channel = honeypotChannel('70');
     setHoneypot(container.db, '2', '70', 'card-70', 1);
     await runWithFailingReply('clear', {});
@@ -665,14 +773,14 @@ describe('/settings honeypot', () => {
 describe('/settings alwaysrole', () => {
   let world: ReturnType<typeof commandGuild>;
   let log: ReturnType<typeof fakeChannel>;
+  let mod: typeof log;
   const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
   const both = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
 
   beforeEach(() => {
     world = commandGuild('2');
-    log = fakeChannel('60');
-    client.channels.cache.set('60', log as never);
-    setLogChannel(container.db, '2', 'mod', '60', 1);
+    log = logAt('config', '60');
+    mod = logAt('mod', '61');
     world.join('9', { permissions: both });
   });
 
@@ -702,7 +810,9 @@ describe('/settings alwaysrole', () => {
     await wait();
     expect(world.target.roles.add.mock.calls).toEqual([['10', 'always-role']]);
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> added <@&10> as an always-role');
-    expect(JSON.stringify(log.send.mock.calls)).toContain('Always-role pass started');
+    expect(JSON.stringify(log.send.mock.calls)).not.toContain('Always-role pass started');
+    expect(JSON.stringify(mod.send.mock.calls)).toContain('Always-role pass started');
+    expect(JSON.stringify(mod.send.mock.calls)).not.toContain('Always-role added');
   });
 
   it('says the pass is queued behind a running one', async () => {
@@ -766,6 +876,7 @@ describe('/settings alwaysrole', () => {
     expect(text).toContain('<@&10> is no longer an always-role. Members keep the role.');
     expect(alwaysRoleIds(container.db, '2')).toEqual([]);
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> removed <@&10> as an always-role');
+    expect(mod.send).not.toHaveBeenCalled();
     expect((await alwaysRole('remove')).text).toContain("<@&10> isn't an always-role.");
   });
 

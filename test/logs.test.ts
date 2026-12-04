@@ -4,8 +4,11 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  type ConfigEvent,
+  configLogCard,
   type EconomyEvent,
   economyLogCard,
+  logConfig,
   logEconomy,
   logMod,
   type ModEvent,
@@ -34,7 +37,7 @@ beforeEach(() => {
 
 const json = (card: unknown) => JSON.stringify(card);
 
-it('renders a card for every event type', () => {
+it('renders economy, configuration and moderation log details', () => {
   const economy: [EconomyEvent, string[]][] = [
     [
       {
@@ -65,7 +68,7 @@ it('renders a card for every event type', () => {
     expect(out).toContain('<t:1:f>');
   }
 
-  const mod: [ModEvent, string[]][] = [
+  const config: [ConfigEvent, string[]][] = [
     [{ type: 'autorole_added', actorId: '9', roleId: '77', target: 'member' }, ['<@9>', '<@&77>']],
     [{ type: 'autorole_removed', actorId: '9', roleId: '77', target: 'bot' }, ['<@&77>']],
     [
@@ -84,33 +87,6 @@ it('renders a card for every event type', () => {
       ['role deleted'],
     ],
     [
-      {
-        type: 'honeypot_kick',
-        userId: '1',
-        channelId: '70',
-        createdAt: 1_000_000,
-        joinedAt: 2_000_000,
-        dmSent: false,
-        unbanFailed: true,
-      },
-      [
-        '<@1> was kicked for triggering the honeypot in <#70>',
-        'User ID: 1 · Created: <t:1000:R> · Joined: <t:2000:R>',
-        'DM not delivered',
-        '⚠️ still banned, unban failed',
-      ],
-    ],
-    [
-      {
-        type: 'honeypot_failed',
-        userId: '1',
-        channelId: '70',
-        reason: 'their highest role is at or above mine',
-        messageDeleted: true,
-      },
-      ['<@1>', '<#70>', 'their highest role is at or above mine', 'Their message was deleted'],
-    ],
-    [
       { type: 'honeypot_set', actorId: '9', fromChannelId: '69', toChannelId: '70' },
       ['<@9> set the honeypot to <#70>', 'Previously <#69>'],
     ],
@@ -126,10 +102,6 @@ it('renders a card for every event type', () => {
         detail: 'honeypot channel was deleted',
       },
       ['Honeypot channel <#70> was removed', 'honeypot channel was deleted'],
-    ],
-    [
-      { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
-      ['<@1>', '<@&77>', 'hierarchy'],
     ],
     [
       {
@@ -180,6 +152,48 @@ it('renders a card for every event type', () => {
       ['Hall of Fame exempt channel <#71> was removed'],
     ],
   ];
+  for (const [event, needles] of config) {
+    const out = json(configLogCard(event, 1000));
+    for (const needle of needles) expect(out, event.type).toContain(needle);
+  }
+
+  const mod: [ModEvent, string[]][] = [
+    [
+      { type: 'moderation_notice', title: 'Case #5', lines: ['Timeout applied', 'Reason: spam'] },
+      ['Case #5', 'Timeout applied', 'Reason: spam'],
+    ],
+    [
+      {
+        type: 'honeypot_kick',
+        userId: '1',
+        channelId: '70',
+        createdAt: 1_000_000,
+        joinedAt: 2_000_000,
+        dmSent: false,
+        unbanFailed: true,
+      },
+      [
+        '<@1> was kicked for triggering the honeypot in <#70>',
+        'User ID: 1 · Created: <t:1000:R> · Joined: <t:2000:R>',
+        'DM not delivered',
+        '⚠️ still banned, unban failed',
+      ],
+    ],
+    [
+      {
+        type: 'honeypot_failed',
+        userId: '1',
+        channelId: '70',
+        reason: 'their highest role is at or above mine',
+        messageDeleted: true,
+      },
+      ['<@1>', '<#70>', 'their highest role is at or above mine', 'Their message was deleted'],
+    ],
+    [
+      { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
+      ['<@1>', '<@&77>', 'hierarchy'],
+    ],
+  ];
   for (const [event, needles] of mod) {
     const out = json(modLogCard(event, 1000));
     for (const needle of needles) expect(out, event.type).toContain(needle);
@@ -197,6 +211,13 @@ it('renders a card for every event type', () => {
 });
 
 const event: EconomyEvent = { type: 'member_restored', userId: '1', balance: 3 };
+const notice: ModEvent = { type: 'moderation_notice', title: 'Message deleted', lines: ['<@1>'] };
+const change: ConfigEvent = {
+  type: 'log_channel_cleared',
+  actorId: '9',
+  kind: 'mod',
+  fromChannelId: '4',
+};
 
 it('posts economy events to the economy channel', async () => {
   setLogChannel(container.db, '2', 'economy', '50', 1);
@@ -205,10 +226,52 @@ it('posts economy events to the economy channel', async () => {
   expect(send.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.IsComponentsV2 });
 });
 
-it('posts mod events to the mod channel only', async () => {
+it('routes config and moderation events to their own destinations', async () => {
+  const modSend = vi.fn(async () => ({}));
+  client.channels.cache.set('51', { id: '51', isSendable: () => true, send: modSend } as never);
+  setLogChannel(container.db, '2', 'config', '50', 1);
+  setLogChannel(container.db, '2', 'mod', '51', 1);
+
+  await logConfig('2', change);
+  await logMod('2', notice);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(json(send.mock.calls[0])).toContain('cleared the mod log');
+  expect(modSend).toHaveBeenCalledTimes(1);
+  expect(json(modSend.mock.calls[0])).toContain('Message deleted');
+});
+
+it('does not fall back to either other route when a route is unset', async () => {
   setLogChannel(container.db, '2', 'economy', '50', 1);
-  await logMod('2', { type: 'log_channel_cleared', actorId: '9', kind: 'mod', fromChannelId: '4' });
+  setLogChannel(container.db, '2', 'config', '50', 1);
+  await logMod('2', notice);
+  setLogChannel(container.db, '2', 'mod', '50', 2);
+  setLogChannel(container.db, '2', 'config', null, 2);
+  await logConfig('2', change);
+  setLogChannel(container.db, '2', 'config', '50', 3);
+  setLogChannel(container.db, '2', 'economy', null, 3);
+  await logEconomy('2', event);
   expect(send).not.toHaveBeenCalled();
+});
+
+it('does not expose the moderation card or request body when a send fails', async () => {
+  setLogChannel(container.db, '2', 'mod', '50', 1);
+  const secret = 'private deleted text';
+  send.mockRejectedValueOnce(
+    Object.assign(new Error(`refused ${secret}`), { requestBody: { json: secret } }),
+  );
+  await logMod('2', { ...notice, lines: [secret] });
+  expect(json(send.mock.calls)).toContain(secret);
+  expect(warn).toHaveBeenCalledExactlyOnceWith('Could not send to log channel 50');
+});
+
+it('keeps a lengthy moderation card and its timestamp within the message limit', () => {
+  const card = modLogCard({ ...notice, lines: ['Deleted:', '🎭'.repeat(2100)] }, 1000).toJSON();
+  const text = card.components
+    .map((component) => ('content' in component ? component.content : ''))
+    .join('');
+  expect(text.length).toBeLessThanOrEqual(4000);
+  expect(text).toContain('Deleted:\n🎭');
+  expect(text).toMatch(/🎭…\n-# <t:1:f>$/u);
 });
 
 it('does nothing when no channel is set', async () => {
@@ -241,7 +304,9 @@ it('never lets user text ping', async () => {
     balance: 0,
   });
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send.mock.calls[0]?.[0]).not.toHaveProperty('allowedMentions');
+  expect(send.mock.calls[0]?.[0]).toMatchObject({
+    allowedMentions: { parse: [], repliedUser: false },
+  });
 });
 
 it('keeps a clean honeypot kick card short', () => {

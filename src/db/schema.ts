@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+} from 'drizzle-orm/sqlite-core';
 
 export const ledgerReasons = [
   'start',
@@ -27,6 +35,7 @@ export const autoRoleTargets = ['member', 'bot'] as const;
 export const flipSides = ['heads', 'tails'] as const;
 export const spinResults = ['none', 'pair', 'triple', 'jackpot'] as const;
 export const diceCallKinds = ['high', 'low', 'seven', 'doubles', 'exact'] as const;
+export const messageLogsModes = ['off', 'metadata', 'content'] as const;
 
 export type LedgerReason = (typeof ledgerReasons)[number];
 export type SpinMode = (typeof spinModes)[number];
@@ -183,6 +192,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   guildId: text('guild_id').primaryKey(),
   economyLogChannelId: text('economy_log_channel_id'),
   modLogChannelId: text('mod_log_channel_id'),
+  configLogChannelId: text('config_log_channel_id'),
+  messageLogsMode: text('message_logs_mode', { enum: messageLogsModes }).notNull().default('off'),
   honeypotChannelId: text('honeypot_channel_id'),
   honeypotMessageId: text('honeypot_message_id'),
   honeypotKicks: integer('honeypot_kicks').notNull().default(0),
@@ -397,3 +408,57 @@ export const departedGuilds = sqliteTable('departed_guilds', {
   guildId: text('guild_id').primaryKey(),
   departedAt: integer('departed_at').notNull(),
 });
+
+export const moderationActions = [
+  'warn',
+  'revoke-warning',
+  'note',
+  'kick',
+  'ban',
+  'unban',
+  'timeout',
+  'untimeout',
+  'purge',
+  'slowmode',
+  'lock',
+  'unlock',
+] as const;
+
+export const moderationCases = sqliteTable(
+  'moderation_cases',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    interactionId: text('interaction_id').notNull(),
+    actorId: text('actor_id').notNull(),
+    targetId: text('target_id').notNull(),
+    action: text('action', { enum: moderationActions }).notNull(),
+    reason: text('reason').notNull(),
+    status: text('status', { enum: ['pending', 'applied', 'failed', 'unknown'] }).notNull(),
+    relatedCaseId: integer('related_case_id'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.id] }),
+    index('moderation_cases_target_idx').on(table.guildId, table.targetId, table.id),
+    unique('moderation_cases_interaction_uq').on(table.guildId, table.interactionId),
+    index('moderation_cases_related_idx').on(table.guildId, table.relatedCaseId),
+  ],
+);
+
+/** The prior @everyone permissions of a channel locked by the bot; null means inherit. */
+export const moderationChannelLocks = sqliteTable(
+  'moderation_channel_locks',
+  {
+    guildId: text('guild_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    overwriteExisted: integer('overwrite_existed', { mode: 'boolean' }).notNull(),
+    sendMessages: integer('send_messages', { mode: 'boolean' }),
+    sendMessagesInThreads: integer('send_messages_in_threads', { mode: 'boolean' }),
+    createPublicThreads: integer('create_public_threads', { mode: 'boolean' }),
+    createPrivateThreads: integer('create_private_threads', { mode: 'boolean' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);

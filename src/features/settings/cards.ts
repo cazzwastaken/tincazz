@@ -2,6 +2,7 @@ import type { ContainerBuilder } from 'discord.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { LogKind } from '../logs/config.js';
 import { accents, card } from '../ui/index.js';
+import type { MessageLogsMode } from './store.js';
 
 export const settingsNeedsManageServer =
   'You need the Manage Server permission to use `/settings`.';
@@ -13,6 +14,7 @@ export interface SettingsView {
   autoRoles: Record<AutoRoleTarget, { roleId: string; problem?: string }[]>;
   alwaysRoles: { roleId: string; problem?: string }[];
   logs: Record<LogKind, { channelId?: string; problem?: string }>;
+  messageLogsMode: MessageLogsMode;
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
   honeypot: { channelId?: string; kicks: number; problem?: string };
@@ -88,6 +90,8 @@ function settingsText(view: SettingsView, { compact, channelsShown }: Layout): s
     `**Always-roles:** ${roleList(view.alwaysRoles)}`,
     `**Economy log:** ${log('economy')}`,
     `**Mod log:** ${log('mod')}`,
+    `**Config log:** ${log('config')}`,
+    `**Message logs:** ${view.messageLogsMode}${view.messageLogsMode !== 'off' && !view.logs.mod.channelId ? ' (no mod log set)' : ''}`,
     `**Jackpot role:** ${jackpotRole ? `<@&${jackpotRole}>${roleWarn(jackpotProblem)}` : 'not set (jackpots give no role)'}`,
     `**Game channels:** ${games}`,
     `**Honeypot:** ${pot ? `<#${pot}> · ${kicks.toLocaleString('en-US')} ${kicks === 1 ? 'kick' : 'kicks'}${warn(potProblem)}` : 'not set'}`,

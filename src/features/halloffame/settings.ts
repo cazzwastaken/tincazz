@@ -10,8 +10,7 @@ import {
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/store.js';
-import type { ModEvent } from '../logs/events.js';
-import { logMod } from '../logs/send.js';
+import { logConfig } from '../logs/send.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { hallIntroCard } from './cards.js';
 import { hallOfFame as config } from './config.js';
@@ -171,21 +170,23 @@ export async function hallSetCommand(
   // A channel that failed before (missing permissions) may work now.
   forgetHallFailures(channel.id);
 
+  void logConfig(
+    guildId,
+    {
+      type: 'hall_set',
+      actorId: interaction.user.id,
+      fromChannelId: previous.channelId,
+      toChannelId: channel.id,
+      threshold,
+    },
+    now,
+  );
   const moved = previous.channelId ? ` Posts already in <#${previous.channelId}> stay there.` : '';
   await interaction.reply(
     ephemeral(
       `Set the Hall of Fame to <#${channel.id}>: a message needs ${peopleLabel(threshold)} to be posted there.${moved} ${notRetroactive}`,
     ),
   );
-
-  const event: ModEvent = {
-    type: 'hall_set',
-    actorId: interaction.user.id,
-    ...(previous.channelId ? { fromChannelId: previous.channelId } : {}),
-    toChannelId: channel.id,
-    threshold,
-  };
-  void logMod(guildId, event, now);
 }
 
 async function changeThreshold(
@@ -200,10 +201,10 @@ async function changeThreshold(
   const hint = previous.channelId
     ? ''
     : ' There is no Hall of Fame channel yet, so nothing is posted until you pick one with `/settings halloffame set`.';
+  void logConfig(guildId, { type: 'hall_threshold', actorId: interaction.user.id, from, to }, now);
   await interaction.reply(
     ephemeral(`The Hall of Fame threshold is now ${peopleLabel(to)}.${hint} ${notRetroactive}`),
   );
-  void logMod(guildId, { type: 'hall_threshold', actorId: interaction.user.id, from, to }, now);
 }
 
 /** `/settings halloffame threshold count` */
@@ -233,12 +234,7 @@ export async function hallClearCommand(
   }
   const now = Date.now();
   const previous = setHallChannel(deps.db, guildId, null, now);
-  await interaction.reply(
-    ephemeral(
-      `Cleared the Hall of Fame: nothing new is posted. Existing posts stay in <#${previous.channelId}>.`,
-    ),
-  );
-  void logMod(
+  void logConfig(
     guildId,
     {
       type: 'hall_cleared',
@@ -246,6 +242,11 @@ export async function hallClearCommand(
       fromChannelId: previous.channelId as string,
     },
     now,
+  );
+  await interaction.reply(
+    ephemeral(
+      `Cleared the Hall of Fame: nothing new is posted. Existing posts stay in <#${previous.channelId}>.`,
+    ),
   );
 }
 
@@ -320,12 +321,12 @@ export async function hallExemptSelect(
           unchanged.length > 0 && `Weren't exempt: ${mentions(unchanged)}.`,
         ];
   lines.push(exemptSummary(hallExemptChannels(db, guildId)));
-  await interaction.update(cardReply(card(accents.brand, lines.filter(Boolean).join('\n'))));
 
   const type = action === 'add' ? 'hall_exempt_added' : 'hall_exempt_removed';
   for (const channelId of done) {
-    void logMod(guildId, { type, actorId: interaction.user.id, channelId }, now);
+    void logConfig(guildId, { type, actorId: interaction.user.id, channelId }, now);
   }
+  await interaction.update(cardReply(card(accents.brand, lines.filter(Boolean).join('\n'))));
 }
 
 /** `/settings halloffame exempt [channel]` */
@@ -358,15 +359,15 @@ export async function hallExemptCommand(
     channel.type === ChannelType.GuildCategory
       ? ' Its channels and their threads are skipped too.'
       : ' Its threads are skipped too.';
+  void logConfig(
+    guildId,
+    { type: 'hall_exempt_added', actorId: interaction.user.id, channelId: channel.id },
+    now,
+  );
   await interaction.reply(
     ephemeral(
       `<#${channel.id}> is exempt: nothing from it is posted to the Hall of Fame.${covers} ${exemptSummary(hallExemptChannels(db, guildId))}`,
     ),
-  );
-  void logMod(
-    guildId,
-    { type: 'hall_exempt_added', actorId: interaction.user.id, channelId: channel.id },
-    now,
   );
 }
 
@@ -381,14 +382,14 @@ export async function hallUnexemptCommand(
   if (!removeHallExempt(deps.db, guildId, channel.id)) {
     return interaction.reply(errorReply(`<#${channel.id}> isn't exempt.`));
   }
+  void logConfig(
+    guildId,
+    { type: 'hall_exempt_removed', actorId: interaction.user.id, channelId: channel.id },
+    Date.now(),
+  );
   await interaction.reply(
     ephemeral(
       `<#${channel.id}> is no longer exempt. ${exemptSummary(hallExemptChannels(deps.db, guildId))}`,
     ),
-  );
-  void logMod(
-    guildId,
-    { type: 'hall_exempt_removed', actorId: interaction.user.id, channelId: channel.id },
-    Date.now(),
   );
 }

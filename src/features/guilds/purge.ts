@@ -12,6 +12,8 @@ import {
   hallOfFameEntries,
   jobRuns,
   ledger,
+  moderationCases,
+  moderationChannelLocks,
   pendingCoinflipChallenges,
   pendingScreenings,
   playerStats,
@@ -45,6 +47,8 @@ export const guildTables = [
   giveaways,
   polls,
   pollVotes,
+  moderationCases,
+  moderationChannelLocks,
   pendingScreenings,
   departedGuilds,
 ] as const;

@@ -7,10 +7,12 @@ import {
   clearJackpotRoleIf,
   jackpotRoleId,
   logChannelId,
+  messageLogsMode,
   removeAutoRole,
   removeRoleEverywhere,
   setJackpotRole,
   setLogChannel,
+  setMessageLogsMode,
 } from '../src/features/settings/store.js';
 
 describe('settings store: log channels', () => {
@@ -38,30 +40,50 @@ describe('settings store: log channels', () => {
     expect(logChannelId(db, '1', 'mod')).toBeUndefined();
   });
 
-  it('keeps kinds independent', () => {
+  it('keeps routes independent even when they share a destination', () => {
     setLogChannel(db, '1', 'economy', '50', 1);
     setLogChannel(db, '1', 'mod', '51', 1);
-    setLogChannel(db, '1', 'economy', null, 2);
+    expect(setLogChannel(db, '1', 'config', '50', 2)).toBeUndefined();
+    expect(setLogChannel(db, '1', 'config', '51', 3)).toBe('50');
+    expect(logChannelId(db, '1', 'economy')).toBe('50');
+    expect(logChannelId(db, '1', 'config')).toBe('51');
+    expect(setLogChannel(db, '1', 'config', null, 4)).toBe('51');
+    expect(logChannelId(db, '1', 'config')).toBeUndefined();
     expect(logChannelId(db, '1', 'mod')).toBe('51');
   });
 
   it('clears a channel everywhere and reports each place', () => {
     setLogChannel(db, '1', 'economy', '50', 1);
     setLogChannel(db, '1', 'mod', '50', 1);
+    setLogChannel(db, '1', 'config', '50', 1);
     setLogChannel(db, '2', 'mod', '50', 1);
     setLogChannel(db, '2', 'economy', '60', 1);
+    setLogChannel(db, '2', 'config', '60', 1);
     const cleared = clearChannelEverywhere(db, '50', 5);
-    expect(cleared).toHaveLength(3);
+    expect(cleared).toHaveLength(4);
     expect(cleared).toEqual(
       expect.arrayContaining([
         { guildId: '1', kind: 'economy' },
         { guildId: '1', kind: 'mod' },
+        { guildId: '1', kind: 'config' },
         { guildId: '2', kind: 'mod' },
       ]),
     );
     expect(logChannelId(db, '2', 'economy')).toBe('60');
+    expect(logChannelId(db, '2', 'config')).toBe('60');
     expect(logChannelId(db, '1', 'mod')).toBeUndefined();
+    expect(logChannelId(db, '1', 'config')).toBeUndefined();
     expect(clearChannelEverywhere(db, '50', 6)).toEqual([]);
+  });
+
+  it('defaults message logging to off, including in guilds with log routes', () => {
+    setLogChannel(db, '1', 'mod', '50', 1);
+    expect(messageLogsMode(db, '1')).toBe('off');
+    expect(setMessageLogsMode(db, '1', 'metadata', 2)).toBe('off');
+    expect(setMessageLogsMode(db, '1', 'content', 3)).toBe('metadata');
+    expect(messageLogsMode(db, '1')).toBe('content');
+    expect(messageLogsMode(db, '2')).toBe('off');
+    expect(logChannelId(db, '1', 'mod')).toBe('50');
   });
 });
 

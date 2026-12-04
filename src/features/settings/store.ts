@@ -6,17 +6,26 @@ import {
   guildAutoRoles,
   guildSettings,
 } from '../../db/schema.js';
-import type { LogKind } from '../logs/config.js';
+import { type LogKind, logKinds } from '../logs/config.js';
 import { autoRoles as autoRoleConfig } from './config.js';
 
 const columns = {
   economy: 'economyLogChannelId',
   mod: 'modLogChannelId',
-} as const satisfies Record<LogKind, 'economyLogChannelId' | 'modLogChannelId'>;
+  config: 'configLogChannelId',
+} as const satisfies Record<LogKind, keyof typeof guildSettings.$inferSelect>;
+
+type LogChannelColumn = (typeof columns)[LogKind];
+
+export type MessageLogsMode = (typeof guildSettings.$inferSelect)['messageLogsMode'];
 
 export function logChannelId(db: DbOrTx, guildId: string, kind: LogKind): string | undefined {
-  const row = db.select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).get();
-  return row?.[columns[kind]] ?? undefined;
+  const row = db
+    .select({ channelId: guildSettings[columns[kind]] })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.channelId ?? undefined;
 }
 
 /** Sets (or, with null, clears) a log channel and returns the previous one. */
@@ -28,6 +37,7 @@ export function setLogChannel(
   now: number,
 ): string | undefined {
   const previous = logChannelId(db, guildId, kind);
+  if (previous === (channelId ?? undefined)) return previous;
   const column = columns[kind];
   db.insert(guildSettings)
     .values({ guildId, [column]: channelId, updatedAt: now })
@@ -46,25 +56,58 @@ export function clearChannelEverywhere(
   now: number,
 ): { guildId: string; kind: LogKind }[] {
   const rows = db
-    .select()
+    .select({
+      guildId: guildSettings.guildId,
+      economyLogChannelId: guildSettings.economyLogChannelId,
+      modLogChannelId: guildSettings.modLogChannelId,
+      configLogChannelId: guildSettings.configLogChannelId,
+    })
     .from(guildSettings)
-    .where(
-      or(
-        eq(guildSettings.economyLogChannelId, channelId),
-        eq(guildSettings.modLogChannelId, channelId),
-      ),
-    )
+    .where(or(...logKinds.map((kind) => eq(guildSettings[columns[kind]], channelId))))
     .all();
   const cleared: { guildId: string; kind: LogKind }[] = [];
   for (const row of rows) {
-    for (const kind of ['economy', 'mod'] as const) {
-      if (row[columns[kind]] === channelId) {
-        setLogChannel(db, row.guildId, kind, null, now);
-        cleared.push({ guildId: row.guildId, kind });
-      }
+    const update: Partial<Record<LogChannelColumn, null>> = {};
+    for (const kind of logKinds) {
+      const column = columns[kind];
+      if (row[column] !== channelId) continue;
+      update[column] = null;
+      cleared.push({ guildId: row.guildId, kind });
     }
+    db.update(guildSettings)
+      .set({ ...update, updatedAt: now })
+      .where(eq(guildSettings.guildId, row.guildId))
+      .run();
   }
   return cleared;
+}
+
+export function messageLogsMode(db: DbOrTx, guildId: string): MessageLogsMode {
+  const row = db
+    .select({ mode: guildSettings.messageLogsMode })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.mode ?? 'off';
+}
+
+/** Changes message logging and returns the previous mode. */
+export function setMessageLogsMode(
+  db: DbOrTx,
+  guildId: string,
+  mode: MessageLogsMode,
+  now: number,
+): MessageLogsMode {
+  const previous = messageLogsMode(db, guildId);
+  if (previous === mode) return previous;
+  db.insert(guildSettings)
+    .values({ guildId, messageLogsMode: mode, updatedAt: now })
+    .onConflictDoUpdate({
+      target: guildSettings.guildId,
+      set: { messageLogsMode: mode, updatedAt: now },
+    })
+    .run();
+  return previous;
 }
 
 export function jackpotRoleId(db: DbOrTx, guildId: string): string | undefined {

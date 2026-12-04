@@ -6,7 +6,7 @@ import {
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
-import type { AutoRoleTarget } from '../../db/schema.js';
+import { type AutoRoleTarget, messageLogsModes } from '../../db/schema.js';
 import {
   hallChannelProblem,
   hallChannelTypes,
@@ -40,8 +40,14 @@ import {
   setHoneypot,
 } from '../../features/honeypot/index.js';
 import { serverOnly } from '../../features/install/index.js';
-import type { ModEvent } from '../../features/logs/events.js';
-import { type LogKind, logKinds, logMod, modLogCard, sendLog } from '../../features/logs/index.js';
+import {
+  type ConfigEvent,
+  configLogCard,
+  type LogKind,
+  logConfig,
+  logKinds,
+  sendLog,
+} from '../../features/logs/index.js';
 import {
   alwaysRoleAddCommand,
   alwaysRoleIds,
@@ -72,9 +78,12 @@ import {
   autoRoles,
   jackpotRoleId,
   logChannelId,
+  type MessageLogsMode,
+  messageLogsMode,
   removeAutoRole,
   setJackpotRole,
   setLogChannel,
+  setMessageLogsMode,
 } from '../../features/settings/store.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
@@ -141,6 +150,18 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub.setName('clear').setDescription('Stop sending a log').addStringOption(typeOption),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('messages')
+                .setDescription('Choose what the mod log records about message edits and deletions')
+                .addStringOption((o) =>
+                  o
+                    .setName('mode')
+                    .setDescription('Off, metadata only, or include message text')
+                    .setRequired(true)
+                    .addChoices(...messageLogsModes.map((mode) => ({ name: mode, value: mode }))),
+                ),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -299,6 +320,7 @@ export class SettingsCommand extends Command {
     const sub = interaction.options.getSubcommand();
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
+    if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
     if (group === 'alwaysrole') {
@@ -360,49 +382,87 @@ export class SettingsCommand extends Command {
 
     const now = Date.now();
     const previous = setLogChannel(this.container.db, guildId, kind, channel.id, now);
-    await interaction.reply(
-      cardReply(card(accents.brand, `Set the ${kind} log to <#${channel.id}>.`), {
-        ephemeral: true,
-      }),
-    );
 
-    const event: ModEvent = {
+    const event: ConfigEvent = {
       type: 'log_channel_set',
       actorId: interaction.user.id,
       kind,
       fromChannelId: previous,
       toChannelId: channel.id,
     };
-    void logMod(guildId, event, now);
-    if (kind === 'mod' && previous) {
-      void sendLog(previous, modLogCard(event, now));
+    // The destination confirmation is already the notice if the config log is there.
+    const audit = kind === 'config' ? previous : logChannelId(this.container.db, guildId, 'config');
+    if (audit && audit !== channel.id) {
+      void sendLog(audit, configLogCard(event, now));
     }
+    // Message text starts flowing to a new destination: say so rather than do it silently.
+    const copying = kind === 'mod' ? messageLogsMode(this.container.db, guildId) : 'off';
+    const warning =
+      copying === 'off'
+        ? ''
+        : ` Message logging is on (**${copying}**) and now posts there: check who can read it.`;
+    return interaction.reply(
+      cardReply(card(accents.brand, `Set the ${kind} log to <#${channel.id}>.${warning}`), {
+        ephemeral: true,
+      }),
+    );
   }
 
   private async logsClear(interaction: ChatInputCommandInteraction) {
     const kind = interaction.options.getString('type', true) as LogKind;
     const guildId = interaction.guildId as string;
     const now = Date.now();
-    if (!logChannelId(this.container.db, guildId, kind)) {
+    const previous = setLogChannel(this.container.db, guildId, kind, null, now);
+    if (!previous) {
       return interaction.reply(errorReply(`The ${kind} log isn't set.`));
     }
-    const previous = setLogChannel(this.container.db, guildId, kind, null, now) as string;
-    await interaction.reply(
-      cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
-    );
 
-    const event: ModEvent = {
+    const event: ConfigEvent = {
       type: 'log_channel_cleared',
       actorId: interaction.user.id,
       kind,
       fromChannelId: previous,
     };
-    if (kind === 'economy') {
-      void logMod(guildId, event, now);
+    if (kind === 'config') {
+      // The old config destination is the only one that should receive its own clear notice.
+      void sendLog(previous, configLogCard(event, now));
     } else {
-      // The mod log is now unset, so logMod would find nothing: tell the old channel directly.
-      void sendLog(previous, modLogCard(event, now));
+      void logConfig(guildId, event, now);
     }
+    return interaction.reply(
+      cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
+    );
+  }
+
+  private async logsMessages(interaction: ChatInputCommandInteraction) {
+    const mode = interaction.options.getString('mode', true) as MessageLogsMode;
+    const guildId = interaction.guildId as string;
+    const db = this.container.db;
+    const now = Date.now();
+    const from = setMessageLogsMode(db, guildId, mode, now);
+    if (from === mode) {
+      return interaction.reply(errorReply(`Message logging is already set to ${mode}.`));
+    }
+    void logConfig(
+      guildId,
+      { type: 'message_logs_mode_changed', actorId: interaction.user.id, from, to: mode },
+      now,
+    );
+    const description =
+      mode === 'off'
+        ? ''
+        : mode === 'metadata'
+          ? ' Edits and deletions are logged without message text.'
+          : ' Logs can include message text when available. Keep the mod log private.';
+    const hint =
+      mode !== 'off' && !logChannelId(db, guildId, 'mod')
+        ? ' Set a mod log with `/settings logs set` to receive these logs.'
+        : '';
+    return interaction.reply(
+      cardReply(card(accents.brand, `Message logging is now **${mode}**.${description}${hint}`), {
+        ephemeral: true,
+      }),
+    );
   }
 
   private autoroleArgs(interaction: ChatInputCommandInteraction) {
@@ -429,13 +489,13 @@ export class SettingsCommand extends Command {
     if (result === 'full') {
       return interaction.reply(errorReply(`You can have at most 10 auto-roles for ${label}.`));
     }
-    await interaction.reply(
-      cardReply(card(accents.brand, `New ${label} will get <@&${role.id}>.`), { ephemeral: true }),
-    );
-    void logMod(
+    void logConfig(
       guildId,
       { type: 'autorole_added', actorId: interaction.user.id, roleId: role.id, target },
       now,
+    );
+    return interaction.reply(
+      cardReply(card(accents.brand, `New ${label} will get <@&${role.id}>.`), { ephemeral: true }),
     );
   }
 
@@ -444,15 +504,16 @@ export class SettingsCommand extends Command {
     if (!removeAutoRole(this.container.db, guildId, role.id, target)) {
       return interaction.reply(errorReply(`<@&${role.id}> isn't an auto-role for ${label}.`));
     }
-    await interaction.reply(
+    void logConfig(guildId, {
+      type: 'autorole_removed',
+      actorId: interaction.user.id,
+      roleId: role.id,
+      target,
+    });
+    return interaction.reply(
       cardReply(card(accents.brand, `<@&${role.id}> is no longer given to new ${label}.`), {
         ephemeral: true,
       }),
-    );
-    void logMod(
-      guildId,
-      { type: 'autorole_removed', actorId: interaction.user.id, roleId: role.id, target },
-      Date.now(),
     );
   }
 
@@ -466,10 +527,17 @@ export class SettingsCommand extends Command {
       isOwner: guild.ownerId === interaction.user.id,
     });
     if (problem) return interaction.reply(errorReply(problem));
-    if (jackpotRoleId(this.container.db, guildId) === role.id) {
+    const previousRoleId = jackpotRoleId(this.container.db, guildId);
+    if (previousRoleId === role.id) {
       return interaction.reply(errorReply(`<@&${role.id}> is already the jackpot role.`));
     }
-    setJackpotRole(this.container.db, guildId, role.id, Date.now());
+    const now = Date.now();
+    setJackpotRole(this.container.db, guildId, role.id, now);
+    void logConfig(
+      guildId,
+      { type: 'jackpot_role_set', actorId: interaction.user.id, roleId: role.id, previousRoleId },
+      now,
+    );
     return interaction.reply(
       cardReply(card(accents.brand, `Gamba jackpot winners will get <@&${role.id}>.`), {
         ephemeral: true,
@@ -478,15 +546,17 @@ export class SettingsCommand extends Command {
   }
 
   private async jackpotClear(interaction: ChatInputCommandInteraction) {
-    const previous = setJackpotRole(
-      this.container.db,
-      interaction.guildId as string,
-      null,
-      Date.now(),
-    );
+    const guildId = interaction.guildId as string;
+    const now = Date.now();
+    const previous = setJackpotRole(this.container.db, guildId, null, now);
     if (previous === undefined) {
       return interaction.reply(errorReply("The jackpot role isn't set."));
     }
+    void logConfig(
+      guildId,
+      { type: 'jackpot_role_cleared', actorId: interaction.user.id, roleId: previous },
+      now,
+    );
     return interaction.reply(
       cardReply(card(accents.brand, 'Gamba jackpots no longer give a role.'), { ephemeral: true }),
     );
@@ -498,13 +568,19 @@ export class SettingsCommand extends Command {
     if (isHoneypotChannel(this.container.db, guildId, channel.id)) {
       return interaction.reply(errorReply(honeypotTaken(channel.id, 'a game channel')));
     }
-    const result = addGameChannel(this.container.db, guildId, channel.id, Date.now());
+    const now = Date.now();
+    const result = addGameChannel(this.container.db, guildId, channel.id, now);
     if (result === 'exists') {
       return interaction.reply(errorReply(`<#${channel.id}> is already a game channel.`));
     }
     if (result === 'full') {
       return interaction.reply(errorReply('You can list at most 25 game channels.'));
     }
+    void logConfig(
+      guildId,
+      { type: 'game_channel_allowed', actorId: interaction.user.id, channelId: channel.id },
+      now,
+    );
     return interaction.reply(
       cardReply(
         card(
@@ -524,6 +600,11 @@ export class SettingsCommand extends Command {
     if (!removeGameChannel(this.container.db, guildId, channel.id)) {
       return interaction.reply(errorReply(`<#${channel.id}> isn't a game channel.`));
     }
+    void logConfig(guildId, {
+      type: 'game_channel_removed',
+      actorId: interaction.user.id,
+      channelId: channel.id,
+    });
     const left = gameChannels(this.container.db, guildId);
     const text =
       left.length === 0
@@ -533,9 +614,12 @@ export class SettingsCommand extends Command {
   }
 
   private async gamesReset(interaction: ChatInputCommandInteraction) {
-    if (!clearGameChannels(this.container.db, interaction.guildId as string, Date.now())) {
+    const guildId = interaction.guildId as string;
+    const now = Date.now();
+    if (!clearGameChannels(this.container.db, guildId, now)) {
       return interaction.reply(errorReply('Games are already allowed in every channel.'));
     }
+    void logConfig(guildId, { type: 'game_channels_reset', actorId: interaction.user.id }, now);
     return interaction.reply(
       cardReply(card(accents.brand, 'Games can be played in every channel again.'), {
         ephemeral: true,
@@ -589,7 +673,7 @@ export class SettingsCommand extends Command {
     if (previous.channelId && previous.messageId) {
       void deleteCard(previous.channelId, previous.messageId);
     }
-    void logMod(
+    void logConfig(
       guildId,
       {
         type: 'honeypot_set',
@@ -616,7 +700,7 @@ export class SettingsCommand extends Command {
       void deleteCard(previous.channelId, previous.messageId);
     }
     if (previous.channelId) {
-      void logMod(
+      void logConfig(
         guildId,
         {
           type: 'honeypot_cleared',
@@ -705,6 +789,7 @@ export class SettingsCommand extends Command {
           honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
           autoRoles: { member: roleView('member'), bot: roleView('bot') },
           logs,
+          messageLogsMode: messageLogsMode(this.container.db, guildId),
           alwaysRoles: alwaysRoleView,
           gameChannels: areGameChannelsRestricted(this.container.db, guildId)
             ? gameChannels(this.container.db, guildId)

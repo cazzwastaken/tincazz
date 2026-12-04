@@ -26,6 +26,7 @@ import {
   spins,
   wallets,
 } from '../src/db/schema.js';
+import { logChannelId, messageLogsMode } from '../src/features/settings/store.js';
 
 describe('database', () => {
   let dir: string;
@@ -65,6 +66,8 @@ describe('database', () => {
       'hall_of_fame_entries',
       'job_runs',
       'ledger',
+      'moderation_cases',
+      'moderation_channel_locks',
       'pending_coinflip_challenges',
       'pending_screenings',
       'player_stats',
@@ -258,6 +261,29 @@ describe('database', () => {
           expect.objectContaining({ guildId: 'unrestricted', gameChannelsRestricted: false }),
         ]),
       );
+    } finally {
+      closeDatabase(db);
+    }
+  });
+
+  it('preserves legacy routes without enabling config or message logs on upgrade', () => {
+    const path = join(dir, 'legacy.db');
+    const sqlite = new Database(path);
+    try {
+      migrate(drizzle(sqlite), { migrationsFolder: copyMigrationsBefore('0022_moderation_suite') });
+      sqlite.exec(`
+        INSERT INTO guild_settings (guild_id, economy_log_channel_id, mod_log_channel_id, updated_at)
+        VALUES ('2', 'economy', 'mod', 10);
+      `);
+    } finally {
+      sqlite.close();
+    }
+    const db = openDatabase(path);
+    try {
+      expect(logChannelId(db, '2', 'economy')).toBe('economy');
+      expect(logChannelId(db, '2', 'mod')).toBe('mod');
+      expect(logChannelId(db, '2', 'config')).toBeUndefined();
+      expect(messageLogsMode(db, '2')).toBe('off');
     } finally {
       closeDatabase(db);
     }

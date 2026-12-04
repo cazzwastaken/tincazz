@@ -6,7 +6,7 @@ import {
   type Role,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { logMod } from '../logs/send.js';
+import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { logChannelId } from '../settings/store.js';
@@ -190,7 +190,7 @@ export async function alwaysRoleAddCommand(
     return refuse(interaction, `You can have at most ${alwaysRoles.max} always-roles.`);
   }
   const actorId = interaction.user.id;
-  void logMod(guild.id, { type: 'alwaysrole_added', actorId, roleId: role.id }, now);
+  void logConfig(guild.id, { type: 'alwaysrole_added', actorId, roleId: role.id }, now);
   // Before the reply, so a failed reply can't leave current members without the role.
   const pass =
     queueRetroRun(guild, role.id, actorId) === 'started'
@@ -210,7 +210,7 @@ export async function alwaysRoleRemoveCommand(
   if (!removeAlwaysRole(db, guild.id, role.id)) {
     return refuse(interaction, `<@&${role.id}> isn't an always-role.`);
   }
-  void logMod(guild.id, {
+  void logConfig(guild.id, {
     type: 'alwaysrole_removed',
     actorId: interaction.user.id,
     roleId: role.id,

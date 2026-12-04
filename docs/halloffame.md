@@ -102,7 +102,7 @@ Anyone with **Manage Server** can set it up. All of it lives under `/settings ha
 - Leave `channel` out of `exempt` or `unexempt` to get a private channel picker that takes up to
   25 channels or categories at once. Only the person who ran the command can use it, and they still
   need Manage Server.
-- The settings are logged to the mod log channel, if there is one: set, cleared, threshold and
+- The settings are logged to the config log channel, if there is one: set, cleared, threshold and
   exemptions added or removed, and automatic clean-ups.
 
 ## Permissions

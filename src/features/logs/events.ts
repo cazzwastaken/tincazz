@@ -1,6 +1,7 @@
 import type { AutoRoleTarget } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { RoleTarget } from '../roles/config.js';
+import type { MessageLogsMode } from '../settings/store.js';
 import type { LogKind } from './config.js';
 
 export type EconomyEvent =
@@ -31,7 +32,7 @@ export type EconomyEvent =
       coinsRemoved: number;
     };
 
-export type ModEvent =
+export type ConfigEvent =
   | {
       type: 'autorole_added' | 'autorole_removed';
       actorId: string;
@@ -47,6 +48,16 @@ export type ModEvent =
     }
   | { type: 'log_channel_cleared'; actorId: string; kind: LogKind; fromChannelId: string }
   | {
+      type: 'message_logs_mode_changed';
+      actorId: string;
+      from: MessageLogsMode;
+      to: MessageLogsMode;
+    }
+  | { type: 'jackpot_role_set'; actorId: string; roleId: string; previousRoleId?: string }
+  | { type: 'jackpot_role_cleared'; actorId: string; roleId: string }
+  | { type: 'game_channel_allowed' | 'game_channel_removed'; actorId: string; channelId: string }
+  | { type: 'game_channels_reset'; actorId: string }
+  | {
       type: 'setting_auto_cleared';
       setting:
         | 'autorole'
@@ -60,6 +71,22 @@ export type ModEvent =
       id: string;
       detail: string;
     }
+  | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
+  | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
+  | {
+      type: 'hall_set';
+      actorId: string;
+      fromChannelId?: string;
+      toChannelId: string;
+      threshold: number;
+    }
+  | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
+  | { type: 'hall_threshold'; actorId: string; from: number; to: number }
+  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
+  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string };
+
+export type ModEvent =
+  | { type: 'moderation_notice'; title: string; lines: readonly string[] }
   | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | {
       type: 'honeypot_kick';
@@ -77,15 +104,6 @@ export type ModEvent =
       reason: string;
       messageDeleted: boolean;
     }
-  | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
-  | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
-  | {
-      type: 'hall_set';
-      actorId: string;
-      fromChannelId?: string;
-      toChannelId: string;
-      threshold: number;
-    }
   | {
       type: 'hall_blocked';
       guildId: string;
@@ -93,10 +111,6 @@ export type ModEvent =
       messageId: string;
       reasons: string[];
     }
-  | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
-  | { type: 'hall_threshold'; actorId: string; from: number; to: number }
-  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
-  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
   | {
       type: 'role_run_started';
       actorId?: string;
