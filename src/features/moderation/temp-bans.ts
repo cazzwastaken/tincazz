@@ -1,4 +1,5 @@
 import { container } from '@sapphire/framework';
+import { AuditLogEvent } from 'discord.js';
 import { and, asc, count, eq, lte, min } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { moderationTempBans } from '../../db/schema.js';
@@ -104,4 +105,29 @@ export function countTempBans(db: DbOrTx, guildId: string): number {
     .where(eq(moderationTempBans.guildId, guildId))
     .get();
   return row?.n ?? 0;
+}
+
+/** The parts of a raw audit log entry that say who banned or unbanned whom. */
+export interface RawBanAudit {
+  guild_id?: string;
+  action_type: number;
+  user_id: string | null;
+  target_id: string | null;
+}
+
+/**
+ * A ban or unban by anyone but this bot takes the user out of Tincazz's hands: their timed ban, if
+ * any, is forgotten. Read from raw gateway events, before (and whatever) the mod log budget drops.
+ */
+export function onExternalBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undefined) {
+  const {
+    guild_id: guildId,
+    action_type: action,
+    user_id: executorId,
+    target_id: targetId,
+  } = entry;
+  if (action !== AuditLogEvent.MemberBanAdd && action !== AuditLogEvent.MemberBanRemove) return;
+  // This bot's own bans and unbans are its cases; an unknown executor can't be told apart.
+  if (!guildId || !targetId || !executorId || !botId || executorId === botId) return;
+  removeTempBan(db, guildId, targetId);
 }

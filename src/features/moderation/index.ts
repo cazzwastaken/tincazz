@@ -26,3 +26,4 @@ export { logRecoveredCases, recoverPendingCases } from './recovery.js';
 export { moderationRequest } from './rest.js';
 export { dmDefaultsText, moderationDmCommand } from './settings.js';
 export { startTempBanTimer } from './temp-ban-timer.js';
+export { onExternalBanAudit } from './temp-bans.js';

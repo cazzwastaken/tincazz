@@ -1,0 +1,86 @@
+import { container } from '@sapphire/framework';
+import { AuditLogEvent, type ClientUser, Events } from 'discord.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
+import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import { testEnv } from './support/env.js';
+
+const guildId = '100000000000000001';
+const userId = '100000000000000003';
+const botId = '100000000000000004';
+const staffId = '100000000000000002';
+const t0 = 1_800_000_000_000;
+const hour = 3_600_000;
+
+describe('timed bans and bans made outside Tincazz', () => {
+  let client: ReturnType<typeof createClient>;
+
+  beforeAll(async () => {
+    client = createClient(testEnv);
+    await client.stores.load();
+  });
+
+  beforeEach(() => {
+    container.db = openDatabase(':memory:');
+    client.user = { id: botId } as ClientUser;
+    setTempBan(container.db, { guildId, userId, caseId: 1, expiresAt: t0, banReason: null });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    closeDatabase(container.db);
+  });
+
+  const audit = (action: AuditLogEvent, executor: string | null, target = userId) =>
+    client.emit(Events.Raw, {
+      t: 'GUILD_AUDIT_LOG_ENTRY_CREATE',
+      d: {
+        guild_id: guildId,
+        id: '1',
+        action_type: action,
+        user_id: executor,
+        target_id: target,
+        reason: 'private',
+      },
+    } as never);
+  const row = () => getTempBan(container.db, guildId, userId);
+
+  it("ignores the bot's own entries, unrelated actions and other users", () => {
+    audit(AuditLogEvent.MemberBanRemove, botId);
+    audit(AuditLogEvent.MemberBanAdd, botId);
+    audit(AuditLogEvent.MemberKick, staffId);
+    audit(AuditLogEvent.MemberBanRemove, null);
+    audit(AuditLogEvent.MemberBanRemove, staffId, '100000000000000009');
+    expect(row()).toBeDefined();
+  });
+
+  it('forgets the timed ban when someone else lifts it', () => {
+    audit(AuditLogEvent.MemberBanRemove, staffId);
+    expect(row()).toBeUndefined();
+  });
+
+  it('forgets the timed ban when someone else bans the user again, so it is never lifted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(t0 - hour);
+    const remove = vi.fn();
+    const fetch = vi.fn(async () => ({ reason: null }));
+    const fake = {
+      user: { id: botId },
+      guilds: { cache: new Map([[guildId, { available: true, bans: { fetch, remove } }]]) },
+    };
+    const stop = startTempBanTimer(fake as never);
+    try {
+      audit(AuditLogEvent.MemberBanAdd, '100000000000000077');
+      expect(row()).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(2 * hour);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      // With nothing left, the timer sleeps without a timeout.
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+});

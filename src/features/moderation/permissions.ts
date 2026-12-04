@@ -29,7 +29,7 @@ const needs = [
   [
     PermissionFlagsBits.ViewAuditLog,
     'View Audit Log',
-    'cards for kicks, bans and timeouts made outside Tincazz',
+    'cards for kicks, bans and timeouts made outside Tincazz, and noticing a timed ban that staff lift or replace by hand',
     'log',
   ],
   [PermissionFlagsBits.ManageGuild, 'Manage Server', 'AutoMod cards', 'log'],
