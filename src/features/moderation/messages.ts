@@ -70,6 +70,8 @@ export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['mes
   const botId = container.client.user?.id;
   let count = 0;
   for (const message of messages.values()) {
+    // A purge marks each message by ID, so its deletes are skipped even when uncached.
+    if (isOwnDelete(id, message.id)) continue;
     // An uncached message has no author, so a ban purge can only be subtracted when cached.
     if (message.author && isOwnBanPurge(guild.id, message.author.id)) continue;
     if (loggable(message, botId)) count++;

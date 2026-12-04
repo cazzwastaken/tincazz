@@ -71,6 +71,7 @@ beforeEach(() => {
   container.moderationAutoModTimeouts = undefined;
   container.moderationAutoModTriggers = undefined;
   container.moderationAutoModRuleNames = undefined;
+  container.moderationOwnDeletes = undefined;
   autoModLimits.collectMs = 5;
   send.mockClear();
   fetchDeletedText.mockClear();
@@ -311,6 +312,29 @@ it("does not report or quote the bot's own deletions", async () => {
   expect(send).not.toHaveBeenCalled();
   await deleted(message({ id: '41' }));
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("does not count the bot's own deletions in a bulk delete, cached or not", async () => {
+  mode('content');
+  markOwnDelete(sourceId, '40');
+  markOwnDelete(sourceId, '41');
+  const channel = guild.channels.cache.get(sourceId) as never;
+  await onModMessageBulkDelete(
+    new Collection([
+      ['40', message()],
+      ['41', uncached({ id: '41' })],
+    ]) as never,
+    channel,
+  );
+  expect(send).not.toHaveBeenCalled();
+  await onModMessageBulkDelete(
+    new Collection([
+      ['40', message()],
+      ['43', message({ id: '43' })],
+    ]) as never,
+    channel,
+  );
+  expect(card()).toContain('**Messages:** 1');
 });
 
 it('caps a burst of external audit entries', async () => {
