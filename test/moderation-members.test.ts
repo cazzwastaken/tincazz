@@ -355,6 +355,27 @@ describe('/mod native actions', () => {
     expect(absent).toContain('No DM was sent');
   });
 
+  it('warns and notes a user who left, by selection or ID, without a DM', async () => {
+    const departed = makeUser(absentId);
+    expect(await run('warn', { user: departed, reason: 'Spam' })).toBe(
+      `Case #1: Warned ${userText(absentId)}.`,
+    );
+    expect(await run('note', { 'user-id': absentId, text: 'Alt account' })).toBe(
+      `Case #2: Added a staff note for ${userText(absentId)}.`,
+    );
+    expect(await run('warn', { 'user-id': absentId, reason: 'Spam', notify: true })).toContain(
+      'No DM was sent',
+    );
+    expect(await run('warn', { user: departed, 'user-id': absentId, reason: 'x' })).toContain(
+      'not both',
+    );
+    expect(await run('note', { text: 'x' })).toContain('Choose a user');
+    expect(records(absentId).map(({ action }) => action)).toEqual(['warn', 'note', 'warn']);
+    // A current member is still checked against the moderator's hierarchy.
+    world.members.set(targetId, member(targetId, 9));
+    expect(await run('warn', { 'user-id': targetId, reason: 'Spam' })).toContain('at or above');
+  });
+
   it.each(['ban', 'unban'])('does not treat an API failure as absence for %s', async (action) => {
     const original = world.fetch.getMockImplementation();
     world.fetch.mockImplementation(async (request) => {

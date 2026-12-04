@@ -46,8 +46,8 @@ interface ActionSpec {
   ): DiscordWrite | string | undefined;
 }
 
-const recordOnly = (_guild: Guild, _request: Mutation, member: GuildMember | null) =>
-  member ? undefined : notMember;
+/** Warnings and notes only live in the case store, so they work for users who left too. */
+const recordOnly = () => undefined;
 
 /** Everything that differs between member actions, so each one is described in one place. */
 export const memberActions: Record<MemberWriteAction, ActionSpec> = {

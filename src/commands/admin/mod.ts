@@ -50,9 +50,10 @@ export class ModCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('warn')
-            .setDescription('Record a warning against a member')
-            .addUserOption(member)
+            .setDescription('Record a warning, for a member or someone who left (no DM then)')
             .addStringOption((option) => reason(option).setRequired(true))
+            .addUserOption(selectedUser)
+            .addStringOption(userId)
             .addBooleanOption(notify)
             .addBooleanOption(includeReason),
         )
@@ -66,15 +67,16 @@ export class ModCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('note')
-            .setDescription('Add a private staff note to a member’s history')
-            .addUserOption(member)
+            .setDescription('Add a private staff note to a user’s history, even after they left')
             .addStringOption((option) =>
               option
                 .setName('text')
                 .setDescription('The note, visible only when staff open the case')
                 .setMaxLength(memberLimits.textLength)
                 .setRequired(true),
-            ),
+            )
+            .addUserOption(selectedUser)
+            .addStringOption(userId),
         )
         .addSubcommand((sub) =>
           sub

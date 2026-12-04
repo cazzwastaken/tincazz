@@ -13,7 +13,9 @@ export function selectTarget(
   options: Options,
   action: Exclude<MemberAction, 'case' | 'revoke-warning'>,
 ): { id: string } | string {
-  if (action !== 'ban' && action !== 'unban' && action !== 'history') {
+  // These take a user ID too, for someone who already left.
+  const byId = ['ban', 'unban', 'history', 'warn', 'note'];
+  if (!byId.includes(action)) {
     return { id: options.getUser('user', true).id };
   }
   const user = action === 'unban' ? null : options.getUser('user');
