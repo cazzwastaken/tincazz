@@ -98,6 +98,9 @@ deletes may have author and text; uncached deletes have only the available IDs. 
 are summarized instead of posting a card per message. To avoid flooding Discord during a burst,
 some events can be skipped. Do not use these logs as a complete evidence archive.
 
+External staff actions are capped too: past 30 per server in 30 seconds, further audit log cards are
+dropped without notice. In a raid or nuke, Discord's own audit log is the complete record.
+
 ## Replacing a moderation bot
 
 1. In a test server, configure the three routes and try a warning, timeout, reversal, purge, and

@@ -78,7 +78,9 @@ The SQLite database is created under `./data/` on first start.
 For moderation, enforce the staff member's authority separately from the bot's. Use the
 guild-scoped case store before making a Discord mutation, and don't replay unresolved actions.
 Configuration changes belong in the config log; moderation actions in mod; economy events in
-economy. Message evidence is opt-in and must not widen access to its source.
+economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`
+before the bot deletes a user's message, and don't log Discord errors from log sends, which can carry
+private text.
 
 ## Checks
 
