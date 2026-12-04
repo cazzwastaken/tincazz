@@ -159,7 +159,9 @@ export class ModCommand extends Command {
           sub
             .setName('history')
             .setDescription('Privately browse a user’s cases, newest first, even after they left')
-            .addUserOption(selectedUser)
+            .addUserOption((option) =>
+              option.setName('user').setDescription('Whose cases to show (or use user-id)'),
+            )
             .addStringOption(userId)
             .addBooleanOption((option) =>
               option
