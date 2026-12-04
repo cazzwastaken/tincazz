@@ -2,8 +2,10 @@ import { container } from '@sapphire/framework';
 import {
   ChannelType,
   Constants,
+  DiscordAPIError,
   type Message,
   type NewsChannel,
+  RESTJSONErrorCodes,
   Routes,
   type TextChannel,
 } from 'discord.js';
@@ -75,6 +77,10 @@ async function purgeCandidates(channel: ModerationChannel, { count, authorId }: 
   return { checked, ids };
 }
 
+function alreadyGone(error: unknown): boolean {
+  return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage;
+}
+
 function rejected(error: unknown): boolean {
   return classifyDiscordError(error) === 'refused';
 }
@@ -107,6 +113,8 @@ async function deleteCandidates(
     }
     return { status: 'applied', deleted: ids.length };
   } catch (error) {
+    // Someone else deleted the only message first: there was nothing left to delete.
+    if (ids.length === 1 && alreadyGone(error)) return { status: 'applied', deleted: 0 };
     // Possibly applied: the card names what was sent, with its unconfirmed outcome.
     if (!rejected(error)) return { status: 'unknown', deleted: ids.length };
     // Nothing was deleted, so a real delete of these messages must be logged again.

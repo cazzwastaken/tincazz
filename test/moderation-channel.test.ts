@@ -432,6 +432,14 @@ describe('/mod-channel purge', () => {
     expect(db.select().from(moderationCases).all()).toHaveLength(1);
   });
 
+  it('counts a single message someone else already deleted as nothing to delete, not a refusal', async () => {
+    const h = setup();
+    h.origin.show(message('31'));
+    h.origin.remove.mockRejectedValueOnce(unknownMessage());
+    expect((await h.purge({ count: 1 })).text).toContain('Checked 1 message, deleted 0 in <#23>.');
+    expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'applied' }]);
+  });
+
   it('records a refused delete as failed and forgets its own-delete marks', async () => {
     const h = setup();
     h.origin.show(message('31'), message('32'));
