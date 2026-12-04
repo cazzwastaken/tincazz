@@ -219,6 +219,26 @@ describe('settings overview', () => {
     expect(problem).toContain('channel permissions');
     expect(problem).not.toContain('/settings logs messages');
   });
+
+  it.each([
+    ['an auto-role', (view: SettingsView) => view.autoRoles.member.push({ roleId: '5' })],
+    ['a bot auto-role', (view: SettingsView) => view.autoRoles.bot.push({ roleId: '5' })],
+    ['an always-role', (view: SettingsView) => view.alwaysRoles.push({ roleId: '5' })],
+    [
+      'the Hall of Fame',
+      (view: SettingsView) => Object.assign(view.hallOfFame, { channelId: '6' }),
+    ],
+  ])('warns when %s is set but no config log receives its alerts', (_name, configure) => {
+    const view = emptyView();
+    configure(view);
+    const problem = '`/settings logs set type:config`';
+    expect(settingsOverviewText(view)).toContain(problem);
+    expect(settingsOverviewText(view)).toContain('no config log');
+    expect(settingsSectionText(view, 'logs')).toContain('only to the config log');
+    view.logs.config = { channelId: '1' };
+    expect(settingsOverviewText(view)).not.toContain('no config log');
+    expect(settingsOverviewText(emptyView())).not.toContain('no config log');
+  });
 });
 
 describe('settings section custom IDs', () => {

@@ -117,6 +117,19 @@ function gamesState(view: SettingsView, shown: number) {
   return channelList(allowed, shown);
 }
 
+const listText = (parts: string[]) =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+
+/** Set features whose failures are only reported to the config log. */
+function configAlertFeatures(view: SettingsView): string[] {
+  const features: string[] = [];
+  if (view.autoRoles.member.length + view.autoRoles.bot.length > 0) features.push('Auto-roles');
+  if (view.alwaysRoles.length > 0) features.push(features.length ? 'always-roles' : 'Always-roles');
+  if (view.hallOfFame.channelId)
+    features.push(features.length ? 'the Hall of Fame' : 'The Hall of Fame');
+  return features;
+}
+
 function hallPeople(threshold: number) {
   return count(threshold, 'person', 'people');
 }
@@ -143,18 +156,31 @@ export const settingsSections: readonly SectionSpec[] = [
         },
       ];
     },
-    problems: (view) =>
-      logOrder.flatMap((kind) => {
+    problems: (view) => {
+      const problems = logOrder.flatMap((kind) => {
         const { channelId, problem } = view.logs[kind];
         return channelId && problem
           ? [`${logLabels[kind]} <#${channelId}>: ${problem}${cmd('/settings logs set')}`]
           : [];
-      }),
+      });
+      const alerting = configAlertFeatures(view);
+      if (alerting.length > 0 && !view.logs.config.channelId) {
+        problems.push(
+          `${listText(alerting)} ${alerting.length === 1 ? 'is' : 'are'} set but there is no config log, so nobody sees when ${alerting.length === 1 ? 'it fails' : 'they fail'}${cmd('/settings logs set type:config')}`,
+        );
+      }
+      return problems;
+    },
     lines: (view) => [
       ...logOrder.map((kind) => {
         const { channelId, problem } = view.logs[kind];
         return `**${logLabels[kind]}:** ${channelId ? `<#${channelId}>${warn(problem)}` : 'not set'}`;
       }),
+      ...(view.logs.config.channelId || configAlertFeatures(view).length === 0
+        ? []
+        : [
+            `⚠️ ${listText(configAlertFeatures(view))} report their failures only to the config log.`,
+          ]),
       '-# Change with `/settings logs set` (type `all` puts every log in one channel) or `/settings logs clear`. Keep the mod log staff-only: case cards carry reasons.',
     ],
   },
