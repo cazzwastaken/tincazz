@@ -130,7 +130,7 @@ describe('help pages', () => {
   it('explains warning escalation from its limits', () => {
     const text = page('moderation');
     expect(text).toContain('/settings escalation add warnings:3 action:timeout duration:1d');
-    expect(text).toContain('`timeout` up to 4 weeks');
+    expect(text).toContain('`timeout` up to 28 days');
     expect(text).toContain('up to 10 rules');
     expect(text).toContain('the warning stands');
   });
