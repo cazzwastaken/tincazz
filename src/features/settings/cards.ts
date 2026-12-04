@@ -31,7 +31,7 @@ export interface SettingsView {
     /** How many text channels pass the message log privacy check; undefined while it is off. */
     coverage?: { checked: number; passing: number; whyNone?: string };
     /** Server-level bot permissions moderation lacks; undefined when they could not be read. */
-    missingPermissions?: { name: string; blocks: string }[];
+    missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
   };
 }
 
@@ -183,12 +183,16 @@ export const settingsSections: readonly SectionSpec[] = [
         problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
       } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {
         problems.push(
-          `Message logging is on but no text channel passes the privacy check: open **Moderation**${cmd('/settings logs messages')}`,
+          'Message logging is on but no text channel passes the privacy check: open **Moderation** to see which channel permissions block it',
         );
       }
-      if (missingPermissions?.length) {
+      // Staff commands say what they lack when used. Missing log permissions only show here.
+      const silent = view.logs.mod.channelId
+        ? (missingPermissions ?? []).filter(({ kind }) => kind === 'log')
+        : [];
+      if (silent.length > 0) {
         problems.push(
-          `I'm missing ${missingPermissions.map(({ name }) => `**${name}**`).join(', ')}: open **Moderation** to see what that blocks`,
+          `I'm missing ${silent.map(({ name }) => `**${name}**`).join(', ')}, so some mod log cards are never posted: open **Moderation**`,
         );
       }
       return problems;

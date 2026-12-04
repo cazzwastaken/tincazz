@@ -188,7 +188,36 @@ describe('settings overview', () => {
     expect(text).toContain('9 of 12 text channels pass the privacy check');
     expect(text).toContain('**Ban Members** blocks `/mod ban`');
     expect(text).not.toContain('Kick Members');
-    expect(settingsOverviewText(view)).toContain("I'm missing **Ban Members**");
+    // A member action permission is listed in Moderation, not raised on the overview.
+    expect(settingsOverviewText(view)).not.toContain('Ban Members');
+  });
+
+  it('raises missing log permissions on the overview only while a mod log is set', () => {
+    const view = emptyView();
+    view.moderation.missingPermissions = missingModerationPermissions({ has: () => false });
+    expect(settingsOverviewText(view)).not.toContain('View Audit Log');
+    expect(settingsOverviewText(view)).not.toContain('Needs attention');
+    view.logs.mod = { channelId: '1' };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain("I'm missing **View Audit Log**, **Manage Server**");
+    expect(overview).not.toMatch(/Ban Members|Kick Members|Moderate Members|Manage Roles/);
+    const section = settingsSectionText(view, 'moderation');
+    for (const { name } of view.moderation.missingPermissions ?? []) {
+      expect(section).toContain(`**${name}**`);
+    }
+  });
+
+  it('points a failed privacy check at channel permissions, not the logging mode', () => {
+    const view = emptyView();
+    view.messageLogsMode = 'content';
+    view.logs.mod = { channelId: '1' };
+    view.moderation.coverage = { checked: 3, passing: 0 };
+    const problem = settingsOverviewText(view)
+      .split('\n')
+      .find((line) => line.includes('privacy check'));
+    expect(problem).toContain('**Moderation**');
+    expect(problem).toContain('channel permissions');
+    expect(problem).not.toContain('/settings logs messages');
   });
 });
 
