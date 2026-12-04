@@ -454,7 +454,7 @@ describe('/mod-channel purge', () => {
     const first = await h.purge({ count: 3 });
     expect(first.text).toContain("couldn't confirm the delete of 3 messages");
     // A repeated press finds the case keyed on the command's interaction, not a new prompt.
-    expect((await h.press(first.prompt.id, 'confirm')).text).toContain('case #1 (unknown)');
+    expect((await h.press(first.prompt.id, 'confirm')).text).toContain('case #1 (unconfirmed)');
     expect(h.origin.post).toHaveBeenCalledOnce();
     expect(isOwnDelete('23', '31')).toBe(true);
     expect(db.select().from(moderationCases).all()).toMatchObject([

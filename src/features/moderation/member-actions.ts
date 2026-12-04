@@ -29,8 +29,8 @@ interface ActionSpec {
   input: 'reason' | 'text';
   /** Whether the staff text must be given. */
   textRequired: boolean;
-  /** The reply once the case is applied. */
-  applied: string;
+  /** The reply once the case is applied, naming the target. */
+  applied: (who: string) => string;
   /** The DM this action can send the member; notes never send one. */
   dm?: DmAction;
   /** Kicks and bans DM before the write: a bot can't DM someone it no longer shares a server with. */
@@ -54,26 +54,26 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   warn: {
     input: 'reason',
     textRequired: true,
-    applied: 'Warning recorded.',
+    applied: (who) => `Warned ${who}.`,
     dm: 'warn',
     write: recordOnly,
   },
   'revoke-warning': {
     input: 'reason',
     textRequired: false,
-    applied: 'Warning revoked. Both cases remain in history.',
+    applied: (who) => `Revoked the warning for ${who}. Both cases remain in history.`,
     write: () => undefined,
   },
   note: {
     input: 'text',
     textRequired: true,
-    applied: 'Staff note recorded.',
+    applied: (who) => `Added a staff note for ${who}.`,
     write: recordOnly,
   },
   kick: {
     input: 'reason',
     textRequired: false,
-    applied: 'Member kicked.',
+    applied: (who) => `Kicked ${who}.`,
     dm: 'kick',
     notifyFirst: true,
     write: (_guild, _request, member) => {
@@ -84,7 +84,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   ban: {
     input: 'reason',
     textRequired: false,
-    applied: 'User banned.',
+    applied: (who) => `Banned ${who}.`,
     dm: 'ban',
     notifyFirst: true,
     write: (guild, request, member) => (entry) => {
@@ -109,7 +109,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   unban: {
     input: 'reason',
     textRequired: false,
-    applied: 'Ban lifted.',
+    applied: (who) => `Unbanned ${who}.`,
     write: (guild, request, member) => {
       if (member) return 'That user is already in this server and is not banned.';
       return (entry) => guild.bans.remove(request.targetId, auditReason(entry));
@@ -118,7 +118,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   timeout: {
     input: 'reason',
     textRequired: false,
-    applied: 'Timeout applied.',
+    applied: (who) => `Timed out ${who}.`,
     dm: 'timeout',
     write: (_guild, _request, member) => {
       if (!member) return notMember;
@@ -128,7 +128,7 @@ export const memberActions: Record<MemberWriteAction, ActionSpec> = {
   untimeout: {
     input: 'reason',
     textRequired: false,
-    applied: 'Timeout removed.',
+    applied: (who) => `Removed the timeout for ${who}.`,
     write: (_guild, _request, member) => {
       if (!member) return notMember;
       if ((member.communicationDisabledUntilTimestamp ?? 0) <= Date.now()) {

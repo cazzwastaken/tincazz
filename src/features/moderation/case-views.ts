@@ -4,9 +4,33 @@ import { staffText } from './staff-text.js';
 
 export const noCase = 'There is no case with that number in this server.';
 
+/** How each stored status reads to staff. */
+export const statusLabels: Record<ModerationCase['status'], string> = {
+  pending: 'in progress',
+  applied: 'applied',
+  failed: 'failed',
+  unknown: 'unconfirmed',
+};
+
+const channelActions: ReadonlySet<ModerationCase['action']> = new Set([
+  'purge',
+  'slowmode',
+  'lock',
+  'unlock',
+]);
+
+/** A user as a mention with their ID, which stays readable for someone who left. */
+export const userText = (id: string) => `<@${id}> (\`${id}\`)`;
+
+/** The case's target: a channel for channel actions, a user otherwise. */
+export function targetText(entry: Pick<ModerationCase, 'action' | 'targetId'>): string {
+  const { action, targetId } = entry;
+  return channelActions.has(action) ? `<#${targetId}> (\`${targetId}\`)` : userText(targetId);
+}
+
 /** The reply to a repeated interaction that already reserved a case. */
 export function previousReceipt(entry: ModerationCase): string {
-  const text = `This interaction already has case #${entry.id} (**${entry.status}**).`;
+  const text = `This interaction already has case #${entry.id} (**${statusLabels[entry.status]}**).`;
   return entry.status === 'unknown' || entry.status === 'pending'
     ? `${text} Check Discord’s audit log before trying again.`
     : text;
@@ -15,9 +39,9 @@ export function previousReceipt(entry: ModerationCase): string {
 export function showCase(db: Db, entry: ModerationCase): string {
   const lines = [
     `**Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}**`,
-    `**Status:** ${entry.status}`,
-    `**Target:** \`${entry.targetId}\``,
-    `**Moderator:** \`${entry.actorId}\``,
+    `**Status:** ${statusLabels[entry.status]}`,
+    `**Target:** ${targetText(entry)}`,
+    `**Moderator:** ${userText(entry.actorId)}`,
     `**Recorded:** <t:${Math.floor(entry.createdAt / 1000)}:f>`,
   ];
   if (entry.expiresAt !== null)

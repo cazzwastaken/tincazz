@@ -10,6 +10,7 @@ import {
 import type { Db, DbOrTx } from '../../db/index.js';
 import { durationText } from '../duration/index.js';
 import type { CaseDetail } from '../logs/index.js';
+import { statusLabels } from './case-views.js';
 import {
   auditReason,
   caseByInteraction,
@@ -163,7 +164,7 @@ type Reservation = ReturnType<typeof reserveCase>;
 const notRecorded = "I couldn't record the case. No Discord action was sent.";
 
 export function alreadyRecorded(entry: ModerationCase): string {
-  return `This interaction already has case #${entry.id} (${entry.status}). I didn't repeat it.`;
+  return `This interaction already has case #${entry.id} (${statusLabels[entry.status]}). I didn't repeat it.`;
 }
 
 /** Run only for a freshly authorized target and while holding its in-process guard. */

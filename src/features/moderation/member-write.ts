@@ -7,7 +7,7 @@ import {
   RESTJSONErrorCodes,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { previousReceipt } from './case-views.js';
+import { previousReceipt, userText } from './case-views.js';
 import { finishCase, logCase, type ModerationCase, reserveCase, revokeWarning } from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { type DiscordWrite, type Mutation, memberActions, notMember } from './member-actions.js';
@@ -86,7 +86,7 @@ async function applyDiscordCase(db: Db, entry: ModerationCase, write: DiscordWri
   if (status === 'unknown') {
     // The bot's own audit entries are ignored, so this card is the only trace in the mod log.
     void logCase(saved, { outcome: { kind: 'unconfirmed' } });
-    return `Case #${entry.id} (**unknown**): I couldn't confirm the result. Check Discord’s audit log before trying again.`;
+    return `Case #${entry.id} (**unconfirmed**): I couldn't confirm the result. Check Discord’s audit log before trying again.`;
   }
   return saved;
 }
@@ -184,7 +184,7 @@ export async function runMemberWrite(context: WriteContext, request: Mutation): 
     entry,
     request.deleteHours > 0 ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } } : {},
   );
-  const text = `Case #${entry.id}: ${spec.applied}`;
+  const text = `Case #${entry.id}: ${spec.applied(userText(targetId))}`;
   if (early) return `${text}${early}`;
   const finalMessage = message(entry);
   if (dm && finalMessage) {

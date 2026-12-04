@@ -15,6 +15,7 @@ import { createClient } from '../src/client.js';
 import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { serverOnly } from '../src/features/install/index.js';
+import { userText } from '../src/features/moderation/case-views.js';
 import { getCase, listCases, reserveCase } from '../src/features/moderation/cases.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
@@ -153,6 +154,7 @@ function records(id = targetId) {
 }
 
 const user = makeUser(targetId);
+const who = userText(targetId);
 
 describe('/mod command permissions', () => {
   it('registers /mod-channel hidden by default from members without Manage Messages', async () => {
@@ -194,7 +196,7 @@ describe('/mod command permissions', () => {
   it('lets a Kick Members-only actor kick and uses fresh authority and target facts', async () => {
     world.actor.permissions = new PermissionsBitField(KickMembers);
     world.bot.permissions = new PermissionsBitField(KickMembers);
-    expect(await run('kick', { user, reason: 'Raid' })).toContain('Case #1: Member kicked.');
+    expect(await run('kick', { user, reason: 'Raid' })).toContain(`Case #1: Kicked ${who}.`);
     expect(world.guild.fetch).toHaveBeenCalledOnce();
     expect(world.fetch.mock.calls.map(([arg]) => arg)).toEqual([
       { user: actorId, force: true },
@@ -236,7 +238,7 @@ describe('/mod command permissions', () => {
   });
 
   it('lets the owner bypass only their own hierarchy', async () => {
-    expect(await run('kick', { user }, { caller: ownerId })).toContain('Member kicked.');
+    expect(await run('kick', { user }, { caller: ownerId })).toContain(`Kicked ${who}.`);
     const high = member(targetId, 11);
     world.members.set(targetId, high);
     expect(await run('kick', { user }, { caller: ownerId })).toContain('at or above mine');
@@ -256,7 +258,7 @@ describe('/mod native actions', () => {
   it('preserves messages by default and only uses the requested bounded deletion', async () => {
     world.actor.permissions = new PermissionsBitField(BanMembers);
     world.bot.permissions = new PermissionsBitField(BanMembers);
-    expect(await run('ban', { user })).toContain('User banned.');
+    expect(await run('ban', { user })).toContain('Banned <@');
     expect(world.target.ban).toHaveBeenCalledWith({
       deleteMessageSeconds: 0,
       reason: expect.stringContaining('case #1'),
@@ -264,9 +266,7 @@ describe('/mod native actions', () => {
     expect(await run('ban', { user, 'delete-hours': 169 })).toContain('1 to 168 hours');
     expect(await run('ban', { user, 'user-id': absentId })).toContain('not both');
     expect(world.target.ban).toHaveBeenCalledOnce();
-    expect(await run('ban', { 'user-id': targetId, 'delete-hours': 168 })).toContain(
-      'User banned.',
-    );
+    expect(await run('ban', { 'user-id': targetId, 'delete-hours': 168 })).toContain('Banned <@');
     expect(world.target.ban).toHaveBeenLastCalledWith({
       deleteMessageSeconds: 604_800,
       reason: expect.stringContaining('case #2'),
@@ -296,18 +296,20 @@ describe('/mod native actions', () => {
     world.banById.mockImplementationOnce(async () => {
       throw new Error('socket hang up');
     });
-    expect(await run('ban', { 'user-id': unsureId, 'delete-hours': 1 })).toContain('unknown');
+    expect(await run('ban', { 'user-id': unsureId, 'delete-hours': 1 })).toContain('unconfirmed');
     expect(isOwnBanPurge(guildId, unsureId)).toBe(true);
   });
 
   it('allows ID-only operations when Discord confirms the user is absent', async () => {
-    expect(await run('ban', { 'user-id': absentId })).toContain('User banned.');
+    expect(await run('ban', { 'user-id': absentId })).toContain('Banned <@');
     expect(world.fetch).toHaveBeenCalledWith({ user: absentId, force: true });
     expect(world.banById).toHaveBeenCalledExactlyOnceWith(absentId, {
       deleteMessageSeconds: 0,
       reason: expect.stringContaining('case #1'),
     });
-    expect(await run('unban', { 'user-id': absentId })).toContain('Ban lifted.');
+    expect(await run('unban', { 'user-id': absentId })).toContain(
+      `Unbanned ${userText(absentId)}.`,
+    );
     expect(world.unban).toHaveBeenCalledExactlyOnceWith(
       absentId,
       expect.stringContaining('case #2'),
@@ -344,13 +346,13 @@ describe('/mod native actions', () => {
     expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
     const now = 1_800_000_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    expect(await run('timeout', { user, duration: '28d' })).toContain('Timeout applied.');
+    expect(await run('timeout', { user, duration: '28d' })).toContain(`Timed out ${who}.`);
     expect(world.target.disableCommunicationUntil).toHaveBeenCalledExactlyOnceWith(
       now + 28 * day,
       expect.stringContaining('case #1'),
     );
     expect(records()).toMatchObject([{ expiresAt: now + 28 * day, status: 'applied' }]);
-    expect(await run('untimeout', { user })).toContain('Timeout removed.');
+    expect(await run('untimeout', { user })).toContain(`Removed the timeout for ${who}.`);
     expect(world.target.disableCommunicationUntil).toHaveBeenLastCalledWith(
       null,
       expect.stringContaining('case #2'),
@@ -374,7 +376,7 @@ describe('/mod native actions', () => {
     expect(world.target.send).not.toHaveBeenCalled();
     expect(records()).toEqual([]);
     world.bot.communicationDisabledUntilTimestamp = Date.now() - 1;
-    expect(await run('kick', { user })).toContain('Member kicked.');
+    expect(await run('kick', { user })).toContain(`Kicked ${who}.`);
   });
 
   it('refuses to ban an already-banned user without a case or DM', async () => {
@@ -419,15 +421,15 @@ describe('/mod native actions', () => {
 
 describe('/mod durable outcomes', () => {
   it.each([
-    [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'failed'],
-    [new HTTPError(503, 'Unavailable', 'DELETE', '/test', {}), 'unknown'],
-    [new Error('Connection reset'), 'unknown'],
-  ] as const)('records %s as %s and does not repeat or notify', async (error, status) => {
+    [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'failed', 'failed'],
+    [new HTTPError(503, 'Unavailable', 'DELETE', '/test', {}), 'unknown', 'unconfirmed'],
+    [new Error('Connection reset'), 'unknown', 'unconfirmed'],
+  ] as const)('records %s as %s and does not repeat or notify', async (error, status, label) => {
     world.target.kick.mockRejectedValueOnce(error);
     const options = { user, notify: true };
     const replay = { interactionId: 'original' };
-    expect(await run('kick', options, replay)).toContain(`**${status}**`);
-    expect(await run('kick', options, replay)).toContain(`already has case #1 (**${status}**)`);
+    expect(await run('kick', options, replay)).toContain(`**${label}**`);
+    expect(await run('kick', options, replay)).toContain(`already has case #1 (**${label}**)`);
     expect(records()).toMatchObject([{ action: 'kick', status }]);
     expect(world.target.kick).toHaveBeenCalledOnce();
     // Removal notices go out first, while the member can still be reached.
@@ -435,7 +437,7 @@ describe('/mod durable outcomes', () => {
   });
 
   it('DMs a kicked member before removing them', async () => {
-    expect(await run('kick', { user, notify: true })).toContain('Member kicked. DM sent.');
+    expect(await run('kick', { user, notify: true })).toContain(`Kicked ${who}. DM sent.`);
     expect(world.target.send.mock.invocationCallOrder[0]).toBeLessThan(
       world.target.kick.mock.invocationCallOrder[0] ?? 0,
     );
@@ -512,7 +514,7 @@ describe('/mod durable outcomes', () => {
       discord.emit('accepted');
       await first;
     }
-    expect(await run('ban', { user })).toContain('Case #2: User banned.');
+    expect(await run('ban', { user })).toContain(`Case #2: Banned ${who}.`);
   });
 });
 
@@ -543,6 +545,27 @@ describe('/mod staff records', () => {
     const timeout = world.target.send.mock.calls[1]?.[0].content ?? '';
     expect(timeout).toMatch(/You were timed out in \*\*Test Server\*\* until <t:\d+:f>\./);
     expect(timeout).not.toContain('Reason');
+  });
+
+  it('shows a case with mentions, IDs and a readable status', async () => {
+    await run('warn', { user, reason: 'Spam', notify: false });
+    const shown = await run('case', { id: 1 });
+    expect(shown).toContain(`**Target:** ${who}`);
+    expect(shown).toContain(`**Moderator:** ${userText(actorId)}`);
+    expect(shown).toContain('**Status:** applied');
+    reserveCase(container.db, {
+      guildId,
+      interactionId: 'lost',
+      targetId: '100000000000000010',
+      actorId,
+      action: 'lock',
+      reason: 'Raid',
+      createdAt: 1,
+    });
+    container.db.$client.exec(`UPDATE moderation_cases SET status = 'unknown' WHERE id = 2`);
+    const channel = await run('case', { id: 2 });
+    expect(channel).toContain('**Target:** <#100000000000000010> (`100000000000000010`)');
+    expect(channel).toContain('**Status:** unconfirmed');
   });
 
   it('never DMs a note', async () => {
@@ -628,7 +651,9 @@ describe('/mod staff records', () => {
     world.members.set(targetId, member(targetId, 8));
     expect(await run('revoke-warning', { id: 1 })).toContain('at or above yours');
     world.members.delete(targetId);
-    expect(await run('revoke-warning', { id: 1 })).toContain('Case #3: Warning revoked.');
+    expect(await run('revoke-warning', { id: 1 })).toContain(
+      `Case #3: Revoked the warning for ${who}.`,
+    );
     expect(await run('revoke-warning', { id: 1 })).toContain('already been revoked');
     expect(await run('case', { id: 1 })).toContain('**Revoked by:** case #3');
     expect(await run('case', { id: 3 })).toContain('**Related case:** #1');

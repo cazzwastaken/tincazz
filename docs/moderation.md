@@ -60,7 +60,10 @@ as banned (if Discord can't confirm either way, the ban is refused too) and remo
 a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
 write is refused before a case is recorded or a DM is sent.
 
-Replies are private. Case numbers are scoped to the server. Each case posts one card to the mod log,
+Replies are private and name the member or channel acted on. Case numbers are scoped to the
+server. `/mod case` shows the target and the moderator as mentions with their IDs (readable even
+after someone leaves) and a status: **applied**, **failed** (Discord refused it), **unconfirmed**
+(Discord's answer was lost; check its audit log) or **in progress**. Each case posts one card to the mod log,
 titled with its number and action (such as **Case #12 · Ban**) and coloured by severity: red for kicks
 and bans, gold for timeouts, warnings and channel restrictions, green for reversals, blue for notes.
 It names the member (or channel) and the moderator as mentions with their IDs, and carries the reason,
@@ -72,12 +75,12 @@ command was interrupted. Discord and the case store are separate systems: Tincaz
 an uncertain punishment after restart. If Discord answered but the bot couldn't save the outcome,
 the case stays pending and the mod log still gets a card saying what Discord did and that the local
 record wasn't saved. When the bot starts, any case still pending (cut off by a restart, or one whose outcome couldn't be saved) is marked
-**unknown** and gets a mod log card; a large backlog is capped at five cards per server plus one
+**unconfirmed** and gets a mod log card; a large backlog is capped at five cards per server plus one
 summary card listing the rest.
 For locks, avoid editing the affected `@everyone` bits while a Tincazz lock is active. If Discord's
 current overwrite no longer matches the lock, inspect and reconcile it before attempting to restore.
 A purge is all or nothing: Discord deletes the whole batch or none of it. If its answer is lost,
-the case is **unknown** and pressing the button again shows that case instead of deleting again.
+the case is **unconfirmed** and pressing the button again shows that case instead of deleting again.
 Locking can desynchronize a channel from its category. Check category permissions after unlocking,
 especially if the category changed while the channel was locked.
 
