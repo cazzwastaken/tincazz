@@ -110,6 +110,11 @@ const aliases: Record<string, HelpPage> = {
   star: 'halloffame',
   moderation: 'moderation',
   mod: 'moderation',
+  warn: 'moderation',
+  ban: 'moderation',
+  purge: 'moderation',
+  cases: 'moderation',
+  logs: 'moderation',
 };
 
 /** A forgiving topic lookup for `?help <topic>`; anything unknown opens the home page. */
