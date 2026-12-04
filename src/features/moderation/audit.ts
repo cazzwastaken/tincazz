@@ -9,14 +9,13 @@ import {
 } from 'discord.js';
 import type { AuditAction, AutoModActionFacts, ModEvent } from '../logs/index.js';
 import { canLogChannelSignal } from './message-audience.js';
-import { logNoisyModEvent } from './message-budget.js';
+import { admitLaterModEvent, logNoisyModEvent, sendAdmittedModEvent } from './message-budget.js';
 
 type AuditFacts = Pick<
   GuildAuditLogsEntry,
   'action' | 'changes' | 'createdTimestamp' | 'executorId' | 'id' | 'targetId'
 >;
 type AuditEvent = Extract<ModEvent, { type: 'audit_action' }>;
-type AutoModEvent = Extract<ModEvent, { type: 'automod' }>;
 
 function auditTimestamp(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
@@ -95,7 +94,7 @@ interface PendingTrigger {
   userId: string;
   channelId: string;
   actions: AutoModActionFacts[];
-  /** The card was accepted by the budget, so a timeout in it may stand in for its audit card. */
+  /** The card was admitted by the budget, so a timeout in it may stand in for its audit card. */
   accepted: boolean;
 }
 
@@ -107,6 +106,8 @@ declare module '@sapphire/pieces' {
     moderationAutoModTriggers?: Map<string, PendingTrigger>;
     /** `guildId:ruleId` to the rule's name, and when it was fetched. */
     moderationAutoModRuleNames?: Map<string, { name: string; at: number }>;
+    /** `guildId:ruleId` to a rule fetch in progress, shared by every trigger that needs it. */
+    moderationAutoModRuleFetches?: Map<string, Promise<string | undefined>>;
   }
 }
 
@@ -194,30 +195,42 @@ function markTimeout(guildId: string, trigger: PendingTrigger) {
 }
 
 /** The rule's name from the cache, or one fetch (the bot has Manage Server to get these events). */
-async function ruleName(execution: AutoModerationActionExecution): Promise<string | undefined> {
+function ruleName(execution: AutoModerationActionExecution): Promise<string | undefined> {
   const { guild, ruleId } = execution;
   const cached = execution.autoModerationRule?.name;
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
   const names = ruleNames();
   const key = `${guild.id}:${ruleId}`;
   const known = names.get(key);
   const now = Date.now();
-  if (known && now - known.at < autoModLimits.ruleNameTtlMs) return known.name;
-  try {
-    const rule = await guild.autoModerationRules.fetch({
-      autoModerationRule: ruleId,
-      cache: false,
-    });
-    if (names.size >= autoModLimits.maxRuleNames) names.clear();
-    names.set(key, { name: rule.name, at: now });
-    return rule.name;
-  } catch {
-    return undefined;
-  }
+  if (known && now - known.at < autoModLimits.ruleNameTtlMs) return Promise.resolve(known.name);
+  container.moderationAutoModRuleFetches ??= new Map();
+  const fetches = container.moderationAutoModRuleFetches;
+  const running = fetches.get(key);
+  if (running) return running;
+  const fetching = Promise.resolve()
+    .then(() => guild.autoModerationRules.fetch({ autoModerationRule: ruleId, cache: false }))
+    .then(
+      (rule) => {
+        if (names.size >= autoModLimits.maxRuleNames) names.clear();
+        names.set(key, { name: rule.name, at: now });
+        return rule.name;
+      },
+      () => undefined,
+    )
+    .finally(() => fetches.delete(key));
+  fetches.set(key, fetching);
+  return fetching;
 }
 
-/** One card per AutoMod trigger: the actions of one rule match share it. */
-export function onModAutoModExecution(execution: AutoModerationActionExecution) {
+/**
+ * One card per AutoMod trigger: the actions of one rule match share it. The card is admitted by the
+ * budget at once (so its timeout can stand in for the audit card), then collected and named
+ * without holding a send slot, so a burst of triggers is not dropped while they wait.
+ */
+export async function onModAutoModExecution(
+  execution: AutoModerationActionExecution,
+): Promise<boolean | undefined> {
   const { channelId, guild, ruleId, userId } = execution;
   const action = actionFacts(execution);
   // Unknown/private sources are not eligible even for the metadata of a rule match.
@@ -231,34 +244,24 @@ export function onModAutoModExecution(execution: AutoModerationActionExecution) 
     markTimeout(guild.id, pending);
     return;
   }
-  const trigger: PendingTrigger = { ruleId, userId, channelId, actions: [action], accepted: false };
+  const accepted = admitLaterModEvent(guild.id, 'automod');
+  const trigger: PendingTrigger = { ruleId, userId, channelId, actions: [action], accepted };
+  // A dropped trigger is still collected, so its other actions are not counted as new triggers.
   triggers.set(key, trigger);
-  const build = async (): Promise<AutoModEvent> => {
-    try {
-      if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
-    } finally {
-      triggers.delete(key);
-    }
-    return {
-      type: 'automod',
-      ruleId,
-      ruleName: await ruleName(execution),
-      userId,
-      channelId,
-      actions: trigger.actions,
-    };
-  };
-  const options = {
-    bucket: 'automod' as const,
-    // Only an AutoMod card accepted for sending may stand in for the audit card, or the timeout
-    // leaves no trace. Accepted is not delivered: a failed send loses both.
-    onAccepted: () => {
-      trigger.accepted = true;
-      markTimeout(guild.id, trigger);
-    },
-  };
-  return logNoisyModEvent(guild.id, build, options).then((accepted) => {
-    if (!accepted) triggers.delete(key);
-    return accepted;
+  markTimeout(guild.id, trigger);
+  try {
+    if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
+  } finally {
+    triggers.delete(key);
+  }
+  if (!accepted) return false;
+  await sendAdmittedModEvent(guild.id, {
+    type: 'automod',
+    ruleId,
+    ruleName: await ruleName(execution),
+    userId,
+    channelId,
+    actions: trigger.actions,
   });
+  return true;
 }

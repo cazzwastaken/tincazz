@@ -526,6 +526,68 @@ it('keeps the audit timeout card when a moderator, not AutoMod, set it', async (
   expect(send).toHaveBeenCalledTimes(3);
 });
 
+it('posts a card for each of 8 simultaneous AutoMod triggers, however slow Discord is', async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetchRule = vi.fn(async () => {
+    await gate;
+    return { name: 'No invites' };
+  });
+  Object.assign(guild, { autoModerationRules: { fetch: fetchRule } });
+  send.mockImplementation(async () => {
+    await gate;
+    return {};
+  });
+  try {
+    const triggers = Array.from({ length: 8 }, (_, i) =>
+      onModAutoModExecution({
+        action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+        guild,
+        ruleId: '44',
+        userId: String(60 + i),
+        channelId: sourceId,
+      } as never),
+    );
+    // Long past the collect window, with the rule fetch and the sends still waiting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    expect(await Promise.all(triggers)).toEqual(Array(8).fill(true));
+    expect(send).toHaveBeenCalledTimes(8);
+    expect(fetchRule).toHaveBeenCalledOnce();
+  } finally {
+    send.mockImplementation(async () => ({}));
+  }
+});
+
+it('skips the audit timeout card that arrives while an AutoMod trigger is still collecting', async () => {
+  autoModLimits.collectMs = 40;
+  const now = Date.now();
+  const trigger = onModAutoModExecution({
+    action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
+    guild,
+    ruleId: '44',
+    userId: authorId,
+    channelId: sourceId,
+  } as never);
+  await onModAuditEntry(
+    {
+      action: AuditLogEvent.MemberUpdate,
+      id: 'audit-during',
+      executorId: authorId,
+      targetId: authorId,
+      createdTimestamp: now,
+      changes: [{ key: 'communication_disabled_until', new: new Date(now + 60_000).toISOString() }],
+    } as never,
+    guild,
+  );
+  expect(send).not.toHaveBeenCalled();
+  await trigger;
+  expect(send).toHaveBeenCalledOnce();
+  expect(card()).toContain('AutoMod');
+});
+
 it('posts one card for every action of one AutoMod trigger, with the rule name', async () => {
   const fetchRule = vi.fn(async () => ({ name: 'No invites' }));
   Object.assign(guild, { autoModerationRules: { fetch: fetchRule } });

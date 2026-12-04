@@ -32,27 +32,18 @@ interface SignalBudget {
 declare module '@sapphire/pieces' {
   interface Container {
     moderationLogBudgets?: Partial<Record<NoisyLogBucket, SignalBudget>>;
+    /** Per server, the last admitted card still waiting its turn to be sent. */
+    moderationLogQueues?: Map<string, Promise<void>>;
   }
 }
 
-/** Drop excess events; never queue text or delay a checked audience. Resolves whether it was sent. */
-export async function logNoisyModEvent(
-  guildId: string,
-  build: () => ModEvent | Promise<ModEvent>,
-  {
-    bucket = 'message' as NoisyLogBucket,
-    at = Date.now(),
-    onAccepted,
-  }: { bucket?: NoisyLogBucket; at?: number; onAccepted?: () => void } = {},
-): Promise<boolean> {
-  const now = Date.now();
+/** Counts a card against its bucket's window, or says the window is full. Holds no send slot. */
+function admit(guildId: string, bucket: NoisyLogBucket, now: number): boolean {
   const window = Math.floor(now / noisyLogLimits.windowMs);
   container.moderationLogBudgets ??= {};
   const budgets = container.moderationLogBudgets;
   budgets[bucket] ??= { window, total: 0, sent: new Map(), active: new Map() };
   const budget = budgets[bucket];
-  const active = budget.active.get(guildId) ?? 0;
-  if (active >= noisyLogLimits.maxInFlightPerGuild) return false;
   if (budget.window !== window) {
     budget.window = window;
     budget.total = 0;
@@ -63,18 +54,52 @@ export async function logNoisyModEvent(
   if (sent >= buckets[bucket].maxPerGuild) return false;
   budget.sent.set(guildId, sent + 1);
   budget.total++;
-  budget.active.set(guildId, active + 1);
-  onAccepted?.();
+  return true;
+}
+
+/** Drop excess events; never queue text or delay a checked audience. Resolves whether it was sent. */
+export async function logNoisyModEvent(
+  guildId: string,
+  build: () => ModEvent,
+  {
+    bucket = 'message' as NoisyLogBucket,
+    at = Date.now(),
+  }: { bucket?: NoisyLogBucket; at?: number } = {},
+): Promise<boolean> {
+  container.moderationLogBudgets ??= {};
+  const active = container.moderationLogBudgets[bucket]?.active.get(guildId) ?? 0;
+  if (active >= noisyLogLimits.maxInFlightPerGuild) return false;
+  if (!admit(guildId, bucket, Date.now())) return false;
+  const budget = container.moderationLogBudgets[bucket] as SignalBudget;
+  budget.active.set(guildId, (budget.active.get(guildId) ?? 0) + 1);
   try {
-    // A plain event is sent at once; only an event still being collected (AutoMod) is awaited.
-    const event = build();
-    await (event instanceof Promise
-      ? event.then((ready) => logMod(guildId, ready, at))
-      : logMod(guildId, event, at));
+    await logMod(guildId, build(), at);
   } finally {
     const left = (budget.active.get(guildId) ?? 1) - 1;
     if (left > 0) budget.active.set(guildId, left);
     else budget.active.delete(guildId);
   }
   return true;
+}
+
+/**
+ * Admits a card that is sent later, once it has been collected: it counts against the window now,
+ * so a card that would be dropped is known at once, but it holds no send slot while it waits.
+ */
+export function admitLaterModEvent(guildId: string, bucket: NoisyLogBucket): boolean {
+  return admit(guildId, bucket, Date.now());
+}
+
+/**
+ * Sends an admitted card. The window already limits how many there are, so they are sent one
+ * after another per server instead of being dropped. Only for cards without message text.
+ */
+export function sendAdmittedModEvent(guildId: string, event: ModEvent, at = Date.now()) {
+  container.moderationLogQueues ??= new Map();
+  const queues = container.moderationLogQueues;
+  const next = (queues.get(guildId) ?? Promise.resolve()).then(() => logMod(guildId, event, at));
+  queues.set(guildId, next);
+  return next.finally(() => {
+    if (queues.get(guildId) === next) queues.delete(guildId);
+  });
 }
