@@ -135,7 +135,7 @@ src/
                   `case-views.ts` for `case` and `history`, `settings.ts` for `/settings moderation dm`), channel lock state, the purge prompt
                   (`purge-requests.ts`: held in memory for 2 minutes, confirmed by the same moderator,
                   permissions checked again, one bulk delete keyed on the command's interaction ID),
-                  `custom-ids.ts` (`mp:*` purge buttons), the no-retry REST wrapper for case writes
+                  `custom-ids.ts` (`mp:*` purge buttons, `mh:*` history pages, stateless and re-authorized on each press), the no-retry REST wrapper for case writes
                   (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup
                   recovery of cases left pending by a restart (`recovery.ts`, run first in `ready.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget and Discord audit log and AutoMod events
@@ -177,7 +177,8 @@ src/
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select, the
-                  `/settings show` section menu, the purge Confirm/Cancel buttons)
+                  `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
+                  Older/Newer buttons)
   listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,

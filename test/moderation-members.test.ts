@@ -16,7 +16,15 @@ import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { serverOnly } from '../src/features/install/index.js';
 import { userText } from '../src/features/moderation/case-views.js';
-import { getCase, listCases, reserveCase } from '../src/features/moderation/cases.js';
+import {
+  getCase,
+  historyPageSize,
+  listCases,
+  reserveCase,
+} from '../src/features/moderation/cases.js';
+import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
+import { historyButton } from '../src/features/moderation/member-command.js';
+import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -142,11 +150,40 @@ async function run(
   await command.chatInputRun(interaction as never);
   expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
   expect(interaction.reply).not.toHaveBeenCalled();
-  expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({
-    content: expect.any(String),
-    allowedMentions: { parse: [] },
-  });
+  expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ content: expect.any(String), allowedMentions: { parse: [] } }),
+  );
+  lastComponents = interaction.editReply.mock.calls[0]?.[0].components ?? [];
   return interaction.editReply.mock.calls[0]?.[0].content;
+}
+
+let lastComponents: unknown[] = [];
+
+/** The custom IDs of the last reply's buttons, enabled ones only. */
+function buttons(): string[] {
+  return JSON.parse(JSON.stringify(lastComponents))
+    .flatMap((row: { components: { custom_id: string; disabled?: boolean }[] }) => row.components)
+    .filter((button: { disabled?: boolean }) => !button.disabled)
+    .map((button: { custom_id: string }) => button.custom_id);
+}
+
+/** Presses a history button as `caller`, returning the updated text. */
+async function pressHistory(customId: string, caller = actorId): Promise<string> {
+  const id = decodeHistoryId(customId);
+  if (!id) throw new Error(`Not a history button: ${customId}`);
+  const editReply = vi.fn(async (_body: { content: string; components?: unknown[] }) => undefined);
+  const interaction = {
+    id: String(++nextInteraction),
+    guild: world.guild,
+    guildId,
+    user: makeUser(caller),
+    deferUpdate: vi.fn(async () => undefined),
+    editReply,
+  };
+  await historyButton(interaction as never, container.db, id);
+  expect(interaction.deferUpdate).toHaveBeenCalledOnce();
+  lastComponents = editReply.mock.calls[0]?.[0].components ?? [];
+  return editReply.mock.calls[0]?.[0].content ?? '';
 }
 
 function records(id = targetId) {
@@ -665,7 +702,7 @@ describe('/mod staff records', () => {
     expect(active).not.toMatch(/#[13] ·/u);
   });
 
-  it('paginates departed-user history by exclusive case number without including other servers', async () => {
+  it('pages departed-user history with Older and Newer buttons, in one server only', async () => {
     for (let i = 1; i <= 12; i++) {
       reserveCase(container.db, {
         guildId,
@@ -690,23 +727,50 @@ describe('/mod staff records', () => {
     });
     world.members.delete(targetId);
     const first = await run('history', { 'user-id': targetId, 'active-warnings': true });
-    expect(first.match(/#\d+ ·/gu)).toEqual([
-      '#12 ·',
-      '#11 ·',
-      '#10 ·',
-      '#9 ·',
-      '#8 ·',
-      '#7 ·',
-      '#6 ·',
-      '#5 ·',
-      '#4 ·',
-      '#3 ·',
-    ]);
-    expect(first).toContain('before:3 active-warnings:true');
-    const older = await run('history', { 'user-id': targetId, before: 3, 'active-warnings': true });
+    expect(first.match(/#\d+ ·/gu)).toHaveLength(historyPageSize);
+    expect(first).toContain('#12 · warn · applied · <@100000000000000002>');
+    expect(first).toContain('Seed warning');
+    expect(first).not.toContain('before:');
+    // Only Older is live on the first page.
+    expect(buttons()).toEqual([`mh:o:${targetId}:3:a`]);
+    const older = await pressHistory(`mh:o:${targetId}:3:a`);
     expect(older.match(/#\d+ ·/gu)).toEqual(['#2 ·', '#1 ·']);
-    const unfiltered = await run('history', { 'user-id': targetId, before: 3 });
+    expect(buttons()).toEqual([`mh:n:${targetId}:2:a`]);
+    const newer = await pressHistory(`mh:n:${targetId}:2:a`);
+    expect(newer.match(/#\d+ ·/gu)?.[0]).toBe('#12 ·');
+    expect(newer.match(/#\d+ ·/gu)).toHaveLength(historyPageSize);
+    const unfiltered = await pressHistory(`mh:o:${targetId}:3:c`);
     expect(unfiltered).not.toContain('note');
     expect(await run('case', { id: 1 })).not.toContain('Other guild');
+  });
+
+  it('checks staff permissions again on every page press', async () => {
+    await run('warn', { user, reason: 'Spam', notify: false });
+    world.actor.permissions = new PermissionsBitField(0n);
+    expect(await pressHistory(`mh:o:${targetId}:2:c`)).toContain('You need');
+    expect(lastComponents).toEqual([]);
+  });
+
+  it('shows who acted and a clipped reason, never note text, within one message', async () => {
+    const markdown = '*_`~|>#[]()'.repeat(60).slice(0, memberLimits.textLength);
+    for (let i = 1; i <= historyPageSize + 2; i++) {
+      reserveCase(container.db, {
+        guildId,
+        interactionId: `long${i}`,
+        targetId,
+        actorId: '10000000000000000099',
+        action: 'revoke-warning',
+        reason: markdown,
+        createdAt: 1,
+        status: 'applied',
+      });
+    }
+    await run('note', { user, text: 'secret note text' });
+    const page = await run('history', { user });
+    expect(page.length).toBeLessThanOrEqual(2000);
+    expect(page).toContain('<@10000000000000000099>');
+    expect(page).toContain('*(note text in the case)*');
+    expect(page).not.toContain('secret note text');
+    expect(page).toContain('…');
   });
 });

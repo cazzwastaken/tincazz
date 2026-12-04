@@ -1,6 +1,10 @@
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { listActiveWarnings, listCases, type ModerationCase, warningReversal } from './cases.js';
+import { type HistoryCursor, historyPage, type ModerationCase, warningReversal } from './cases.js';
+import { encodeHistoryId } from './custom-ids.js';
 import { staffText } from './staff-text.js';
+
+const noReason = 'No reason provided.';
 
 export const noCase = 'There is no case with that number in this server.';
 
@@ -59,33 +63,66 @@ export function showCase(db: Db, entry: ModerationCase): string {
   return lines.join('\n');
 }
 
+const reasonLength = 80;
+
+/** A reason for one history line: clipped so ten lines always fit in one message. */
+function clippedReason(reason: string): string {
+  const chars = [...reason.replace(/\s+/gu, ' ').trim()];
+  // Escaping can double the text, so clip the raw text until the escaped form fits.
+  for (let keep = reasonLength; keep > 0; keep -= 10) {
+    const text = staffText(chars.slice(0, keep).join('')) + (chars.length > keep ? '…' : '');
+    if (text.length <= reasonLength + 1) return text;
+  }
+  return '…';
+}
+
+function historyLine(db: Db, entry: ModerationCase): string {
+  const revoked =
+    entry.action === 'warn' &&
+    entry.status === 'applied' &&
+    warningReversal(db, entry.guildId, entry.id);
+  const status = revoked ? 'revoked' : statusLabels[entry.status];
+  // A note's text stays in the case; history only says one exists.
+  const why =
+    entry.action === 'note'
+      ? '*(note text in the case)*'
+      : entry.reason === noReason
+        ? '*(no reason)*'
+        : clippedReason(entry.reason);
+  return `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${status} · <@${entry.actorId}> · <t:${Math.floor(entry.createdAt / 1000)}:d> · ${why}`;
+}
+
+/** A private `/mod history` page with Older and Newer buttons. */
 export function showHistory(
   db: Db,
   guildId: string,
   targetId: string,
-  before: number | null,
   activeWarnings: boolean,
+  cursor?: HistoryCursor,
 ) {
-  const list = activeWarnings ? listActiveWarnings : listCases;
-  const entries = list(db, guildId, targetId, before ?? undefined);
-  if (!entries.length) {
-    const kind = activeWarnings ? 'active warnings' : 'cases';
-    return `No ${before === null ? '' : 'earlier '}${kind} for \`${targetId}\`.`;
+  const page = historyPage(db, guildId, targetId, { activeWarnings, cursor });
+  const kind = activeWarnings ? 'active warnings' : 'cases';
+  if (!page.entries.length) {
+    const which = cursor ? (cursor.direction === 'older' ? 'older ' : 'newer ') : '';
+    return { content: `No ${which}${kind} for ${userText(targetId)}.`, components: [] };
   }
-  const lines = [
-    `**${activeWarnings ? 'Active warnings' : 'Moderation history'} for \`${targetId}\`**`,
-    ...entries.map(
-      (entry) =>
-        `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${entry.status} · <t:${Math.floor(entry.createdAt / 1000)}:d>`,
-    ),
-    'Use `/mod case` to read a specific case.',
-  ];
-  const oldest = entries.at(-1);
-  if (entries.length === 10 && oldest) {
-    const filter = activeWarnings ? ' active-warnings:true' : '';
-    lines.push(
-      `For earlier cases, run \`/mod history user-id:${targetId} before:${oldest.id}${filter}\`.`,
-    );
-  }
-  return lines.join('\n');
+  const content = [
+    `**${activeWarnings ? 'Active warnings' : 'Moderation history'} for ${userText(targetId)}**`,
+    ...page.entries.map((entry) => historyLine(db, entry)),
+    '-# Open one with `/mod case`.',
+  ].join('\n');
+  if (!page.older && !page.newer) return { content, components: [] };
+  const button = (direction: HistoryCursor['direction'], at: ModerationCase, enabled: boolean) =>
+    new ButtonBuilder()
+      .setCustomId(encodeHistoryId({ direction, targetId, cursor: at.id, activeWarnings }))
+      .setLabel(direction === 'older' ? 'Older' : 'Newer')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(!enabled);
+  const newest = page.entries[0] as ModerationCase;
+  const oldest = page.entries.at(-1) as ModerationCase;
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    button('newer', newest, page.newer),
+    button('older', oldest, page.older),
+  );
+  return { content, components: [row] };
 }

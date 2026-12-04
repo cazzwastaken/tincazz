@@ -19,8 +19,11 @@ import {
 import { wager } from '../src/features/gamba/config.js';
 import { decodeSpinId, encodeSpinId, type SpinButtonId } from '../src/features/gamba/index.js';
 import {
+  decodeHistoryId,
   decodePurgeId,
+  encodeHistoryId,
   encodePurgeId,
+  type HistoryButtonId,
   type PurgeButtonId,
 } from '../src/features/moderation/custom-ids.js';
 import {
@@ -371,6 +374,49 @@ describe('purge button id fuzz', () => {
         expect(['confirm', 'cancel']).toContain(id.choice);
         expect(id.token).toMatch(/^[1-9][0-9]{0,19}$/);
         expect(encode(id)).toBe(raw);
+      }),
+    );
+  });
+});
+
+describe('history button id fuzz', () => {
+  const historyId: fc.Arbitrary<HistoryButtonId> = fc.record({
+    direction: fc.constantFrom('older' as const, 'newer' as const),
+    targetId: fc.stringMatching(/^[1-9][0-9]{0,19}$/),
+    cursor: fc.integer({ min: 1, max: 999_999_999 }),
+    activeWarnings: fc.boolean(),
+  });
+
+  it('round trips every valid id within 100 characters', () => {
+    fc.assert(
+      fc.property(historyId, (id) => {
+        expect(encodeHistoryId(id).length).toBeLessThanOrEqual(100);
+        expect(decodeHistoryId(encodeHistoryId(id))).toEqual(id);
+      }),
+    );
+  });
+
+  it('decodes anything only to a valid id, and keeps apart from purge ids', () => {
+    const anyId = fc.oneof(
+      fc.string({ unit: 'binary', maxLength: 100 }),
+      mutated(historyId.map(encodeHistoryId)),
+      fc
+        .record({
+          choice: fc.constantFrom('confirm' as const),
+          token: fc.stringMatching(/^[1-9][0-9]{0,19}$/),
+        })
+        .map((id) => encodePurgeId(id.choice, id.token)),
+    );
+    fc.assert(
+      fc.property(anyId, (raw) => {
+        const id = decodeHistoryId(raw);
+        if (id) {
+          expect(Number.isSafeInteger(id.cursor)).toBe(true);
+          expect(id.cursor).toBeGreaterThanOrEqual(1);
+          expect(id.targetId).toMatch(/^[1-9][0-9]{0,19}$/);
+          expect(encodeHistoryId(id)).toBe(raw);
+          expect(decodePurgeId(raw)).toBeUndefined();
+        }
       }),
     );
   });

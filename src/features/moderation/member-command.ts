@@ -1,21 +1,31 @@
-import { type ChatInputCommandInteraction, MessageFlags } from 'discord.js';
+import {
+  type ActionRowBuilder,
+  type ButtonBuilder,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  MessageFlags,
+} from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { addBotText } from '../install/index.js';
 import { noCase, previousReceipt, showCase, showHistory } from './case-views.js';
 import { caseByInteraction, getCase } from './cases.js';
+import type { HistoryButtonId } from './custom-ids.js';
 import { authorizeModerator, type MemberAction } from './member-authority.js';
 import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
 import { parseMutation, selectTarget } from './member-parse.js';
 import { type Receipt, runMemberWrite } from './member-write.js';
+
+type ActionRow = ActionRowBuilder<ButtonBuilder>;
 
 const inFlight = new Set<string>();
 
 /** `/mod`: member actions and private case views. */
 export async function memberModerationCommand(interaction: ChatInputCommandInteraction, db: Db) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = async (content: string) => {
+  const reply = async (body: string | { content: string; components: ActionRow[] }) => {
+    const payload = typeof body === 'string' ? { content: body } : body;
     try {
-      return await interaction.editReply({ content, allowedMentions: { parse: [] } });
+      return await interaction.editReply({ ...payload, allowedMentions: { parse: [] } });
     } catch {
       // Sapphire logs command errors. The original Discord error can carry private reply text.
       throw new Error(`Could not send private moderation reply for interaction ${interaction.id}`);
@@ -35,13 +45,7 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
     const target = selectTarget(options, action);
     if (typeof target === 'string') return reply(target);
     return reply(
-      showHistory(
-        db,
-        guild.id,
-        target.id,
-        options.getInteger('before'),
-        options.getBoolean('active-warnings') === true,
-      ),
+      showHistory(db, guild.id, target.id, options.getBoolean('active-warnings') === true),
     );
   }
 
@@ -68,4 +72,26 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   const { recipient, message, text } = receipt;
   const sent = await sendNotice(recipient, message);
   return reply(`${text}${sent ? dmSent : unconfirmedDm}`);
+}
+
+/**
+ * Older or Newer on a history page. The ID holds the whole request, so it works after a restart;
+ * the presser's staff permissions are checked again on every press.
+ */
+export async function historyButton(interaction: ButtonInteraction, db: Db, id: HistoryButtonId) {
+  await interaction.deferUpdate();
+  const show = async (body: { content: string; components: ActionRow[] }) => {
+    try {
+      return await interaction.editReply({ ...body, allowedMentions: { parse: [] } });
+    } catch {
+      // The original Discord error can carry the private history text.
+      throw new Error(`Could not update moderation history for interaction ${interaction.id}`);
+    }
+  };
+  const { guild } = interaction;
+  if (!guild) return show({ content: addBotText, components: [] });
+  const actor = await authorizeModerator(guild, interaction.user.id, 'history');
+  if (typeof actor === 'string') return show({ content: actor, components: [] });
+  const cursor = { direction: id.direction, id: id.cursor };
+  return show(showHistory(db, guild.id, id.targetId, id.activeWarnings, cursor));
 }

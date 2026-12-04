@@ -144,12 +144,6 @@ export class ModCommand extends Command {
             .setDescription('Privately view recent cases for a user, including departed members')
             .addUserOption(selectedUser)
             .addStringOption(userId)
-            .addIntegerOption((option) =>
-              option
-                .setName('before')
-                .setDescription('Show cases before this number')
-                .setMinValue(1),
-            )
             .addBooleanOption((option) =>
               option
                 .setName('active-warnings')

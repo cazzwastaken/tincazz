@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, notExists, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, notExists, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
@@ -64,36 +64,27 @@ export function getCase(db: DbOrTx, guildId: string, id: number) {
     .get();
 }
 
-function recentCases(
-  db: DbOrTx,
-  guildId: string,
-  targetId: string,
-  before?: number,
-  condition?: SQL,
-) {
-  return db
-    .select()
-    .from(moderationCases)
-    .where(
-      and(
-        eq(moderationCases.guildId, guildId),
-        eq(moderationCases.targetId, targetId),
-        before === undefined ? undefined : lt(moderationCases.id, before),
-        condition,
-      ),
-    )
-    .orderBy(desc(moderationCases.id))
-    .limit(10)
-    .all();
+/** Cases per `/mod history` page; Older and Newer move by one page. */
+export const historyPageSize = 10;
+
+/** Where a history page starts: just older or just newer than a case number. */
+export interface HistoryCursor {
+  direction: 'older' | 'newer';
+  id: number;
 }
 
-export function listCases(db: DbOrTx, guildId: string, targetId: string, before?: number) {
-  return recentCases(db, guildId, targetId, before);
+export interface HistoryPage {
+  /** Newest first. */
+  entries: ModerationCase[];
+  older: boolean;
+  newer: boolean;
 }
 
 const reversals = alias(moderationCases, 'reversals');
 
-export function listActiveWarnings(db: DbOrTx, guildId: string, targetId: string, before?: number) {
+function historyFilter(db: DbOrTx, guildId: string, targetId: string, activeWarnings: boolean) {
+  const base = and(eq(moderationCases.guildId, guildId), eq(moderationCases.targetId, targetId));
+  if (!activeWarnings) return base;
   const reversed = db
     .select({ id: reversals.id })
     .from(reversals)
@@ -104,17 +95,64 @@ export function listActiveWarnings(db: DbOrTx, guildId: string, targetId: string
         eq(reversals.action, 'revoke-warning'),
       ),
     );
-  return recentCases(
-    db,
-    guildId,
-    targetId,
-    before,
-    and(
-      eq(moderationCases.action, 'warn'),
-      eq(moderationCases.status, 'applied'),
-      notExists(reversed),
-    ),
+  return and(
+    base,
+    eq(moderationCases.action, 'warn'),
+    eq(moderationCases.status, 'applied'),
+    notExists(reversed),
   );
+}
+
+/** One page of a user's cases in this server, and whether there are more either side. */
+export function historyPage(
+  db: DbOrTx,
+  guildId: string,
+  targetId: string,
+  { activeWarnings = false, cursor }: { activeWarnings?: boolean; cursor?: HistoryCursor } = {},
+): HistoryPage {
+  const filter = historyFilter(db, guildId, targetId, activeWarnings);
+  const newer = cursor?.direction === 'newer';
+  const rows = db
+    .select()
+    .from(moderationCases)
+    .where(
+      and(
+        filter,
+        cursor === undefined
+          ? undefined
+          : newer
+            ? gt(moderationCases.id, cursor.id)
+            : lt(moderationCases.id, cursor.id),
+      ),
+    )
+    .orderBy(newer ? asc(moderationCases.id) : desc(moderationCases.id))
+    .limit(historyPageSize)
+    .all();
+  const entries = newer ? rows.reverse() : rows;
+  const exists = (condition: SQL | undefined) =>
+    db
+      .select({ id: moderationCases.id })
+      .from(moderationCases)
+      .where(and(filter, condition))
+      .limit(1)
+      .get() !== undefined;
+  const first = entries[0];
+  const last = entries.at(-1);
+  return {
+    entries,
+    older: last ? exists(lt(moderationCases.id, last.id)) : false,
+    newer: first ? exists(gt(moderationCases.id, first.id)) : false,
+  };
+}
+
+export function listCases(db: DbOrTx, guildId: string, targetId: string, before?: number) {
+  const cursor = before === undefined ? undefined : { direction: 'older' as const, id: before };
+  return historyPage(db, guildId, targetId, { cursor }).entries;
+}
+
+export function listActiveWarnings(db: DbOrTx, guildId: string, targetId: string, before?: number) {
+  const cursor = before === undefined ? undefined : { direction: 'older' as const, id: before };
+  return historyPage(db, guildId, targetId, { activeWarnings: true, cursor }).entries;
 }
 
 type RevokeInput = Omit<
