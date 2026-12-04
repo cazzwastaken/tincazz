@@ -59,6 +59,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
   setLogChannel(container.db, guildId, 'mod', '50', 1);
+  setLogChannel(container.db, guildId, 'config', '50', 1);
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -178,6 +179,15 @@ describe('enforceAlwaysRoles', () => {
     expect(add).not.toHaveBeenCalled();
     expect(cards()).toHaveLength(1);
     expect(cards()[0]).toContain('Always-role failed');
+  });
+
+  it('sends a failure to the config log only, not the mod log', async () => {
+    setLogChannel(container.db, guildId, 'config', null, 2);
+    always('99');
+    const { member } = stub();
+    expect((await enforceAlwaysRoles(member)).failures).toHaveLength(1);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('reports a rejected add without throwing, and logs again after a recovery', async () => {

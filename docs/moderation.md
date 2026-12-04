@@ -7,11 +7,11 @@ moderation commands only work in a server that has installed the bot.
 
 With **Manage Server**, run `/settings logs set` for each route you want:
 
-| Kind      | What goes there                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mod`     | Staff actions, role changes, honeypot enforcement, and supported Discord-native moderation events. Optional message edit and delete logs also go here. |
-| `config`  | Tincazz settings changes and automatic cleanup of deleted settings targets.                                                                            |
-| `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                        |
+| Kind      | What goes there                                                                                                                                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans and supported Discord-native moderation events. Optional message edit and delete logs also go here.                            |
+| `config`  | Tincazz settings changes, automatic cleanup of deleted settings targets, and alerts about a setting the bot can't carry out (an auto-role or always-role it can't give, a blocked Hall of Fame channel), for an admin to fix. |
+| `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                               |
 
 You can use one staff-only channel for all three. The bot needs **View Channel** and **Send Messages**
 in each destination. Use `/settings show` to inspect the routes and `/settings logs clear` to turn

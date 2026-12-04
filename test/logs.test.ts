@@ -171,6 +171,10 @@ it('renders economy, configuration and moderation log details', () => {
       },
       ['Hall of Fame exempt channel <#71> was removed'],
     ],
+    [
+      { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
+      ['<@1>', '<@&77>', 'hierarchy'],
+    ],
   ];
   for (const [event, needles] of config) {
     const out = json(configLogCard(event, 1000));
@@ -208,10 +212,6 @@ it('renders economy, configuration and moderation log details', () => {
         messageDeleted: true,
       },
       ['<@1>', '<#70>', 'their highest role is at or above mine', 'Their message was deleted'],
-    ],
-    [
-      { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
-      ['<@1>', '<@&77>', 'hierarchy'],
     ],
   ];
   for (const [event, needles] of mod) {

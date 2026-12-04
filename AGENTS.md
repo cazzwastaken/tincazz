@@ -115,7 +115,7 @@ src/
                   before sending, the posted card, a tombstone when staff delete it, the peak count,
                   and `uploaded_images` for tracking which images the card displays),
                   pure eligibility (the guards and their `guardNotes`), distinct-people scoring,
-                  content and quoting helpers, the blocked-channel reasons for the mod log (`blocked.ts`), the card and intro renderers (`cards.ts`, images
+                  content and quoting helpers, the blocked-channel reasons for the config log (`blocked.ts`), the card and intro renderers (`cards.ts`, images
                   re-uploaded), the `HallDiscord` port and its discord.js implementation (REST
                   fetches, downloads), the debounce, queue and per-message lock (`queue.ts`), the
                   runner (induct, sync edits and peak, drop posts of deleted originals, adopt or
@@ -331,8 +331,14 @@ prose).
 
 ### Logs
 
-- Tincazz settings changes go to `config`, moderation to `mod`, coin events to `economy`. There is
-  no fallback between routes. Never log Discord errors from log sends: they can carry message text.
+- `config` gets Tincazz settings changes and bot-health alerts: a setting the bot cannot carry out
+  and an admin has to fix in settings or permissions (an auto-role or always-role it can't give, an
+  always-role something keeps removing, a Hall of Fame channel it can't post from). `mod` gets staff
+  actions and enforcement, including what the bot does to members on its own (cases, Discord audit
+  log and AutoMod events, honeypot softbans, role changes, always-roles given back, message logs).
+  Coin events go to `economy`. There is no fallback between routes, and routine success stays quiet
+  (a bulk role run logs only when it finishes). Never log Discord errors from log sends: they can
+  carry message text.
 
 ### Images
 

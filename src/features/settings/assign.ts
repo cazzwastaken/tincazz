@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
-import { logMod } from '../logs/send.js';
+import { logConfig } from '../logs/send.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import { autoRoles } from './store.js';
 
@@ -41,7 +41,7 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
       container.logger.warn(
         `Could not assign ${failures.length} auto-role(s) to ${member.user.id} in ${guild.id}`,
       );
-      void logMod(guild.id, { type: 'autorole_failed', userId: member.user.id, failures });
+      void logConfig(guild.id, { type: 'autorole_failed', userId: member.user.id, failures });
     }
     return failures.length === 0;
   } catch (error) {

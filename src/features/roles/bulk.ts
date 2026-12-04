@@ -46,7 +46,6 @@ async function execute(run: BulkRun): Promise<void> {
   const details = { actorId, action, roleId, target, retro };
   const counts = { changed: 0, skipped: 0, failed: 0 };
   let stopped: string | undefined;
-  void logMod(guild.id, { type: 'role_run_started', ...details });
   try {
     stopped = stopReason(run);
     const members = stopped

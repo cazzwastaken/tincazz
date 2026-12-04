@@ -210,7 +210,7 @@ const short = (text: string) => (text.length > 100 ? `${text.slice(0, 99)}…` :
 
 const roleTargetLabels = { humans: 'members', bots: 'bots', both: 'members and bots' } as const;
 
-type RoleRunEvent = Extract<ModEvent, { type: 'role_run_started' | 'role_run_finished' }>;
+type RoleRunEvent = Extract<ModEvent, { type: 'role_run_finished' }>;
 
 function roleRunLine(event: RoleRunEvent): string {
   const adding = event.action === 'add';
@@ -440,6 +440,46 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         ],
         now,
       );
+    case 'autorole_failed':
+      return build(
+        accents.error,
+        'Auto-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
+        ],
+        now,
+      );
+    case 'alwaysrole_restore_stopped':
+      return build(
+        accents.loss,
+        'Always-role restore stopped',
+        [
+          `<@&${event.roleId}> keeps being removed from ${mention(event.userId)}, so I stopped giving it back for now`,
+        ],
+        now,
+      );
+    case 'alwaysrole_failed':
+      return build(
+        accents.error,
+        'Always-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${short(f.reason)}`),
+        ],
+        now,
+      );
+    case 'hall_blocked':
+      return build(
+        accents.loss,
+        'Hall of Fame blocked',
+        [
+          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
+          ...event.reasons,
+          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
+        ],
+        now,
+      );
   }
 }
 
@@ -521,16 +561,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         ],
         now,
       );
-    case 'autorole_failed':
-      return build(
-        accents.error,
-        'Auto-role failed',
-        [
-          `Could not give roles to ${mention(event.userId)}`,
-          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
-        ],
-        now,
-      );
     case 'honeypot_kick':
       return build(
         accents.loss,
@@ -551,24 +581,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
           `Could not softban ${mention(event.userId)} after they posted in <#${event.channelId}>: ${event.reason}`,
           event.messageDeleted ? 'Their message was deleted' : 'Their message could not be deleted',
         ],
-        now,
-      );
-    case 'hall_blocked':
-      return build(
-        accents.loss,
-        'Hall of Fame blocked',
-        [
-          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
-          ...event.reasons,
-          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
-        ],
-        now,
-      );
-    case 'role_run_started':
-      return build(
-        accents.brand,
-        event.retro ? 'Always-role pass started' : 'Role run started',
-        [roleRunLine(event)],
         now,
       );
     case 'role_run_finished':
@@ -597,25 +609,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         'Always-role restored',
         [
           `Gave ${event.roleIds.map((id) => `<@&${id}>`).join(' ')} back to ${mention(event.userId)}`,
-        ],
-        now,
-      );
-    case 'alwaysrole_restore_stopped':
-      return build(
-        accents.loss,
-        'Always-role restore stopped',
-        [
-          `<@&${event.roleId}> keeps being removed from ${mention(event.userId)}, so I stopped giving it back for now`,
-        ],
-        now,
-      );
-    case 'alwaysrole_failed':
-      return build(
-        accents.error,
-        'Always-role failed',
-        [
-          `Could not give roles to ${mention(event.userId)}`,
-          ...event.failures.map((f) => `<@&${f.roleId}>: ${short(f.reason)}`),
         ],
         now,
       );

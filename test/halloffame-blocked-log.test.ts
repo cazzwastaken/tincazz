@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { addHallExempt, hallOfFame } from '../src/features/halloffame/index.js';
-import { modLogCard } from '../src/features/logs/cards.js';
+import { configLogCard } from '../src/features/logs/cards.js';
 import {
   channelInfo,
   guildId,
@@ -160,7 +160,7 @@ describe('hall of fame blocked notices', () => {
 
   it('draws a card with the message link, the reasons and how to silence it', () => {
     const card = JSON.stringify(
-      modLogCard(
+      configLogCard(
         {
           type: 'hall_blocked',
           guildId: '10',

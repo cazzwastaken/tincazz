@@ -20,6 +20,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
   setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
 });
 
 function stubMember(isBot: boolean, add = vi.fn(async () => ({}))) {

@@ -101,6 +101,7 @@ describe('alwaysRoleJob', () => {
     const other = roleGuild(otherId);
     addAlwaysRole(container.db, otherId, '10', 1);
     setLogChannel(container.db, otherId, 'mod', '50', 1);
+    setLogChannel(container.db, otherId, 'config', '50', 1);
     const member = other.join('1');
     world.fetch.mockRejectedValue(new Error('timeout'));
     expect(await sweep([guildId, world], [otherId, other])).toBe(false);

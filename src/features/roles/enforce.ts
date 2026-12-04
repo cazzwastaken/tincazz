@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember } from 'discord.js';
-import { logMod } from '../logs/send.js';
+import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
 import { createRestoreGuard } from './guard.js';
@@ -55,7 +55,7 @@ function reportFailures(member: GuildMember, failures: RoleFailure[]) {
   container.logger.warn(
     `Could not assign ${fresh.length} always-role(s) to ${member.user.id} in ${guildId}`,
   );
-  void logMod(guildId, { type: 'alwaysrole_failed', userId: member.user.id, failures: fresh });
+  void logConfig(guildId, { type: 'alwaysrole_failed', userId: member.user.id, failures: fresh });
 }
 
 async function enforce(member: GuildMember, options: EnforceOptions): Promise<EnforceResult> {
@@ -83,7 +83,7 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
     if (restoring) {
       const verdict = guard.take(key, now);
       if (verdict === 'tripped') {
-        void logMod(guildId, { type: 'alwaysrole_restore_stopped', userId, roleId });
+        void logConfig(guildId, { type: 'alwaysrole_restore_stopped', userId, roleId });
       }
       if (verdict !== 'ok') continue;
     } else if (options.removed && guard.blocked(key, now)) {

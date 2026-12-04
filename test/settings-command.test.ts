@@ -810,8 +810,8 @@ describe('/settings alwaysrole', () => {
     await wait();
     expect(world.target.roles.add.mock.calls).toEqual([['10', 'always-role']]);
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> added <@&10> as an always-role');
-    expect(JSON.stringify(log.send.mock.calls)).not.toContain('Always-role pass started');
-    expect(JSON.stringify(mod.send.mock.calls)).toContain('Always-role pass started');
+    expect(JSON.stringify(log.send.mock.calls)).not.toContain('Always-role pass finished');
+    expect(JSON.stringify(mod.send.mock.calls)).toContain('Always-role pass finished');
     expect(JSON.stringify(mod.send.mock.calls)).not.toContain('Always-role added');
   });
 

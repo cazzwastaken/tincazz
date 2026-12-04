@@ -84,7 +84,18 @@ export type ConfigEvent =
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
   | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
-  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string };
+  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
+  // Alerts about a setting the bot can't carry out, for an admin to fix.
+  | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
+  | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
+  | { type: 'alwaysrole_restore_stopped'; userId: string; roleId: string }
+  | {
+      type: 'hall_blocked';
+      guildId: string;
+      channelId: string;
+      messageId: string;
+      reasons: string[];
+    };
 
 /** Extra facts a case card shows for some actions. */
 export type CaseDetail =
@@ -170,7 +181,6 @@ export type ModEvent =
       after?: string;
     }
   | { type: 'messages_bulk_deleted'; channelId: string; count: number }
-  | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | {
       type: 'honeypot_kick';
       userId: string;
@@ -186,21 +196,6 @@ export type ModEvent =
       channelId: string;
       reason: string;
       messageDeleted: boolean;
-    }
-  | {
-      type: 'hall_blocked';
-      guildId: string;
-      channelId: string;
-      messageId: string;
-      reasons: string[];
-    }
-  | {
-      type: 'role_run_started';
-      actorId?: string;
-      action: 'add' | 'remove';
-      roleId: string;
-      target: RoleTarget;
-      retro: boolean;
     }
   | {
       type: 'role_run_finished';
@@ -222,6 +217,4 @@ export type ModEvent =
       roleId: string;
     }
   | { type: 'alwaysrole_restored'; userId: string; roleIds: string[] }
-  | { type: 'alwaysrole_restore_stopped'; userId: string; roleId: string }
-  | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | { type: 'alwaysrole_swept'; changed: number; failed: number };

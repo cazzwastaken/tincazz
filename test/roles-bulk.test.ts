@@ -66,7 +66,8 @@ describe('startRoleRun', () => {
     const cards = await finished();
     expect(cards).toHaveLength(1);
     expect(cards[0]).toContain(line);
-    expect(send.mock.calls).toHaveLength(2);
+    // Only the finished card: a run that starts is routine.
+    expect(send.mock.calls).toHaveLength(1);
     const added = all.filter((m) => m.roles.add.mock.calls.length > 0);
     expect(added.map((m) => m.user.id)).toEqual(changed);
     expect(added[0]?.roles.add.mock.calls).toEqual([['10', 'role command by 9']]);
