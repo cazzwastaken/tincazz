@@ -226,21 +226,34 @@ it('does not copy even IDs from unsupported, missing, or restricted source audie
   expect(send).not.toHaveBeenCalled();
 });
 
-it('uses current category permissions rather than the cached message’s earlier audience', async () => {
+it('uses the source’s current permissions rather than the cached message’s earlier audience', async () => {
   mode('metadata');
-  const category = '22';
-  channel(category, { type: ChannelType.GuildCategory });
-  channel(sourceId, { parentId: category });
-  const messageInCategory = message();
-  await deleted(messageInCategory);
+  const snapshot = message();
+  await deleted(snapshot);
   expect(send).toHaveBeenCalledTimes(1);
 
-  channel(category, {
+  // Deliberate: a category's own overwrites don't decide who reads the channel, so they are not
+  // checked; the source's current overwrites are.
+  channel('22', {
     type: ChannelType.GuildCategory,
     overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }],
   });
-  await deleted(messageInCategory);
-  expect(send).toHaveBeenCalledTimes(1);
+  channel(sourceId, { parentId: '22' });
+  await deleted(snapshot);
+  expect(send).toHaveBeenCalledTimes(2);
+
+  channel(sourceId, {
+    parentId: '22',
+    overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }],
+  });
+  await deleted(snapshot);
+  expect(send).toHaveBeenCalledTimes(2);
+  // The same deny on the log channel's View Channel makes it safe again.
+  channel(modId, {
+    overwrites: [{ id: '35', type: OverwriteType.Role, deny: PermissionFlagsBits.ViewChannel }],
+  });
+  await deleted(snapshot);
+  expect(send).toHaveBeenCalledTimes(3);
 });
 
 it('checks the text parent’s NSFW setting and suppresses spoiler and obfuscated sources', async () => {

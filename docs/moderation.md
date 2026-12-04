@@ -109,9 +109,24 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   keep a separate message archive, recover deleted files or text, or replay missed events.
 - `off`: do not create message-event logs. Existing log posts are not deleted.
 
-Use a staff-only log channel. Logging skips private threads, spoiler channels and restricted
-sources, and never copies from an age-restricted source to a non-age-restricted destination.
-Only ordinary public text and announcement sources and their public threads are supported.
+Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
+the mod log channel could already see the source channel and read its history, judged from the
+channels' current permissions the same way as the [Hall of Fame](halloffame.md):
+
+- every role or member that can view the mod log channel must be able to view and read the history
+  of the source on its own (Administrator roles are left out, since they see everything);
+- every role or member the source denies View Channel or Read Message History must be denied View
+  Channel on the mod log channel too (a history deny there wouldn't hide new cards);
+- when the source denies a role, every role the mod log channel allows by overwrite must be allowed
+  View Channel and Read Message History on the source.
+
+This works on gated servers where `@everyone` can't see anything: give the staff role that can see the
+mod log channel View Channel and Read Message History at the server level (or on each source). A
+staff role that only sees a channel through another role, such as a Member role, isn't proven to,
+so nothing from that channel is logged. When roles or overwrites can't be read, nothing is logged.
+Logging also skips private threads, spoiler channels, voice and stage text chats, forum posts and
+the log channels themselves, and never copies from an age-restricted source to a non-age-restricted
+destination. Only text and announcement channels and their public threads are supported.
 Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
 deletes may have author and text; uncached deletes have only the available IDs. Bulk deletions
 are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a

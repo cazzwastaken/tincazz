@@ -230,7 +230,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   (permissions table in `docs/moderation.md`). `/mod` and `/mod-channel` default to Manage Messages
   for visibility only; the runtime checks stay. Message edit and delete logs are off until
   `/settings logs messages` turns them on, and must never widen who can read the source
-  (`message-audience.ts`). Audit log events need View Audit Log; AutoMod events need Manage Server.
+  (`message-audience.ts` reuses the Hall of Fame guard: `audienceCovers` with `channelAccess`, the
+  source needing View Channel and Read Message History, the mod log channel View Channel;
+  `test/moderation-audience.test.ts` checks it against discord.js' permission math). Audit log events need View Audit Log; AutoMod events need Manage Server.
   Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Anything that
   makes the bot delete a user's message calls `markOwnDelete` first, and any ban the bot sends with
   `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first (`own-deletes.ts`).
@@ -259,7 +261,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   (`bot`, `webhook` and the message type in `eligibility.ts`, set up in `fetchMessage`). Keep
   `test/halloffame-bots.test.ts` passing when touching any of it. The guards (audience, NSFW to non-NSFW, private threads) live in `eligibility.ts` and
   are explained to users from `guardNotes`. The audience guard compares who can view each channel
-  (roles, `@everyone` included, and members with an allow overwrite, from `viewAccess` in
+  (roles, `@everyone` included, and members with an allow overwrite, from `channelAccess` in
   `discord.ts`, using the parent's overwrites for a thread): a message is posted only when everyone
   who sees the hall could already see the source, every custom role or member whose View Channel
   the source denies by overwrite is denied on the hall too (role denies combine per member in Discord,
