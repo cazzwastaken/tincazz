@@ -194,7 +194,11 @@ export function warningReversal(db: DbOrTx, guildId: string, warningId: number) 
 /** The cases that name this one as their related case, oldest first. */
 export function laterCases(db: DbOrTx, guildId: string, id: number) {
   return db
-    .select({ id: moderationCases.id, action: moderationCases.action })
+    .select({
+      id: moderationCases.id,
+      action: moderationCases.action,
+      status: moderationCases.status,
+    })
     .from(moderationCases)
     .where(and(eq(moderationCases.guildId, guildId), eq(moderationCases.relatedCaseId, id)))
     .orderBy(asc(moderationCases.id))

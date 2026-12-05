@@ -65,7 +65,10 @@ export function showCase(db: Db, entry: ModerationCase): string {
     const reversal = warningReversal(db, entry.guildId, entry.id);
     if (reversal) lines.push(`**Revoked by:** case #${reversal.id}`);
     for (const later of laterCases(db, entry.guildId, entry.id)) {
-      if (later.action !== 'revoke-warning') lines.push(`**Escalated to:** case #${later.id}`);
+      // With its status, so a refused or unconfirmed escalation doesn't read as applied.
+      if (later.action !== 'revoke-warning') {
+        lines.push(`**Escalated to:** case #${later.id} (${statusLabels[later.status]})`);
+      }
     }
   }
   if (entry.action === 'ban') {

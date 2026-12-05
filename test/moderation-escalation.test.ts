@@ -127,7 +127,7 @@ describe('warning escalation', () => {
     });
     expect(escalation?.expiresAt).toBe((escalation?.createdAt ?? 0) + day);
 
-    expect(await run('case', { id: 3 })).toContain('**Escalated to:** case #4');
+    expect(await run('case', { id: 3 })).toContain('**Escalated to:** case #4 (applied)');
     const shown = await run('case', { id: 4 });
     expect(shown).toContain('**Related case:** #3');
     expect(shown).toContain('**Automatic:** applied by a warning escalation rule');
@@ -354,6 +354,8 @@ describe('warning escalation', () => {
     expect(card).toContain('Refused');
     expect(card).toContain('The warning stands.');
     expect(card).not.toContain('unban');
+    // The warning does not claim an escalation that Discord refused.
+    expect(await run('case', { id: 2 })).toContain('**Escalated to:** case #3 (failed)');
   });
 
   it('keeps the warning reply and DM when the escalation throws, and logs IDs only', async () => {

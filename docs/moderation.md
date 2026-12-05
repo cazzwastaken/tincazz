@@ -80,7 +80,8 @@ A rule applies when a new `/mod warn` brings the member's **active** warnings (t
 past every rule does nothing more, and a revoked warning lets the same rule apply again when the
 count comes back to it. Adding a rule does not apply it to members who already have that many warnings.
 
-The action is a case of its own, linked to the warning (**Related case**), recorded before Discord
+The action is a case of its own, linked to the warning (**Related case**; `/mod case` on the warning shows **Escalated to** with that
+case's status, such as applied or failed), recorded before Discord
 is asked and never sent twice. Its moderator is the staff member who warned, so Discord's audit
 reason names them, and its card says it was automatic. It runs right after the warning, under the
 same per-member guard as every `/mod` action, so two moderators warning the same member at once
