@@ -359,6 +359,22 @@ describe('timed ban expiry', () => {
     expect(cases().map(({ action }) => action)).toEqual(['ban']);
   });
 
+  it('does not lift a replacement if the old expiry was removed during its ban read', async () => {
+    timedBan(userId, t0);
+    guild.bans.fetch.mockImplementationOnce(async () => {
+      const oldReason = bans.get(userId) ?? null;
+      // While Discord's ban lookup is in flight, the raw audit listener forgets the old expiry.
+      bans.set(userId, 'Replaced outside Tincazz');
+      removeTempBan(container.db, guildId, userId);
+      return { reason: oldReason };
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.fetch).toHaveBeenCalledOnce();
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(cases().map(({ action }) => action)).toEqual(['ban']);
+  });
+
   it('forgets a ban someone already lifted, without a case', async () => {
     timedBan(userId, t0);
     bans.delete(userId);

@@ -75,7 +75,13 @@ export function showCase(db: Db, entry: ModerationCase): string {
     // A later case may have changed this ban's expiry or lifted it.
     for (const later of laterCases(db, entry.guildId, entry.id)) {
       if (later.action === 'ban') lines.push(`**Ban changed by:** case #${later.id}`);
-      if (later.action === 'unban') lines.push(`**Lifted by:** case #${later.id}`);
+      if (later.action === 'unban') {
+        lines.push(
+          later.status === 'applied'
+            ? `**Lifted by:** case #${later.id}`
+            : `**Unban attempt:** case #${later.id} (${statusLabels[later.status]})`,
+        );
+      }
     }
   }
   const text = staffText(entry.reason);

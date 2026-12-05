@@ -183,10 +183,12 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       if (check === 'unknown' && !(current.banReason ?? '').trim()) return kept('unverifiable');
     }
 
-    let reserved: ReturnType<typeof reserveCase>;
+    let reserved: { created: boolean; entry: ModerationCase } | undefined;
     try {
       reserved = db.transaction((tx) => {
-        const result = reserveCase(tx, {
+        // Raw audit events can take ownership away while the Discord reads are in flight.
+        if (!removeTempBan(tx, guildId, userId, caseId)) return undefined;
+        return reserveCase(tx, {
           guildId,
           interactionId: expiryInteractionId(caseId),
           actorId: botId,
@@ -196,9 +198,6 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
           relatedCaseId: caseId,
           createdAt: Date.now(),
         });
-        // Gone with the reservation: the case alone now decides whether it ran.
-        removeTempBan(tx, guildId, userId, caseId);
-        return result;
       });
     } catch {
       logger.error(`Could not record the end of timed ban case ${guildId}/${caseId}`);
@@ -206,7 +205,7 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       return false;
     }
     // An earlier run already reserved it; its result is in that case. Never send it again.
-    if (!reserved.created) return false;
+    if (!reserved?.created) return false;
     const { entry } = reserved;
 
     let status: 'applied' | 'failed' | 'unknown' = 'applied';

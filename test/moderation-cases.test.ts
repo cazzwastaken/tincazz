@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { purgeGuild } from '../src/features/guilds/purge.js';
+import { showCase } from '../src/features/moderation/case-views.js';
 import {
   auditReason,
   finishCase,
@@ -97,6 +98,34 @@ describe('moderation case history', () => {
       'revoke-warning',
       'warn',
     ]);
+  });
+
+  it('does not call a pending, failed or unconfirmed unban a lift', () => {
+    const { entry } = reserveCase(db, { ...input, status: 'applied' });
+    for (const [status, label] of [
+      ['pending', 'in progress'],
+      ['failed', 'failed'],
+      ['unknown', 'unconfirmed'],
+    ] as const) {
+      const unban = reserveCase(db, {
+        ...input,
+        action: 'unban',
+        interactionId: status,
+        relatedCaseId: entry.id,
+      }).entry;
+      if (status !== 'pending') finishCase(db, input.guildId, unban.id, status);
+      const text = showCase(db, entry);
+      expect(text).not.toContain('Lifted by');
+      expect(text).toContain(`Unban attempt:** case #${unban.id} (${label})`);
+    }
+    const applied = reserveCase(db, {
+      ...input,
+      action: 'unban',
+      interactionId: 'applied',
+      relatedCaseId: entry.id,
+      status: 'applied',
+    }).entry;
+    expect(showCase(db, entry)).toContain(`Lifted by:** case #${applied.id}`);
   });
 
   it('routes the case number and its reason to the mod log channel', async () => {
