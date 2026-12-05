@@ -11,6 +11,7 @@ import {
   onAntinukeAuditEntry,
   quarantineRoles,
   respondToNuke,
+  restoreQuarantine,
   setAntinukeSettings,
   setQuarantineRoleStatus,
   trust,
@@ -287,10 +288,16 @@ describe('quarantine', () => {
     },
   );
 
-  it.each([false, true])(
-    'stops role removals on trust (second role from prior quarantine: %s)',
-    async (prior) => {
+  it.each([
+    { change: 'trust', prior: false, why: 'this actor became trusted' },
+    { change: 'trust', prior: true, why: 'this actor became trusted' },
+    { change: 'alert', prior: false, why: 'quarantine was turned off' },
+    { change: 'disabled', prior: true, why: 'quarantine was turned off' },
+  ] as const)(
+    'stops unsent role removals on $change (second role from prior quarantine: $prior)',
+    async ({ change, prior, why }) => {
       enable();
+      setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
       const { staff, mods } = world.roles;
       if (prior) {
         beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [mods.id], now: 1 });
@@ -310,13 +317,18 @@ describe('quarantine', () => {
       });
       expect(burst(actorId, 5)).toBe(1);
       await sent.promise;
-      trust(container.db, guildId, actorId, 2);
+      if (change === 'trust') trust(container.db, guildId, actorId, 2);
+      else enable(change === 'alert' ? { mode: 'alert' } : { enabled: false });
       accepted.resolve();
       await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
       expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ user: actorId, role: staff.id }),
       );
       expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+      expect(quarantineRoles(container.db, guildId, actorId)).toContainEqual({
+        roleId: staff.id,
+        status: 'removed',
+      });
       expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(
         new Set(prior ? [staff.id, mods.id] : [staff.id]),
       );
@@ -324,7 +336,9 @@ describe('quarantine', () => {
         quarantineRoles(container.db, guildId, actorId).find((row) => row.roleId === mods.id),
       ).toEqual(prior ? { roleId: mods.id, status: 'removed' } : undefined);
       expect(ownerDms()[0]).toContain('Quarantine stopped');
+      expect(ownerDms()[0]).toContain(why);
       expect(ownerDms()[0]).toContain('No further removals were sent');
+      expect(JSON.stringify(logSend.mock.calls[0]?.[0])).toContain(`Quarantine stopped:** ${why}`);
     },
   );
 
@@ -414,6 +428,47 @@ describe('the alert', () => {
     burst(actorId, 5);
     await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
     expect(logSend).not.toHaveBeenCalled();
+  });
+
+  it('alerts without starting a new quarantine while a restore role write holds the lock', async () => {
+    enable();
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    const { staff } = world.roles;
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [staff.id], now: 1 });
+    setQuarantineRoleStatus(
+      container.db,
+      { guildId, userId: actorId, roleId: staff.id },
+      'removed',
+    );
+    world.actor.roles.cache.delete(staff.id);
+    const sent = signal();
+    const accepted = signal();
+    world.addRole.mockImplementationOnce(async ({ user }) => {
+      sent.resolve();
+      await accepted.promise;
+      world.actor.roles.cache.set(staff.id, staff);
+      return user;
+    });
+
+    const restoring = restoreQuarantine(world.guild as never, actorId, world.bot as never);
+    try {
+      await sent.promise;
+      expect(burst(actorId, 5)).toBe(1);
+      await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+      const log = JSON.stringify(logSend.mock.calls[0]?.[0]);
+      expect(log).toContain('Anti-nuke: alert');
+      expect(log).toContain('no new quarantine was attempted');
+      expect(ownerDms()[0]).toContain('no new quarantine was attempted');
+      expect(world.removeRole).not.toHaveBeenCalled();
+      expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+        { roleId: staff.id, status: 'removed' },
+      ]);
+    } finally {
+      accepted.resolve();
+      await restoring;
+    }
+    expect(world.actor.roles.cache.has(staff.id)).toBe(true);
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
   });
 
   it("skips the mod log's rate budget", async () => {

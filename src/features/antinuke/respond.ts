@@ -45,9 +45,17 @@ async function fetchMember(
 
 type AlertReason = NonNullable<NukeReport['alertReason']>;
 
-function quarantineExemption(guild: Guild, actorId: string): QuarantineOutcome['interrupted'] {
+function quarantineExemption(guild: Guild, actorId: string): 'owner' | 'trusted' | undefined {
   if (actorId === guild.ownerId) return 'owner';
   if (isTrusted(container.db, guild.id, actorId)) return 'trusted';
+  return undefined;
+}
+
+function quarantineInterruption(guild: Guild, actorId: string): QuarantineOutcome['interrupted'] {
+  const exempt = quarantineExemption(guild, actorId);
+  if (exempt) return exempt;
+  const settings = antinukeSettings(container.db, guild.id);
+  if (!settings.enabled || settings.mode !== 'quarantine') return 'settings-changed';
   return undefined;
 }
 
@@ -66,10 +74,8 @@ async function quarantine(
     fetchMember(guild, container.client.user?.id ?? ''),
   ]);
   // Trust, ownership or protection mode can change while the member reads are in flight.
-  const exempt = quarantineExemption(guild, actorId);
-  if (exempt) return exempt;
-  const current = antinukeSettings(container.db, guild.id);
-  if (!current.enabled || current.mode !== 'quarantine') return 'settings-changed';
+  const interrupted = quarantineInterruption(guild, actorId);
+  if (interrupted) return interrupted;
 
   const outcome: QuarantineOutcome = {
     member: 'found',
@@ -117,9 +123,9 @@ async function quarantine(
   const reason = `${antinukeAuditPrefix}: quarantined for mass destructive actions`;
   for (const [index, role] of removable.entries()) {
     // The first removal starts without yielding since the checks above. Later ones may not.
-    const exempt = index > 0 ? quarantineExemption(guild, actorId) : undefined;
-    if (exempt) {
-      outcome.interrupted = exempt;
+    const interrupted = index > 0 ? quarantineInterruption(guild, actorId) : undefined;
+    if (interrupted) {
+      outcome.interrupted = interrupted;
       try {
         discardUnsentQuarantineRoles(container.db, {
           guildId: guild.id,
@@ -197,11 +203,14 @@ export async function respondToNuke(
       quarantineExemption(guild, actorId) ?? 'alert-mode';
     if (settings.mode === 'quarantine' && outcome === 'alert-mode') {
       const unlock = lockAntinukeRoles(guild.id, actorId, 'quarantine');
-      if (!unlock) return undefined;
-      try {
-        outcome = await quarantine(guild, actorId, now);
-      } finally {
-        unlock();
+      if (unlock) {
+        try {
+          outcome = await quarantine(guild, actorId, now);
+        } finally {
+          unlock();
+        }
+      } else {
+        outcome = 'role-write-busy';
       }
     }
     const report: NukeReport = {

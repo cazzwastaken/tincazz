@@ -14,8 +14,8 @@ export interface QuarantineOutcome {
   member: 'found' | 'absent' | 'unknown';
   /** False when the quarantine could not be saved, so nothing was removed. */
   saved: boolean;
-  /** Remaining removals stopped because the actor became exempt during quarantine. */
-  interrupted?: 'trusted' | 'owner';
+  /** Why remaining role removals were stopped mid-quarantine. */
+  interrupted?: 'trusted' | 'owner' | 'settings-changed';
   removed: RoleRef[];
   /** Discord refused the removal: the role is still theirs. */
   refused: RoleRef[];
@@ -41,10 +41,7 @@ export type NukeReport = {
   | { quarantine: QuarantineOutcome; alertReason?: never }
   | {
       quarantine?: never;
-      alertReason:
-        | 'alert-mode'
-        | 'settings-changed'
-        | NonNullable<QuarantineOutcome['interrupted']>;
+      alertReason: 'alert-mode' | 'role-write-busy' | NonNullable<QuarantineOutcome['interrupted']>;
     }
 );
 
@@ -104,6 +101,14 @@ const alertOnlyText: Record<NonNullable<NukeReport['alertReason']>, string> = {
   owner: '**Server owner:** anti-nuke did not quarantine them because they own the server.',
   'settings-changed':
     '**Alert only:** quarantine was turned off while this response was in progress; nothing was changed.',
+  'role-write-busy':
+    '**Alert only:** another anti-nuke role operation was in progress for this member, so no new quarantine was attempted.',
+};
+
+const interruptionText: Record<NonNullable<QuarantineOutcome['interrupted']>, string> = {
+  trusted: 'this actor became trusted',
+  owner: 'this actor became the server owner',
+  'settings-changed': 'quarantine was turned off',
 };
 
 /** The alert's lines, for the mod log card (with mentions) or the owner's DM (with names). */
@@ -111,7 +116,7 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
   const { actorId, summary, threshold, windowSeconds, quarantine } = report;
   const lines = [
     quarantine
-      ? '**Automatic:** Tincazz acted on its own, as anti-nuke is set to quarantine.'
+      ? '**Automatic:** Tincazz acted on its own in quarantine mode.'
       : '**Automatic:** Tincazz noticed this on its own.',
     `**Who:** <@${actorId}> · \`${actorId}\``,
     `**What:** ${summaryText(summary)} in ${windowSeconds.toLocaleString('en-US')} seconds (the limit is ${threshold.toLocaleString('en-US')}).`,
@@ -158,9 +163,7 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
     }
     if (quarantine.interrupted) {
       lines.push(
-        quarantine.interrupted === 'trusted'
-          ? '**Quarantine stopped:** this actor became trusted while requests were in flight. No further removals were sent.'
-          : '**Quarantine stopped:** this actor became the server owner while requests were in flight. No further removals were sent.',
+        `**Quarantine stopped:** ${interruptionText[quarantine.interrupted]} while requests were in flight. No further removals were sent.`,
       );
     }
     if (
