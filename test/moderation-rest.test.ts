@@ -1,5 +1,6 @@
 import { REST, type RESTOptions, Routes } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
+import { antinukeAuditPrefix } from '../src/features/antinuke/config.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 
 const target = Routes.guildBan('100000000000000001', '100000000000000002');
@@ -24,6 +25,17 @@ describe('moderation REST retries', () => {
     connection.transport.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(connection.rest.put(target, { reason })).rejects.toThrow('did not confirm');
     expect(connection.transport).toHaveBeenCalledOnce();
+  });
+
+  it('does not repeat an anti-nuke role write either', async () => {
+    const { rest, transport } = testRest();
+    transport.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    transport.mockResolvedValue(new Response(null, { status: 204 }));
+    const route = Routes.guildMemberRole('100000000000000001', '100000000000000002', '3');
+    await expect(
+      rest.delete(route, { reason: `${antinukeAuditPrefix}: quarantine` }),
+    ).rejects.toThrow('HTTP 503');
+    expect(transport).toHaveBeenCalledOnce();
   });
 
   it('keeps safe startup read retries and rate-limited moderation writes working', async () => {

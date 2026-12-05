@@ -1,9 +1,14 @@
 import { DefaultRestOptions, type RESTOptions, type ResponseLike } from 'discord.js';
+import { antinukeAuditPrefix } from '../antinuke/config.js';
 
 export const moderationAuditPrefix = 'Tincazz case #';
-const encodedPrefix = encodeURIComponent(moderationAuditPrefix);
+// Case writes, and anti-nuke's role removals and restores.
+const encodedPrefixes = [moderationAuditPrefix, antinukeAuditPrefix].map(encodeURIComponent);
 
-/** Keep Discord's shared REST queue and 429 handling, but never replay an uncertain case write. */
+/**
+ * Keep Discord's shared REST queue and 429 handling, but never replay an uncertain case write or
+ * anti-nuke role write.
+ */
 export function moderationRequest(
   request: RESTOptions['makeRequest'] = DefaultRestOptions.makeRequest,
 ): RESTOptions['makeRequest'] {
@@ -11,7 +16,10 @@ export function moderationRequest(
     // The REST manager adds this exact header when resolving RequestData.reason.
     const headers = options.headers;
     const reason = headers && 'X-Audit-Log-Reason' in headers && headers['X-Audit-Log-Reason'];
-    if (typeof reason !== 'string' || !reason.startsWith(encodedPrefix)) {
+    if (
+      typeof reason !== 'string' ||
+      !encodedPrefixes.some((prefix) => reason.startsWith(prefix))
+    ) {
       return request(url, options);
     }
     return once(request, url, options);
