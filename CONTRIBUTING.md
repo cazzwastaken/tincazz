@@ -69,7 +69,9 @@ The SQLite database is created under `./data/` on first start.
    Fame `exempt`/`unexempt`, `threshold`, `games reset`, `logs messages` and `moderation dm` are
    deliberate exceptions), and a
    new setting gets a line in a `/settings show` section (`settingsSections` in
-   `src/features/settings/cards.ts`) that names the command changing it.
+   `src/features/settings/cards.ts`) that names the command changing it. A card the bot keeps
+   posted in a channel (the honeypot card, the join gate panel) goes through `syncedCard` in
+   `src/features/ui/card-sync.ts` rather than a copy of its edit and re-post logic.
 10. Every command and context menu takes its install types and contexts from `everywhere` or
     `serverOnly` (`src/features/install/`). An `everywhere` command is also listed in
     `utilityCommands`. A server component or modal handler extends `ServerInteractionHandler`; a

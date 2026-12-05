@@ -27,22 +27,23 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 ## Where to change things
 
-| Task                       | Touch                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a slash command        | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`, install types and contexts from `everywhere` or `serverOnly`; a utility also goes in `utilityCommands`), logic in `src/features/<name>/`, a test in `test/`                                                                          |
-| Add a prefix alias         | `aliases` in the command's constructor options                                                                                                                                                                                                                                                                            |
-| Add a game                 | `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one transactional settle using `settleStake`), a command and button handler in `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md` |
-| Change gamba or dice odds  | `src/features/gamba/config.ts` / `src/features/dice/config.ts`, then the `*-evaluate` tests, `docs/games.md`, the help cards                                                                                                                                                                                              |
-| Add a coin faucet          | `src/features/economy/` (config, claim function, ledger reason), `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page                                                                                                                                                                            |
-| Add an image source or op  | `src/features/imaging/` (`source.ts`, `render.ts`, `frames.ts`...), keep `urls.ts` allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`                                                                                                                                                                |
-| Add a help topic           | `src/features/help/topics.ts` (page, `topicInfo`, aliases), page in `cards.ts`, `test/help.test.ts` and `fuzz-help.test.ts`                                                                                                                                                                                               |
-| Add an env variable        | zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`                                                                                                                                                                                                                                                     |
-| Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                               |
-| Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`               |
-| Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                    |
-| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), `/mod` or `/mod-channel`, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                        |
-| Add a log event            | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                       |
-| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler`                                                                                                                                                                         |
+| Task                       | Touch                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a slash command        | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`, install types and contexts from `everywhere` or `serverOnly`; a utility also goes in `utilityCommands`), logic in `src/features/<name>/`, a test in `test/`                                                                                            |
+| Add a prefix alias         | `aliases` in the command's constructor options                                                                                                                                                                                                                                                                                              |
+| Add a game                 | `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one transactional settle using `settleStake`), a command and button handler in `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md`                   |
+| Change gamba or dice odds  | `src/features/gamba/config.ts` / `src/features/dice/config.ts`, then the `*-evaluate` tests, `docs/games.md`, the help cards                                                                                                                                                                                                                |
+| Add a coin faucet          | `src/features/economy/` (config, claim function, ledger reason), `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page                                                                                                                                                                                              |
+| Add an image source or op  | `src/features/imaging/` (`source.ts`, `render.ts`, `frames.ts`...), keep `urls.ts` allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`                                                                                                                                                                                  |
+| Add a help topic           | `src/features/help/topics.ts` (page, `topicInfo`, aliases), page in `cards.ts`, `test/help.test.ts` and `fuzz-help.test.ts`                                                                                                                                                                                                                 |
+| Add an env variable        | zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`                                                                                                                                                                                                                                                                       |
+| Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                                                 |
+| Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`                                 |
+| Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                                      |
+| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), `/mod` or `/mod-channel`, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                          |
+| Change the join gate       | `src/features/gate/`: `config.ts` (limits, burst window, DM cap), `checks.ts` (role and channel rules, `gateRoleTaken` for the features that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings.ts` for `/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page, `docs/moderation.md#join-gate` |
+| Add a log event            | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                                         |
+| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler`                                                                                                                                                                                           |
 
 ## Before you finish
 
@@ -66,8 +67,8 @@ src/
   commands/       one file per command, grouped in folders by category
     admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
                   user context menu mirrors `/mod history`);
-                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel
-                  and the Hall of Fame channel, threshold and exempt channels; Manage Server);
+                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
+                  the join gate (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`
@@ -149,8 +150,15 @@ src/
                   shared by staff actions, the timer and escalation (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
                   and Discord audit log and AutoMod events
-    honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard, the
-                  warning card sync (debounced, re-posted when deleted), the store and copy
+    gate/         the join gate: settings in `guild_settings` columns (`store.ts`), role and channel
+                  checks, the Verify panel (kept posted with `ui/card-sync.ts`), the stateless
+                  `gate:verify` button logic, account age, the age kick on join (automatic
+                  `gate:<user>:<joined at>` cases, one at a time per server, a DM cap and a burst
+                  summary card) and the `/settings gate` handlers (`settings.ts`, kept out of
+                  `index.ts` and `commands/`)
+    honeypot/     per-guild honeypot channel: the softban trigger with its in-memory guard (and the
+                  moderation per-member guard), the warning card sync (debounced, re-posted when
+                  deleted), the store and copy
     imaging/      `/bubble`, `/caption`, `/quote` and `/gif` logic: the URL allowlist (`urls.ts`), the capped
                   downloader with redirect checks, source picking (attachment, link, reply, message
                   link, avatar, sticker), message-link parsing, decode, bubble and caption
@@ -182,18 +190,21 @@ src/
                   first, then Logs, Moderation, Protection, Members and roles, Games and
                   community, each line naming its command) and `st:section` is the menu's ID
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
-    ui/           shared Components V2 card helpers
+    ui/           shared Components V2 card helpers; `card-sync.ts` keeps a card posted in one
+                  channel per guild (edit, re-post on delete or purge, startup check), used by the
+                  honeypot card and the join gate panel
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select, the
                   `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
-                  Older/Newer buttons)
+                  Older/Newer buttons, the join gate Verify button)
   listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts`
                   reads raw audit log events to forget timed bans changed by hand), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
                   after a single or bulk delete (`honeypot.ts`, `honeypot-card-delete.ts`,
-                  `honeypot-card-bulk-delete.ts`), ready, server departure and return (`guild-leave.ts`,
+                  `honeypot-card-bulk-delete.ts`), the join gate panel re-post (`gate-panel-delete.ts`,
+                  `gate-panel-bulk-delete.ts`; the member join listener runs the age kick first), ready, server departure and return (`guild-leave.ts`,
                   `guild-return.ts`), a generic ephemeral reply
                   when a command or handler throws, giveaway reaction refreshes and deletion handling, poll votes from raw reaction and
                   delete events (`poll-events.ts`), Hall of Fame reactions, edits and deletes from raw
@@ -259,7 +270,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   source needing View Channel and Read Message History, the mod log channel View Channel;
   `test/moderation-audience.test.ts` checks it against discord.js' permission math). Audit log events need View Audit Log; AutoMod events need Manage Server.
   Requests carrying a case audit reason are never retried (`moderation/rest.ts`). Automatic
-  actions (timed ban expiry `expire:<case>`, warning escalation `escalate:<interaction>`) use
+  actions (timed ban expiry `expire:<case>`, warning escalation `escalate:<interaction>`, join
+  gate kicks `gate:<user>:<joined at>`) use
   deterministic interaction IDs so the case table's unique index stops a second run, and check
   permissions as staff would; warning escalation requires the warning moderator and the bot to pass
   the escalated action's checks. Anything that
@@ -275,9 +287,21 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   unban; it leaves those to staff through the mod log. `test/moderation-temp-bans.test.ts` covers it
   with fake timers.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
-  again/Double buttons), `/settings autorole`, always-role assignment and `/role`. The bot's
+  again/Double buttons), `/settings autorole`, always-role assignment, the join gate's Verify
+  button and `/role`. The bot's
   highest role must sit above every role it assigns or removes. Staff need Manage Roles to use
   `/role` and both Manage Roles and Manage Server to add an always-role.
+- **Join gate**: View Channel and Send Messages in the panel's channel, Manage Roles for the role,
+  Kick Members for the age kick. Its role can never be an auto-role, always-role or the jackpot role
+  (each side refuses the other), and `/settings gate` needs Manage Server and Manage Roles. Channel
+  permissions stay the admin's job. Successful verifications are not logged; age kicks are automatic
+  cases, the first few per minute with a card and the rest in one `gate_kicks` summary.
+- Timed bans: a refused ban read (no Ban Members) is not retried every 5 minutes: the timer asks
+  nothing while the permission is missing, retries hourly and posts one `temp_ban_blocked` card per
+  episode (`blocked_at`). A ban Tincazz took over is checked against the audit log before it is
+  lifted, and left with a `temp_ban_kept` (`why: 'unverifiable'`) card when that can't be checked and
+  its empty reason can't tell it from a newer ban. Raw audit events only forget expiries set before
+  the entry's snowflake time. A failing row never delays the others.
 - **Ban Members** is required for the honeypot (`/settings honeypot`), together with View
   Channel, Send Messages and Manage Messages in the honeypot channel. It softbans with `deleteMessageSeconds: 3600` and cannot ban
   members whose highest role is at or above the bot's.
