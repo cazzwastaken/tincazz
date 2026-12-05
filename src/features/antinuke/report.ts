@@ -1,6 +1,7 @@
 import { escapeMarkdown, PermissionsBitField } from 'discord.js';
 import type { AntinukeMode } from '../../db/schema.js';
 import { antinukeLimits } from './config.js';
+import type { AntinukeSettings } from './store.js';
 import type { NukeAction, NukeSummary } from './tracker.js';
 
 export interface RoleRef {
@@ -37,6 +38,15 @@ export interface NukeReport {
   quarantine?: QuarantineOutcome;
   /** Dangerous permissions `@everyone` holds, by name. */
   everyone: string[];
+}
+
+/** The settings as one line, such as "quarantine at 5 actions in 60 seconds". */
+export function antinukeSettingsText({
+  mode,
+  threshold,
+  windowSeconds,
+}: Pick<AntinukeSettings, 'mode' | 'threshold' | 'windowSeconds'>): string {
+  return `${mode} at ${threshold.toLocaleString('en-US')} actions in ${windowSeconds.toLocaleString('en-US')} seconds`;
 }
 
 const actionNames: Record<NukeAction, [string, string]> = {

@@ -116,6 +116,8 @@ const aliases: Record<string, HelpPage> = {
   cases: 'moderation',
   logs: 'moderation',
   gate: 'moderation',
+  antinuke: 'moderation',
+  nuke: 'moderation',
   verify: 'moderation',
   verification: 'moderation',
 };

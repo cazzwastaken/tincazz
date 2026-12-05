@@ -7,6 +7,7 @@ import {
   type Role,
 } from 'discord.js';
 import { logMod } from '../logs/send.js';
+import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { antinukeAuditPrefix, antinukePermissions } from './config.js';
 import {
   type NukeReport,
@@ -26,13 +27,6 @@ declare module '@sapphire/pieces' {
 }
 
 const ref = (role: Role): RoleRef => ({ id: role.id, name: role.name });
-
-/** Only a 4xx JSON answer proves Discord processed and refused a write. */
-const refused = (error: unknown) =>
-  error instanceof DiscordAPIError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 408;
 
 async function fetchMember(
   guild: Guild,
@@ -105,7 +99,7 @@ async function quarantine(guild: Guild, actorId: string, now: number): Promise<Q
       await guild.members.removeRole({ user: actorId, role: role.id, reason });
       status = 'removed';
     } catch (error) {
-      status = refused(error) ? 'refused' : 'unknown';
+      status = classifyDiscordError(error) === 'refused' ? 'refused' : 'unknown';
     }
     outcome[status === 'unknown' ? 'uncertain' : status].push(ref(role));
     try {

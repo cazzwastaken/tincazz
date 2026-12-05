@@ -24,6 +24,7 @@ export function nukeRole(id: string, position: number, bits = 0n, managed = fals
   return {
     id,
     name: `role-${id}`,
+    guild: { id: guildId },
     position,
     managed,
     permissions: new PermissionsBitField(bits),

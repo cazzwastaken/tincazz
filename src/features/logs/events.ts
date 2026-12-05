@@ -1,5 +1,6 @@
 import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
-import type { NukeReport } from '../antinuke/report.js';
+import type { NukeReport, RoleRef } from '../antinuke/report.js';
+import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
@@ -36,6 +37,15 @@ export type EconomyEvent =
     };
 
 export type ConfigEvent =
+  | {
+      type: 'antinuke_enabled';
+      actorId: string;
+      settings: AntinukeSettings;
+      /** The settings before, when it was already on. */
+      previous?: AntinukeSettings;
+    }
+  | { type: 'antinuke_disabled'; actorId: string }
+  | { type: 'antinuke_trusted' | 'antinuke_untrusted'; actorId: string; userId: string }
   | {
       type: 'autorole_added' | 'autorole_removed';
       actorId: string;
@@ -183,6 +193,14 @@ export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-change
 
 export type ModEvent =
   | { type: 'antinuke'; report: NukeReport }
+  | {
+      type: 'antinuke_restored';
+      actorId: string;
+      userId: string;
+      inServer: boolean;
+      added: RoleRef[];
+      skipped: { role: RoleRef; why: string }[];
+    }
   | {
       type: 'case';
       entry: ModerationCase;

@@ -1,5 +1,5 @@
 import type { ContainerBuilder } from 'discord.js';
-import { nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
+import { antinukeSettingsText, nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
 import { durationText } from '../duration/index.js';
 import { gateAgeText } from '../gate/cards.js';
 import { members } from '../members/config.js';
@@ -365,6 +365,39 @@ const dmDefaults = ({ notify, includeReason }: { notify: boolean; includeReason:
 
 export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
+    case 'antinuke_enabled':
+      return build(
+        accents.brand,
+        event.previous?.enabled ? 'Anti-nuke changed' : 'Anti-nuke on',
+        [
+          `${mention(event.actorId)} turned anti-nuke on: ${antinukeSettingsText(event.settings)}`,
+          ...(event.previous?.enabled
+            ? [`Previously ${antinukeSettingsText(event.previous)}`]
+            : []),
+        ],
+        now,
+      );
+    case 'antinuke_disabled':
+      return build(
+        accents.brand,
+        'Anti-nuke off',
+        [
+          `${mention(event.actorId)} turned anti-nuke off. Existing quarantines stay until \`/antinuke restore\`.`,
+        ],
+        now,
+      );
+    case 'antinuke_trusted':
+    case 'antinuke_untrusted':
+      return build(
+        accents.brand,
+        event.type === 'antinuke_trusted' ? 'Anti-nuke trust added' : 'Anti-nuke trust removed',
+        [
+          event.type === 'antinuke_trusted'
+            ? `${mention(event.actorId)} trusted ${who(event.userId)}: anti-nuke never counts their actions`
+            : `${mention(event.actorId)} stopped trusting ${who(event.userId)}: anti-nuke counts their actions again`,
+        ],
+        now,
+      );
     case 'moderation_dm_changed':
       return build(
         accents.brand,
@@ -624,6 +657,25 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         accents.error,
         nukeReportTitle(event.report),
         nukeReportLines(event.report, 'log'),
+        now,
+      );
+    case 'antinuke_restored':
+      return build(
+        accents.win,
+        'Anti-nuke: restored',
+        [
+          `${mention(event.actorId)} lifted the quarantine of ${who(event.userId)}`,
+          ...(event.inServer
+            ? [
+                event.added.length > 0
+                  ? `**Given back:** ${event.added.map(({ id }) => `<@&${id}>`).join(', ')}`
+                  : 'No roles needed giving back.',
+                ...event.skipped.map(
+                  ({ role, why }) => `**Not given back:** <@&${role.id}>: ${why}`,
+                ),
+              ]
+            : ['They are no longer in the server, so no roles were given back.']),
+        ],
         now,
       );
     case 'escalation_skipped':
