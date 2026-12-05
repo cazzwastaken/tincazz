@@ -12,7 +12,7 @@ import {
   auditReason,
   finishCase,
   getCase,
-  logCase,
+  logCase as logCaseCard,
   type ModerationCase,
   reserveCase,
   revokeWarning,
@@ -117,16 +117,16 @@ function changeBanExpiry(
   const who = userText(targetId);
   let text: string;
   if (!previous && expiresAt !== undefined) {
-    void logCase(entry, { detail: { kind: 'ban-expiry', change: 'set' } });
+    void logCaseCard(entry, { detail: { kind: 'ban-expiry', change: 'set' } });
     text = `Case #${entry.id}: ${who} was already banned permanently. That ban now ends ${time(expiresAt)}; no new ban was sent.`;
   } else if (previous && expiresAt !== undefined) {
-    void logCase(entry, {
+    void logCaseCard(entry, {
       detail: { kind: 'ban-expiry', change: 'replaced', from: previous.expiresAt },
     });
     text = `Case #${entry.id}: The ban on ${who} now ends ${time(expiresAt)} instead of ${time(previous.expiresAt)}; no new ban was sent.`;
   } else {
     const from = previous?.expiresAt ?? createdAt;
-    void logCase(entry, { detail: { kind: 'ban-expiry', change: 'removed', from } });
+    void logCaseCard(entry, { detail: { kind: 'ban-expiry', change: 'removed', from } });
     text = `Case #${entry.id}: The ban on ${who} is now permanent; it no longer ends ${time(from)}. No new ban was sent.`;
   }
   return `${text}${noDmNote(request)}`;
@@ -141,14 +141,17 @@ function bestEffort(what: string, write: () => unknown) {
   }
 }
 
-type CaseExtras = NonNullable<Parameters<typeof logCase>[1]>;
+type CaseExtras = NonNullable<Parameters<typeof logCaseCard>[1]>;
 
 async function applyDiscordCase(
   db: Db,
   entry: ModerationCase,
   write: DiscordWrite,
   extras: CaseExtras,
+  silent = false,
 ) {
+  const logCase: typeof logCaseCard = (...args) =>
+    silent ? Promise.resolve() : logCaseCard(...args);
   let status: 'applied' | 'failed' | 'unknown' = 'applied';
   let refusal = 'Discord rejected the action.';
   try {
@@ -237,6 +240,8 @@ export interface WriteOptions {
   automatic?: CaseExtras['detail'];
   /** Replaces the action's own DM. */
   notice?: (saved: ModerationCase) => MessageCreateOptions;
+  /** Posts no case card at all: the caller logs the result (the join gate summarises bursts). */
+  silent?: boolean;
 }
 
 const reply = (text: string): WriteResult => ({ kind: 'reply', text });
@@ -306,6 +311,8 @@ export async function writeCheckedMember(
   const { guild, db, actor, interactionId } = context;
   const { action, targetId, reason } = request;
   const spec = memberActions[action];
+  const logCase: typeof logCaseCard = (...args) =>
+    options.silent ? Promise.resolve() : logCaseCard(...args);
   const createdAt = Date.now();
   const common = { guildId: guild.id, actorId: actor.id, interactionId, reason, createdAt };
   const timed = action === 'timeout' || (action === 'ban' && request.durationMs > 0);
@@ -395,7 +402,7 @@ export async function writeCheckedMember(
     early = sent ? dmSent : unconfirmedDm;
   }
   if (write) {
-    const result = await applyDiscordCase(db, entry, write, extras);
+    const result = await applyDiscordCase(db, entry, write, extras, options.silent);
     const settled = typeof result === 'string' ? getCase(db, guild.id, entry.id) : result;
     if (action === 'ban' && expiresAt !== undefined && settled?.status === 'failed') {
       // A refused ban has nothing to lift. An unconfirmed one keeps its expiry, which checks first.

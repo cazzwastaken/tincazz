@@ -197,6 +197,13 @@
       "when": 1796435443412,
       "tag": "0027_temp_ban_blocked",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1796436011912,
+      "tag": "0028_join_gate",
+      "breakpoints": true
     }
   ]
 }

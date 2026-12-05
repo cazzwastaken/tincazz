@@ -1,0 +1,234 @@
+import { container } from '@sapphire/framework';
+import {
+  ChannelType,
+  Events,
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+} from 'discord.js';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { joinGate, setGateAge, setJoinGate } from '../src/features/gate/index.js';
+import { addAlwaysRole } from '../src/features/roles/index.js';
+import { addAutoRole, setJackpotRole, setLogChannel } from '../src/features/settings/store.js';
+import { testEnv } from './support/env.js';
+import { makeChatInput } from './support/interaction.js';
+import { commandGuild } from './support/role-command.js';
+import { resetRoleWorld, settle } from './support/roles.js';
+
+let client: ReturnType<typeof createClient>;
+let send: ReturnType<typeof resetRoleWorld>;
+let guildSeq = 700;
+let guildId: string;
+let world: ReturnType<typeof commandGuild>;
+const staff = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
+
+function gateChannel(id: string, allowed = true) {
+  const channel = {
+    id,
+    type: ChannelType.GuildText,
+    isSendable: () => true,
+    permissionsFor: () => new PermissionsBitField(allowed ? PermissionsBitField.All : 0n),
+    send: vi.fn(async (_message: unknown) => ({ id: `panel-${id}` })),
+    messages: {
+      edit: vi.fn(async () => ({})),
+      delete: vi.fn(async () => undefined),
+    },
+  };
+  client.channels.cache.set(id, channel as never);
+  return channel;
+}
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+});
+
+beforeEach(() => {
+  guildId = String(guildSeq++);
+  send = resetRoleWorld(client, guildId);
+  world = commandGuild(guildId);
+  world.join('9', { permissions: staff, highest: 6 });
+});
+
+async function run(sub: string, options: Record<string, unknown> = {}) {
+  const interaction = makeChatInput(client, {
+    commandName: 'settings',
+    userId: '9',
+    guildId,
+    subcommandGroup: 'gate',
+    subcommand: sub,
+    options,
+    guild: world.guild,
+  });
+  client.emit(Events.InteractionCreate, interaction as never);
+  await settle();
+  expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+  return JSON.stringify(interaction.editReply.mock.calls[0]);
+}
+
+const logs = () => JSON.stringify(send.mock.calls);
+const set = (channel = gateChannel('70'), role = world.roles.get('10')) =>
+  run('set', { channel, role });
+
+describe('/settings gate set', () => {
+  it('posts the panel, saves the gate, logs it and explains what staff still do', async () => {
+    const channel = gateChannel('70');
+    const text = await set(channel);
+    expect(channel.send).toHaveBeenCalledOnce();
+    expect(JSON.stringify(channel.send.mock.calls[0])).toContain('gate:verify');
+    expect(joinGate(container.db, guildId)).toMatchObject({
+      channelId: '70',
+      roleId: '10',
+      messageId: 'panel-70',
+    });
+    expect(text).toContain('Channel permissions are yours to set');
+    expect(text).toContain('/role add-all');
+    expect(text).not.toContain('Auto-roles and always-roles');
+    expect(logs()).toContain('Join gate set');
+  });
+
+  it('warns that auto-roles and always-roles are still given on join', async () => {
+    addAutoRole(container.db, guildId, '12', 'member', 1);
+    expect(await set()).toContain('Auto-roles and always-roles are still given on join');
+  });
+
+  it('needs Manage Server and Manage Roles server-wide', async () => {
+    world.join('9', { permissions: PermissionFlagsBits.ManageGuild });
+    expect(await set()).toContain('Manage Roles');
+    world.join('9', { permissions: PermissionFlagsBits.ManageRoles });
+    expect(await set()).toContain('Manage Server');
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+  });
+
+  it.each([
+    ['a moderator role', () => world.roles.get('11'), 'moderator permissions'],
+    [
+      'an auto-role',
+      () => {
+        addAutoRole(container.db, guildId, '10', 'member', 1);
+        return world.roles.get('10');
+      },
+      'is an auto-role',
+    ],
+    [
+      'an always-role',
+      () => {
+        addAlwaysRole(container.db, guildId, '10', 1);
+        return world.roles.get('10');
+      },
+      'is an always-role',
+    ],
+    [
+      'the jackpot role',
+      () => {
+        setJackpotRole(container.db, guildId, '10', 1);
+        return world.roles.get('10');
+      },
+      'jackpot role',
+    ],
+    [
+      'a role at or above the admin',
+      () => {
+        world.join('9', { permissions: staff, highest: 2 });
+        return world.roles.get('10');
+      },
+      'at or above your highest role',
+    ],
+    ['@everyone', () => ({ ...world.roles.get('10'), id: guildId }), '@everyone'],
+  ] as const)('refuses %s as the verification role', async (_name, pick, why) => {
+    const role = pick();
+    if (role && role.id === guildId) world.roles.set(guildId, role as never);
+    const channel = gateChannel('70');
+    expect(await run('set', { channel, role })).toContain(why);
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+  });
+
+  it('refuses a log channel and a channel the bot cannot post in', async () => {
+    setLogChannel(container.db, guildId, 'mod', '71', 1);
+    expect(await set(gateChannel('71'))).toContain('is a log channel');
+    expect(await set(gateChannel('72', false))).toContain('View Channel and Send Messages');
+  });
+
+  it('moves the panel and deletes the old one', async () => {
+    const first = gateChannel('70');
+    await set(first);
+    const second = gateChannel('73');
+    await set(second);
+    expect(first.messages.delete).toHaveBeenCalledWith('panel-70');
+    expect(joinGate(container.db, guildId).channelId).toBe('73');
+    expect(logs()).toContain('Previously <#70>');
+  });
+});
+
+describe('/settings gate age', () => {
+  it('turns the kick on and off, and logs both', async () => {
+    expect(await run('age', { days: 7 })).toContain(
+      'accounts younger than 7 days are kicked on join',
+    );
+    expect(joinGate(container.db, guildId)).toMatchObject({ minAgeDays: 7, ageAction: 'kick' });
+    expect(await run('age', { days: 0 })).toContain('Join gate age check: off');
+    expect(logs()).toContain('Join gate age check');
+  });
+
+  it('refuses block without a panel, and refreshes the panel with it', async () => {
+    expect(await run('age', { days: 3, action: 'block' })).toContain('set the gate first');
+    const channel = gateChannel('70');
+    await set(channel);
+    expect(await run('age', { days: 3, action: 'block' })).toContain("can't verify yet");
+    expect(joinGate(container.db, guildId)).toMatchObject({ minAgeDays: 3, ageAction: 'block' });
+  });
+
+  it('refuses a change that changes nothing', async () => {
+    setGateAge(container.db, guildId, 5, 'kick', 1);
+    expect(await run('age', { days: 5, action: 'kick' })).toContain('already');
+  });
+});
+
+describe('/settings gate clear', () => {
+  it('turns everything off, deletes the panel and reminds staff about the role', async () => {
+    const channel = gateChannel('70');
+    await set(channel);
+    setGateAge(container.db, guildId, 5, 'kick', 1);
+    const text = await run('clear');
+    expect(text).toContain('Members keep <@&10>');
+    expect(channel.messages.delete).toHaveBeenCalledWith('panel-70');
+    expect(joinGate(container.db, guildId)).toMatchObject({ minAgeDays: 0 });
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+    expect(logs()).toContain('Join gate cleared');
+    expect(await run('clear')).toContain("isn't set");
+  });
+});
+
+describe('other features refuse the verification role', () => {
+  beforeEach(() => {
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'm' }, 1);
+  });
+
+  async function settings(group: string, sub: string) {
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      guildId,
+      subcommandGroup: group,
+      subcommand: sub,
+      options: { role: world.roles.get('10') },
+      guild: world.guild,
+    });
+    Object.assign(interaction, { member: { roles: { highest: { position: 6 } } } });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await settle();
+    return JSON.stringify([interaction.reply.mock.calls, interaction.editReply.mock.calls]);
+  }
+
+  it.each([
+    ['autorole', 'add', 'an auto-role'],
+    ['alwaysrole', 'add', 'an always-role'],
+    ['jackpot', 'set', 'the jackpot role'],
+  ])('/settings %s %s', async (group, sub, as) => {
+    expect(await settings(group, sub)).toContain(
+      `the join gate's verification role, so it can't be ${as}`,
+    );
+  });
+});

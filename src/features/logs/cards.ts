@@ -1,5 +1,6 @@
 import type { ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
+import { gateAgeText } from '../gate/cards.js';
 import { members } from '../members/config.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import {
@@ -130,6 +131,10 @@ function caseDetailLines(detail: CaseDetail): string[] {
           ? '**Escalation:** applied by a warning escalation rule'
           : `**Escalation:** ${plural(detail.warnings, 'active warning')} reached a warning escalation rule`,
       ];
+    case 'join-gate':
+      return [
+        `**Join gate:** the account was created ${time(detail.accountCreatedAt)}, less than ${plural(detail.minAgeDays, 'day')} ago`,
+      ];
   }
 }
 
@@ -144,8 +149,16 @@ function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
   // An automatic action is never retried, so staff take over: the end of a timed ban, or a
   // warning escalation.
   const escalation = event.detail?.kind === 'escalation';
+  const gate = event.detail?.kind === 'join-gate';
   const label = caseLabels[entry.action].toLowerCase();
   const lift = `\`/mod unban user-id:${entry.targetId}\``;
+  if (gate && (outcome.kind === 'unconfirmed' || outcome.kind === 'refused')) {
+    return [
+      outcome.kind === 'unconfirmed'
+        ? "⚠️ **Unconfirmed:** Discord did not confirm this automatic kick, and it won't be retried. Check Discord's audit log."
+        : "⚠️ **Refused:** Discord refused this automatic kick, and it won't be retried. Check that I have Kick Members and that my role is above theirs.",
+    ];
+  }
   switch (outcome.kind) {
     case 'unconfirmed':
       if (event.automatic && escalation) {
@@ -281,6 +294,7 @@ const clearedSettingLabels = {
   game_channel: (id: string) => `Game channel <#${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
+  join_gate: (_id: string) => "The join gate's Verify panel",
 } as const;
 
 export function economyLogCard(event: EconomyEvent, now: number): ContainerBuilder {
@@ -464,6 +478,41 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         ],
         now,
       );
+    case 'gate_set':
+      return build(
+        accents.brand,
+        'Join gate set',
+        [
+          `${mention(event.actorId)} set the join gate: the panel in <#${event.channelId}> gives <@&${event.roleId}>`,
+          ...(event.previous
+            ? [
+                `Previously <#${event.previous.channelId}>${event.previous.roleId ? ` with <@&${event.previous.roleId}>` : ''}`,
+              ]
+            : []),
+        ],
+        now,
+      );
+    case 'gate_age':
+      return build(
+        accents.brand,
+        'Join gate age check',
+        [
+          `${mention(event.actorId)} changed the join gate's age check to: ${gateAgeText(event.to)}`,
+          `Previously: ${gateAgeText(event.from)}`,
+        ],
+        now,
+      );
+    case 'gate_cleared':
+      return build(
+        accents.brand,
+        'Join gate cleared',
+        [
+          `${mention(event.actorId)} turned the join gate off${event.channelId ? ` (panel in <#${event.channelId}>${event.roleId ? ` giving <@&${event.roleId}>` : ''})` : ''}`,
+          ...(event.minAgeDays > 0 ? ['The age check is off too.'] : []),
+          'Members keep the verification role. Check the channel permissions that relied on it.',
+        ],
+        now,
+      );
     case 'honeypot_cleared':
       return build(
         accents.brand,
@@ -609,6 +658,35 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         ],
         now,
       );
+    case 'gate_kicks': {
+      const named = event.userIds.map(mention).join(' ');
+      const more = event.kicked - event.userIds.length;
+      return build(
+        event.failed > 0 || event.notKicked > 0 ? accents.loss : accents.gold,
+        'Join gate burst',
+        [
+          '**Moderator:** automatic',
+          `Many accounts younger than ${plural(event.minAgeDays, 'day')} joined in a short time. The first ones have their own case cards; this covers the rest.`,
+          ...(event.kicked > 0
+            ? [
+                `**Kicked:** ${plural(event.kicked, 'account')}: ${named}${more > 0 ? ` and ${more} more` : ''}`,
+              ]
+            : []),
+          ...(event.failed > 0
+            ? [
+                `**Failed or unconfirmed:** ${plural(event.failed, 'kick')}. Find them with \`/mod history\` and Discord's audit log.`,
+              ]
+            : []),
+          ...(event.notKicked > 0
+            ? [
+                `**Not kicked:** ${plural(event.notKicked, 'account')}: I lack Kick Members, their role is above mine, or staff were acting on them.`,
+              ]
+            : []),
+          '-# Only the first few kicked in a burst get a DM.',
+        ],
+        now,
+      );
+    }
     case 'cases_unconfirmed': {
       const listed = event.ids.map((id) => `#${id}`);
       if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);

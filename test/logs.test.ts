@@ -172,6 +172,38 @@ it('renders economy, configuration and moderation log details', () => {
       ['Hall of Fame exempt channel <#71> was removed'],
     ],
     [
+      {
+        type: 'setting_auto_cleared',
+        setting: 'join_gate',
+        id: '72',
+        detail: 'role was deleted',
+      },
+      ["The join gate's Verify panel was removed", 'role was deleted'],
+    ],
+    [
+      {
+        type: 'gate_set',
+        actorId: '9',
+        channelId: '70',
+        roleId: '10',
+        previous: { channelId: '71', roleId: '11' },
+      },
+      ['Join gate set', '<@9>', 'the panel in <#70> gives <@&10>', 'Previously <#71> with <@&11>'],
+    ],
+    [
+      {
+        type: 'gate_age',
+        actorId: '9',
+        from: { minAgeDays: 0, ageAction: 'kick' },
+        to: { minAgeDays: 3, ageAction: 'block' },
+      },
+      ['Join gate age check', "accounts younger than 3 days can't verify yet", 'Previously: off'],
+    ],
+    [
+      { type: 'gate_cleared', actorId: '9', channelId: '70', roleId: '10', minAgeDays: 2 },
+      ['Join gate cleared', 'panel in <#70> giving <@&10>', 'The age check is off too'],
+    ],
+    [
       { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
       ['<@1>', '<@&77>', 'hierarchy'],
     ],
@@ -525,6 +557,29 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   expect(unsureBan).toContain("can't tell it from a newer ban");
   expect(unsureBan).toContain('**View Audit Log**');
   expect(unsureBan).toContain('/mod unban user-id:77');
+  const burst = modText({
+    type: 'gate_kicks',
+    kicked: 25,
+    userIds: ['1', '2'],
+    failed: 1,
+    notKicked: 2,
+    minAgeDays: 7,
+  });
+  expect(burst).toContain('Join gate burst');
+  expect(burst).toContain('**Moderator:** automatic');
+  expect(burst).toContain('25 accounts: <@1> <@2> and 23 more');
+  expect(burst).toContain('**Failed or unconfirmed:** 1 kick');
+  expect(burst).toContain('**Not kicked:** 2 accounts');
+  const gateCase = modText({
+    type: 'case',
+    entry: caseEntry({ action: 'kick', targetId: '77' }),
+    automatic: true,
+    detail: { kind: 'join-gate', minAgeDays: 7, accountCreatedAt: 1_800_000_000_000 },
+    outcome: { kind: 'refused', why: 'denied' },
+  });
+  expect(gateCase).toContain('**Join gate:** the account was created <t:1800000000:f>');
+  expect(gateCase).toContain('automatic kick');
+  expect(gateCase).not.toContain('unban');
   const blocked = modText({ type: 'temp_ban_blocked', waiting: 2, retryAt: 1_800_003_600_000 });
   expect(blocked).toContain("Timed bans can't be lifted");
   expect(blocked).toContain('**Moderator:** automatic');

@@ -6,7 +6,14 @@ import {
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
-import { type AutoRoleTarget, escalationActions, messageLogsModes } from '../../db/schema.js';
+import {
+  type AutoRoleTarget,
+  escalationActions,
+  gateAgeActions,
+  messageLogsModes,
+} from '../../db/schema.js';
+import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
+import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
 import {
   hallChannelTypes,
   hallClearCommand,
@@ -337,6 +344,55 @@ export class SettingsCommand extends Command {
         )
         .addSubcommandGroup((group) =>
           group
+            .setName('gate')
+            .setDescription('The join gate: a Verify button that gives a role, and an age check')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Post a Verify panel in a channel that gives a role')
+                .addChannelOption((o) =>
+                  o
+                    .setName('channel')
+                    .setDescription(
+                      'Where new members find the panel (they must be able to see it)',
+                    )
+                    .setRequired(true)
+                    .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+                )
+                .addRoleOption((o) =>
+                  o
+                    .setName('role')
+                    .setDescription('The role Verify gives (no moderator permissions)')
+                    .setRequired(true),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('age')
+                .setDescription('Kick or refuse accounts younger than a number of days (0: off)')
+                .addIntegerOption((o) =>
+                  o
+                    .setName('days')
+                    .setDescription(
+                      `Minimum account age in days (0-${gateLimits.maxAgeDays}, 0 is off)`,
+                    )
+                    .setRequired(true)
+                    .setMinValue(0)
+                    .setMaxValue(gateLimits.maxAgeDays),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('action')
+                    .setDescription('kick: on join (default); block: refuse at the Verify button')
+                    .addChoices(...gateAgeActions.map((value) => ({ name: value, value }))),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub.setName('clear').setDescription('Turn the join gate off (members keep the role)'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
             .setName('halloffame')
             .setDescription('The channel that honours messages many people reacted to')
             .addSubcommand((sub) =>
@@ -431,6 +487,12 @@ export class SettingsCommand extends Command {
     if (group === 'games' && sub === 'reset') return this.gamesReset(interaction);
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);
+    if (group === 'gate') {
+      const deps = { db: this.container.db };
+      if (sub === 'set') return gateSetCommand(interaction, deps);
+      if (sub === 'age') return gateAgeCommand(interaction, deps);
+      if (sub === 'clear') return gateClearCommand(interaction, deps);
+    }
     if (group === 'halloffame') {
       const deps = { db: this.container.db, logger: this.container.logger };
       if (sub === 'set') return hallSetCommand(interaction, deps);
@@ -601,10 +663,11 @@ export class SettingsCommand extends Command {
     const { role, target, label, guildId } = this.autoroleArgs(interaction);
     const guild = interaction.guild as NonNullable<typeof interaction.guild>;
     const invoker = interaction.member as GuildMember;
-    const problem = validateAutoRole(roleFacts(role), botFacts(guild), {
-      highest: invoker.roles.highest.position,
-      isOwner: guild.ownerId === interaction.user.id,
-    });
+    const problem =
+      validateAutoRole(roleFacts(role), botFacts(guild), {
+        highest: invoker.roles.highest.position,
+        isOwner: guild.ownerId === interaction.user.id,
+      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'an auto-role');
     if (problem) return interaction.reply(errorReply(problem));
 
     const now = Date.now();
@@ -648,10 +711,11 @@ export class SettingsCommand extends Command {
     const guildId = interaction.guildId as string;
     const guild = interaction.guild as NonNullable<typeof interaction.guild>;
     const invoker = interaction.member as GuildMember;
-    const problem = validateAutoRole(roleFacts(role), botFacts(guild), {
-      highest: invoker.roles.highest.position,
-      isOwner: guild.ownerId === interaction.user.id,
-    });
+    const problem =
+      validateAutoRole(roleFacts(role), botFacts(guild), {
+        highest: invoker.roles.highest.position,
+        isOwner: guild.ownerId === interaction.user.id,
+      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'the jackpot role');
     if (problem) return interaction.reply(errorReply(problem));
     const previousRoleId = jackpotRoleId(this.container.db, guildId);
     if (previousRoleId === role.id) {

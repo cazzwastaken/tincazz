@@ -1,4 +1,4 @@
-import type { AutoRoleTarget } from '../../db/schema.js';
+import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
@@ -69,9 +69,30 @@ export type ConfigEvent =
         | 'honeypot'
         | 'game_channel'
         | 'hall_of_fame'
-        | 'hall_exempt';
+        | 'hall_exempt'
+        | 'join_gate';
       id: string;
       detail: string;
+    }
+  | {
+      type: 'gate_set';
+      actorId: string;
+      channelId: string;
+      roleId: string;
+      previous?: { channelId: string; roleId?: string };
+    }
+  | {
+      type: 'gate_age';
+      actorId: string;
+      from: { minAgeDays: number; ageAction: GateAgeAction };
+      to: { minAgeDays: number; ageAction: GateAgeAction };
+    }
+  | {
+      type: 'gate_cleared';
+      actorId: string;
+      channelId?: string;
+      roleId?: string;
+      minAgeDays: number;
     }
   | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
   | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
@@ -136,7 +157,9 @@ export type CaseDetail =
     }
   | { kind: 'unlock'; alreadyRestored: boolean; inCategory: boolean }
   /** Applied by a warning escalation rule; `warnings` is unknown for a case recovered at startup. */
-  | { kind: 'escalation'; warnings?: number };
+  | { kind: 'escalation'; warnings?: number }
+  /** A kick by the join gate of an account younger than its minimum age. */
+  | { kind: 'join-gate'; minAgeDays: number; accountCreatedAt: number };
 
 /** Why a case card is not a plain record of a confirmed action. */
 export type CaseOutcome =
@@ -167,6 +190,16 @@ export type ModEvent =
       outcome?: CaseOutcome;
     }
   | { type: 'cases_unconfirmed'; ids: number[]; count: number }
+  /** Join gate kicks past the per-window case cards, summarised at the end of the burst. */
+  | {
+      type: 'gate_kicks';
+      kicked: number;
+      /** The first few kicked, to name on the card. */
+      userIds: string[];
+      failed: number;
+      notKicked: number;
+      minAgeDays: number;
+    }
   /** A warning reached an escalation rule, but the rule could not apply. The warning stands. */
   | ({
       type: 'escalation_skipped';

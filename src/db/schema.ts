@@ -188,6 +188,10 @@ export const pots = sqliteTable('pots', {
   lastWonAt: integer('last_won_at'),
 });
 
+/** What the join gate does with an account younger than its minimum age. */
+export const gateAgeActions = ['kick', 'block'] as const;
+export type GateAgeAction = (typeof gateAgeActions)[number];
+
 export const guildSettings = sqliteTable('guild_settings', {
   guildId: text('guild_id').primaryKey(),
   economyLogChannelId: text('economy_log_channel_id'),
@@ -209,6 +213,15 @@ export const guildSettings = sqliteTable('guild_settings', {
   modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
   /** Whether those DMs carry the case reason unless told otherwise. */
   modDmReason: integer('mod_dm_reason', { mode: 'boolean' }).notNull().default(true),
+  /** Join gate: where its Verify panel is posted; null means the panel is off. */
+  gateChannelId: text('gate_channel_id'),
+  /** The role the Verify button gives. */
+  gateRoleId: text('gate_role_id'),
+  /** The panel message, re-posted when deleted. */
+  gateMessageId: text('gate_message_id'),
+  /** Accounts younger than this many days are kicked or refused; 0 is off. */
+  gateMinAgeDays: integer('gate_min_age_days').notNull().default(0),
+  gateAgeAction: text('gate_age_action', { enum: gateAgeActions }).notNull().default('kick'),
   updatedAt: integer('updated_at').notNull(),
 });
 

@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { DMChannel, NonThreadGuildBasedChannel } from 'discord.js';
+import { clearGatePanelsUsing, gateClearedDetail } from '../features/gate/index.js';
 import {
   clearHallChannelEverywhere,
   removeExemptEverywhere,
@@ -19,18 +20,25 @@ export class ChannelDeleteListener extends Listener {
     try {
       const { db } = this.container;
       const now = Date.now();
-      const { removedGames, clearedLogs, clearedHoneypots, clearedHalls, clearedExempt } =
-        db.transaction((tx) => {
-          if ('guild' in channel) forgetChannelLock(tx, channel.guild.id, channel.id);
-          return {
-            removedGames: removeGameChannelEverywhere(tx, channel.id),
-            clearedLogs: clearChannelEverywhere(tx, channel.id, now),
-            clearedHoneypots: clearHoneypotChannelEverywhere(tx, channel.id, now),
-            // The runner removes the entries that pointed at it (raw event); the setting is cleared once, here.
-            clearedHalls: clearHallChannelEverywhere(tx, channel.id, now),
-            clearedExempt: removeExemptEverywhere(tx, channel.id),
-          };
-        });
+      const {
+        removedGames,
+        clearedLogs,
+        clearedHoneypots,
+        clearedHalls,
+        clearedExempt,
+        clearedGates,
+      } = db.transaction((tx) => {
+        if ('guild' in channel) forgetChannelLock(tx, channel.guild.id, channel.id);
+        return {
+          removedGames: removeGameChannelEverywhere(tx, channel.id),
+          clearedLogs: clearChannelEverywhere(tx, channel.id, now),
+          clearedHoneypots: clearHoneypotChannelEverywhere(tx, channel.id, now),
+          // The runner removes the entries that pointed at it (raw event); the setting is cleared once, here.
+          clearedHalls: clearHallChannelEverywhere(tx, channel.id, now),
+          clearedExempt: removeExemptEverywhere(tx, channel.id),
+          clearedGates: clearGatePanelsUsing(tx, { channelId: channel.id }, now),
+        };
+      });
       for (const { guildId, paused } of removedGames) {
         void logConfig(guildId, {
           type: 'setting_auto_cleared',
@@ -73,6 +81,14 @@ export class ChannelDeleteListener extends Listener {
           setting: 'hall_of_fame',
           id: channel.id,
           detail: 'Hall of Fame channel was deleted. Nothing is inducted until you pick a new one.',
+        });
+      }
+      for (const { guildId, previous } of clearedGates) {
+        void logConfig(guildId, {
+          type: 'setting_auto_cleared',
+          setting: 'join_gate',
+          id: channel.id,
+          detail: gateClearedDetail('channel', previous),
         });
       }
       for (const guildId of clearedExempt) {

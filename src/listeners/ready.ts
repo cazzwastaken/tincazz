@@ -2,6 +2,7 @@ import { Listener } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
+import { gatePanel } from '../features/gate/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
 import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
@@ -57,6 +58,7 @@ export class ReadyListener extends Listener {
     startPolls(client);
     startHallOfFame(client);
     void ensureAllCards();
+    void gatePanel.ensureAll();
     void logRecoveredCases(recovered);
     void loadGambaEmojis(async () => (await client.application.emojis.fetch()).values());
   }

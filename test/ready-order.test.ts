@@ -20,6 +20,9 @@ vi.mock('../src/features/gamba/index.js', () => ({
   loadGambaEmojis: record('loadGambaEmojis', Promise.resolve()),
 }));
 vi.mock('../src/features/giveaways/index.js', () => ({ startGiveaways: record('startGiveaways') }));
+vi.mock('../src/features/gate/index.js', () => ({
+  gatePanel: { ensureAll: record('gatePanel.ensureAll', Promise.resolve()) },
+}));
 vi.mock('../src/features/guilds/index.js', () => ({
   clearCachedMarks: record('clearCachedMarks'),
   createGuildCleanupJob: record('createGuildCleanupJob'),

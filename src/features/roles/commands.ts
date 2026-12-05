@@ -6,6 +6,7 @@ import {
   type Role,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { gateRoleTaken } from '../gate/checks.js';
 import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
@@ -26,19 +27,22 @@ const done = (interaction: ChatInputCommandInteraction, text: string) =>
 const refuse = (interaction: ChatInputCommandInteraction, text: string) =>
   interaction.editReply(cardReply(card(accents.error, text)));
 
-type Requirement = readonly [permission: bigint, refusal: string];
+export type Requirement = readonly [permission: bigint, refusal: string];
 
-const manageRoles: Requirement = [
+export const manageRoles: Requirement = [
   PermissionFlagsBits.ManageRoles,
   'You need the Manage Roles permission to do that.',
 ];
-const manageServer: Requirement = [PermissionFlagsBits.ManageGuild, settingsNeedsManageServer];
+export const manageServer: Requirement = [
+  PermissionFlagsBits.ManageGuild,
+  settingsNeedsManageServer,
+];
 
 /**
  * Defers, then reads the caller from a freshly fetched member. Answers and returns undefined when
  * they can't be fetched or lack a required permission server-wide.
  */
-async function fetchCaller(
+export async function fetchCaller(
   interaction: ChatInputCommandInteraction,
   guild: Guild,
   ...required: Requirement[]
@@ -180,7 +184,9 @@ export async function alwaysRoleAddCommand(
   const role = interaction.options.getRole('role', true) as Role;
   const caller = await fetchCaller(interaction, guild, manageServer, manageRoles);
   if (!caller) return;
-  const problem = problemWith(db, guild, role.id, caller, 'always');
+  const problem =
+    problemWith(db, guild, role.id, caller, 'always') ??
+    gateRoleTaken(db, guild.id, role.id, 'an always-role');
   if (problem) return refuse(interaction, problem);
 
   const now = Date.now();

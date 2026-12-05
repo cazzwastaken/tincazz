@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
+import { gateJoin } from '../features/gate/index.js';
 import { logEconomy } from '../features/logs/send.js';
 import { markPresent } from '../features/members/departures.js';
 import { enforceAlwaysRoles } from '../features/roles/index.js';
@@ -13,6 +14,9 @@ export class MemberJoinListener extends Listener {
 
   public override async run(member: GuildMember) {
     try {
+      // The join gate kicks accounts that are too young before they get any role.
+      const gate = await gateJoin(member);
+      if (gate === 'kicked' || gate === 'unconfirmed') return;
       if (!member.user.bot) {
         const wallet = markPresent(this.container.db, member.guild.id, member.user.id);
         if (wallet) {
