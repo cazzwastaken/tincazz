@@ -24,6 +24,7 @@ import { appealLimits } from './config.js';
 import type { AppealId } from './custom-ids.js';
 import {
   type Appeal,
+  attachAppealCard,
   banLiftedSince,
   decideAppeal,
   getAppeal,
@@ -142,13 +143,23 @@ function quickProblem(
 /** Old or orphaned cards cannot decide a different appeal with the same case number. */
 function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteraction, id: AppealId) {
   const appeal = getAppeal(db, id.guildId, id.caseId);
-  if (
-    !appeal ||
-    appeal.channelId !== interaction.channelId ||
-    appeal.messageId !== interaction.message?.id
-  ) {
+  const message = interaction.message;
+  if (!appeal || !message || appeal.channelId !== interaction.channelId) {
     return decisionReplies.gone;
   }
+  const token = 'publishToken' in id ? id.publishToken : undefined;
+  if (token !== undefined && token !== appeal.publishToken) return decisionReplies.gone;
+  if (appeal.messageId === null) {
+    // Discord delivered the card, but the send did not return or its receipt was not saved.
+    if (
+      (id.kind !== 'accept' && id.kind !== 'deny') ||
+      !token ||
+      interaction.guildId !== appeal.guildId ||
+      message.author.id !== interaction.client.user.id ||
+      !attachAppealCard(db, appeal, message.id)
+    )
+      return decisionReplies.gone;
+  } else if (appeal.messageId !== message.id) return decisionReplies.gone;
   if (appeal.status !== 'open') return decisionReplies.decided(appeal);
   return appeal;
 }
@@ -159,6 +170,36 @@ async function authorize(db: Db, guild: Guild, userId: string): Promise<GuildMem
   if (typeof actor === 'string') return actor;
   if (isQuarantined(db, guild.id, actor.id)) return quarantinedStaffText;
   return actor;
+}
+
+/** Accepts a confirmed earlier lift without requiring the bot to take another action. */
+async function acceptLifted(
+  interaction: ButtonInteraction,
+  db: Db,
+  guild: Guild,
+  appeal: Appeal,
+  actorId: string,
+) {
+  const { caseId, userId } = appeal;
+  const decided = decideAppeal(db, guild.id, caseId, {
+    status: 'accepted',
+    actorId,
+    now: Date.now(),
+  });
+  if (!decided) return tellStaff(interaction, alreadyDecided(db, appeal));
+  const { notified } = await finish(interaction.client, db, guild, decided);
+  void logMod(guild.id, {
+    type: 'appeal_decided',
+    decision: 'accepted',
+    userId,
+    actorId,
+    banCaseId: caseId,
+    notified,
+  });
+  return tellStaff(
+    interaction,
+    `Accepted. The ban was already lifted, so nothing was undone.${told(notified)}`,
+  );
 }
 
 /**
@@ -184,6 +225,9 @@ export async function acceptAppeal(
     const ban = getCase(db, guild.id, appeal.caseId);
     if (ban?.action !== 'ban' || ban.targetId !== userId) {
       return tellStaff(interaction, decisionReplies.gone);
+    }
+    if (banLiftedSince(db, guild.id, userId, appeal.caseId)) {
+      return await acceptLifted(interaction, db, guild, appeal, actor.id);
     }
     const request: Mutation = {
       action: 'unban',
@@ -227,29 +271,10 @@ export async function acceptAppeal(
     if (isQuarantined(db, guild.id, actor.id)) return tellStaff(interaction, quarantinedStaffText);
     const current = staffCard(db, interaction, id);
     if (typeof current === 'string') return tellStaff(interaction, current);
-    const lifted = banLiftedSince(db, guild.id, userId, appeal.caseId);
-    const now = Date.now();
-    if (lifted || !state.banned) {
-      const decided = decideAppeal(db, guild.id, appeal.caseId, {
-        status: 'accepted',
-        actorId: actor.id,
-        now,
-      });
-      if (!decided) return tellStaff(interaction, alreadyDecided(db, appeal));
-      const { notified } = await finish(interaction.client, db, guild, decided);
-      void logMod(guild.id, {
-        type: 'appeal_decided',
-        decision: 'accepted',
-        userId,
-        actorId: actor.id,
-        banCaseId: appeal.caseId,
-        notified,
-      });
-      return tellStaff(
-        interaction,
-        `Accepted. The ban was already lifted, so nothing was undone.${told(notified)}`,
-      );
+    if (!state.banned || banLiftedSince(db, guild.id, userId, appeal.caseId)) {
+      return await acceptLifted(interaction, db, guild, appeal, freshActor.id);
     }
+    const now = Date.now();
 
     if (!matchesAppealedBan(ban, state.reason)) {
       return tellStaff(interaction, decisionReplies.banReplaced);

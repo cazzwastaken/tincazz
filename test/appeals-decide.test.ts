@@ -19,6 +19,7 @@ import {
   denyAppealButton,
   encodeAppealId,
   getAppeal,
+  retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import type { ModEvent } from '../src/features/logs/events.js';
@@ -115,7 +116,7 @@ function staffInteraction(
     guildId,
     guild: world.guild,
     channelId: appealsId,
-    message: { id: 'card-1' },
+    message: { id: 'card-1', author: makeUser(botId, true) },
     user: makeUser(userId),
     memberPermissions: new PermissionsBitField(bits),
     deferred: false,
@@ -284,7 +285,7 @@ describe('Accept', () => {
     ]);
   });
 
-  it('never lifts a newer ban from an old appeal', async () => {
+  it('accepts a confirmed old lift without inspecting or removing a newer ban', async () => {
     for (const [action, id] of [
       ['unban', 'u'],
       ['ban', 'b'],
@@ -300,10 +301,35 @@ describe('Accept', () => {
       });
       finishCase(container.db, guildId, entry.id, 'applied');
     }
-    await accept();
+    world.bot.permissions = new PermissionsBitField(0n);
+    expect(staffReply(await accept())).toContain('already lifted');
     expect(world.unban).not.toHaveBeenCalled();
-    expect(world.fetchBan).toHaveBeenCalledOnce();
+    expect(world.fetchBan).not.toHaveBeenCalled();
     expect(json(userSend.mock.calls)).not.toContain('no longer banned');
+  });
+
+  it('adopts a delivered card when its receipt was lost, even after appeals turn off', async () => {
+    const saved = getAppeal(container.db, guildId, 1);
+    if (!saved) throw new Error('Missing test appeal');
+    const pending = retryAppealCard(container.db, saved, appealsId, 20);
+    if (!pending?.publishToken) throw new Error('No pending publication');
+    setAppealsChannel(container.db, guildId, undefined, 21);
+    const id = { kind: 'accept' as const, guildId, caseId: 1, publishToken: pending.publishToken };
+    const source = staffInteraction(encodeAppealId(id));
+    source.message.id = 'delivered';
+    source.message.author = makeUser(otherStaffId);
+    await acceptAppeal(source as never, container.db, id);
+    expect(getAppeal(container.db, guildId, 1)?.messageId).toBeNull();
+    source.message.author = makeUser(botId, true);
+    const stale = { ...id, publishToken: saved.publishToken ?? undefined };
+    await acceptAppeal(source as never, container.db, stale);
+    expect(getAppeal(container.db, guildId, 1)?.messageId).toBeNull();
+    await acceptAppeal(source as never, container.db, id);
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      messageId: 'delivered',
+      status: 'accepted',
+    });
+    expect(world.unban).toHaveBeenCalledOnce();
   });
 
   it('leaves a replacement Discord ban in place even without a later Tincazz case', async () => {

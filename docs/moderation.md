@@ -229,7 +229,8 @@ While appeals are on:
 Open appeals stay where they were posted and can still be decided after appeals are turned off or
 moved to another channel. `/settings show section:Moderation` shows the channel and the open count.
 If Discord refuses the first post, the user can resubmit. If delivery isn't confirmed, Tincazz
-keeps the original text. After a few minutes the user can submit the form again to check it: if
+keeps the original text. Staff can use the card's controls if it arrived. After a few minutes the
+user can also submit the form again to check it: if
 Tincazz finds the card, it links it without posting again. If the card or its channel is confirmed
 missing, Tincazz posts the saved appeal in the current staff channel. If permissions are missing,
 restore **View Channel** and **Read Message History** in the original channel before retrying. If
