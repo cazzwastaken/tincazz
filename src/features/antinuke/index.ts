@@ -2,6 +2,7 @@ export * from './commands.js';
 export * from './config.js';
 export * from './detect.js';
 export * from './health.js';
+export * from './protection.js';
 export * from './report.js';
 export * from './respond.js';
 export * from './restore.js';

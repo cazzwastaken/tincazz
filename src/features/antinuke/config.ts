@@ -15,6 +15,10 @@ export const antinukeLimits = {
   maxActorsPerGuild: 500,
   /** Audit entry IDs remembered per server, to count each entry once. */
   maxSeenPerGuild: 2_000,
+  /** Recent role regrant alerts remembered across servers, to skip duplicate audit deliveries. */
+  maxSeenRegrants: 2_000,
+  /** Users named per quarantine group in `/antinuke status`. */
+  quarantinesShown: 15,
   /** Roles named on an alert before it just counts the rest. */
   rolesShown: 15,
 };
@@ -27,3 +31,4 @@ export const antinukePermissions = dangerousPermissions;
 
 /** Starts every audit reason anti-nuke sends, so its role writes are never retried. */
 export const antinukeAuditPrefix = 'Tincazz anti-nuke';
+export const antinukeRestoreReason = `${antinukeAuditPrefix}: restored by the owner`;

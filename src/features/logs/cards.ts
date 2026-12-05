@@ -1,4 +1,5 @@
 import type { ContainerBuilder } from 'discord.js';
+import { antinukeLimits } from '../antinuke/config.js';
 import { antinukeSettingsText, nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
 import { durationText } from '../duration/index.js';
 import { gateAgeText } from '../gate/cards.js';
@@ -675,6 +676,15 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
   }
 }
 
+function restoreRoleMentions(ids: string[]): string {
+  const shown = ids
+    .slice(0, antinukeLimits.rolesShown)
+    .map((id) => `<@&${id}>`)
+    .join(', ');
+  const extra = ids.length - antinukeLimits.rolesShown;
+  return extra > 0 ? `${shown} and ${extra} more` : shown;
+}
+
 export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
@@ -686,22 +696,28 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         nukeReportLines(event.report, 'log'),
         now,
       );
+    case 'antinuke_protection':
+      return build(accents.error, event.title, event.lines, now);
     case 'antinuke_restored':
       return build(
         accents.win,
         'Anti-nuke: restored',
         [
           `${mention(event.actorId)} lifted the quarantine of ${who(event.userId)}`,
-          ...(event.inServer
-            ? [
-                event.added.length > 0
-                  ? `**Given back:** ${event.added.map(({ id }) => `<@&${id}>`).join(', ')}`
-                  : 'No roles needed giving back.',
-                ...event.skipped.map(
-                  ({ role, why }) => `**Not given back:** <@&${role.id}>: ${why}`,
-                ),
-              ]
-            : ['They are no longer in the server, so no roles were given back.']),
+          ...(!event.inServer
+            ? ['They are no longer in the server, so no roles were given back.']
+            : []),
+          ...(event.added.length ? [`**Given back:** ${restoreRoleMentions(event.added)}`] : []),
+          ...(event.held.length ? [`**Already held:** ${restoreRoleMentions(event.held)}`] : []),
+          ...event.skipped
+            .slice(0, antinukeLimits.rolesShown)
+            .map(({ id, why }) => `**Not given back:** <@&${id}>: ${why}`),
+          ...(event.skipped.length > antinukeLimits.rolesShown
+            ? [`${event.skipped.length - antinukeLimits.rolesShown} more not given back.`]
+            : []),
+          ...(event.inServer && !event.added.length && !event.held.length && !event.skipped.length
+            ? ['No roles needed giving back.']
+            : []),
         ],
         now,
       );

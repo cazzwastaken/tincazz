@@ -16,6 +16,7 @@ import {
   type QuarantineOutcome,
   type RoleRef,
 } from './report.js';
+import { lockAntinukeRoles } from './role-lock.js';
 import {
   type AntinukeSettings,
   antinukeSettings,
@@ -25,13 +26,6 @@ import {
   setQuarantineRoleStatus,
 } from './store.js';
 import type { NukeSummary } from './tracker.js';
-
-declare module '@sapphire/pieces' {
-  interface Container {
-    /** `guildId:userId` of anti-nuke responses still running. */
-    antinukeResponses?: Set<string>;
-  }
-}
 
 const ref = (role: Role): RoleRef => ({ id: role.id, name: role.name });
 
@@ -193,16 +187,19 @@ export async function respondToNuke(
   now = Date.now(),
 ): Promise<NukeReport | undefined> {
   if (actorId === container.client.user?.id) return undefined;
-  container.antinukeResponses ??= new Set();
-  const running = container.antinukeResponses;
-  const key = `${guild.id}:${actorId}`;
-  if (running.has(key)) return undefined;
-  running.add(key);
   try {
     const everyone = guild.roles.everyone.permissions.bitfield & antinukePermissions;
-    const outcome =
-      quarantineExemption(guild, actorId) ??
-      (settings.mode === 'quarantine' ? await quarantine(guild, actorId, now) : 'alert-mode');
+    let outcome: QuarantineOutcome | AlertReason =
+      quarantineExemption(guild, actorId) ?? 'alert-mode';
+    if (settings.mode === 'quarantine' && outcome === 'alert-mode') {
+      const unlock = lockAntinukeRoles(guild.id, actorId, 'quarantine');
+      if (!unlock) return undefined;
+      try {
+        outcome = await quarantine(guild, actorId, now);
+      } finally {
+        unlock();
+      }
+    }
     const report: NukeReport = {
       actorId,
       summary,
@@ -222,7 +219,5 @@ export async function respondToNuke(
   } catch {
     container.logger.error(`Anti-nuke: could not respond to ${actorId} in ${guild.id}`);
     return undefined;
-  } finally {
-    running.delete(key);
   }
 }

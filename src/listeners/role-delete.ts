@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
+import { observeAntinukeProtection } from '../features/antinuke/index.js';
 import {
   clearGatePanelsUsing,
   deleteGatePanel,
@@ -21,6 +22,7 @@ export class RoleDeleteListener extends Listener {
   }
 
   public override run(role: Role) {
+    observeAntinukeProtection(role.guild);
     try {
       const { db } = this.container;
       if (clearJackpotRoleIf(db, role.guild.id, role.id, Date.now())) {

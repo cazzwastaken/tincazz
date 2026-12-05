@@ -18,6 +18,7 @@ import {
   isQuarantined,
   isTrusted,
   quarantineRoles,
+  respondToNuke,
   setAntinukeSettings,
   setQuarantineRoleStatus,
   trust,
@@ -31,6 +32,7 @@ import {
   type NukeWorld,
   nukeIds,
   nukeRole,
+  signal,
   stubNukeClient,
 } from './support/antinuke.js';
 import { testEnv } from './support/env.js';
@@ -43,6 +45,7 @@ vi.mock('../src/features/logs/send.js', () => ({
 }));
 
 const { guildId, ownerId, botId, actorId, otherId } = nukeIds;
+const thresholdBurst = { counts: { ban: 5 }, total: 5, firstAt: 0, lastAt: 0 };
 
 let world: NukeWorld;
 
@@ -56,7 +59,10 @@ beforeEach(() => {
   vi.mocked(logMod).mockClear();
 });
 
-afterEach(() => closeDatabase(container.db));
+afterEach(() => {
+  closeDatabase(container.db);
+  container.antinukeProtection = undefined;
+});
 
 async function run(sub: string, options: Record<string, unknown> = {}, userId: string = ownerId) {
   const editReply = vi.fn(async (_body: unknown) => undefined);
@@ -179,6 +185,14 @@ describe('/antinuke trust and untrust', () => {
       { type: 'antinuke_untrusted', actorId: ownerId, userId: otherId },
     ]);
   });
+
+  it('refuses the freshly read owner and can trust the previous owner', async () => {
+    world.guild.fetch.mockImplementation(async () => ({ ...world.guild, ownerId: actorId }));
+    expect(await run('trust', { user: user(actorId) }, actorId)).toContain('never counted');
+    expect(await run('trust', { user: user(ownerId) }, actorId)).toContain('Trusted');
+    expect(isTrusted(container.db, guildId, actorId)).toBe(false);
+    expect(isTrusted(container.db, guildId, ownerId)).toBe(true);
+  });
 });
 
 describe('/antinuke status', () => {
@@ -208,6 +222,19 @@ describe('/antinuke status', () => {
     expect(broken).toContain('not effective');
     expect(broken).toContain('View Audit Log');
     expect(broken).toContain('Ban Members');
+  });
+
+  it('reports durable pending removals while disabled, with a bounded list', async () => {
+    for (let i = 0; i < 40; i++) {
+      const userId = String(400_000_000_000_000_000n + BigInt(i));
+      beginQuarantine(container.db, { guildId, userId, roleIds: [world.roles.staff.id], now: i });
+    }
+    const reply = await run('status');
+    expect(reply).toContain('**Off.**');
+    expect(reply).toContain('Pending role removals from an interrupted quarantine or failed save');
+    expect(reply).toContain('<@400000000000000000>');
+    expect(reply).toContain('and 25 more');
+    expect(reply).not.toContain('<@400000000000000039>');
   });
 });
 
@@ -276,6 +303,127 @@ describe('/antinuke restore', () => {
     expect(reply).toContain('at or above my highest role');
     expect(reply).toContain('Discord refused it');
     expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+  });
+
+  it('shows current moderator permissions for roles given back, already held and skipped', async () => {
+    const { staff, mods, high } = world.roles;
+    const deleted = '300000000000000077';
+    world.actor.roles.cache.delete(staff.id);
+    world.actor.roles.cache.delete(high.id);
+    mods.permissions.remove(PermissionFlagsBits.ManageMessages);
+    beginQuarantine(container.db, {
+      guildId,
+      userId: actorId,
+      roleIds: [staff.id, mods.id, high.id, deleted],
+      now: 1,
+    });
+    world.addRole.mockImplementationOnce(async ({ user: id }) => {
+      staff.permissions.bitfield = PermissionFlagsBits.ManageWebhooks;
+      world.actor.roles.cache.set(staff.id, staff);
+      return id;
+    });
+
+    const reply = await run('restore', { user: user(actorId) });
+    expect(reply).toContain(`**Given back:** <@&${staff.id}> (Manage Webhooks)`);
+    expect(reply).toContain(`**Already held:** <@&${mods.id}> (no moderator permissions)`);
+    expect(reply).toContain(`**Not given back:** <@&${high.id}> (Administrator)`);
+    expect(reply).toContain(`Role ${deleted} (current permissions unavailable)`);
+    expect(reply).not.toContain('Ban Members');
+    expect(world.addRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: staff.id }),
+    );
+  });
+
+  it('checks the bot’s current permissions before each role write', async () => {
+    quarantined();
+    world.addRole.mockImplementationOnce(async ({ user: id }) => {
+      world.bot.permissions.remove(PermissionFlagsBits.ManageRoles);
+      return id;
+    });
+    const reply = await run('restore', { user: user(actorId) });
+    expect(world.addRole).toHaveBeenCalledOnce();
+    expect(reply).toContain(`**Not given back:** <@&${world.roles.mods.id}> (Manage Messages)`);
+    expect(reply).toContain('I need the Manage Roles permission');
+  });
+
+  it('refuses restore during the quarantine member read and shows its pending writes as live', async () => {
+    await run('enable');
+    const startedRead = signal();
+    const finishRead = signal();
+    const startedRemoval = signal();
+    const finishRemoval = signal();
+    let firstRead = true;
+    world.fetch.mockImplementation(async ({ user: id }) => {
+      if (id !== actorId) return world.bot;
+      if (!firstRead) return world.actor;
+      firstRead = false;
+      startedRead.resolve();
+      await finishRead.promise;
+      return world.actor;
+    });
+    world.removeRole.mockImplementationOnce(async ({ user: id }) => {
+      startedRemoval.resolve();
+      await finishRemoval.promise;
+      return id;
+    });
+    const response = respondToNuke(
+      world.guild as never,
+      actorId,
+      thresholdBurst,
+      antinukeSettings(container.db, guildId),
+    );
+    await Promise.race([startedRead.promise, response]);
+    try {
+      expect(await run('restore', { user: user(actorId) })).toContain('still running');
+      finishRead.resolve();
+      await Promise.race([startedRemoval.promise, response]);
+      const status = await run('status');
+      expect(status).toContain(`**Role removals in progress:** <@${actorId}>`);
+      expect(status).not.toContain('interrupted quarantine');
+      expect(await run('restore', { user: user(actorId) })).toContain('still running');
+      expect(world.addRole).not.toHaveBeenCalled();
+    } finally {
+      finishRead.resolve();
+      finishRemoval.resolve();
+      await response;
+    }
+    expect(world.removeRole).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows one restore and no competing quarantine before the first member read finishes', async () => {
+    await run('enable');
+    quarantined();
+    const startedRead = signal();
+    const finishRead = signal();
+    let firstRead = true;
+    world.fetch.mockImplementation(async ({ user: id }) => {
+      if (id !== actorId) return world.bot;
+      if (!firstRead) return world.actor;
+      firstRead = false;
+      startedRead.resolve();
+      await finishRead.promise;
+      return world.actor;
+    });
+    const restore = run('restore', { user: user(actorId) });
+    await Promise.race([startedRead.promise, restore]);
+    try {
+      expect(await run('restore', { user: user(actorId) })).toContain('still running');
+      await respondToNuke(
+        world.guild as never,
+        actorId,
+        thresholdBurst,
+        antinukeSettings(container.db, guildId),
+      );
+      expect(world.removeRole).not.toHaveBeenCalled();
+    } finally {
+      finishRead.resolve();
+      await restore;
+    }
+    expect(await restore).toContain('no longer quarantined');
+    expect(world.addRole.mock.calls.map(([{ role }]) => role)).toEqual([
+      world.roles.staff.id,
+      world.roles.mods.id,
+    ]);
   });
 
   it('changes nothing when their roles cannot be read, or they are not quarantined', async () => {

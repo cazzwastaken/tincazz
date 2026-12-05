@@ -127,6 +127,22 @@ export function quarantinedUsers(db: DbOrTx, guildId: string): string[] {
     .map(({ userId }) => userId);
 }
 
+/** Quarantines with at least one reserved removal whose outcome never reached the database. */
+export function pendingQuarantines(db: DbOrTx, guildId: string): string[] {
+  return db
+    .selectDistinct({ userId: antinukeQuarantineRoles.userId })
+    .from(antinukeQuarantineRoles)
+    .where(
+      and(
+        eq(antinukeQuarantineRoles.guildId, guildId),
+        eq(antinukeQuarantineRoles.status, 'pending'),
+      ),
+    )
+    .orderBy(asc(antinukeQuarantineRoles.userId))
+    .all()
+    .map(({ userId }) => userId);
+}
+
 export interface QuarantineRole {
   roleId: string;
   status: AntinukeRoleStatus;

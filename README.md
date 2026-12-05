@@ -79,7 +79,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - Anti-nuke: the server owner turns it on with `/antinuke enable`. Bans, kicks, member prunes, and
   channel and role deletes count. By default, 5 actions in 60 seconds can quarantine even a non-owner
   admin responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
-  alerts without quarantine. See [anti-nuke](docs/moderation.md#anti-nuke).
+  alerts without quarantine. While online, Tincazz also warns if its protection is weakened or
+  someone gives back a held-back role. See [anti-nuke](docs/moderation.md#anti-nuke).
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
 ## Server install or user app

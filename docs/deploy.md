@@ -34,6 +34,10 @@ Bot permissions:
   anti-nuke to see bans, kicks and deletes. It isn't required to use the slash commands.
 - **Manage Roles** (and a role above your staff roles): for anti-nuke's quarantine.
 
+After enabling anti-nuke, run `/antinuke status` to check its permissions and role hierarchy. Keep a
+mod log configured and allow DMs to reach the server owner. Protection changes are monitored only
+while the bot is online; if the bot leaves or the server is deleted, only the owner DM is attempted.
+
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 
 ## One-time VPS setup

@@ -28,20 +28,29 @@ export function nukeRole(id: string, position: number, bits = 0n, managed = fals
     position,
     managed,
     permissions: new PermissionsBitField(bits),
-    comparePositionTo: (other: { position: number }) => position - other.position,
+    comparePositionTo(other: { position: number }) {
+      return this.position - other.position;
+    },
   };
 }
 export type NukeRole = ReturnType<typeof nukeRole>;
 
 export function nukeMember(id: string, roles: NukeRole[], bits = 0n) {
-  const highest = roles.reduce(
-    (top, role) => (role.position > top.position ? role : top),
-    nukeRole(guildId, 0),
-  );
+  const cache = new Map(roles.map((role) => [role.id, role]));
+  const everyone = nukeRole(guildId, 0);
   return {
     id,
     user: { id, bot: false },
-    roles: { cache: new Map(roles.map((role) => [role.id, role])), highest },
+    roles: {
+      cache,
+      get highest() {
+        let top = everyone;
+        for (const role of cache.values()) {
+          if (role.position > top.position) top = role;
+        }
+        return top;
+      },
+    },
     permissions: new PermissionsBitField(bits),
     send: vi.fn(async (_options: { content: string }) => undefined),
   };
@@ -107,6 +116,7 @@ export function makeNukeWorld() {
   const guild = {
     id: guildId,
     name: 'Nuke Test',
+    available: true,
     ownerId: ownerId as string,
     roles: { everyone, cache: roleCache },
     members: { fetch, removeRole, addRole, me: bot },
@@ -133,15 +143,17 @@ export type NukeWorld = ReturnType<typeof makeNukeWorld>;
 /** Points `container.client` at a stub with this bot's ID and a mod log channel. */
 export function stubNukeClient() {
   const logSend = vi.fn(async (_message: unknown) => undefined);
+  const userSend = vi.fn(async (_id: string, _message: { content: string }) => undefined);
   const channel = { isSendable: () => true, send: logSend };
   container.client = {
     user: { id: botId },
+    users: { send: userSend },
     channels: {
       cache: new Map([[nukeIds.logChannelId, channel]]),
       fetch: vi.fn(async () => channel),
     },
   } as never;
-  return { logSend };
+  return { logSend, userSend };
 }
 
 let nextEntry = 0;

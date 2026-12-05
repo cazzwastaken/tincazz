@@ -1,5 +1,6 @@
 import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
-import type { NukeReport, RoleRef } from '../antinuke/report.js';
+import type { NukeReport } from '../antinuke/report.js';
+import type { RestoreResult } from '../antinuke/restore.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
@@ -199,14 +200,8 @@ export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-change
 
 export type ModEvent =
   | { type: 'antinuke'; report: NukeReport }
-  | {
-      type: 'antinuke_restored';
-      actorId: string;
-      userId: string;
-      inServer: boolean;
-      added: RoleRef[];
-      skipped: { role: RoleRef; why: string }[];
-    }
+  | { type: 'antinuke_protection'; title: string; lines: string[] }
+  | ({ type: 'antinuke_restored'; actorId: string; userId: string } & RestoreResult)
   | {
       type: 'case';
       entry: ModerationCase;

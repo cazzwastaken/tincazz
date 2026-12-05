@@ -1,5 +1,6 @@
 import { Listener } from '@sapphire/framework';
 import type { Client } from 'discord.js';
+import { seedAntinukeProtection } from '../features/antinuke/index.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
 import { gatePanel } from '../features/gate/index.js';
@@ -44,6 +45,7 @@ export class ReadyListener extends Listener {
     } catch (error) {
       this.container.logger.error('clearing the marks of present servers failed', error);
     }
+    for (const guild of client.guilds.cache.values()) seedAntinukeProtection(guild);
     // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
     startTempBanTimer(client);
     startPresence(client);

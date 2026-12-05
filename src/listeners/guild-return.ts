@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Guild } from 'discord.js';
+import { clearAntinukeProtection, seedAntinukeProtection } from '../features/antinuke/index.js';
 import { markGuildPresent } from '../features/guilds/index.js';
 
 function clear(listener: Listener, guild: Guild): void {
@@ -18,6 +19,7 @@ export class GuildReturnListener extends Listener {
 
   public override run(guild: Guild) {
     clear(this, guild);
+    seedAntinukeProtection(guild);
   }
 }
 
@@ -32,5 +34,17 @@ export class GuildAvailableListener extends Listener {
 
   public override run(guild: Guild) {
     clear(this, guild);
+    seedAntinukeProtection(guild);
+  }
+}
+
+/** A temporary outage neither reports a removal nor compares caches across the outage. */
+export class GuildUnavailableListener extends Listener {
+  public constructor(context: Listener.LoaderContext) {
+    super(context, { name: 'GuildUnavailableAntinuke', event: Events.GuildUnavailable });
+  }
+
+  public override run(guild: Guild) {
+    clearAntinukeProtection(guild.id);
   }
 }

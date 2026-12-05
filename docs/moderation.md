@@ -308,8 +308,8 @@ ownership counts at once):
 | `/antinuke enable [threshold] [seconds] [mode]`  | Turn it on, or change it. The default is `quarantine` at 5 actions in 60 seconds; `threshold` is 2 to 50, `seconds` 10 to 600. Values you leave out stay as they were. |
 | `/antinuke disable`                              | Turn it off. Open quarantines stay until you restore them.                                                                                                             |
 | `/antinuke trust user`, `/antinuke untrust user` | Make a user or bot alert-only, or let anti-nuke quarantine them again. Trusted actors still count toward the limit and trigger alerts (up to 25 can be trusted).       |
-| `/antinuke status`                               | See whether protection is effective, and why not: the bot's permissions, roles it can't quarantine, a dangerous `@everyone`, the trusted IDs and open quarantines.     |
-| `/antinuke restore user`                         | End someone's quarantine and give back the roles it removed.                                                                                                           |
+| `/antinuke status`                               | Check the bot's permissions, roles it can't quarantine, a dangerous `@everyone`, trusted IDs, open quarantines and pending role removals.                              |
+| `/antinuke restore user`                         | End someone's quarantine and give back the roles it removed. Wait until a quarantine or restore already in progress finishes.                                          |
 
 Each change goes to the config log. `/settings show` lists anti-nuke under **Protection** and raises
 anything that stops it working on the overview.
@@ -359,10 +359,24 @@ Tincazz couldn't do, with what you must do instead:
 - `@everyone` with moderator permissions: anyone can do this, so take those permissions away from
   `@everyone` in Server Settings > Roles.
 
+**Protection alerts.** While online with anti-nuke enabled, Tincazz alerts the mod log and the owner
+if it loses effective View Audit Log or Manage Roles, loses one of its own roles, or more moderator
+roles move out of its reach. If Discord reports that Tincazz was removed or the server was deleted,
+it tries to DM the last known owner; a temporary Discord outage isn't a removal. Changes made while
+the bot is offline or the server is unavailable cannot be monitored.
+
+While a quarantine is open, Tincazz warns the mod log and owner if Discord's audit log reports a
+held-back role was given back, including by a role command through Tincazz. This needs **View Audit
+Log**. It doesn't remove the role again; check the actor recorded by Discord. An owner's
+`/antinuke restore` does not trigger this warning.
+
 **Restore.** `/antinuke restore user` ends the quarantine and gives back only the roles it removed
 (or may have removed) that still exist, that the member doesn't already have and that Tincazz can
-still give, one request each, never retried. Anything it skips is listed with the reason. It also
-starts their count again. The restore goes to the mod log.
+still give, one request each, never retried. `/antinuke status` flags pending removals from an
+interrupted quarantine or a failed save so you can check the member first. The restore reply
+lists the roles given back, already held, and skipped (with the reason), with the moderator
+permissions each role grants **now**. Restoring starts the member's count again and goes to the
+mod log.
 
 **What it doesn't do.** Deleted channels and roles are not recreated, banned members are not
 unbanned, and the server owner is never counted. A person whose staff roles sit above the bot, or

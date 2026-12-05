@@ -1,7 +1,7 @@
 import { container } from '@sapphire/framework';
 import {
+  AttachmentBuilder,
   type ChatInputCommandInteraction,
-  escapeMarkdown,
   type Guild,
   type GuildMember,
   MessageFlags,
@@ -9,14 +9,17 @@ import {
 import type { AntinukeMode } from '../../db/schema.js';
 import { addBotText } from '../install/index.js';
 import { logConfig, logMod } from '../logs/send.js';
-import { accents, card, cardReply } from '../ui/index.js';
-import { antinukeLimits } from './config.js';
+import { accents, card, cardReply, withFiles } from '../ui/index.js';
+import { antinukeLimits, antinukePermissions } from './config.js';
 import { type AntinukeHealth, antinukeHealth, antinukeProblems } from './health.js';
-import { antinukeSettingsText, type RoleRef } from './report.js';
-import { restoreQuarantine } from './restore.js';
+import { clearAntinukeProtection, seedAntinukeProtection } from './protection.js';
+import { antinukeSettingsText, permissionNames, type RoleRef } from './report.js';
+import { type RestoreResult, restoreQuarantine } from './restore.js';
+import { antinukeRoleWrite } from './role-lock.js';
 import {
   type AntinukeSettings,
   antinukeSettings,
+  pendingQuarantines,
   quarantinedUsers,
   setAntinukeSettings,
   trust,
@@ -26,21 +29,30 @@ import {
 
 export const antinukeOwnerOnly = 'Only the server owner can use `/antinuke`.';
 
-type Reply = (accent: number, text: string) => Promise<unknown>;
+type Reply = (accent: number, text: string, attachment?: AttachmentBuilder) => Promise<unknown>;
 
 const roleList = (roles: RoleRef[]) => {
   const shown = roles.slice(0, antinukeLimits.rolesShown).map(({ id }) => `<@&${id}>`);
   const more = roles.length - shown.length;
   return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
 };
-const userList = (ids: string[]) => (ids.length ? ids.map((id) => `<@${id}>`).join(', ') : 'none');
+function userList(ids: string[], limit = ids.length): string {
+  if (!ids.length) return 'none';
+  const shown = ids
+    .slice(0, limit)
+    .map((id) => `<@${id}>`)
+    .join(', ');
+  return ids.length > limit ? `${shown} and ${ids.length - limit} more` : shown;
+}
 
 /** The `/antinuke status` text: settings, whether it works, and what to fix. */
-export function antinukeStatusText(
+function antinukeStatusText(
   settings: AntinukeSettings,
   health: AntinukeHealth,
   trusted: string[],
   quarantined: string[],
+  inProgress: string[],
+  interrupted: string[],
 ): string {
   const problems = antinukeProblems(settings, health);
   const lines = ['## Anti-nuke'];
@@ -73,23 +85,49 @@ export function antinukeStatusText(
   }
   lines.push(
     `**Trusted** (alert only): ${userList(trusted)}`,
-    `**Quarantined:** ${userList(quarantined)}`,
+    `**Quarantined:** ${userList(quarantined, antinukeLimits.quarantinesShown)}`,
   );
+  if (inProgress.length) {
+    lines.push(
+      `**Role removals in progress:** ${userList(inProgress, antinukeLimits.quarantinesShown)}.`,
+    );
+  }
+  if (interrupted.length) {
+    lines.push(
+      `⚠️ **Pending role removals from an interrupted quarantine or failed save:** ${userList(interrupted, antinukeLimits.quarantinesShown)}. I won't retry; check their roles before restoring.`,
+    );
+  }
   lines.push(
     "-# Counts bans, kicks, member prunes, channel deletes and role deletes per actor while I'm online. The owner and Tincazz are never counted. Deleted channels and roles are not restored.",
   );
   return lines.join('\n');
 }
 
+function restoreRoleLines(guild: Guild, result: RestoreResult, inCard: boolean) {
+  const describe = (id: string) => {
+    const role = guild.roles.cache.get(id);
+    if (!role) return `Role ${id} (current permissions unavailable)`;
+    const permissions = permissionNames(role.permissions.bitfield & antinukePermissions);
+    const name = inCard ? `<@&${id}>` : `${role.name} (${id})`;
+    return `${name} (${permissions.join(', ') || 'no moderator permissions'})`;
+  };
+  const label = (text: string) => (inCard ? `**${text}:**` : `${text}:`);
+  return [
+    ...result.added.map((id) => `${label('Given back')} ${describe(id)}`),
+    ...result.held.map((id) => `${label('Already held')} ${describe(id)}`),
+    ...result.skipped.map(({ id, why }) => `${label('Not given back')} ${describe(id)} — ${why}`),
+  ];
+}
+
 /**
  * Refreshes the guild (so a transferred ownership is seen) and answers unless the caller is the
- * owner. Returns the bot's fresh member, or undefined when it answered.
+ * owner. Returns that fresh guild and the bot's fresh member, or undefined when it answered.
  */
 async function ownerAndBot(
   interaction: ChatInputCommandInteraction,
   guild: Guild,
   reply: Reply,
-): Promise<GuildMember | undefined> {
+): Promise<{ guild: Guild; bot: GuildMember } | undefined> {
   const fresh = await guild.fetch().catch(() => undefined);
   if (!fresh) {
     await reply(accents.error, "I couldn't check who owns this server. Try again.");
@@ -99,24 +137,27 @@ async function ownerAndBot(
     await reply(accents.error, antinukeOwnerOnly);
     return undefined;
   }
-  const bot = await guild.members
+  const bot = await fresh.members
     .fetch({ user: interaction.client.user.id, force: true })
     .catch(() => undefined);
   if (!bot) {
     await reply(accents.error, "I couldn't check my own permissions here. Try again.");
     return undefined;
   }
-  return bot;
+  return { guild: fresh, bot };
 }
 
 /** `/antinuke`: every subcommand is for the server owner only. */
 export async function antinukeCommand(interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply: Reply = (accent, text) => interaction.editReply(cardReply(card(accent, text)));
-  const { guild } = interaction;
-  if (!guild) return reply(accents.error, addBotText);
-  const bot = await ownerAndBot(interaction, guild, reply);
-  if (!bot) return;
+  const reply: Reply = (accent, text, attachment) => {
+    const display = card(accent, text);
+    return interaction.editReply(cardReply(attachment ? withFiles(display, attachment) : display));
+  };
+  if (!interaction.guild) return reply(accents.error, addBotText);
+  const context = await ownerAndBot(interaction, interaction.guild, reply);
+  if (!context) return;
+  const { guild, bot } = context;
   const { db } = container;
   const actorId = interaction.user.id;
   const now = Date.now();
@@ -149,6 +190,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
           now,
         );
       }
+      if (!current.enabled) seedAntinukeProtection(guild, bot);
       const problems = antinukeProblems(next, health());
       return reply(
         problems.length ? accents.gold : accents.brand,
@@ -173,6 +215,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
       const current = antinukeSettings(db, guild.id);
       if (!current.enabled) return reply(accents.error, 'Anti-nuke is already off.');
       setAntinukeSettings(db, guild.id, { ...current, enabled: false }, now);
+      clearAntinukeProtection(guild.id);
       void logConfig(guild.id, { type: 'antinuke_disabled', actorId }, now);
       const quarantined = quarantinedUsers(db, guild.id).length;
       return reply(
@@ -212,20 +255,36 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
     }
     case 'status': {
       const settings = antinukeSettings(db, guild.id);
+      const currentHealth = health();
+      const inProgress: string[] = [];
+      const interrupted: string[] = [];
+      for (const id of pendingQuarantines(db, guild.id)) {
+        (antinukeRoleWrite(guild.id, id) === 'quarantine' ? inProgress : interrupted).push(id);
+      }
       const text = antinukeStatusText(
         settings,
-        health(),
+        currentHealth,
         trustedIds(db, guild.id),
         quarantinedUsers(db, guild.id),
+        inProgress,
+        interrupted,
       );
       return reply(
-        antinukeProblems(settings, health()).length ? accents.gold : accents.brand,
+        interrupted.length || antinukeProblems(settings, currentHealth).length
+          ? accents.gold
+          : accents.brand,
         text,
       );
     }
     case 'restore': {
       const user = interaction.options.getUser('user', true);
       const result = await restoreQuarantine(guild, user.id, bot);
+      if (result === 'busy') {
+        return reply(
+          accents.error,
+          `A quarantine or restore for <@${user.id}> is still running. Try again once it finishes.`,
+        );
+      }
       if (result === 'none') return reply(accents.error, `<@${user.id}> isn't quarantined.`);
       if (result === 'unknown') {
         return reply(
@@ -242,12 +301,18 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
         `<@${user.id}> is no longer quarantined; their staff actions through Tincazz work again.`,
       ];
       if (!result.inServer) lines.push("They aren't in the server, so no roles were given back.");
-      else if (result.added.length) lines.push(`**Given back:** ${roleList(result.added)}`);
-      else lines.push('No roles needed giving back.');
-      for (const { role, why } of result.skipped) {
-        lines.push(`**Not given back:** <@&${role.id}> (${escapeMarkdown(role.name)}): ${why}`);
-      }
-      return reply(result.skipped.length ? accents.gold : accents.win, lines.join('\n'));
+      const details = restoreRoleLines(guild, result, true);
+      if (!details.length && result.inServer) lines.push('No roles needed giving back.');
+      const text = [...lines, ...details].join('\n');
+      const accent = result.skipped.length ? accents.gold : accents.win;
+      if (text.length <= 3800) return reply(accent, text);
+      return reply(
+        accent,
+        [...lines, 'The role list and current permissions are attached.'].join('\n'),
+        new AttachmentBuilder(Buffer.from(restoreRoleLines(guild, result, false).join('\n')), {
+          name: 'antinuke-restore.txt',
+        }),
+      );
     }
     default:
       return reply(accents.error, 'Unknown subcommand.');
