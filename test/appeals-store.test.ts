@@ -1,9 +1,16 @@
-import { ChannelType, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  ChannelType,
+  ComponentType,
+  type ContainerBuilder,
+  PermissionFlagsBits,
+  PermissionsBitField,
+} from 'discord.js';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import {
   appealableCase,
+  appealCard,
   appealLimits,
   appealProblem,
   appealReplies,
@@ -22,6 +29,7 @@ import {
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
+import { staffText } from '../src/features/moderation/staff-text.js';
 
 const guildId = '100000000000000001';
 const staffId = '100000000000000002';
@@ -270,5 +278,78 @@ describe('the appeals channel check', () => {
     expect(
       appealsChannelProblem({ ...channel(false), type: ChannelType.GuildVoice }, me, everyone),
     ).toContain('text or announcement');
+  });
+});
+
+describe('the appeal card', () => {
+  const texts = (card: ContainerBuilder) =>
+    card
+      .toJSON()
+      .components.filter((component) => component.type === ComponentType.TextDisplay)
+      .map((component) => component.content);
+
+  it('stays within Discord’s text limit whatever the appeal and reasons hold', () => {
+    const ban = {
+      guildId,
+      id: 1,
+      interactionId: 'i',
+      actorId: staffId,
+      targetId: userId,
+      action: 'ban' as const,
+      reason: '*'.repeat(500),
+      status: 'applied' as const,
+      relatedCaseId: null,
+      createdAt: t0,
+      expiresAt: t0 + 1,
+    };
+    const appeal = {
+      guildId,
+      caseId: 1,
+      userId,
+      text: plainText('*\n\n'.repeat(400), appealLimits.textMax),
+      status: 'open' as const,
+      channelId: '70',
+      messageId: 'm',
+      createdAt: t0,
+      decidedBy: null,
+      decidedAt: null,
+      decisionReason: null,
+      unbanCaseId: null,
+      userNotified: null,
+    };
+    const decided = {
+      ...appeal,
+      text: plainText('\\\n'.repeat(appealLimits.textMax / 2), appealLimits.textMax),
+      status: 'denied' as const,
+      decidedBy: staffId,
+      decidedAt: t0,
+      decisionReason: '_'.repeat(appealLimits.denyReasonMax),
+      userNotified: false,
+    };
+    expect(texts(appealCard(appeal, ban)).join('').length).toBeLessThanOrEqual(4000);
+    // The appeal is clipped without cutting the decision or the ban details.
+    const displays = texts(appealCard(decided, ban));
+    expect(displays.join('').length).toBeLessThanOrEqual(4000);
+    const [details, decision] = displays;
+    expect(details).toContain(`**User:** <@${userId}> (${userId})`);
+    expect(details).toContain(`by <@${staffId}>, until`);
+    expect(details).toContain(`**Ban reason:** ${staffText(ban.reason)}\n`);
+    expect(details).toMatch(/…$/u);
+    expect(decision).toContain(`### ❌ Denied by <@${staffId}> (${staffId})`);
+    expect(decision).toContain(`**Reason:** ${staffText(decided.decisionReason)}`);
+    expect(decision).toContain("I couldn't DM the user the decision.");
+
+    // A long stored value with an emoji at the cut must still serialize as valid Unicode.
+    for (const prefix of ['', 'a']) {
+      const text = `${prefix}${'😀'.repeat(appealLimits.textMax - prefix.length)}`;
+      const clipped = texts(appealCard({ ...decided, text }, ban));
+      expect(clipped.join('').length).toBeLessThanOrEqual(4000);
+      expect(clipped[0]).toMatch(/😀…$/u);
+      expect(clipped[0]).not.toMatch(/[\uD800-\uDFFF]/u);
+    }
+    // A short appeal is shown whole.
+    const short = texts(appealCard({ ...appeal, text: 'Sorry about that.' }, ban)).join('\n');
+    expect(short).toContain('> Sorry about that.');
+    expect(short).not.toContain('…');
   });
 });

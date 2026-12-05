@@ -18,6 +18,24 @@ import type { Appeal } from './store.js';
 
 const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
 
+/** Discord's limit for the text of one message, across every text block of a card. */
+const cardTextMax = 4000;
+/** The most an escaped reason (the ban's or a denial's) takes on the card. */
+const reasonMax = 1100;
+
+/** Cuts text to `max` UTF-16 units with an ellipsis, never inside a surrogate pair. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = max - 1;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+
+  // Keep escaped backslashes in pairs so the ellipsis never follows a dangling escape.
+  let start = end;
+  while (text[start - 1] === '\\') start--;
+  return `${text.slice(0, end - ((end - start) % 2))}…`;
+}
+
 /** The Appeal button under a ban DM. */
 export function appealButtonRow(guildId: string, caseId: number) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -100,7 +118,9 @@ function decisionLines(appeal: Appeal, unban: ModerationCase | undefined): strin
               : `Unban case #${appeal.unbanCaseId}.`,
         ]
       : [`### ❌ Denied by ${by}`];
-  if (appeal.decisionReason) lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);
+  if (appeal.decisionReason) {
+    lines.push(`**Reason:** ${clip(staffText(appeal.decisionReason), reasonMax)}`);
+  }
   if (appeal.userNotified === true) lines.push('-# The user was told by DM.');
   if (appeal.userNotified === false) lines.push("-# I couldn't DM the user the decision.");
   return lines;
@@ -115,27 +135,28 @@ export function appealCard(
   ban: ModerationCase,
   unban?: ModerationCase,
 ): ContainerBuilder {
-  const lines = [
+  const head = [
     `## Ban appeal · case #${ban.id}`,
     `**User:** <@${appeal.userId}> (${appeal.userId})`,
     `**Banned:** ${at(ban.createdAt)} by <@${ban.actorId}>${ban.expiresAt ? `, until ${at(ban.expiresAt)}` : ''}`,
-    `**Ban reason:** ${staffText(ban.reason)}`,
+    `**Ban reason:** ${clip(staffText(ban.reason), reasonMax)}`,
     `**Appeal** (${at(appeal.createdAt)}):`,
-    staffText(appeal.text)
-      .split('\n')
-      .map((line) => `> ${line}`)
-      .join('\n'),
-  ];
+  ].join('\n');
+  const decision = decisionLines(appeal, unban).join('\n');
+  // Escaping can double the user's text: it gets what the rest of the card leaves.
+  const quoted = staffText(appeal.text)
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n');
+  const room = cardTextMax - head.length - decision.length - 1;
   const accent =
     appeal.status === 'open'
       ? accents.brand
       : appeal.status === 'accepted'
         ? accents.win
         : accents.error;
-  const container = card(accent, lines.join('\n'));
-  const decision = decisionLines(appeal, unban);
-  if (decision.length > 0)
-    return container.addTextDisplayComponents((t) => t.setContent(decision.join('\n')));
+  const container = card(accent, `${head}\n${clip(quoted, room)}`);
+  if (decision) return container.addTextDisplayComponents((t) => t.setContent(decision));
   return container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
