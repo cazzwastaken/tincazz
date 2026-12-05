@@ -1,8 +1,9 @@
 import { container } from '@sapphire/framework';
-import { AuditLogEvent, type ClientUser, Events } from 'discord.js';
+import { AuditLogEvent, type ClientUser, Events, SnowflakeUtil } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { reserveCase } from '../src/features/moderation/cases.js';
 import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
 import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
 import { testEnv } from './support/env.js';
@@ -25,20 +26,38 @@ describe('timed bans and bans made outside Tincazz', () => {
   beforeEach(() => {
     container.db = openDatabase(':memory:');
     client.user = { id: botId } as ClientUser;
-    setTempBan(container.db, { guildId, userId, caseId: 1, expiresAt: t0, banReason: null });
+    timedBan(t0 - 2 * hour);
   });
+
+  /** A staff ban case made at `createdAt` and the expiry it set. */
+  function timedBan(createdAt: number) {
+    const { entry } = reserveCase(container.db, {
+      guildId,
+      interactionId: `ban-${createdAt}`,
+      actorId: staffId,
+      targetId: userId,
+      action: 'ban',
+      reason: 'Raid',
+      createdAt,
+      expiresAt: t0,
+      status: 'applied',
+    });
+    setTempBan(container.db, { guildId, userId, caseId: entry.id, expiresAt: t0, banReason: null });
+    return entry;
+  }
 
   afterEach(() => {
     vi.useRealTimers();
     closeDatabase(container.db);
   });
 
-  const audit = (action: AuditLogEvent, executor: string | null, target = userId) =>
+  /** An audit entry made at `at` (its ID's time), by default an hour before t0. */
+  const audit = (action: AuditLogEvent, executor: string | null, target = userId, at = t0 - hour) =>
     client.emit(Events.Raw, {
       t: 'GUILD_AUDIT_LOG_ENTRY_CREATE',
       d: {
         guild_id: guildId,
-        id: '1',
+        id: SnowflakeUtil.generate({ timestamp: at }).toString(),
         action_type: action,
         user_id: executor,
         target_id: target,
@@ -61,6 +80,16 @@ describe('timed bans and bans made outside Tincazz', () => {
     expect(row()).toBeUndefined();
   });
 
+  it('keeps a timed ban set after the entry, which arrived late', () => {
+    // Someone lifted the old ban, then staff banned again with /mod before the event arrived.
+    const ban = timedBan(t0 - hour + 1);
+    audit(AuditLogEvent.MemberBanRemove, staffId, userId, t0 - hour);
+    expect(row()).toMatchObject({ caseId: ban.id });
+    // An entry from after that case still forgets it.
+    audit(AuditLogEvent.MemberBanAdd, staffId, userId, t0 - hour + 2);
+    expect(row()).toBeUndefined();
+  });
+
   it('forgets the timed ban when someone else bans the user again, so it is never lifted', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(t0 - hour);
@@ -72,7 +101,7 @@ describe('timed bans and bans made outside Tincazz', () => {
     };
     const stop = startTempBanTimer(fake as never);
     try {
-      audit(AuditLogEvent.MemberBanAdd, '100000000000000077');
+      audit(AuditLogEvent.MemberBanAdd, '100000000000000077', userId, t0 - hour);
       expect(row()).toBeUndefined();
       await vi.advanceTimersByTimeAsync(2 * hour);
       expect(fetch).not.toHaveBeenCalled();

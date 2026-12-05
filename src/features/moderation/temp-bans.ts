@@ -1,8 +1,8 @@
 import { container } from '@sapphire/framework';
-import { AuditLogEvent } from 'discord.js';
-import { and, asc, count, eq, lte, min } from 'drizzle-orm';
+import { AuditLogEvent, SnowflakeUtil } from 'discord.js';
+import { and, asc, count, eq, inArray, lt, lte, min } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
-import { moderationTempBans } from '../../db/schema.js';
+import { moderationCases, moderationTempBans } from '../../db/schema.js';
 
 export type TempBan = typeof moderationTempBans.$inferSelect;
 
@@ -64,6 +64,35 @@ export function removeTempBan(
   return removed.length > 0;
 }
 
+/**
+ * Removes a user's expiry only when the case that set it is older than `before`, so a late event
+ * can't forget a ban staff made after it. Returns whether one was removed.
+ */
+export function removeTempBanSetBefore(
+  db: DbOrTx,
+  guildId: string,
+  userId: string,
+  before: number,
+): boolean {
+  const olderCases = db
+    .select({ id: moderationCases.id })
+    .from(moderationCases)
+    .where(and(eq(moderationCases.guildId, guildId), lt(moderationCases.createdAt, before)));
+  const removed = db
+    .delete(moderationTempBans)
+    .where(
+      and(
+        eq(moderationTempBans.guildId, guildId),
+        eq(moderationTempBans.userId, userId),
+        inArray(moderationTempBans.caseId, olderCases),
+      ),
+    )
+    .returning({ userId: moderationTempBans.userId })
+    .all();
+  if (removed.length > 0) rearmTempBans();
+  return removed.length > 0;
+}
+
 /** Tries a row again later, unless another case has replaced it meanwhile. */
 export function deferTempBan(db: DbOrTx, row: TempBan, at: number): void {
   db.update(moderationTempBans)
@@ -109,6 +138,8 @@ export function countTempBans(db: DbOrTx, guildId: string): number {
 
 /** The parts of a raw audit log entry that say who banned or unbanned whom. */
 export interface RawBanAudit {
+  /** The entry's snowflake, which says when it was made. */
+  id: string;
   guild_id?: string;
   action_type: number;
   user_id: string | null;
@@ -118,6 +149,8 @@ export interface RawBanAudit {
 /**
  * A ban or unban by anyone but this bot takes the user out of Tincazz's hands: their timed ban, if
  * any, is forgotten. Read from raw gateway events, before (and whatever) the mod log budget drops.
+ * Only an expiry set before the entry is forgotten: one set after it (the event came late) is a
+ * newer decision.
  */
 export function onExternalBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undefined) {
   const {
@@ -129,5 +162,11 @@ export function onExternalBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string
   if (action !== AuditLogEvent.MemberBanAdd && action !== AuditLogEvent.MemberBanRemove) return;
   // This bot's own bans and unbans are its cases; an unknown executor can't be told apart.
   if (!guildId || !targetId || !executorId || !botId || executorId === botId) return;
-  removeTempBan(db, guildId, targetId);
+  let at: number;
+  try {
+    at = SnowflakeUtil.timestampFrom(entry.id);
+  } catch {
+    return;
+  }
+  removeTempBanSetBefore(db, guildId, targetId, at);
 }
