@@ -393,6 +393,49 @@ it('shares only native AutoMod metadata from a known public source, even if mess
   expect(card()).not.toMatch(/rule text|original message text|private keyword|private match/);
 });
 
+it('drops a queued AutoMod card if the current log route can no longer read its source', async () => {
+  channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+  channel(modId, {
+    overwrites: [{ id: '35', type: OverwriteType.Role, deny: PermissionFlagsBits.ViewChannel }],
+  });
+  const broad = channel('22');
+  const execution = {
+    action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+    guild,
+    ruleId: '44',
+    userId: authorId,
+    channelId: sourceId,
+  };
+  await onModAutoModExecution(execution as never);
+  expect(send).toHaveBeenCalledOnce();
+  const queued = onModAutoModExecution(execution as never);
+  setLogChannel(container.db, guildId, 'mod', broad.id, 2);
+  await queued;
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('keeps AutoMod matches separate by source and by message when Discord supplies an ID', async () => {
+  const second = channel('22');
+  const trigger = (channelId: string, messageId?: string) =>
+    onModAutoModExecution({
+      action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+      guild,
+      ruleId: '44',
+      userId: authorId,
+      channelId,
+      messageId,
+    } as never);
+  await Promise.all([
+    trigger(sourceId),
+    trigger(second.id),
+    trigger(sourceId, '101'),
+    trigger(sourceId, '102'),
+  ]);
+  expect(
+    send.mock.calls.map(([payload]) => JSON.stringify(payload).includes(`<#${second.id}>`)),
+  ).toEqual([false, true, false, false]);
+});
+
 it('routes the external staff actor from Discord without leaking the audit reason or duplicating its own action', async () => {
   const entry = {
     action: AuditLogEvent.MemberKick,

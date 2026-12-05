@@ -515,6 +515,7 @@ AutoMod cards are counted against their allowance as soon as the trigger arrives
 sent one after another, so a burst of triggers is not dropped while their cards wait. Each card
 keeps the time and the place in line of its first trigger, even when another rule's name is known
 sooner, so the cards read in the order AutoMod acted.
+Before it is sent, Tincazz checks the source and the current mod log's audience again.
 In a raid or nuke, Discord's own audit log is the complete record.
 
 ## Replacing a moderation bot

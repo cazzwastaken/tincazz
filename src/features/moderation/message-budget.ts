@@ -99,7 +99,7 @@ export function admitLaterModEvent(guildId: string, bucket: NoisyLogBucket): boo
  */
 export function sendAdmittedModEvent(
   guildId: string,
-  build: () => ModEvent | Promise<ModEvent>,
+  build: () => ModEvent | undefined | Promise<ModEvent | undefined>,
   at = Date.now(),
 ) {
   container.moderationLogQueues ??= new Map();
@@ -107,7 +107,10 @@ export function sendAdmittedModEvent(
   const next = (queues.get(guildId) ?? Promise.resolve())
     // One failed card never stops the ones queued after it.
     .catch(() => undefined)
-    .then(async () => logMod(guildId, await build(), at));
+    .then(async () => {
+      const event = await build();
+      if (event) await logMod(guildId, event, at);
+    });
   queues.set(guildId, next);
   return next.finally(() => {
     if (queues.get(guildId) === next) queues.delete(guildId);

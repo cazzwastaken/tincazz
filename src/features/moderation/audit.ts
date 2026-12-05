@@ -234,13 +234,13 @@ function ruleName(execution: AutoModerationActionExecution): Promise<string | un
 export async function onModAutoModExecution(
   execution: AutoModerationActionExecution,
 ): Promise<boolean | undefined> {
-  const { channelId, guild, ruleId, userId } = execution;
+  const { channelId, guild, messageId, ruleId, userId } = execution;
   const action = actionFacts(execution);
   // Unknown/private sources are not eligible even for the metadata of a rule match.
   if (!action || !channelId || !canLogChannelSignal(container.db, guild, channelId)) return;
 
   const triggers = pendingTriggers();
-  const key = `${guild.id}:${ruleId}:${userId}`;
+  const key = `${guild.id}:${channelId}:${ruleId}:${userId}:${messageId ?? ''}`;
   const pending = triggers.get(key);
   if (pending) {
     if (!pending.actions.some(({ kind }) => kind === action.kind)) pending.actions.push(action);
@@ -264,13 +264,15 @@ export async function onModAutoModExecution(
     return false;
   }
   // Queued now, at the trigger's time: the card keeps its place while its actions are collected
-  // and its rule is named.
+  // and its rule is named. Its audience may change before this card reaches the front.
   await sendAdmittedModEvent(guild.id, async () => {
     await collected;
+    const name = await ruleName(execution);
+    if (!canLogChannelSignal(container.db, guild, channelId)) return undefined;
     return {
       type: 'automod',
       ruleId,
-      ruleName: await ruleName(execution),
+      ruleName: name,
       userId,
       channelId,
       actions: trigger.actions,
