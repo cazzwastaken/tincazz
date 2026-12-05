@@ -10,11 +10,20 @@
 export const appealIdKinds = ['open', 'form', 'accept', 'deny', 'deny-form'] as const;
 export type AppealIdKind = (typeof appealIdKinds)[number];
 
-export interface AppealId {
-  kind: AppealIdKind;
+export interface AppealBanId {
   guildId: string;
   caseId: number;
+  interactionId: string;
 }
+
+export type AppealDmId = AppealBanId & { kind: 'open' | 'form' };
+
+type AppealStaffId = Omit<AppealBanId, 'interactionId'> & {
+  kind: 'accept' | 'deny' | 'deny-form';
+  publishToken?: string;
+};
+
+export type AppealId = AppealDmId | AppealStaffId;
 
 const prefix = 'ap';
 const codes: Record<AppealIdKind, string> = {
@@ -28,23 +37,48 @@ const kinds = new Map(Object.entries(codes).map(([kind, code]) => [code, kind as
 const snowflake = /^[1-9]\d{16,19}$/u;
 const caseNumber = /^[1-9]\d{0,8}$/u;
 
-/** `ap:<o|f|a|d|r>:<guildId>:<caseId>`. */
-export function encodeAppealId({ kind, guildId, caseId }: AppealId): string {
-  return `${prefix}:${codes[kind]}:${guildId}:${caseId}`;
+/** Identifies a single appeal message creation, including in the Discord REST request. */
+export const appealNoncePrefix = 'tc-ap-';
+const publishTokenPattern = /^tc-ap-[0-9a-f]{18}$/u;
+
+/** DM IDs bind to a direct ban snowflake or to the snowflake of its triggering warning. */
+export function encodeAppealId(id: AppealId): string {
+  const base = `${prefix}:${codes[id.kind]}:${id.guildId}:${id.caseId}`;
+  if ('interactionId' in id) return `${base}:${id.interactionId.replace('escalate:', 'e')}`;
+  return id.publishToken ? `${base}:${id.publishToken}` : base;
 }
 
-/** Decodes an appeal ID; undefined for anything else, including another kind. Never throws. */
+type AcceptedId<K extends AppealIdKind> =
+  | (K & AppealDmId['kind'] extends never ? never : AppealDmId)
+  | (K & AppealStaffId['kind'] extends never ? never : AppealStaffId);
+
+/** Decodes an appeal ID; undefined for anything else, including unbound legacy DM IDs. */
+export function decodeAppealId<K extends AppealIdKind>(
+  customId: string,
+  ...accepted: readonly K[]
+): AcceptedId<K> | undefined;
 export function decodeAppealId(
   customId: string,
   ...accepted: readonly AppealIdKind[]
 ): AppealId | undefined {
-  const parts = customId.split(':');
-  if (parts.length !== 4 || parts[0] !== prefix) return undefined;
-  const [, code, guildId, caseId] = parts as [string, string, string, string];
+  const [tag, code, guildId, caseId, token, ...extra] = customId.split(':');
+  if (tag !== prefix || !code || !guildId || !caseId || extra.length) return undefined;
   const kind = kinds.get(code);
   if (!kind || (accepted.length > 0 && !accepted.includes(kind))) return undefined;
   if (!snowflake.test(guildId) || !caseNumber.test(caseId)) return undefined;
-  return { kind, guildId, caseId: Number(caseId) };
+  const key = { guildId, caseId: Number(caseId) };
+  if (kind === 'open' || kind === 'form') {
+    if (!token) return undefined;
+    if (snowflake.test(token)) return { ...key, kind, interactionId: token };
+    if (token.startsWith('e') && snowflake.test(token.slice(1))) {
+      return { ...key, kind, interactionId: `escalate:${token.slice(1)}` };
+    }
+    return undefined;
+  }
+  if (token === undefined) return { ...key, kind };
+  return kind !== 'deny-form' && publishTokenPattern.test(token)
+    ? { ...key, kind, publishToken: token }
+    : undefined;
 }
 
 /** The text input of the appeal form and of the deny reason form. */

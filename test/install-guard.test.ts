@@ -117,9 +117,14 @@ describe('component handlers', () => {
   });
 
   it('runs the DM handlers only in a DM, never in a server', async () => {
+    const ban = {
+      guildId: '100000000000000001',
+      caseId: 1,
+      interactionId: '100000000000000002',
+    };
     const ids = {
-      'appeal-open': encodeAppealId({ kind: 'open', guildId: '100000000000000001', caseId: 1 }),
-      'appeal-form': encodeAppealId({ kind: 'form', guildId: '100000000000000001', caseId: 1 }),
+      'appeal-open': encodeAppealId({ ...ban, kind: 'open' }),
+      'appeal-form': encodeAppealId({ ...ban, kind: 'form' }),
     };
     expect(Object.keys(ids).sort()).toEqual([...dmHandlers].sort());
     for (const [name, customId] of Object.entries(ids)) {

@@ -6,6 +6,8 @@ const noReason = 'No reason provided.';
 
 export const dmSent = ' DM sent.';
 export const unconfirmedDm = " I couldn't confirm delivery of the DM.";
+export const unusedReasonDm =
+  ' No DM was sent (DMs are off for this action), so `include-reason` had no effect.';
 
 /** The member actions that can DM the member. Notes never do. */
 export type DmAction = 'warn' | 'timeout' | 'kick' | 'ban';

@@ -86,12 +86,16 @@ beforeEach(() => {
   });
   finishCase(container.db, guildId, entry.id, 'applied');
   world.fetchBan.mockImplementation(async () => ({ reason: auditReason(entry) }));
-  claimAppeal(
-    container.db,
-    { guildId, caseId: 1, userId: targetId, text: 'Please let me back in, sorry.', now: 2 },
-    1,
-  );
-  attachAppealCard(container.db, guildId, 1, appealsId, 'card-1');
+  const pending = claimAppeal(container.db, {
+    guildId,
+    caseId: 1,
+    userId: targetId,
+    channelId: appealsId,
+    text: 'Please let me back in, sorry.',
+    now: 2,
+  });
+  if (!pending || !attachAppealCard(container.db, pending, 'card-1'))
+    throw new Error('Could not set up appeal');
 });
 
 afterEach(() => closeDatabase(container.db));

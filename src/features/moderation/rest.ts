@@ -1,13 +1,14 @@
 import { DefaultRestOptions, type RESTOptions, type ResponseLike } from 'discord.js';
 import { antinukeAuditPrefix } from '../antinuke/config.js';
+import { appealNoncePrefix } from '../appeals/custom-ids.js';
 
 export const moderationAuditPrefix = 'Tincazz case #';
 // Case writes, and anti-nuke's role removals and restores.
 const encodedPrefixes = [moderationAuditPrefix, antinukeAuditPrefix].map(encodeURIComponent);
 
 /**
- * Keep Discord's shared REST queue and 429 handling, but never replay an uncertain case write or
- * anti-nuke role write.
+ * Keep Discord's shared REST queue and 429 handling, but never replay an uncertain case write,
+ * anti-nuke role write or appeal card creation.
  */
 export function moderationRequest(
   request: RESTOptions['makeRequest'] = DefaultRestOptions.makeRequest,
@@ -16,13 +17,16 @@ export function moderationRequest(
     // The REST manager adds this exact header when resolving RequestData.reason.
     const headers = options.headers;
     const reason = headers && 'X-Audit-Log-Reason' in headers && headers['X-Audit-Log-Reason'];
-    if (
-      typeof reason !== 'string' ||
-      !encodedPrefixes.some((prefix) => reason.startsWith(prefix))
-    ) {
-      return request(url, options);
-    }
-    return once(request, url, options);
+    // Appeal messages mark their JSON nonce, not an audit log header.
+    const appealPost =
+      options.method === 'POST' &&
+      url.endsWith('/messages') &&
+      typeof options.body === 'string' &&
+      options.body.includes(`"nonce":"${appealNoncePrefix}`);
+    return appealPost ||
+      (typeof reason === 'string' && encodedPrefixes.some((prefix) => reason.startsWith(prefix)))
+      ? once(request, url, options)
+      : request(url, options);
   };
 }
 

@@ -1,7 +1,7 @@
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
 import {
-  type AppealId,
+  type AppealDmId,
   appealReplies,
   appealTextInputId,
   decodeAppealId,
@@ -28,7 +28,7 @@ export class AppealFormHandler extends InteractionHandler {
     return id ? this.some(id) : this.none();
   }
 
-  public override async run(interaction: ModalSubmitInteraction, id: AppealId) {
+  public override async run(interaction: ModalSubmitInteraction, id: AppealDmId) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const raw = interaction.fields.getTextInputValue(appealTextInputId);
     const { client, db } = this.container;

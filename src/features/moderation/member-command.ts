@@ -16,7 +16,7 @@ import type { HistoryButtonId } from './custom-ids.js';
 import { escalateWarning } from './escalation.js';
 import { authorizeModerator, type MemberAction } from './member-authority.js';
 import { lockMember, unlockMember } from './member-locks.js';
-import { dmSent, sendNotice, unconfirmedDm } from './member-notify.js';
+import { dmSent, sendNotice, unconfirmedDm, unusedReasonDm } from './member-notify.js';
 import { parseMutation, selectTarget } from './member-parse.js';
 import { runMemberWrite, type WriteResult } from './member-write.js';
 
@@ -92,7 +92,16 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   } finally {
     unlockMember(guild.id, request.targetId);
   }
-  if (result.kind === 'reply' || !result.notice) return reply(result.text);
+  if (result.kind === 'reply') return reply(result.text);
+  if (!result.notice) {
+    // A warning with no notice may still have used the reason option in a combined ban DM.
+    const unused =
+      request.action === 'warn' &&
+      !request.dm &&
+      !result.notifiedEarly &&
+      request.includeReason !== undefined;
+    return reply(`${result.text}${unused ? unusedReasonDm : ''}`);
+  }
 
   // Notify only after success is durable and outside the mutation guard.
   const { recipient, message } = result.notice;

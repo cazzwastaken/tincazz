@@ -85,7 +85,7 @@ describe('/settings appeals set', () => {
       'Everyone can read <#70>',
     );
     expect(await run('set', { channel: appealsChannel('71', { bot: false }) })).toContain(
-      'View Channel and Send Messages',
+      'View Channel and Send Messages and Read Message History',
     );
     expect(appealsChannelId(container.db, guildId)).toBeUndefined();
     expect(logs()).not.toContain('Appeals on');
@@ -102,7 +102,14 @@ describe('/settings appeals clear', () => {
   it('turns appeals off, says how many stay open and logs it', async () => {
     expect(await run('clear')).toContain('already off');
     setAppealsChannel(container.db, guildId, '70', 1);
-    claimAppeal(container.db, { guildId, caseId: 1, userId: '5', text: 'x', now: 1 }, 1);
+    claimAppeal(container.db, {
+      guildId,
+      caseId: 1,
+      userId: '5',
+      channelId: '70',
+      text: 'x',
+      now: 1,
+    });
     const text = await run('clear');
     expect(text).toContain('Ban appeals are off');
     expect(text).toContain('1 open appeal in <#70> can still be accepted or denied');

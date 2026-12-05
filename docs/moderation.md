@@ -188,7 +188,9 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 
 Appeals are off until an admin picks a staff-only channel with `/settings appeals set channel:`
 (**Manage Server**). Tincazz refuses a channel `@everyone` can read, since an appeal shows the ban
-reason and what the banned user wrote, and it needs **View Channel** and **Send Messages** there.
+reason and what the banned user wrote. It needs **View Channel**, **Send Messages** and
+**Read Message History** there. Recovery also uses the bot's existing **Message Content** intent
+to identify its appeal cards.
 `/settings appeals clear` turns appeals off; both go to the config log, and deleting the channel
 turns appeals off too.
 
@@ -202,6 +204,7 @@ While appeals are on:
   works for the banned user, for a ban that went through (applied, or unconfirmed by Discord) and
   that no later unban lifted, while appeals are still on. When the form is sent, the current
   Discord ban must match the original case's audit reason. Each ban case can be appealed once.
+  Older buttons that don't identify the original ban can't be used; contact staff instead.
   Invisible and control characters are removed, and the text is shown as plain text: no mention,
   link or Markdown renders.
 - **The appeal is posted in the appeals channel** with **Accept and unban** and **Deny**. Both need
@@ -224,8 +227,14 @@ While appeals are on:
   accepted** card when no case was made. Submitting an appeal posts nothing to the mod log.
 
 Open appeals stay where they were posted and can still be decided after appeals are turned off or
-moved to another channel; `/settings show section:Moderation` shows the channel and how many are
-open. If the card can't be posted, nothing is saved and the user can try again.
+moved to another channel. `/settings show section:Moderation` shows the channel and the open count.
+If Discord refuses the first post, the user can resubmit. If delivery isn't confirmed, Tincazz
+keeps the original text. After a few minutes the user can submit the form again to check it: if
+Tincazz finds the card, it links it without posting again. If the card or its channel is confirmed
+missing, Tincazz posts the saved appeal in the current staff channel. If permissions are missing,
+restore **View Channel** and **Read Message History** in the original channel before retrying. If
+Tincazz can't verify the original post (for example, the history is too busy to search), staff
+should review it manually. Tincazz won't blindly post a second copy.
 
 ## Join gate
 
@@ -388,32 +397,32 @@ staff permissions minimal and `/antinuke status` free of warnings.
 
 ## Permissions
 
-| Action                                 | Staff permission                                                   | Bot permission                                                     |
-| -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Warn, revoke a warning, add a note     | A server moderation permission                                     | No Discord member mutation                                         |
-| Timeout or remove a timeout            | Moderate Members                                                   | Moderate Members                                                   |
-| Kick                                   | Kick Members                                                       | Kick Members                                                       |
-| Ban or unban                           | Ban Members                                                        | Ban Members                                                        |
-| Lift a timed ban when it ends          | (set by the ban)                                                   | Ban Members                                                        |
-| Escalate a warning                     | The escalated action's permission, and a role above the member     | The escalated action's permission, and a role above the member     |
-| Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                     |
-| Review cases                           | A server moderation permission                                     | No additional permission                                           |
-| Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel |
-| Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                     |
-| Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                        |
-| Configure routes, message logging, DMs | Manage Server                                                      | View Channel and Send Messages in destinations                     |
-| Configure warning escalation           | Manage Server                                                      | None                                                               |
-| Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
-| Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
-| Configure ban appeals                  | Manage Server                                                      | View Channel and Send Messages in a channel @everyone can't read   |
-| Appeal a ban                           | None (the banned user, from their ban DM)                          | Ban Members, to check that they are still banned                   |
-| Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                               |
-| Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel              |
-| Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role               |
-| Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                          |
-| Configure anti-nuke                    | Server owner (the command is hidden behind Administrator)          | None                                                               |
-| Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                     |
-| Quarantine, and restore                | (set by `/antinuke enable`; restore is the owner's)                | Manage Roles, and a role above the roles it removes or gives back  |
+| Action                                 | Staff permission                                                   | Bot permission                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Warn, revoke a warning, add a note     | A server moderation permission                                     | No Discord member mutation                                                             |
+| Timeout or remove a timeout            | Moderate Members                                                   | Moderate Members                                                                       |
+| Kick                                   | Kick Members                                                       | Kick Members                                                                           |
+| Ban or unban                           | Ban Members                                                        | Ban Members                                                                            |
+| Lift a timed ban when it ends          | (set by the ban)                                                   | Ban Members                                                                            |
+| Escalate a warning                     | The escalated action's permission, and a role above the member     | The escalated action's permission, and a role above the member                         |
+| Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                                         |
+| Review cases                           | A server moderation permission                                     | No additional permission                                                               |
+| Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel                     |
+| Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                                         |
+| Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                                            |
+| Configure routes, message logging, DMs | Manage Server                                                      | View Channel and Send Messages in destinations                                         |
+| Configure warning escalation           | Manage Server                                                      | None                                                                                   |
+| Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                                         |
+| Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                                                |
+| Configure ban appeals                  | Manage Server                                                      | View Channel, Send Messages and Read Message History in a channel @everyone can't read |
+| Appeal a ban                           | None (the banned user, from their ban DM)                          | Ban Members, to check that they are still banned                                       |
+| Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                                                   |
+| Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel                                  |
+| Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role                                   |
+| Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                                              |
+| Configure anti-nuke                    | Server owner (the command is hidden behind Administrator)          | None                                                                                   |
+| Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                                         |
+| Quarantine, and restore                | (set by `/antinuke enable`; restore is the owner's)                | Manage Roles, and a role above the roles it removes or gives back                      |
 
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.

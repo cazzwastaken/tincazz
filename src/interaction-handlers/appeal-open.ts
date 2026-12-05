@@ -1,7 +1,7 @@
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import type { ButtonInteraction } from 'discord.js';
 import {
-  type AppealId,
+  type AppealDmId,
   appealModal,
   appealOpenProblem,
   decodeAppealId,
@@ -28,11 +28,11 @@ export class AppealOpenHandler extends InteractionHandler {
     return id ? this.some(id) : this.none();
   }
 
-  public override async run(interaction: ButtonInteraction, id: AppealId) {
+  public override async run(interaction: ButtonInteraction, id: AppealDmId) {
     const { client, db } = this.container;
     // The form has to be the first answer, so these checks read only the database and cache.
     const problem = appealOpenProblem(client, db, id, interaction.user.id);
     if (problem) return interaction.reply(errorReply(problem));
-    return interaction.showModal(appealModal(id.guildId, id.caseId));
+    return interaction.showModal(appealModal(id));
   }
 }

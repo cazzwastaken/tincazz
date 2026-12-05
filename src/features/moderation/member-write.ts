@@ -10,6 +10,7 @@ import type { Db, DbOrTx } from '../../db/index.js';
 import { countNukeAction } from '../antinuke/detect.js';
 import { withAppealButton } from '../appeals/cards.js';
 import { appealsChannelId } from '../appeals/store.js';
+import { moderationDmDefaults } from '../settings/store.js';
 import { previousReceipt, userText } from './case-views.js';
 import {
   auditReason,
@@ -27,7 +28,14 @@ import {
   nativeMemberPermissions,
   targetHierarchyProblem,
 } from './member-authority.js';
-import { dmSent, noticeMessage, sendNotice, unconfirmedDm } from './member-notify.js';
+import {
+  type DmChoice,
+  dmSent,
+  noticeMessage,
+  sendNotice,
+  unconfirmedDm,
+  unusedReasonDm,
+} from './member-notify.js';
 import { getTempBan, removeTempBan, setTempBan } from './temp-bans.js';
 
 export type WriteContext = {
@@ -56,12 +64,26 @@ export async function banState(guild: Guild, userId: string): Promise<BanState> 
 const time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
 
 /** What the reply says about a DM that staff asked for but that was not sent. */
-function noDmNote(request: Mutation): string {
-  if (request.dm?.explicit) return ' No DM was sent: the target was not a current human member.';
-  if (request.unusedIncludeReason) {
-    return ' No DM was sent (DMs are off for this action), so `include-reason` had no effect.';
-  }
-  return '';
+function noDmNote(request: Mutation, dm: DmChoice | undefined, reportBanReason = true): string {
+  if (dm?.explicit) return ' No DM was sent: the target was not a current human member.';
+  return request.unusedIncludeReason ||
+    (!dm && request.action === 'ban' && reportBanReason && request.includeReason !== undefined)
+    ? unusedReasonDm
+    : '';
+}
+
+function resolveBanNotice(db: Db, guildId: string, { notify, includeReason }: Mutation) {
+  // Read once for the ban, after asynchronous checks and before sending the pre-ban notice.
+  const appeals = appealsChannelId(db, guildId) !== undefined;
+  const defaults = moderationDmDefaults(db, guildId);
+  const dm: DmChoice | undefined =
+    (notify ?? (defaults.notify || appeals))
+      ? {
+          includeReason: includeReason ?? defaults.includeReason,
+          explicit: notify !== undefined || includeReason !== undefined,
+        }
+      : undefined;
+  return { dm, appeals };
 }
 
 /**
@@ -131,7 +153,7 @@ function changeBanExpiry(
     void logCaseCard(entry, { detail: { kind: 'ban-expiry', change: 'removed', from } });
     text = `Case #${entry.id}: The ban on ${who} is now permanent; it no longer ends ${time(from)}. No new ban was sent.`;
   }
-  return `${text}${noDmNote(request)}`;
+  return `${text}${noDmNote(request, request.dm)}`;
 }
 
 /** Runs a database write that must not fail the reply: the case is already settled. */
@@ -255,7 +277,7 @@ export interface WriteOptions {
   /** Logged as automatic, with these facts on the card. */
   automatic?: CaseExtras['detail'];
   /** Replaces the action's own DM. */
-  notice?: (saved: ModerationCase) => MessageCreateOptions;
+  notice?: (saved: ModerationCase, dm: DmChoice) => MessageCreateOptions;
   /** Posts no case card at all: the caller logs the result (the join gate summarises bursts). */
   silent?: boolean;
   /** Facts for the card of a staff action taken another way than `/mod` (an accepted appeal). */
@@ -331,6 +353,8 @@ export async function writeCheckedMember(
   const { guild, db, actor, interactionId } = context;
   const { action, targetId, reason } = request;
   const spec = memberActions[action];
+  const { dm, appeals } =
+    action === 'ban' ? resolveBanNotice(db, guild.id, request) : { dm: request.dm, appeals: false };
   const logCase: typeof logCaseCard = (...args) =>
     options.silent ? Promise.resolve() : logCaseCard(...args);
   const createdAt = Date.now();
@@ -397,24 +421,25 @@ export async function writeCheckedMember(
       : request.deleteHours > 0
         ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } }
         : {};
-  const { dm } = request;
-  const notice = (saved: ModerationCase) =>
-    options.notice?.(saved) ??
-    (spec.dm &&
+  const message = (saved: ModerationCase) => {
+    if (!dm || !spec.dm) return undefined;
+    const base =
+      options.notice?.(saved, dm) ??
       noticeMessage({
         action: spec.dm,
         server: guild.name,
         caseId: saved.id,
         reason: saved.reason,
-        includeReason: dm?.includeReason ?? false,
+        includeReason: dm.includeReason,
         until: saved.expiresAt,
-      }));
-  // Every ban DM, escalations and timed bans included, carries the Appeal button for its own case
-  // while appeals are on.
-  const appeals = action === 'ban' && appealsChannelId(db, guild.id) !== undefined;
-  const message = (saved: ModerationCase) => {
-    const base = notice(saved);
-    return base && appeals ? withAppealButton(base, guild.id, saved.id) : base;
+      });
+    return appeals
+      ? withAppealButton(base, {
+          guildId: guild.id,
+          caseId: saved.id,
+          interactionId: saved.interactionId,
+        })
+      : base;
   };
   let early = '';
   const recorded = (text: string, notice?: PendingNotice): WriteResult => ({
@@ -426,10 +451,13 @@ export async function writeCheckedMember(
     target: member,
     bot,
   });
-  const dmMessage = message(entry);
-  if (dm && dmMessage && member && !member.user.bot && spec.notifyFirst) {
-    const sent = await sendNotice(member, dmMessage);
-    early = sent ? dmSent : unconfirmedDm;
+  const recipient = dm && member && !member.user.bot ? member : undefined;
+  if (recipient && spec.notifyFirst) {
+    const dmMessage = message(entry);
+    if (dmMessage) {
+      const sent = await sendNotice(recipient, dmMessage);
+      early = sent ? dmSent : unconfirmedDm;
+    }
   }
   if (write) {
     const attemptedAt = Date.now();
@@ -471,10 +499,8 @@ export async function writeCheckedMember(
   void logCase(entry, extras);
   const text = `Case #${entry.id}: ${spec.applied(userText(targetId), entry)}`;
   if (early) return recorded(`${text}${early}`);
-  const finalMessage = message(entry);
-  if (dm && finalMessage && member && !member.user.bot) {
-    return recorded(text, { recipient: member, message: finalMessage });
-  }
+  const finalMessage = recipient && message(entry);
+  if (recipient && finalMessage) return recorded(text, { recipient, message: finalMessage });
   // Only worth saying when staff asked for the DM; by default a departed user simply gets none.
-  return recorded(`${text}${noDmNote(request)}`);
+  return recorded(`${text}${noDmNote(request, dm, !options.notice)}`);
 }

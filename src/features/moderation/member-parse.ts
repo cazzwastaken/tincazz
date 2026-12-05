@@ -1,6 +1,5 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { appealsChannelId } from '../appeals/store.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { moderationDmDefaults } from '../settings/store.js';
 import { getCase } from './cases.js';
@@ -67,20 +66,24 @@ export function parseMutation(
   const defaults = moderationDmDefaults(db, guildId);
   const notify = options.getBoolean('notify');
   const includeReasonOption = options.getBoolean('include-reason');
-  const includeReason = includeReasonOption ?? defaults.includeReason;
-  // With appeals on, a ban DM carries the Appeal button, so bans DM unless staff say not to.
-  const notifyDefault =
-    defaults.notify || (action === 'ban' && appealsChannelId(db, guildId) !== undefined);
   const dm =
-    spec.dm && (notify ?? notifyDefault)
-      ? // Either option shows staff expect a DM, so one that can't be sent is worth a word.
-        { includeReason, explicit: notify !== null || includeReasonOption !== null }
+    spec.dm && (notify ?? defaults.notify)
+      ? {
+          includeReason: includeReasonOption ?? defaults.includeReason,
+          explicit: notify !== null || includeReasonOption !== null,
+        }
       : undefined;
   const fields = {
     reason: reason ?? 'No reason provided.',
     dm,
     ...(notify === null ? {} : { notify }),
-    unusedIncludeReason: Boolean(spec.dm) && !dm && includeReasonOption !== null,
+    ...(includeReasonOption === null ? {} : { includeReason: includeReasonOption }),
+    unusedIncludeReason:
+      Boolean(spec.dm) &&
+      action !== 'warn' &&
+      action !== 'ban' &&
+      !dm &&
+      includeReasonOption !== null,
     durationMs,
     deleteHours: deleteHours ?? 0,
   };

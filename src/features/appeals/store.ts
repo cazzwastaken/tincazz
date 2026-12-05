@@ -1,4 +1,5 @@
-import { and, count, eq, gt, isNull, lt } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
   type AppealStatus,
@@ -6,6 +7,7 @@ import {
   moderationAppeals,
   moderationCases,
 } from '../../db/schema.js';
+import { appealNoncePrefix } from './custom-ids.js';
 
 export type Appeal = typeof moderationAppeals.$inferSelect;
 
@@ -72,65 +74,92 @@ export interface AppealClaim {
   caseId: number;
   userId: string;
   text: string;
+  channelId: string;
   now: number;
 }
 
-/**
- * Claims the one appeal of a ban case, before its card is posted. Also takes over a claim whose
- * card was never posted for `abandonedMs` (the bot stopped in between). Undefined when the case
- * already has an appeal.
- */
+function publication(channelId: string, now: number) {
+  return {
+    channelId,
+    messageId: null,
+    publishToken: `${appealNoncePrefix}${randomBytes(9).toString('hex')}`,
+    publishAttemptAt: now,
+  };
+}
+
+/** Claims the one appeal of a ban case, before its card is posted. */
 export function claimAppeal(
   db: DbOrTx,
-  { guildId, caseId, userId, text, now }: AppealClaim,
-  abandonedMs: number,
+  { guildId, caseId, userId, text, channelId, now }: AppealClaim,
 ): Appeal | undefined {
-  return db.transaction((tx) => {
-    const inserted = tx
-      .insert(moderationAppeals)
-      .values({ guildId, caseId, userId, text, status: 'open', createdAt: now })
-      .onConflictDoNothing()
-      .returning()
-      .get();
-    if (inserted) return inserted;
-    return tx
-      .update(moderationAppeals)
-      .set({ text, createdAt: now })
-      .where(
-        and(
-          key(guildId, caseId),
-          eq(moderationAppeals.status, 'open'),
-          isNull(moderationAppeals.messageId),
-          lt(moderationAppeals.createdAt, now - abandonedMs),
-        ),
-      )
-      .returning()
-      .get();
-  });
+  return db
+    .insert(moderationAppeals)
+    .values({
+      guildId,
+      caseId,
+      userId,
+      text,
+      status: 'open',
+      createdAt: now,
+      ...publication(channelId, now),
+    })
+    .onConflictDoNothing()
+    .returning()
+    .get();
 }
 
-/** Records where the card of a claimed appeal was posted. */
-export function attachAppealCard(
+function sameOpenCard(appeal: Appeal) {
+  return and(
+    key(appeal.guildId, appeal.caseId),
+    eq(moderationAppeals.status, 'open'),
+    eq(moderationAppeals.userId, appeal.userId),
+    eq(moderationAppeals.createdAt, appeal.createdAt),
+    appeal.channelId === null
+      ? isNull(moderationAppeals.channelId)
+      : eq(moderationAppeals.channelId, appeal.channelId),
+    appeal.messageId === null
+      ? isNull(moderationAppeals.messageId)
+      : eq(moderationAppeals.messageId, appeal.messageId),
+    appeal.publishToken === null
+      ? isNull(moderationAppeals.publishToken)
+      : eq(moderationAppeals.publishToken, appeal.publishToken),
+  );
+}
+
+/** Compare-and-set after proving the old publication is absent. Keep the original user's text. */
+export function retryAppealCard(
   db: DbOrTx,
-  guildId: string,
-  caseId: number,
+  appeal: Appeal,
   channelId: string,
-  messageId: string,
-): void {
-  db.update(moderationAppeals).set({ channelId, messageId }).where(key(guildId, caseId)).run();
+  now: number,
+): Appeal | undefined {
+  return db
+    .update(moderationAppeals)
+    .set(publication(channelId, now))
+    .where(sameOpenCard(appeal))
+    .returning()
+    .get();
 }
 
-/** Drops a claim whose card could not be posted, so the user can try again. */
-export function dropAppealClaim(db: DbOrTx, guildId: string, caseId: number): void {
-  db.delete(moderationAppeals)
-    .where(
-      and(
-        key(guildId, caseId),
-        eq(moderationAppeals.status, 'open'),
-        isNull(moderationAppeals.messageId),
-      ),
-    )
-    .run();
+/** Attaches a sent or recovered message only to the pending generation it belongs to. */
+export function attachAppealCard(db: DbOrTx, appeal: Appeal, messageId: string): boolean {
+  if (appeal.messageId !== null || appeal.publishToken === null) return false;
+  return (
+    db.update(moderationAppeals).set({ messageId }).where(sameOpenCard(appeal)).run().changes > 0
+  );
+}
+
+/** Only a confirmed refusal releases a new claim. A replacement refusal retains the appeal. */
+export function refuseAppealCard(db: DbOrTx, appeal: Appeal, first: boolean): void {
+  if (appeal.messageId !== null || appeal.publishToken === null) return;
+  if (first) {
+    db.delete(moderationAppeals).where(sameOpenCard(appeal)).run();
+  } else {
+    db.update(moderationAppeals)
+      .set({ publishToken: null, publishAttemptAt: null })
+      .where(sameOpenCard(appeal))
+      .run();
+  }
 }
 
 export interface AppealDecision {

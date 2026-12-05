@@ -602,9 +602,12 @@ export const moderationAppeals = sqliteTable(
     /** The user's appeal, sanitised and bounded. */
     text: text('text').notNull(),
     status: text('status', { enum: appealStatuses }).notNull(),
-    /** Where the card was posted; null until it is (or when posting was cut off). */
+    /** The destination of the current card or latest posting attempt. */
     channelId: text('channel_id'),
     messageId: text('message_id'),
+    /** Identifies the latest posting attempt across restarts. Null for legacy or refused attempts. */
+    publishToken: text('publish_token'),
+    publishAttemptAt: integer('publish_attempt_at'),
     createdAt: integer('created_at').notNull(),
     decidedBy: text('decided_by'),
     decidedAt: integer('decided_at'),

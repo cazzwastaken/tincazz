@@ -1,6 +1,7 @@
 import { REST, type RESTOptions, Routes } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { antinukeAuditPrefix } from '../src/features/antinuke/config.js';
+import { appealNoncePrefix } from '../src/features/appeals/custom-ids.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 
 const target = Routes.guildBan('100000000000000001', '100000000000000002');
@@ -35,6 +36,18 @@ describe('moderation REST retries', () => {
     await expect(
       rest.delete(route, { reason: `${antinukeAuditPrefix}: quarantine` }),
     ).rejects.toThrow('HTTP 503');
+    expect(transport).toHaveBeenCalledOnce();
+  });
+
+  it('does not repeat an appeal card creation after an uncertain response', async () => {
+    const { rest, transport } = testRest();
+    transport.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    transport.mockResolvedValue(Response.json({ id: 'example' }));
+    const route = Routes.channelMessages('100000000000000001');
+    const nonce = `${appealNoncePrefix}${'0'.repeat(18)}`;
+    await expect(rest.post(route, { body: { nonce, enforce_nonce: true } })).rejects.toThrow(
+      'HTTP 502',
+    );
     expect(transport).toHaveBeenCalledOnce();
   });
 

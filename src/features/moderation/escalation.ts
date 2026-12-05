@@ -1,8 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
-import { appealsChannelId } from '../appeals/store.js';
 import { logMod } from '../logs/index.js';
-import { moderationDmDefaults } from '../settings/store.js';
 import { countActiveWarnings } from './cases.js';
 import {
   activeWarningsText,
@@ -66,18 +64,6 @@ async function skipReason(
 }
 
 /**
- * The DM choice of an escalated action: the warning's. With appeals on, a ban DMs anyway (it
- * carries the Appeal button) unless staff passed `notify:false` on the warning.
- */
-function escalationDm(context: WriteContext, rule: EscalationRule, warnRequest: Mutation) {
-  if (warnRequest.dm || rule.action !== 'ban' || warnRequest.notify === false)
-    return warnRequest.dm;
-  if (!appealsChannelId(context.db, context.guild.id)) return undefined;
-  const { includeReason } = moderationDmDefaults(context.db, context.guild.id);
-  return { includeReason, explicit: false };
-}
-
-/**
  * Applies the server's escalation rule, if a new warning brought the user's active warnings to
  * exactly its count. Run under the same per-user guard as the warning, right after it, so two
  * warnings can never both see the same count. The action goes through the same reserve, write
@@ -120,13 +106,13 @@ export async function escalateWarning(
     };
   }
 
-  const reachable = target && !target.user.bot;
   const request: Mutation = {
     action: rule.action,
     targetId: warning.targetId,
     reason: `Automatic: ${activeWarningsText(warnings)}, the last in case #${warning.id}.`,
-    // The warning's DM choice, which already follows the staff options and server defaults.
-    dm: reachable ? escalationDm(context, rule, warnRequest) : undefined,
+    dm: warnRequest.dm,
+    notify: warnRequest.notify,
+    includeReason: warnRequest.includeReason,
     unusedIncludeReason: false,
     durationMs: rule.durationMs ?? 0,
     deleteHours: 0,
@@ -141,13 +127,13 @@ export async function escalateWarning(
     {
       relatedCaseId: warning.id,
       automatic: { kind: 'escalation', warnings },
-      notice: (saved) =>
+      notice: (saved, dm) =>
         noticeMessage({
           action: 'warn',
           server: guild.name,
           caseId: warning.id,
           reason: warning.reason,
-          includeReason: warnRequest.dm?.includeReason ?? false,
+          includeReason: dm.includeReason,
           escalation: { action: rule.action, caseId: saved.id, warnings, until: saved.expiresAt },
         }),
     },
@@ -155,7 +141,7 @@ export async function escalateWarning(
   const text = `${warned.text} That makes ${activeWarningsText(warnings)}, so the escalation rule applied: ${result.text}`;
   if (result.kind === 'reply') return { ...warned, text };
   // A kick or ban DM already went out, covering the warning too.
-  if (result.notifiedEarly) return { ...warned, text, notice: undefined };
+  if (result.notifiedEarly) return { ...warned, text, notice: undefined, notifiedEarly: true };
   // Applied: its DM covers the warning. Refused or unconfirmed: the warning's own DM still goes.
   if (result.entry.status === 'applied') return { ...warned, text, notice: result.notice };
   return { ...warned, text };

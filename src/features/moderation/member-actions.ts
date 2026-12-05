@@ -13,6 +13,8 @@ export type Mutation = {
   dm: DmChoice | undefined;
   /** Staff's own `notify` option, when they set it: an explicit `false` beats every default. */
   notify?: boolean;
+  /** The reason override, even when a warning itself opted out of DMs. */
+  includeReason?: boolean;
   /** Staff set `include-reason` although no DM is to be sent, so the reply says it had no effect. */
   unusedIncludeReason: boolean;
   /** The timeout length, or how long a timed ban lasts; 0 for a permanent ban and other actions. */

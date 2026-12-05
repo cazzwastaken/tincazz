@@ -22,10 +22,11 @@ import {
   countOpenAppeals,
   decideAppeal,
   decodeAppealId,
-  dropAppealClaim,
   encodeAppealId,
   getAppeal,
   plainText,
+  refuseAppealCard,
+  retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
@@ -54,15 +55,11 @@ function addCase(
     createdAt: t0,
   });
   if (status !== 'pending') finishCase(db, guildId, entry.id, status);
-  return entry.id;
+  return { guildId, caseId: entry.id, interactionId: entry.interactionId };
 }
 
 const claim = (caseId: number, now = t0) =>
-  claimAppeal(
-    db,
-    { guildId, caseId, userId, text: 'Please let me back', now },
-    appealLimits.abandonedClaimMs,
-  );
+  claimAppeal(db, { guildId, caseId, userId, channelId: '70', text: 'Please let me back', now });
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -70,17 +67,13 @@ beforeEach(() => {
 });
 
 describe('appeal custom IDs', () => {
-  it('round-trips every kind', () => {
-    for (const kind of ['open', 'form', 'accept', 'deny', 'deny-form'] as const) {
+  it('round-trips old staff cards and rejects legacy number-only DMs', () => {
+    for (const kind of ['accept', 'deny', 'deny-form'] as const) {
       const id = { kind, guildId, caseId: 42 };
-      const encoded = encodeAppealId(id);
-      expect(encoded.length).toBeLessThanOrEqual(100);
-      expect(decodeAppealId(encoded)).toEqual(id);
-      expect(decodeAppealId(encoded, kind)).toEqual(id);
+      expect(decodeAppealId(encodeAppealId(id), kind)).toEqual(id);
     }
-    expect(decodeAppealId(encodeAppealId({ kind: 'open', guildId, caseId: 1 }), 'accept')).toBe(
-      undefined,
-    );
+    expect(decodeAppealId(`ap:o:${guildId}:1`, 'open')).toBeUndefined();
+    expect(decodeAppealId(`ap:f:${guildId}:1`, 'form')).toBeUndefined();
   });
 
   it('rejects anything else', () => {
@@ -95,20 +88,34 @@ describe('appeal custom IDs', () => {
       `ap:o:${guildId}:1:extra`,
       `mp:o:${guildId}:1`,
       `ap:__proto__:${guildId}:1`,
+      `ap:o:${guildId}:1:escalate:${staffId}`,
+      `ap:f:${guildId}:1:e`,
+      `ap:d:${guildId}:1:tc-ap-short`,
     ]) {
       expect(decodeAppealId(bad), bad).toBeUndefined();
     }
   });
 
   it('fuzz: never throws, and only decodes what it encodes', () => {
-    const kind = fc.constantFrom('open', 'form', 'accept', 'deny', 'deny-form' as const);
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
     const caseId = fc.integer({ min: 1, max: 999_999_999 });
+    const interaction = fc
+      .tuple(snowflake, fc.boolean())
+      .map(([id, escalated]) => (escalated ? `escalate:${id}` : id));
     fc.assert(
-      fc.property(kind, snowflake, caseId, (k, g, c) => {
-        const id = { kind: k, guildId: g, caseId: c };
-        expect(decodeAppealId(encodeAppealId(id))).toEqual(id);
-      }),
+      fc.property(
+        fc.constantFrom('open', 'form'),
+        snowflake,
+        caseId,
+        interaction,
+        (kind, g, c, interactionId) => {
+          const id = { kind, guildId: g, caseId: c, interactionId } as const;
+          const encoded = encodeAppealId(id);
+          expect(encoded.length).toBeLessThanOrEqual(100);
+          expect(decodeAppealId(encoded, kind)).toEqual(id);
+          expect(decodeAppealId(encoded, 'accept')).toBeUndefined();
+        },
+      ),
     );
     fc.assert(
       fc.property(fc.string({ maxLength: 120 }), (raw) => {
@@ -144,80 +151,84 @@ describe('the appeals channel setting', () => {
 describe('which bans can be appealed', () => {
   it('only the target, of an applied or unconfirmed ban, while appeals are on', () => {
     const ban = addCase('ban');
-    expect(appealableCase(db, guildId, ban, userId)).toMatchObject({ entry: { id: ban } });
-    expect(appealableCase(db, guildId, ban, otherId)).toEqual({ why: appealReplies.notYours });
-    expect(appealableCase(db, guildId, 99, userId)).toEqual({ why: appealReplies.notAppealable });
-    const kick = addCase('kick');
-    expect(appealableCase(db, guildId, kick, userId)).toEqual({
+    expect(appealableCase(db, ban, userId)).toMatchObject({ entry: { id: ban.caseId } });
+    expect(appealableCase(db, ban, otherId)).toEqual({ why: appealReplies.notYours });
+    expect(appealableCase(db, { ...ban, caseId: 99 }, userId)).toEqual({
       why: appealReplies.notAppealable,
     });
-    expect(appealableCase(db, guildId, addCase('ban', 'pending'), userId)).toEqual({
+    const kick = addCase('kick');
+    expect(appealableCase(db, kick, userId)).toEqual({
+      why: appealReplies.notAppealable,
+    });
+    expect(appealableCase(db, addCase('ban', 'pending'), userId)).toEqual({
       why: appealReplies.pending,
     });
-    expect(appealableCase(db, guildId, addCase('ban', 'failed'), userId)).toEqual({
+    expect(appealableCase(db, addCase('ban', 'failed'), userId)).toEqual({
       why: appealReplies.failed,
     });
-    expect('entry' in appealableCase(db, guildId, addCase('ban', 'unknown'), userId)).toBe(true);
+    expect('entry' in appealableCase(db, addCase('ban', 'unknown'), userId)).toBe(true);
     setAppealsChannel(db, guildId, undefined, t0);
-    expect(appealableCase(db, guildId, ban, userId)).toEqual({ why: appealReplies.off });
+    expect(appealableCase(db, ban, userId)).toEqual({ why: appealReplies.off });
   });
 
   it('not a ban that a later unban lifted, so an old button cannot lift a new ban', () => {
     const first = addCase('ban');
     addCase('unban', 'failed');
-    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    expect('entry' in appealableCase(db, first, userId)).toBe(true);
     // Another user's unban changes nothing.
     addCase('unban', 'applied', otherId);
-    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    expect('entry' in appealableCase(db, first, userId)).toBe(true);
     addCase('unban', 'unknown');
     addCase('unban', 'pending');
-    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    expect('entry' in appealableCase(db, first, userId)).toBe(true);
     addCase('unban', 'applied');
     const second = addCase('ban');
-    expect(appealableCase(db, guildId, first, userId)).toEqual({ why: appealReplies.lifted });
-    expect('entry' in appealableCase(db, guildId, second, userId)).toBe(true);
+    expect(appealableCase(db, first, userId)).toEqual({ why: appealReplies.lifted });
+    expect(appealableCase(db, second, userId)).toMatchObject({ entry: { id: second.caseId } });
   });
 
   it('keeps a ban appealable when only its expiry changed', () => {
     const ban = addCase('ban');
     addCase('ban');
-    expect('entry' in appealableCase(db, guildId, ban, userId)).toBe(true);
+    expect(appealableCase(db, ban, userId)).toMatchObject({ entry: { id: ban.caseId } });
   });
 });
 
 describe('appeal claims and decisions', () => {
   it('allows one appeal per ban case', () => {
     const ban = addCase('ban');
-    expect(claim(ban)).toMatchObject({ status: 'open', userId, messageId: null });
-    expect(claim(ban)).toBeUndefined();
-    expect(appealProblem(db, guildId, ban, userId, t0)).toEqual({ why: appealReplies.already });
-    attachAppealCard(db, guildId, ban, '70', 'm1');
-    expect(getAppeal(db, guildId, ban)).toMatchObject({ channelId: '70', messageId: 'm1' });
+    const pending = claim(ban.caseId);
+    if (!pending) throw new Error('Could not claim appeal');
+    expect(claim(ban.caseId)).toBeUndefined();
+    expect(appealProblem(db, ban, userId, t0)).toEqual({ why: appealReplies.posting });
+    expect(attachAppealCard(db, pending, 'm1')).toBe(true);
+    expect(getAppeal(db, guildId, ban.caseId)).toMatchObject({ channelId: '70', messageId: 'm1' });
     expect(countOpenAppeals(db, guildId)).toBe(1);
   });
 
-  it('lets the user retry a claim whose card was never posted', () => {
+  it('won’t attach or delete a stale attempt after recovery starts a new one', () => {
     const ban = addCase('ban');
-    claim(ban);
-    dropAppealClaim(db, guildId, ban);
-    expect(getAppeal(db, guildId, ban)).toBeUndefined();
-    claim(ban);
-    // Abandoned by a restart: taken over after a while, never before.
-    expect(claim(ban, t0 + 1000)).toBeUndefined();
+    const first = claim(ban.caseId);
+    if (!first) throw new Error('Could not claim appeal');
     const later = t0 + appealLimits.abandonedClaimMs + 1;
-    expect(appealProblem(db, guildId, ban, userId, later)).toMatchObject({ entry: { id: ban } });
-    expect(claim(ban, later)).toMatchObject({ createdAt: later });
-    // A posted card is never dropped or taken over.
-    attachAppealCard(db, guildId, ban, '70', 'm1');
-    dropAppealClaim(db, guildId, ban);
-    expect(claim(ban, later + appealLimits.abandonedClaimMs * 2)).toBeUndefined();
-    expect(getAppeal(db, guildId, ban)?.messageId).toBe('m1');
+    const next = retryAppealCard(db, first, '71', later);
+    if (!next) throw new Error('Could not claim replacement');
+    expect(attachAppealCard(db, first, 'old-card')).toBe(false);
+    refuseAppealCard(db, first, true);
+    expect(attachAppealCard(db, next, 'new-card')).toBe(true);
+    expect(getAppeal(db, guildId, ban.caseId)).toMatchObject({
+      channelId: '71',
+      messageId: 'new-card',
+      createdAt: t0,
+      text: first.text,
+    });
   });
 
   it('records only the first decision', () => {
     const ban = addCase('ban');
-    claim(ban);
-    const first = decideAppeal(db, guildId, ban, {
+    const { caseId } = ban;
+    claim(caseId);
+    const first = decideAppeal(db, guildId, caseId, {
       status: 'denied',
       actorId: staffId,
       reason: 'No',
@@ -225,11 +236,11 @@ describe('appeal claims and decisions', () => {
     });
     expect(first).toMatchObject({ status: 'denied', decidedBy: staffId, decisionReason: 'No' });
     expect(
-      decideAppeal(db, guildId, ban, { status: 'accepted', actorId: otherId, now: t0 + 2 }),
+      decideAppeal(db, guildId, caseId, { status: 'accepted', actorId: otherId, now: t0 + 2 }),
     ).toBeUndefined();
-    expect(getAppeal(db, guildId, ban)?.status).toBe('denied');
+    expect(getAppeal(db, guildId, caseId)?.status).toBe('denied');
     expect(countOpenAppeals(db, guildId)).toBe(0);
-    expect(appealProblem(db, guildId, ban, userId, t0)).toEqual({ why: appealReplies.decided });
+    expect(appealProblem(db, ban, userId, t0)).toEqual({ why: appealReplies.decided });
   });
 });
 
@@ -274,10 +285,14 @@ describe('the appeals channel check', () => {
     expect(appealsChannelProblem(channel(false), me, everyone)).toBeUndefined();
   });
 
-  it('needs View Channel and Send Messages, in a text channel', () => {
+  it('needs View Channel, Send Messages and Read Message History in a text channel', () => {
     expect(
-      appealsChannelProblem(channel(false, PermissionFlagsBits.ViewChannel), me, everyone),
-    ).toContain('View Channel and Send Messages');
+      appealsChannelProblem(
+        channel(false, PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages),
+        me,
+        everyone,
+      ),
+    ).toContain('Read Message History');
     expect(
       appealsChannelProblem({ ...channel(false), type: ChannelType.GuildVoice }, me, everyone),
     ).toContain('text or announcement');
@@ -313,6 +328,8 @@ describe('the appeal card', () => {
       status: 'open' as const,
       channelId: '70',
       messageId: 'm',
+      publishToken: null,
+      publishAttemptAt: null,
       createdAt: t0,
       decidedBy: null,
       decidedAt: null,

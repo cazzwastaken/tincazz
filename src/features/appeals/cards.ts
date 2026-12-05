@@ -13,7 +13,7 @@ import type { ModerationCase } from '../moderation/cases.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card } from '../ui/index.js';
 import { appealLimits } from './config.js';
-import { appealTextInputId, encodeAppealId } from './custom-ids.js';
+import { type AppealBanId, appealTextInputId, encodeAppealId } from './custom-ids.js';
 import type { Appeal } from './store.js';
 
 const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
@@ -37,10 +37,10 @@ function clip(text: string, max: number): string {
 }
 
 /** The Appeal button under a ban DM. */
-export function appealButtonRow(guildId: string, caseId: number) {
+function appealButtonRow(ban: AppealBanId) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId(encodeAppealId({ kind: 'open', guildId, caseId }))
+      .setCustomId(encodeAppealId({ ...ban, kind: 'open' }))
       .setLabel('Appeal')
       .setStyle(ButtonStyle.Secondary),
   );
@@ -49,21 +49,22 @@ export function appealButtonRow(guildId: string, caseId: number) {
 /** A ban DM with the Appeal button for its case under it. */
 export function withAppealButton(
   message: MessageCreateOptions,
-  guildId: string,
-  caseId: number,
+  ban: AppealBanId,
 ): MessageCreateOptions {
-  return { ...message, components: [appealButtonRow(guildId, caseId)] };
+  return { ...message, components: [appealButtonRow(ban)] };
 }
 
 /** The form the Appeal button opens. */
-export function appealModal(guildId: string, caseId: number): ModalBuilder {
+export function appealModal(ban: AppealBanId): ModalBuilder {
   return new ModalBuilder()
-    .setCustomId(encodeAppealId({ kind: 'form', guildId, caseId }))
+    .setCustomId(encodeAppealId({ ...ban, kind: 'form' }))
     .setTitle('Appeal your ban')
     .addLabelComponents(
       new LabelBuilder()
         .setLabel('Why should the ban be lifted?')
-        .setDescription("The server's staff read this and decide.")
+        .setDescription(
+          "Staff read and decide. If you submitted before, I'll check your original appeal.",
+        )
         .setTextInputComponent(
           new TextInputBuilder()
             .setCustomId(appealTextInputId)
@@ -157,14 +158,19 @@ export function appealCard(
         : accents.error;
   const container = card(accent, `${head}\n${clip(quoted, room)}`);
   if (decision) return container.addTextDisplayComponents((t) => t.setContent(decision));
+  const cardId = {
+    guildId: appeal.guildId,
+    caseId: ban.id,
+    publishToken: appeal.publishToken ?? undefined,
+  };
   return container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setCustomId(encodeAppealId({ kind: 'accept', guildId: appeal.guildId, caseId: ban.id }))
+        .setCustomId(encodeAppealId({ ...cardId, kind: 'accept' }))
         .setLabel('Accept and unban')
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
-        .setCustomId(encodeAppealId({ kind: 'deny', guildId: appeal.guildId, caseId: ban.id }))
+        .setCustomId(encodeAppealId({ ...cardId, kind: 'deny' }))
         .setLabel('Deny')
         .setStyle(ButtonStyle.Danger),
     ),
