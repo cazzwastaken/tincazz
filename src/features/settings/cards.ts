@@ -239,6 +239,12 @@ export const settingsSections: readonly SectionSpec[] = [
           `Warning escalation is skipped while I'm missing ${listText(blocked.map((name) => `**${name}**`))}: open **Moderation**`,
         );
       }
+      const { timedBans } = view.moderation;
+      if (timedBans > 0 && missingPermissions?.some(({ name }) => name === 'Ban Members')) {
+        problems.push(
+          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting, but I can't lift them without **Ban Members**: grant it to my role, or lift them with \`/mod unban\``,
+        );
+      }
       if (view.messageLogsMode !== 'off' && !view.logs.mod.channelId) {
         problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
       } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {

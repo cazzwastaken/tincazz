@@ -128,6 +128,12 @@ A timed ban stops being Tincazz's to lift when:
 
 If Discord can't say whether the user is still banned, or the server is unavailable, Tincazz tries
 again every 5 minutes; a server that removed the bot keeps its timed bans until its data is purged.
+Reading a ban needs **Ban Members**. Without it Tincazz keeps every timed ban, asks Discord nothing
+(a refused request only counts against the bot), posts one **Timed bans can't be lifted** card to
+the mod log (automatic, with what to do) and checks again every hour. The card is posted once until
+a ban in the server can be read again, also across restarts, and `/settings show` lists the problem
+while timed bans wait. Once the permission is back, the waiting bans are lifted at the next check.
+A ban that fails or waits never delays the others: only a sent unban is followed by a short pause.
 If Discord refuses the unban (usually a missing **Ban Members**) or its answer is lost, Tincazz
 never tries again on its own: the case is **failed** or **unconfirmed** and the mod log card says it
 was automatic and how to finish it with `/mod unban`. A staff action on the same user waits for an

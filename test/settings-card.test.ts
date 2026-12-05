@@ -223,6 +223,12 @@ describe('settings overview', () => {
     expect(settingsSectionText(view, 'moderation')).toContain(
       "3 waiting to be lifted ⚠️ I can't lift them without **Ban Members**",
     );
+    // Nothing else says so: a timed ban fails silently, so the overview raises it.
+    expect(settingsOverviewText(view)).toContain(
+      "3 timed bans are waiting, but I can't lift them without **Ban Members**",
+    );
+    view.moderation.timedBans = 0;
+    expect(settingsOverviewText(view)).not.toContain('timed ban');
   });
 
   it('raises missing log permissions on the overview only while a mod log is set', () => {

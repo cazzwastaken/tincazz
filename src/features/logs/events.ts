@@ -178,6 +178,8 @@ export type ModEvent =
     } & EscalationSkip)
   /** A timed ban left in place because Discord now holds a different ban for the user. */
   | { type: 'temp_ban_kept'; userId: string; caseId: number }
+  /** Discord refused to show bans (Ban Members is missing), so timed bans wait. Once per episode. */
+  | { type: 'temp_ban_blocked'; waiting: number; retryAt: number }
   | {
       type: 'audit_action';
       action: AuditAction;

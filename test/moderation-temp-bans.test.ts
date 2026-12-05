@@ -1,5 +1,11 @@
 import { container } from '@sapphire/framework';
-import { DiscordAPIError, HTTPError, RESTJSONErrorCodes } from 'discord.js';
+import {
+  DiscordAPIError,
+  HTTPError,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import type { ModEvent } from '../src/features/logs/events.js';
@@ -41,6 +47,7 @@ function apiError(code: RESTJSONErrorCodes, status: number) {
 let guild: {
   id: string;
   available: boolean;
+  members: { me: { permissions: PermissionsBitField } | null };
   bans: { fetch: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
 };
 let client: { user: { id: string }; guilds: { cache: Map<string, unknown> } };
@@ -84,6 +91,7 @@ beforeEach(() => {
   guild = {
     id: guildId,
     available: true,
+    members: { me: { permissions: new PermissionsBitField(PermissionFlagsBits.BanMembers) } },
     bans: {
       fetch: vi.fn(async ({ user }: { user: string }) => {
         if (!bans.has(user)) throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
@@ -233,6 +241,60 @@ describe('timed ban expiry', () => {
     timedBan('100000000000000012', t0 + minute);
     await vi.advanceTimersByTimeAsync(minute);
     expect(guild.bans.remove).toHaveBeenLastCalledWith('100000000000000012', expect.any(String));
+  });
+
+  it('without Ban Members, keeps the bans, tells staff once and tries again much later', async () => {
+    const first = timedBan(userId, t0);
+    timedBan(otherId, t0);
+    guild.members.me = { permissions: new PermissionsBitField(0n) };
+    start();
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.gapMs);
+    // Nothing is asked: Discord would only refuse, and refusals count against the bot.
+    expect(guild.bans.fetch).not.toHaveBeenCalled();
+    expect(getTempBan(container.db, guildId, userId)).toMatchObject({
+      caseId: first.id,
+      blockedAt: t0,
+      nextAttemptAt: t0 + tempBanTimerLimits.blockedRetryMs,
+    });
+    expect(modEvents()).toEqual([
+      { type: 'temp_ban_blocked', waiting: 2, retryAt: t0 + tempBanTimerLimits.blockedRetryMs },
+    ]);
+    // Still missing on the next try, and after a restart: no second card.
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.blockedRetryMs);
+    stop?.();
+    start();
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.blockedRetryMs);
+    expect(modEvents()).toHaveLength(1);
+    expect(getTempBan(container.db, guildId, otherId)).toBeDefined();
+    // Granted again: the next try lifts both.
+    guild.members.me = { permissions: new PermissionsBitField(PermissionFlagsBits.BanMembers) };
+    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.blockedRetryMs + 1_000);
+    expect(guild.bans.remove).toHaveBeenCalledTimes(2);
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(getTempBan(container.db, guildId, otherId)).toBeUndefined();
+  });
+
+  it('treats a refused read like a missing permission, and starts over once one is read', async () => {
+    timedBan(userId, t0);
+    guild.bans.fetch.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ type: 'temp_ban_blocked', waiting: 1 }),
+    ]);
+    expect(getTempBan(container.db, guildId, userId)?.nextAttemptAt).toBe(
+      t0 + tempBanTimerLimits.blockedRetryMs,
+    );
+    // A newer ban ends and is read fine: the blocked one is tried again at once.
+    timedBan(otherId, t0 + minute);
+    await vi.advanceTimersByTimeAsync(minute + tempBanTimerLimits.gapMs);
+    expect(guild.bans.remove).toHaveBeenCalledTimes(2);
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    // A later refusal is a new episode, so staff are told again.
+    timedBan(userId, t0 + 2 * minute);
+    guild.bans.fetch.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(modEvents().filter(({ type }) => type === 'temp_ban_blocked')).toHaveLength(2);
   });
 
   it('waits for a staff action on the same user, and does nothing after a staff unban', async () => {

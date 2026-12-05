@@ -516,4 +516,11 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   const kept = modText({ type: 'temp_ban_kept', userId: '77', caseId: 3 });
   expect(kept).toContain('Timed ban not lifted');
   expect(kept).toContain('/mod unban user-id:77');
+  const blocked = modText({ type: 'temp_ban_blocked', waiting: 2, retryAt: 1_800_003_600_000 });
+  expect(blocked).toContain("Timed bans can't be lifted");
+  expect(blocked).toContain('**Moderator:** automatic');
+  expect(blocked).toContain('**Ban Members**');
+  expect(blocked).toContain('2 timed bans');
+  expect(blocked).toContain('<t:1800003600:f>');
+  expect(blocked).toContain('/mod unban');
 });

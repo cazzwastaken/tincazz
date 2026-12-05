@@ -1,0 +1,1 @@
+ALTER TABLE `moderation_temp_bans` ADD `blocked_at` integer;

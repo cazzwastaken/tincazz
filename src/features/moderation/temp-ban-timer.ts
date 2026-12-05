@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { type Client, DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
+import { type Client, DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/index.js';
 import { auditReason, finishCase, logCase, type ModerationCase, reserveCase } from './cases.js';
@@ -7,12 +7,15 @@ import { classifyDiscordError } from './discord-errors.js';
 import { lockMember, unlockMember } from './member-locks.js';
 import { moderationAuditPrefix } from './rest.js';
 import {
+  blockTempBan,
+  countTempBans,
   deferTempBan,
   dueTempBans,
   getTempBan,
   nextTempBanAt,
   removeTempBan,
   type TempBan,
+  unblockTempBans,
 } from './temp-bans.js';
 
 export const tempBanTimerLimits = {
@@ -20,6 +23,12 @@ export const tempBanTimerLimits = {
   maxSleepMs: 60 * 60_000,
   /** When to try again after the ban could not be read or the server is unavailable. */
   retryMs: 5 * 60_000,
+  /**
+   * When to try again after Discord refused to show the ban (Ban Members is missing). Without the
+   * permission nothing is asked, so a retry is only a cache check; a ban read in the same server
+   * sooner brings the blocked ones forward.
+   */
+  blockedRetryMs: 60 * 60_000,
   /** When to try again while a staff action for the same user is running. */
   busyRetryMs: 30_000,
   /** Pause after an expiry that sent an unban, so a backlog can't flood Discord. */
@@ -76,6 +85,11 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     const current = getTempBan(db, guildId, userId);
     if (current?.caseId !== caseId || current.expiresAt > Date.now()) return false;
 
+    // Without Ban Members, Discord only refuses (and counts the refusal against the bot).
+    if (guild.members.me && !guild.members.me.permissions.has(PermissionFlagsBits.BanMembers)) {
+      blocked(current);
+      return false;
+    }
     let banReason: string | null;
     try {
       banReason = (await guild.bans.fetch({ user: userId, force: true })).reason ?? null;
@@ -83,11 +97,15 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
         // Lifted while nobody was watching: nothing left to do.
         removeTempBan(db, guildId, userId, caseId);
+        unblockTempBans(db, guildId, Date.now());
+      } else if (error instanceof DiscordAPIError && error.status === 403) {
+        blocked(current);
       } else {
         deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
       }
       return false;
     }
+    unblockTempBans(db, guildId, Date.now());
     if (!sameBan(banReason, current.banReason)) {
       // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
       removeTempBan(db, guildId, userId, caseId);
@@ -147,6 +165,20 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     return true;
   } finally {
     unlockMember(guildId, userId);
+  }
+}
+
+/** Keeps a ban Discord won't show for a long while, and tells staff once per blocked episode. */
+function blocked(row: TempBan) {
+  const { db } = container;
+  const now = Date.now();
+  const retryAt = now + tempBanTimerLimits.blockedRetryMs;
+  if (blockTempBan(db, row, retryAt, now)) {
+    void logMod(row.guildId, {
+      type: 'temp_ban_blocked',
+      waiting: countTempBans(db, row.guildId),
+      retryAt,
+    });
   }
 }
 

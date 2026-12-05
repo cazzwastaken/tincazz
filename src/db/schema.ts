@@ -467,6 +467,11 @@ export const moderationTempBans = sqliteTable(
     /** When to try next: the expiry, or later after a failed read. */
     nextAttemptAt: integer('next_attempt_at').notNull(),
     banReason: text('ban_reason'),
+    /**
+     * When Discord last refused to show the ban (Ban Members is missing). Staff are told once per
+     * server while any row is blocked; cleared once a ban in the server can be read again.
+     */
+    blockedAt: integer('blocked_at'),
   },
   (table) => [
     primaryKey({ columns: [table.guildId, table.userId] }),

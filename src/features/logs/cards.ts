@@ -595,6 +595,18 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         ],
         now,
       );
+    case 'temp_ban_blocked':
+      return build(
+        accents.error,
+        "Timed bans can't be lifted",
+        [
+          '**Moderator:** automatic',
+          `${plural(event.waiting, 'timed ban')} ${event.waiting === 1 ? 'is' : 'are'} due or waiting, but I can't read the ban list: I need **Ban Members**.`,
+          `Grant it to my role in Server Settings > Roles; I try again ${time(event.retryAt)} and every hour after that. Until then nothing is lifted.`,
+          'Or lift a ban by hand with `/mod unban`. This card is posted once until the bans can be read again.',
+        ],
+        now,
+      );
     case 'cases_unconfirmed': {
       const listed = event.ids.map((id) => `#${id}`);
       if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);
