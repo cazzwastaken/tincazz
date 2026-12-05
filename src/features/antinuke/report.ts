@@ -91,6 +91,9 @@ function roleList(roles: RoleRef[], audience: Audience): string {
 export function nukeReportLines(report: NukeReport, audience: Audience): string[] {
   const { actorId, summary, threshold, windowSeconds, quarantine } = report;
   const lines = [
+    report.quarantine
+      ? '**Automatic:** Tincazz acted on its own, as anti-nuke is set to quarantine.'
+      : '**Automatic:** Tincazz noticed this on its own; anti-nuke is set to alert only.',
     `**Who:** <@${actorId}> · \`${actorId}\``,
     `**What:** ${summaryText(summary)} in ${windowSeconds.toLocaleString('en-US')} seconds (the limit is ${threshold.toLocaleString('en-US')}).`,
   ];

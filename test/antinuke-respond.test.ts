@@ -207,6 +207,7 @@ describe('quarantine', () => {
 
     const card = JSON.stringify(logSend.mock.calls[0]?.[0]);
     expect(card).toContain('Anti-nuke: quarantined');
+    expect(card).toContain('**Automatic:** Tincazz acted on its own');
     expect(card).toContain(`<@&${staff.id}>`);
     expect(card).toContain(`At or above my highest role:** <@&${high.id}>`);
     expect(card).toContain(`Managed by an integration:** <@&${managed.id}>`);
@@ -293,6 +294,7 @@ describe('alert mode', () => {
     expect(world.fetch).not.toHaveBeenCalled();
     expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
     expect(ownerDms()[0]).toContain('nothing was changed');
+    expect(ownerDms()[0]).toContain('**Automatic:**');
   });
 });
 
