@@ -209,23 +209,40 @@ export function beginQuarantine(
   });
 }
 
-/** Drops role reservations for requests this response never sent. */
+/** Drops new reservations and restores old ones for requests this response never sent. */
 export function discardUnsentQuarantineRoles(
   db: DbOrTx,
-  input: { guildId: string; userId: string; roleIds: readonly string[]; now: number },
+  input: {
+    guildId: string;
+    userId: string;
+    roleIds: readonly string[];
+    now: number;
+    previous: readonly QuarantineRole[];
+  },
 ): void {
-  const { guildId, userId, roleIds, now } = input;
-  db.delete(antinukeQuarantineRoles)
-    .where(
-      and(
-        eq(antinukeQuarantineRoles.guildId, guildId),
-        eq(antinukeQuarantineRoles.userId, userId),
-        eq(antinukeQuarantineRoles.status, 'pending'),
-        eq(antinukeQuarantineRoles.createdAt, now),
-        inArray(antinukeQuarantineRoles.roleId, roleIds),
-      ),
-    )
-    .run();
+  const { guildId, userId, roleIds, now, previous } = input;
+  const newRoles = new Set(roleIds);
+  db.transaction((tx) => {
+    const current = and(
+      eq(antinukeQuarantineRoles.guildId, guildId),
+      eq(antinukeQuarantineRoles.userId, userId),
+      eq(antinukeQuarantineRoles.status, 'pending'),
+      eq(antinukeQuarantineRoles.createdAt, now),
+    );
+    for (const { roleId, status } of previous) {
+      if (newRoles.delete(roleId)) {
+        tx.update(antinukeQuarantineRoles)
+          .set({ status })
+          .where(and(current, eq(antinukeQuarantineRoles.roleId, roleId)))
+          .run();
+      }
+    }
+    if (newRoles.size) {
+      tx.delete(antinukeQuarantineRoles)
+        .where(and(current, inArray(antinukeQuarantineRoles.roleId, [...newRoles])))
+        .run();
+    }
+  });
 }
 
 export function setQuarantineRoleStatus(

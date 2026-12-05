@@ -23,6 +23,7 @@ import {
   beginQuarantine,
   discardUnsentQuarantineRoles,
   isTrusted,
+  quarantineRoles,
   setQuarantineRoleStatus,
 } from './store.js';
 import type { NukeSummary } from './tracker.js';
@@ -82,19 +83,20 @@ async function quarantine(
   };
   const save = (roleIds: string[]) => {
     try {
+      const previous = roleIds.length ? quarantineRoles(container.db, guild.id, actorId) : [];
       beginQuarantine(container.db, { guildId: guild.id, userId: actorId, roleIds, now });
-      return true;
+      return previous;
     } catch {
       container.logger.error(
         `Anti-nuke: could not save the quarantine of ${actorId} in ${guild.id}`,
       );
-      return false;
+      return undefined;
     }
   };
   if (member === 'absent') return { ...outcome, member: 'absent' };
   if (member === 'unknown' || typeof bot === 'string') {
     // Still refuse their staff actions through the bot, though no role could be judged.
-    outcome.saved = save([]);
+    outcome.saved = save([]) !== undefined;
     return { ...outcome, member: 'unknown' };
   }
 
@@ -108,8 +110,9 @@ async function quarantine(
     else removable.push(role);
   }
   const roleIds = removable.map(({ id }) => id);
-  outcome.saved = save(roleIds);
-  if (!outcome.saved) return outcome;
+  const previous = save(roleIds);
+  if (!previous) return outcome;
+  outcome.saved = true;
 
   const reason = `${antinukeAuditPrefix}: quarantined for mass destructive actions`;
   for (const [index, role] of removable.entries()) {
@@ -123,6 +126,7 @@ async function quarantine(
           userId: actorId,
           roleIds: roleIds.slice(index),
           now,
+          previous,
         });
       } catch {
         container.logger.error(

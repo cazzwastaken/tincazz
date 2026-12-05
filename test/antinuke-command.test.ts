@@ -17,6 +17,7 @@ import {
   beginQuarantine,
   isQuarantined,
   isTrusted,
+  onAntinukeAuditEntry,
   quarantineRoles,
   respondToNuke,
   setAntinukeSettings,
@@ -28,6 +29,7 @@ import { settingsOverviewText } from '../src/features/settings/cards.js';
 import { buildSettingsView } from '../src/features/settings/view.js';
 import {
   apiError,
+  auditEntry,
   makeNukeWorld,
   type NukeWorld,
   nukeIds,
@@ -54,6 +56,7 @@ beforeEach(() => {
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   stubNukeClient();
   world = makeNukeWorld();
+  container.antinukeTracker = undefined;
   world.bot.permissions.add(PermissionFlagsBits.ViewAuditLog);
   vi.mocked(logConfig).mockClear();
   vi.mocked(logMod).mockClear();
@@ -192,6 +195,24 @@ describe('/antinuke trust and untrust', () => {
     expect(await run('trust', { user: user(ownerId) }, actorId)).toContain('Trusted');
     expect(isTrusted(container.db, guildId, actorId)).toBe(false);
     expect(isTrusted(container.db, guildId, ownerId)).toBe(true);
+  });
+
+  it('can quarantine a new burst immediately after untrust, without counting repeated audit entries', async () => {
+    await run('enable');
+    await run('trust', { user: user(actorId) });
+    const at = Date.now();
+    const first = Array.from({ length: 5 }, (_, i) => auditEntry(actorId, at + i));
+    const feed = (entry: (typeof first)[number]) =>
+      onAntinukeAuditEntry(entry, world.guild as never);
+    expect(first.map(feed)).toEqual([false, false, false, false, true]);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).not.toHaveBeenCalled();
+    await run('untrust', { user: user(actorId) });
+    expect(first.map(feed)).toEqual([false, false, false, false, false]);
+    const next = Array.from({ length: 5 }, (_, i) => auditEntry(actorId, at + 10 + i));
+    expect(next.map(feed)).toEqual([false, false, false, false, true]);
+    await vi.waitFor(() => expect(world.removeRole).toHaveBeenCalled());
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledTimes(2));
   });
 });
 

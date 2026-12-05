@@ -11,6 +11,7 @@ import { addBotText } from '../install/index.js';
 import { logConfig, logMod } from '../logs/send.js';
 import { accents, card, cardReply, withFiles } from '../ui/index.js';
 import { antinukeLimits, antinukePermissions } from './config.js';
+import { nukeTracker } from './detect.js';
 import { type AntinukeHealth, antinukeHealth, antinukeProblems } from './health.js';
 import { clearAntinukeProtection, seedAntinukeProtection } from './protection.js';
 import { antinukeSettingsText, permissionNames, type RoleRef } from './report.js';
@@ -26,6 +27,7 @@ import {
   trustedIds,
   untrust,
 } from './store.js';
+import { forgetNukeActor } from './tracker.js';
 
 export const antinukeOwnerOnly = 'Only the server owner can use `/antinuke`.';
 
@@ -250,6 +252,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
       if (!untrust(db, guild.id, user.id)) {
         return reply(accents.error, `<@${user.id}> isn't trusted.`);
       }
+      forgetNukeActor(nukeTracker(), guild.id, user.id);
       void logConfig(guild.id, { type: 'antinuke_untrusted', actorId, userId: user.id }, now);
       return reply(accents.brand, `<@${user.id}> is no longer trusted and can be quarantined.`);
     }

@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   type AntinukeSettings,
+  beginQuarantine,
   heldBackRoleIds,
   isQuarantined,
   onAntinukeAuditEntry,
   quarantineRoles,
   respondToNuke,
   setAntinukeSettings,
+  setQuarantineRoleStatus,
   trust,
 } from '../src/features/antinuke/index.js';
 import { admitLaterModEvent } from '../src/features/moderation/message-budget.js';
@@ -285,30 +287,46 @@ describe('quarantine', () => {
     },
   );
 
-  it('stops sending removals and clears unsent reservations if trust is added mid-quarantine', async () => {
-    enable();
-    const { staff, mods } = world.roles;
-    const sent = signal();
-    const accepted = signal();
-    world.removeRole.mockImplementationOnce(async ({ user, role }) => {
-      sent.resolve();
-      await accepted.promise;
-      world.actor.roles.cache.delete(role);
-      return user;
-    });
-    expect(burst(actorId, 5)).toBe(1);
-    await sent.promise;
-    trust(container.db, guildId, actorId, 2);
-    accepted.resolve();
-    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
-    expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ user: actorId, role: staff.id }),
-    );
-    expect(world.actor.roles.cache.has(mods.id)).toBe(true);
-    expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set([staff.id]));
-    expect(ownerDms()[0]).toContain('Quarantine stopped');
-    expect(ownerDms()[0]).toContain('No further removals were sent');
-  });
+  it.each([false, true])(
+    'stops role removals on trust (second role from prior quarantine: %s)',
+    async (prior) => {
+      enable();
+      const { staff, mods } = world.roles;
+      if (prior) {
+        beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [mods.id], now: 1 });
+        setQuarantineRoleStatus(
+          container.db,
+          { guildId, userId: actorId, roleId: mods.id },
+          'removed',
+        );
+      }
+      const sent = signal();
+      const accepted = signal();
+      world.removeRole.mockImplementationOnce(async ({ user, role }) => {
+        sent.resolve();
+        await accepted.promise;
+        world.actor.roles.cache.delete(role);
+        return user;
+      });
+      expect(burst(actorId, 5)).toBe(1);
+      await sent.promise;
+      trust(container.db, guildId, actorId, 2);
+      accepted.resolve();
+      await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+      expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ user: actorId, role: staff.id }),
+      );
+      expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+      expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(
+        new Set(prior ? [staff.id, mods.id] : [staff.id]),
+      );
+      expect(
+        quarantineRoles(container.db, guildId, actorId).find((row) => row.roleId === mods.id),
+      ).toEqual(prior ? { roleId: mods.id, status: 'removed' } : undefined);
+      expect(ownerDms()[0]).toContain('Quarantine stopped');
+      expect(ownerDms()[0]).toContain('No further removals were sent');
+    },
+  );
 
   it('records refusals and uncertain removals, and never sends a removal twice', async () => {
     enable();
