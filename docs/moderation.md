@@ -223,12 +223,16 @@ is answered privately with a request to tell staff. Successful verifications are
 
 Each age kick is an automatic **Kick** case, reserved before the DM and the kick, with an ID built
 from the member and the join time, so a repeated join event can't kick twice; a kick Discord refuses
-or doesn't confirm is never retried. Kicks run one at a time per server, and each checks the gate again when its turn comes, so turning
-the age check off stops the kicks still waiting. The first 3 kicks in a minute
+or doesn't confirm is never retried. A join Discord reports without a join time is left alone
+(the button still refuses the account). Kicks run one at a time per server, and each checks the
+gate and the account's age again when its turn comes, so turning the age check off, or an account
+coming of age during a raid, stops the kicks still waiting. The first 3 kicks in a minute
 get their own case card (automatic, with the account's creation time); the rest of that minute is
 summarised in one **Join gate burst** card with the accounts kicked, the kicks that failed and the
 accounts left alone (no **Kick Members**, a role above the bot's, or a staff action already running
-for them). A kicked member gets no auto-roles or always-roles.
+for them). A kicked member gets no auto-roles or always-roles. When Discord doesn't confirm the
+kick, the member may still be in the server: they get no roles at once, and the hourly membership
+screening check gives their auto-roles if they are still there.
 
 The panel is kept posted: deleted or purged, it is posted again, and it is checked at startup. If
 its channel is deleted the panel turns off; if its role is deleted the panel turns off and is

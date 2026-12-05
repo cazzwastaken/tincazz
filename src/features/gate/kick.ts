@@ -92,15 +92,22 @@ const caseOutcomes: Partial<Record<ModerationCase['status'], CaseOutcome>> = {
   pending: { kind: 'unsaved', status: 'unknown' },
 };
 
-async function kick(member: GuildMember, now: number): Promise<GateKickOutcome | undefined> {
+async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
   const { guild, user } = member;
-  // Read the gate again: staff may have changed it while this join waited in the queue.
+  // Read the gate and the clock again: staff may have changed the gate, and the account may have
+  // come of age, while this join waited in the queue.
   const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
-  if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, now)) {
+  if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, Date.now())) {
     return undefined;
   }
   // DMs count against the window the kick started in.
   const burst = burstFor(guild.id, minAgeDays);
+  // The case ID is built from the join time; without it a repeated event could kick twice.
+  const joinedAt = member.joinedTimestamp;
+  if (joinedAt === null) {
+    burst.notKicked++;
+    return 'not-kicked';
+  }
   const bot = guild.members.me;
   // `kickable` covers Kick Members, the owner and both role positions.
   const canKick = bot?.permissions.has(PermissionFlagsBits.KickMembers) && member.kickable;
@@ -141,7 +148,7 @@ async function kick(member: GuildMember, now: number): Promise<GateKickOutcome |
         guild,
         actor: bot,
         botId: bot.id,
-        interactionId: gateKickInteractionId(user.id, member.joinedTimestamp ?? 0),
+        interactionId: gateKickInteractionId(user.id, joinedAt),
       },
       request,
       { bot, target: member, write },
@@ -203,7 +210,7 @@ export async function gateJoin(
     const guildId = member.guild.id;
     const run = (queues.get(guildId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => kick(member, now));
+      .then(() => kick(member));
     queues.set(guildId, run);
     const cleanup = () => {
       if (queues.get(guildId) === run) queues.delete(guildId);

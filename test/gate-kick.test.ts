@@ -6,9 +6,11 @@ import {
   PermissionsBitField,
   RESTJSONErrorCodes,
 } from 'discord.js';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { pendingScreenings } from '../src/db/schema.js';
 import { nukeTracker, setAntinukeSettings } from '../src/features/antinuke/index.js';
 import {
   dayMs,
@@ -199,6 +201,32 @@ describe('the join gate age kick', () => {
     expect(second.send).not.toHaveBeenCalled();
   });
 
+  it('checks the age again with the current time before each queued kick', async () => {
+    let release = () => {};
+    const first = joined(1);
+    first.kick.mockReturnValue(new Promise((resolve) => (release = () => resolve({}))));
+    // A second short of old enough when it joined.
+    const second = { ...joined(0), user: { ...joined(0).user } };
+    second.user.createdTimestamp = now - 7 * dayMs + 1000;
+    second.user.id = second.id;
+    const results = Promise.all([join(first), join(second as never)]);
+    await vi.waitFor(() => expect(first.kick).toHaveBeenCalled());
+    // The first kick takes a while: the second account comes of age while it waits.
+    vi.setSystemTime(now + 2000);
+    release();
+    expect(await results).toEqual(['kicked', undefined]);
+    expect(second.kick).not.toHaveBeenCalled();
+    expect(second.send).not.toHaveBeenCalled();
+  });
+
+  it('skips a join without a join time, which has no safe case ID', async () => {
+    const m = { ...joined(1), joinedTimestamp: null };
+    expect(await join(m as never)).toBe('not-kicked');
+    expect(m.kick).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+    expect(listCases(container.db, guildId, m.id)).toEqual([]);
+  });
+
   it('counts a kick that ends after its window closed in the next summary', async () => {
     const cards = gateLimits.cardsPerWindow;
     gateLimits.cardsPerWindow = 0;
@@ -291,5 +319,32 @@ describe('the join listener', () => {
     client.emit(Events.GuildMemberAdd, old as never);
     await vi.waitFor(() => expect(old.roles.add).toHaveBeenCalledWith('10', 'auto-role'));
     expect(old.kick).not.toHaveBeenCalled();
+  });
+
+  it('records screening after an unconfirmed kick, so the hourly job settles the member', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    client.user = { id: botId } as never;
+    addAutoRole(container.db, guildId, '10', 'member', 1);
+    const young = { ...joined(1), pending: true };
+    // A 5xx: Discord may or may not have kicked them.
+    young.kick.mockRejectedValue(
+      new DiscordAPIError({ code: 0, message: 'Server Error' }, 0, 500, 'DELETE', '/x', {}),
+    );
+    client.emit(Events.GuildMemberAdd, young as never);
+    await vi.waitFor(() =>
+      expect(
+        container.db
+          .select()
+          .from(pendingScreenings)
+          .where(eq(pendingScreenings.userId, young.id))
+          .get(),
+      ).toMatchObject({ guildId, joinedAt: young.joinedTimestamp }),
+    );
+    expect(
+      caseByInteraction(container.db, guildId, `gate:${young.id}:${now - 1000}`),
+    ).toMatchObject({ status: 'unknown' });
+    expect(young.roles.add).not.toHaveBeenCalled();
   });
 });

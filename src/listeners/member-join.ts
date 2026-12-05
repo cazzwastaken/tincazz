@@ -16,7 +16,12 @@ export class MemberJoinListener extends Listener {
     try {
       // The join gate kicks accounts that are too young before they get any role.
       const gate = await gateJoin(member);
-      if (gate === 'kicked' || gate === 'unconfirmed') return;
+      if (gate === 'kicked') return;
+      // The member may still be here: the hourly screening job checks and gives their roles then.
+      if (gate === 'unconfirmed') {
+        rememberScreening(member);
+        return;
+      }
       if (!member.user.bot) {
         const wallet = markPresent(this.container.db, member.guild.id, member.user.id);
         if (wallet) {
