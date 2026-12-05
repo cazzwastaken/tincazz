@@ -544,6 +544,7 @@ it('posts a card for each of 8 simultaneous AutoMod triggers, however slow Disco
     await gate;
     return {};
   });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     const triggers = Array.from({ length: 8 }, (_, i) =>
       onModAutoModExecution({
@@ -555,7 +556,8 @@ it('posts a card for each of 8 simultaneous AutoMod triggers, however slow Disco
       } as never),
     );
     // Long past the collect window, with the rule fetch and the sends still waiting.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.advanceTimersByTimeAsync(autoModLimits.collectMs * 10);
+    expect(send).not.toHaveBeenCalled();
     release();
     expect(await Promise.all(triggers)).toEqual(Array(8).fill(true));
     expect(send).toHaveBeenCalledTimes(8);
@@ -575,6 +577,7 @@ it('posts AutoMod cards in trigger order, timed at the first trigger, however na
     return { name: autoModerationRule === '44' ? 'No invites' : 'No slurs' };
   });
   Object.assign(guild, { autoModerationRules: { fetch: fetchRule } });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const first = 1_800_000_000_000;
   const clock = vi.spyOn(Date, 'now').mockReturnValue(first);
   const trigger = (ruleId: string) =>
@@ -589,7 +592,7 @@ it('posts AutoMod cards in trigger order, timed at the first trigger, however na
   clock.mockReturnValue(first + 120_000);
   const b = trigger('45');
   // The second rule's name is known first; its card still waits its turn.
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await vi.advanceTimersByTimeAsync(autoModLimits.collectMs * 6);
   expect(send).not.toHaveBeenCalled();
   release();
   await Promise.all([a, b]);
@@ -618,6 +621,8 @@ it('keeps posting AutoMod cards after one fails to send', async () => {
 
 it('skips the audit timeout card that arrives while an AutoMod trigger is still collecting', async () => {
   autoModLimits.collectMs = 40;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.setSystemTime(1_800_000_000_000);
   const now = Date.now();
   const trigger = onModAutoModExecution({
     action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
@@ -637,7 +642,10 @@ it('skips the audit timeout card that arrives while an AutoMod trigger is still 
     } as never,
     guild,
   );
+  // However long the audit entry took, the trigger is still collecting until its window ends.
+  await vi.advanceTimersByTimeAsync(autoModLimits.collectMs - 1);
   expect(send).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
   await trigger;
   expect(send).toHaveBeenCalledOnce();
   expect(card()).toContain('AutoMod');

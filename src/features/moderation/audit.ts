@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
@@ -76,6 +75,9 @@ export function auditLogEvent(entry: AuditFacts, botId: string): AuditEvent | un
 const autoModTimeoutMs = 10_000;
 /** How far apart the AutoMod timeout's expected end and the audit entry's `until` may be. */
 const untilToleranceMs = 5_000;
+
+/** Waits on the global timer, so tests can drive the collect window with fake timers. */
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export const autoModLimits = {
   /**
