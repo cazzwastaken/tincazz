@@ -136,6 +136,14 @@ describe('help pages', () => {
     expect(text).toContain('/settings gate clear');
   });
 
+  it('explains ban appeals', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings appeals set channel:#appeals');
+    expect(text).toContain('**Appeal** button');
+    expect(text).toContain('**Accept and unban**');
+    expect(text).toContain('first decision wins');
+  });
+
   it('explains warning escalation from its limits', () => {
     const text = page('moderation');
     expect(text).toContain('/settings escalation add warnings:3 action:timeout duration:1d');
@@ -306,6 +314,8 @@ describe('parseTopic', () => {
       ['cases', 'moderation'],
       ['logs', 'moderation'],
       ['gate', 'moderation'],
+      ['appeals', 'moderation'],
+      ['/appeal', 'moderation'],
       ['?verify', 'moderation'],
       ['nope', 'home'],
       ['constructor', 'home'],

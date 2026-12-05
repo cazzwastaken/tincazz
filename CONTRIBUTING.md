@@ -75,7 +75,9 @@ The SQLite database is created under `./data/` on first start.
 10. Every command and context menu takes its install types and contexts from `everywhere` or
     `serverOnly` (`src/features/install/`). An `everywhere` command is also listed in
     `utilityCommands`. A server component or modal handler extends `ServerInteractionHandler`; a
-    utility one is listed in `utilityHandlers` instead.
+    utility one is listed in `utilityHandlers` instead, and one a server feature uses from a DM
+    (the ban appeal button and form) in `dmHandlers`: it ignores interactions from a server, reads
+    the server from its custom ID and checks the presser.
 11. A new table with a `guild_id` column is added to `guildTables` (`src/features/guilds/purge.ts`),
     which `purgeGuild` deletes from.
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,

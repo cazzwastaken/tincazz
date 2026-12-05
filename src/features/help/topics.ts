@@ -65,7 +65,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   moderation: {
     emoji: '🛡️',
     label: 'Moderation',
-    description: 'Staff actions, case history, channel controls, the join gate and logs',
+    description: 'Staff actions, case history, appeals, channel controls, the join gate and logs',
   },
 };
 
@@ -116,6 +116,8 @@ const aliases: Record<string, HelpPage> = {
   cases: 'moderation',
   logs: 'moderation',
   gate: 'moderation',
+  appeal: 'moderation',
+  appeals: 'moderation',
   antinuke: 'moderation',
   nuke: 'moderation',
   verify: 'moderation',

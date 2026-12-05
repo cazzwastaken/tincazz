@@ -58,7 +58,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate and the Hall of Fame (`/settings show` also lists anti-nuke)
+- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate, ban appeals and the Hall of Fame (`/settings show` also lists anti-nuke)
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
   with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
@@ -72,6 +72,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   younger than a number of days as they join, with a DM, or refuses them at the button (the button
   refuses young accounts under either action). Kicks are automatic cases; a raid is summarised in the
   mod log. See [the join gate](docs/moderation.md#join-gate).
+- Ban appeals: `/settings appeals set` picks a staff-only channel. Every ban DM then carries an
+  **Appeal** button; the banned user appeals each ban once from the DM, and staff with Ban Members
+  accept (a normal unban case) or deny it from the card, first decision wins. The user is told the
+  decision by DM when the bot can still reach them. See [ban appeals](docs/moderation.md#ban-appeals).
 - Anti-nuke: the server owner turns it on with `/antinuke enable`. Someone who bans, kicks, or
   deletes channels or roles 5 times in 60 seconds (configurable) loses their moderator roles below
   the bot and can't use `/mod` until the owner runs `/antinuke restore`; the owner gets a DM and the
@@ -113,7 +117,7 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
      role, `/role`, `/mod-channel lock` and anti-nuke's quarantine;
    - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, lifting timed bans, ban
-     escalation, the honeypot), **Kick Members** (`/mod kick`, kick escalation, the join gate's age kick), **Moderate
+     escalation, accepted ban appeals, the honeypot), **Kick Members** (`/mod kick`, kick escalation, the join gate's age kick), **Moderate
      Members** (`/mod timeout` and `untimeout`, timeout escalation), **Manage
      Messages** (`/mod-channel purge`, the honeypot), **Manage Channels** (`/mod-channel slowmode`),
      **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, noticing a

@@ -50,7 +50,8 @@ off (by `notify:false` or the server default), the reply says the option had no 
 
 With **Manage Server**, `/settings moderation dm notify:<on/off> include-reason:<on/off>` changes
 the server's defaults; the per-action options still override them. The change is posted to the
-config log.
+config log. While [ban appeals](#ban-appeals) are on, bans DM by default even when the server
+default is off, since the DM carries the **Appeal** button; `notify:false` still skips it.
 
 A kick or ban notice is sent just before the removal, so a member can receive it even if Discord then
 refuses the action; the private response says so. Check that response for delivery; a blocked DM
@@ -182,6 +183,46 @@ Discord-native moderation performed outside Tincazz can appear in the mod log bu
 Tincazz case. Delete events don't reliably say who deleted a message; they are not staff attribution.
 Case records remain in the server's database until the server's data is purged. Discord log posts
 are ordinary channel messages; decide how long to keep them and who should be able to read them.
+
+## Ban appeals
+
+Appeals are off until an admin picks a staff-only channel with `/settings appeals set channel:`
+(**Manage Server**). Tincazz refuses a channel `@everyone` can read, since an appeal shows the ban
+reason and what the banned user wrote, and it needs **View Channel** and **Send Messages** there.
+`/settings appeals clear` turns appeals off; both go to the config log, and deleting the channel
+turns appeals off too.
+
+While appeals are on:
+
+- **Every ban DM carries an Appeal button**: `/mod ban`, timed bans and bans from a
+  [warning escalation](#warning-escalation) rule. Ban DMs are sent by default, even when
+  `/settings moderation dm` turned DMs off; `notify:false` on the ban (or on the warning that
+  escalates) still skips it. A user banned by `user-id` after leaving gets no DM, so no button.
+- **The button works from the DM.** It opens a form (20 to 1,000 characters). The button only
+  works for the banned user, for a ban that went through (applied, or unconfirmed by Discord) and
+  that no later unban lifted, while appeals are still on and the user is still banned (checked with
+  Discord when the form is sent). Each ban case can be appealed once. Invisible and control
+  characters are removed, and the text is shown as plain text: no mention, link or Markdown
+  renders.
+- **The appeal is posted in the appeals channel** with **Accept and unban** and **Deny**. Both need
+  **Ban Members**, checked again on every press, and staff that [anti-nuke](#anti-nuke)
+  quarantined are refused. The first decision wins; a second press says who decided first.
+- **Accept** unbans through a normal **Unban** case by the staff member who pressed it, related to
+  the ban case, so the bot's own checks (Ban Members) apply and a refused or unconfirmed unban is
+  never retried (the card says so; check the ban list). It ends a [timed ban](#timed-bans) too. If
+  the ban was already lifted, by hand, by its end or by a later unban case, the appeal is accepted
+  with nothing to undo: an old appeal can never lift a newer ban.
+- **Deny** asks for an optional reason, which the user sees.
+- **The user is told** the decision by DM when Discord lets the bot reach them (a banned user often
+  shares no server with the bot any more, so it often can't), and the card says whether the DM
+  arrived. An unconfirmed unban is not announced to the user.
+- **The card** updates to show the decision, who made it and when. The mod log gets one line per
+  decision: the unban's case card (it names the appeal), or one **Appeal denied** or **Appeal
+  accepted** card when no case was made. Submitting an appeal posts nothing to the mod log.
+
+Open appeals stay where they were posted and can still be decided after appeals are turned off or
+moved to another channel; `/settings show section:Moderation` shows the channel and how many are
+open. If the card can't be posted, nothing is saved and the user can try again.
 
 ## Join gate
 
@@ -341,6 +382,9 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Configure warning escalation           | Manage Server                                                      | None                                                               |
 | Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
 | Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
+| Configure ban appeals                  | Manage Server                                                      | View Channel and Send Messages in a channel @everyone can't read   |
+| Appeal a ban                           | None (the banned user, from their ban DM)                          | Ban Members, to check that they are still banned                   |
+| Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                               |
 | Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel              |
 | Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role               |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                          |
@@ -452,7 +496,9 @@ In a raid or nuke, Discord's own audit log is the complete record.
    has [warning escalation](#warning-escalation): recreate each Dyno warning punishment with
    `/settings escalation add`, and turn Dyno's off at the same time so one warning isn't punished
    twice. Tincazz counts only warnings given through `/mod warn`, so a member's Dyno warnings don't
-   count toward its rules. This release does not import cases or appeals.
+   count toward its rules. It has [ban appeals](#ban-appeals): turn Dyno's appeal form off when
+   you run `/settings appeals set`, and finish the appeals still open there, since bans made by
+   Dyno carry no Tincazz case and no Appeal button. This release does not import cases or appeals.
    Avoid running two bots that enforce the same rule. Keep access to existing records.
 4. Tincazz now has [anti-nuke](#anti-nuke): it counts bans, kicks, channel deletes and role
    deletes per person and quarantines whoever passes the limit by removing their moderator roles

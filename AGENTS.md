@@ -42,9 +42,10 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 | Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                                                                                                                 |
 | Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), `/mod` or `/mod-channel`, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                                                                                                     |
 | Change the join gate       | `src/features/gate/`: `config.ts` (limits, burst window, DM cap, `gateRoleForbiddenPermissions`, the stricter role mask), `checks.ts` (role, channel overwrite and channel rules, `gateRoleTaken` for the features that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings.ts` for `/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page, `docs/moderation.md#join-gate` |
+| Change ban appeals         | `src/features/appeals/`: `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`), `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `settings.ts` for `/settings appeals`; the DM handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the `/help` page, `docs/moderation.md#ban-appeals`                                             |
 | Change anti-nuke           | `src/features/antinuke/`: `config.ts` (limits, the permissions it removes, the no-retry audit prefix), `tracker.ts` (what counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts` (`status` and `/settings show`), `commands.ts` for `/antinuke`; then `test/antinuke-*.test.ts`, the `/help` page, `docs/moderation.md`                                                                      |
 | Add a log event            | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                                                                                                                    |
-| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler`                                                                                                                                                                                                                                                                      |
+| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler` (a utility one is in `utilityHandlers`, one used from a DM in `dmHandlers`)                                                                                                                                                                                          |
 
 ## Before you finish
 
@@ -68,7 +69,7 @@ src/
   commands/       one file per command, grouped in folders by category
     admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
                   user context menu mirrors `/mod history`);
-                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
+                  `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
                   the join gate (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/antinuke` (server owner only,
                   hidden behind Administrator); `/giveaway create` (server-level and channel Manage Messages)
@@ -158,6 +159,13 @@ src/
                   shared by staff actions, the timer and escalation (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
                   and Discord audit log and AutoMod events
+    appeals/      ban appeals: the appeals channel (a `guild_settings` column) and one appeal per ban
+                  case (`moderation_appeals`: claimed before its card is posted, the first decision
+                  wins), `ap:*` custom IDs, who may appeal which ban (the target, of an applied or
+                  unconfirmed ban no later unban lifted), the Appeal button every ban DM carries
+                  while appeals are on, the DM side (`submit.ts`), Accept (an unban case under
+                  `appeal:<ban case>`) and Deny (`decide.ts`), and the `/settings appeals` handlers
+                  (`settings.ts`, kept out of `commands/`)
     gate/         the join gate: settings in `guild_settings` columns (`store.ts`), role and channel
                   checks, the Verify panel (kept posted with `ui/card-sync.ts`), the stateless
                   `gate:verify` button logic, account age, the age kick on join (automatic
@@ -178,7 +186,8 @@ src/
                   where the bot has no cached guild or cannot see the channel, per user and message,
                   15 minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters
     install/      `everywhere` and `serverOnly` (install types and contexts), `utilityCommands`,
-                  `utilityHandlers`, `botMissing` and the `ServerInteractionHandler` base class
+                  `utilityHandlers`, `dmHandlers`, `botMissing` and the `ServerInteractionHandler`
+                  base class
     logs/         log channels (`config`, `mod`, `economy`; may share one): event types and cards,
                   fire-and-forget `sendLog`, economy events
                   (admin adjustments, jackpots and member events)
@@ -206,7 +215,9 @@ src/
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select, the
                   `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
-                  Older/Newer buttons, the join gate Verify button)
+                  Older/Newer buttons, the join gate Verify button, the ban appeal button and
+                  form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and the
+                  appeal card's Accept and Deny buttons and Deny form)
   listeners/      one file per Discord/Sapphire event listener (moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts`
                   reads raw audit log events to forget timed bans changed by hand), member join, leave, screening and always-role restoration,
                   channel and role delete cleanup, chat rewards, the honeypot trigger and card re-post
@@ -263,7 +274,12 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `test/install-types.test.ts` and `test/install-guard.test.ts` check the lists and install types.
 - **Server components and modals** extend `ServerInteractionHandler` and implement `parseServer`
   (not `parse`), which answers privately in a server without the bot. Only utility handlers skip it,
-  and they are listed in `utilityHandlers`.
+  and they are listed in `utilityHandlers`. The one other exception is a server feature used from a
+  DM, where there is no server (the Appeal button of a ban DM and its form): listed in
+  `dmHandlers`, such a handler ignores every interaction that has a `guildId`, reads the server
+  from its custom ID, checks the bot is still there (`client.guilds.cache`) and that the presser is
+  the user it was sent to, and never relies on `interaction.channel`. `test/install-guard.test.ts`
+  checks both lists.
 - **Intents** (`src/client.ts`): Guilds, GuildModeration, GuildMessages, GuildMessageReactions,
   AutoModerationExecution, MessageContent and GuildMembers. Request
   only what a feature needs. `MessageContent` (prefix commands) and `GuildMembers` (joins, leaves,
