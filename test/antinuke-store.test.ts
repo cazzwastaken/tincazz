@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import {
   antinukeLimits,
+  antinukePermissions,
   antinukeSettings,
   beginQuarantine,
   endQuarantine,
@@ -17,10 +18,17 @@ import {
   untrust,
 } from '../src/features/antinuke/index.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
+import { dangerousPermissions } from '../src/features/settings/config.js';
 
 let db: Db;
 beforeEach(() => {
   db = openDatabase(':memory:');
+});
+
+describe('the permissions quarantine takes', () => {
+  it('are exactly those auto-roles and always-roles refuse, so neither hands one back', () => {
+    expect(antinukePermissions).toBe(dangerousPermissions);
+  });
 });
 
 describe('anti-nuke settings', () => {

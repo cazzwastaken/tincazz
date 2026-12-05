@@ -4,6 +4,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  beginQuarantine,
+  endQuarantine,
+  setQuarantineRoleStatus,
+} from '../src/features/antinuke/store.js';
+import {
   addAlwaysRole,
   createRestoreGuard,
   enforceAlwaysRoles,
@@ -126,6 +131,21 @@ describe('enforceAlwaysRoles', () => {
     ]);
     await settle();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('never gives back a role anti-nuke took, even on a member update that removed it', async () => {
+    always('10', '12');
+    beginQuarantine(container.db, { guildId, userId: '7', roleIds: ['10'], now: 1 });
+    setQuarantineRoleStatus(container.db, { guildId, userId: '7', roleId: '10' }, 'removed');
+    const { member, add } = stub();
+    expect(await enforceAlwaysRoles(member, { removed: new Set(['10']) })).toEqual({
+      added: ['12'],
+      failures: [],
+    });
+    expect(add.mock.calls).toEqual([['12', 'always-role']]);
+    // Once restored, it is an always-role like any other.
+    endQuarantine(container.db, guildId, '7');
+    expect((await enforceAlwaysRoles(member)).added).toEqual(['10']);
   });
 
   it('skips held roles', async () => {

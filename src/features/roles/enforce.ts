@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember } from 'discord.js';
+import { heldBackRoleIds } from '../antinuke/store.js';
 import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
@@ -68,9 +69,11 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
   const added: string[] = [];
   const restored: string[] = [];
   const roleIds = alwaysRoleIds(container.db, guildId);
+  // A role anti-nuke took stays off until the owner restores it, whatever it carries now.
+  const heldBack = heldBackRoleIds(container.db, guildId, userId);
   let wroteRole = false;
   for (const roleId of roleIds) {
-    if (member.roles.cache.has(roleId)) continue;
+    if (member.roles.cache.has(roleId) || heldBack.has(roleId)) continue;
     // A pending REST request gives staff time to change the settings or role permissions.
     if (wroteRole && !alwaysRoleIds(container.db, guildId).includes(roleId)) continue;
     const reason = assignmentProblem(guild, roleId);

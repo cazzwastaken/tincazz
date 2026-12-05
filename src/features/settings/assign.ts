@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
+import { heldBackRoleIds } from '../antinuke/store.js';
 import { logConfig } from '../logs/send.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import { autoRoles } from './store.js';
@@ -10,9 +11,12 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
     const guild = member.guild;
     const ids = autoRoles(container.db, guild.id, member.user.bot ? 'bot' : 'member');
     if (ids.length === 0) return true;
+    // A member anti-nuke quarantined who rejoins doesn't get those roles back on join.
+    const heldBack = heldBackRoleIds(container.db, guild.id, member.user.id);
 
     const failures: { roleId: string; reason: string }[] = [];
     for (const roleId of ids) {
+      if (heldBack.has(roleId)) continue;
       const role = guild.roles.cache.get(roleId);
       if (!role) {
         failures.push({ roleId, reason: 'role no longer exists' });

@@ -3,6 +3,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { assignAutoRoles } from '../src/features/settings/assign.js';
 import { addAutoRole, setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -65,6 +66,15 @@ it('gives humans the member list', async () => {
   await assignAutoRoles(member);
   expect(add).toHaveBeenCalledWith('10', 'auto-role');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('does not give back a role anti-nuke took from a member who rejoins', async () => {
+  addAutoRole(container.db, '2', '10', 'member', 1);
+  addAutoRole(container.db, '2', '12', 'member', 1);
+  beginQuarantine(container.db, { guildId: '2', userId: '7', roleIds: ['10'], now: 1 });
+  const { member, add } = stubMember(false);
+  expect(await assignAutoRoles(member)).toBe(true);
+  expect(add.mock.calls).toEqual([['12', 'auto-role']]);
 });
 
 it('gives bots the bot list', async () => {
