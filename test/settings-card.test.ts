@@ -231,6 +231,16 @@ describe('settings overview', () => {
     expect(settingsOverviewText(view)).not.toContain('timed ban');
   });
 
+  it('raises timed bans without a mod log, where their automatic cards would go', () => {
+    const view = emptyView();
+    view.moderation.timedBans = 2;
+    expect(settingsOverviewText(view)).toContain(
+      '2 timed bans are waiting but there is no mod log, so nobody sees when they are lifted or fail',
+    );
+    view.logs.mod = { channelId: '1' };
+    expect(settingsOverviewText(view)).not.toContain('no mod log');
+  });
+
   it('raises missing log permissions on the overview only while a mod log is set', () => {
     const view = emptyView();
     view.moderation.missingPermissions = missingModerationPermissions({ has: () => false });

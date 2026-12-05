@@ -134,6 +134,8 @@ the mod log (automatic, with what to do) and checks again every hour. The card i
 a ban in the server can be read again, also across restarts, and `/settings show` lists the problem
 while timed bans wait. Once the permission is back, the waiting bans are lifted at the next check.
 A ban that fails or waits never delays the others: only a sent unban is followed by a short pause.
+Every automatic card goes to the mod log, so while timed bans wait and no mod log is set,
+`/settings show` says so.
 If Discord refuses the unban (usually a missing **Ban Members**) or its answer is lost, Tincazz
 never tries again on its own: the case is **failed** or **unconfirmed** and the mod log card says it
 was automatic and how to finish it with `/mod unban`. A staff action on the same user waits for an

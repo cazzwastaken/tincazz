@@ -245,6 +245,11 @@ export const settingsSections: readonly SectionSpec[] = [
           `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting, but I can't lift them without **Ban Members**: grant it to my role, or lift them with \`/mod unban\``,
         );
       }
+      if (timedBans > 0 && !view.logs.mod.channelId) {
+        problems.push(
+          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting but there is no mod log, so nobody sees when they are lifted or fail${cmd('/settings logs set type:mod')}`,
+        );
+      }
       if (view.messageLogsMode !== 'off' && !view.logs.mod.channelId) {
         problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
       } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {
