@@ -57,12 +57,15 @@ beforeEach(() => {
 });
 
 function fakeChannel(id: string, bits: bigint = PermissionsBitField.All) {
+  const editConfirmation = vi.fn(async (_options: unknown) => undefined);
   return {
     id,
+    guildId: '2',
     type: ChannelType.GuildText,
     isSendable: () => true,
     permissionsFor: () => new PermissionsBitField(bits),
-    send: vi.fn(async () => ({})),
+    editConfirmation,
+    send: vi.fn(async () => ({ id: 'confirmation', edit: editConfirmation })),
   };
 }
 
@@ -89,10 +92,29 @@ async function run(
     ...rest,
   });
   (interaction as { member: unknown }).member = { roles: { highest: { position: highest } } };
-  client.emit(Events.InteractionCreate, interaction as never);
+  const guild = interaction.guild as { members: object; channels: { cache: Map<string, unknown> } };
+  const selectedChannel = options.channel as ReturnType<typeof fakeChannel> | undefined;
+  const freshGuild =
+    group === 'logs' && (sub === 'set' || sub === 'messages')
+      ? {
+          ...guild,
+          available: true,
+          channels: selectedChannel
+            ? { cache: new Map(guild.channels.cache).set(selectedChannel.id, selectedChannel) }
+            : guild.channels,
+          fetch: vi.fn(async () => undefined),
+          members: {
+            ...guild.members,
+            fetch: vi.fn(async () => ({ permissions: interaction.memberPermissions })),
+          },
+        }
+      : guild;
+  client.emit(Events.InteractionCreate, { ...interaction, guild: freshGuild } as never);
   await new Promise((resolve) => setTimeout(resolve, 100));
-  const [reply] = interaction.reply.mock.calls[0] as unknown as [{ flags: number }];
-  return { text: JSON.stringify(reply), flags: reply.flags };
+  const [reply] = (interaction.reply.mock.calls[0] ??
+    interaction.editReply.mock.calls[0]) as unknown as [{ flags: number }];
+  const [defer] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [{ flags: number }?];
+  return { text: JSON.stringify(reply), flags: reply.flags | (defer?.flags ?? 0) };
 }
 
 describe('/settings logs', () => {
@@ -148,7 +170,10 @@ describe('/settings logs', () => {
     const channel = fakeChannel('50');
     const result = await run('logs', 'set', { type: 'economy', channel });
     expect(JSON.stringify(channel.send.mock.calls[0])).toContain(
-      'This channel now receives economy logs',
+      'Checking this channel for economy logs. Settings have not changed yet.',
+    );
+    expect(JSON.stringify(channel.editConfirmation.mock.calls)).toContain(
+      'This channel was set to receive economy logs',
     );
     expect(logChannelId(container.db, '2', 'economy')).toBe('50');
     expect(result.text).toContain('Set the economy log to <#50>.');
@@ -202,7 +227,9 @@ describe('/settings logs', () => {
     expect(old.send).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(old.send.mock.calls)).toContain('set the config log to <#50>');
     expect(shared.send).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(shared.send.mock.calls)).toContain('now receives config logs');
+    expect(JSON.stringify(shared.editConfirmation.mock.calls)).toContain(
+      'was set to receive config logs',
+    );
 
     const cleared = await run('logs', 'clear', { type: 'config' });
     expect(cleared.text).toContain('Cleared the config log.');
@@ -219,7 +246,9 @@ describe('/settings logs', () => {
     await run('logs', 'set', { type: 'economy', channel: config });
     expect(logChannelId(container.db, '2', 'economy')).toBe('50');
     expect(config.send).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(config.send.mock.calls)).toContain('now receives economy logs');
+    expect(JSON.stringify(config.editConfirmation.mock.calls)).toContain(
+      'was set to receive economy logs',
+    );
   });
 
   it('audits clearing the economy log once, to config only', async () => {
@@ -315,8 +344,8 @@ describe('/settings logs', () => {
     expect(result.text).toContain('Set the economy and config logs to <#50>.');
     expect(result.text).toContain('The others were already there.');
     expect(channel.send).toHaveBeenCalledOnce();
-    expect(JSON.stringify(channel.send.mock.calls[0])).toContain(
-      'now receives economy and config logs',
+    expect(JSON.stringify(channel.editConfirmation.mock.calls)).toContain(
+      'was set to receive economy and config logs',
     );
     for (const kind of ['mod', 'config', 'economy'] as const) {
       expect(logChannelId(container.db, '2', kind)).toBe('50');

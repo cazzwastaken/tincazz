@@ -1,4 +1,4 @@
-import type { Guild, NewsChannel, TextChannel } from 'discord.js';
+import { ChannelType, type Guild, type Message, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { messageLogsModes } from '../../db/schema.js';
 import { gateChannelTaken, isGateChannel } from '../gate/index.js';
@@ -19,21 +19,44 @@ import { logChannelProblem } from './channels.js';
 import { logChannelId, messageLogsMode, setLogChannel, setMessageLogsMode } from './store.js';
 
 export type LogRoute = LogKind | 'all';
-export type LogDestination = Pick<
-  TextChannel | NewsChannel,
-  'id' | 'type' | 'permissionsFor' | 'send'
->;
-export type LogSettingsResult = { ok: boolean; text: string };
+export type LogSettingsResult =
+  | { ok: true; text: string }
+  | { ok: false; text: string; unauthorized?: true };
 
 interface Context {
   db: Db;
-  guildId: string;
-  guild: Guild | null;
   actorId: string;
+  getGuild: () => Guild | null;
+  manageServerText: string;
 }
 
 export const invalidLogChannel = 'Pick a text or announcement channel in this server.';
 const refused = (text: string): LogSettingsResult => ({ ok: false, text });
+
+export function resolveLogDestination(guild: Guild | null, id: string) {
+  if (!guild?.available) return;
+  const channel = guild.channels.cache.get(id);
+  if (channel?.guildId !== guild.id) return;
+  if (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
+    return channel;
+}
+
+/** Refresh role membership, plus the guild's owner and role definitions, before a write. */
+async function authorizedGuild({ getGuild, actorId, manageServerText }: Context) {
+  const guild = getGuild();
+  const cannotVerify = "I couldn't check your server permissions. No settings changed.";
+  if (!guild?.available) return cannotVerify;
+  try {
+    const [actor] = await Promise.all([
+      guild.members.fetch({ user: actorId, force: true }),
+      guild.fetch(),
+    ]);
+    if (getGuild() !== guild || !guild.available) return cannotVerify;
+    return actor.permissions.has(PermissionFlagsBits.ManageGuild) ? guild : manageServerText;
+  } catch {
+    return cannotVerify;
+  }
+}
 
 /** `mod`, `mod and config`, `mod, config and economy`. */
 function listText(items: LogKind[]): string {
@@ -44,12 +67,16 @@ function listText(items: LogKind[]): string {
 
 /** Post a provisional notice before setting the requested log routes in one transaction. */
 export async function updateLogDestination(
-  { db, guildId, guild, actorId }: Context,
+  context: Context,
   route: LogRoute,
-  resolveChannel: () => LogDestination | undefined,
-  warn: (message: string, error: unknown) => void,
+  channelId: string,
+  warn: (message: string) => void,
 ): Promise<LogSettingsResult> {
-  const channel = resolveChannel();
+  const guild = await authorizedGuild(context);
+  if (typeof guild === 'string') return { ok: false, text: guild, unauthorized: true };
+  const { db, actorId } = context;
+  const guildId = guild.id;
+  const channel = resolveLogDestination(guild, channelId);
   if (!channel) return refused(invalidLogChannel);
   const { id } = channel;
   const conflict = () =>
@@ -70,33 +97,40 @@ export async function updateLogDestination(
     );
   if (kinds.length === 0) return unchanged();
 
-  const me = guild?.members.me;
+  const me = guild.members.me;
   const problem = me
     ? logChannelProblem(channel, me)
     : "I couldn't read my permissions in this server.";
   if (problem) return refused(problem);
 
   const names = listText(kinds);
-  let sent: { id: string };
+  let sent: Message;
   try {
     sent = await channel.send(
       cardReply(
-        card(accents.brand, `This channel now receives ${names} logs. Set by <@${actorId}>.`),
+        card(
+          accents.brand,
+          `Checking this channel for ${names} logs. Settings have not changed yet.`,
+        ),
       ),
     );
-  } catch (error) {
-    warn(`Could not confirm log channel ${id}`, error);
+  } catch {
+    warn(`Could not confirm log channel ${id}`);
     return refused(`I couldn't post in <#${id}>, so nothing changed.`);
   }
 
   let committed = false;
   try {
+    const authorized = await authorizedGuild(context);
+    if (typeof authorized === 'string') {
+      return { ok: false, text: authorized, unauthorized: true };
+    }
     // Another settings command can claim the channel or update a route while Discord is posting.
     const finalConflict = conflict();
     if (finalConflict) return refused(finalConflict);
-    const current = resolveChannel();
+    const current = resolveLogDestination(authorized, id);
     if (current?.id !== id) return refused(invalidLogChannel);
-    const bot = guild?.members.me;
+    const bot = authorized.members.me;
     const finalProblem = bot
       ? logChannelProblem(current, bot)
       : "I couldn't read my permissions in this server.";
@@ -134,6 +168,15 @@ export async function updateLogDestination(
         ? ''
         : ` Message logging is on (**${messageLogsLabels[copying]}**) and now posts there: check who can read it.`;
     const already = asked.length > kinds.length ? ' The others were already there.' : '';
+    try {
+      await sent.edit(
+        cardReply(
+          card(accents.brand, `This channel was set to receive ${names} logs by <@${actorId}>.`),
+        ),
+      );
+    } catch {
+      warn(`Could not update log channel confirmation in ${id}`);
+    }
     return {
       ok: true,
       text: `Set the ${names} log${kinds.length > 1 ? 's' : ''} to <#${id}>.${already}${warning}`,
@@ -155,12 +198,16 @@ export function messageLogCoverageText(modLog: string | undefined, coverage?: Me
 }
 
 /** Change message logging deliberately, preserving its audit route and audience checks. */
-export function updateMessageLogging(
-  { db, guildId, guild, actorId }: Context,
+export async function updateMessageLogging(
+  context: Context,
   value: string | null | undefined,
-): LogSettingsResult {
+): Promise<LogSettingsResult> {
   const mode = messageLogsModes.find((choice) => choice === value);
   if (!mode) return refused('Pick one of the message logging modes.');
+  const guild = await authorizedGuild(context);
+  if (typeof guild === 'string') return { ok: false, text: guild, unauthorized: true };
+  const { db, actorId } = context;
+  const guildId = guild.id;
   const now = Date.now();
   const from = setMessageLogsMode(db, guildId, mode, now);
   if (from === mode) return refused(`Message logging is already **${messageLogsLabels[mode]}**.`);
@@ -175,7 +222,7 @@ export function updateMessageLogging(
   const coverage =
     mode === 'off'
       ? ''
-      : messageLogCoverageText(modLog, modLog && guild ? messageLogCoverage(db, guild) : undefined);
+      : messageLogCoverageText(modLog, modLog ? messageLogCoverage(db, guild) : undefined);
   return {
     ok: true,
     text: `Message logging is now **${messageLogsLabels[mode]}**.${description}${coverage}`,

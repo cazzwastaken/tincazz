@@ -1,7 +1,5 @@
 import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
 import {
-  ChannelType,
-  type Guild,
   type Interaction,
   InteractionType,
   type MessageComponentInteraction,
@@ -12,6 +10,7 @@ import { ServerInteractionHandler } from '../features/install/index.js';
 import {
   invalidLogChannel,
   type LogSettingsResult,
+  resolveLogDestination,
   updateLogDestination,
   updateMessageLogging,
 } from '../features/settings/log-settings.js';
@@ -27,14 +26,6 @@ import {
   setupSnowflake,
 } from '../features/setup/index.js';
 import { accents, card, cardReply, errorReply } from '../features/ui/index.js';
-
-function logDestination(guild: Guild | null, id: string) {
-  if (!guild?.available) return;
-  const channel = guild.channels.cache.get(id);
-  if (channel?.guildId !== guild.id) return;
-  if (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
-    return channel;
-}
 
 export class SetupComponentsHandler extends ServerInteractionHandler {
   private readonly updating = new Set<string>();
@@ -101,6 +92,12 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
       const value = values.length === 1 ? values[0] : undefined;
       const { action } = control;
       let notice: LogSettingsResult | undefined;
+      const context = {
+        db,
+        actorId: user.id,
+        getGuild: () => interaction.guild,
+        manageServerText: setupNeedsManageServer,
+      };
       switch (action.kind) {
         case 'page':
           state.page = action.page;
@@ -113,24 +110,21 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
         }
         case 'channel':
           state.draft = { route: action.route };
-          if (value && setupSnowflake.test(value) && logDestination(guild, value)) {
+          if (value && setupSnowflake.test(value) && resolveLogDestination(guild, value)) {
             state.draft.channelId = value;
           } else {
             notice = { ok: false, text: invalidLogChannel };
           }
           break;
         case 'apply':
-          notice = await updateLogDestination(
-            { db, guildId: guild.id, guild, actorId: user.id },
-            action.route,
-            () => logDestination(interaction.guild, action.channelId),
-            (message, error) => this.container.logger.warn(message, error),
+          notice = await updateLogDestination(context, action.route, action.channelId, (message) =>
+            this.container.logger.warn(message),
           );
           state.draft = { route: action.route };
           break;
         case 'mode':
           state.page = 'messages';
-          notice = updateMessageLogging({ db, guildId: guild.id, guild, actorId: user.id }, value);
+          notice = await updateMessageLogging(context, value);
           break;
         case 'group': {
           const group = setupGroups.find((choice) => choice === value);
@@ -138,6 +132,9 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
           if (!group) notice = { ok: false, text: 'Pick an optional settings group.' };
           break;
         }
+      }
+      if (notice && !notice.ok && notice.unauthorized) {
+        return await interaction.editReply(cardReply(card(accents.error, notice.text)));
       }
       return await interaction.editReply(cardReply(setupCard(db, guild, control, state, notice)));
     } finally {

@@ -33,18 +33,21 @@ let world: ReturnType<typeof commandGuild>;
 const staff = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
 
 function gateChannel(id: string, allowed = true) {
+  const edit = vi.fn(async (_message: unknown) => ({}));
   const channel = {
     id,
+    guildId,
     type: ChannelType.GuildText,
     isSendable: () => true,
     permissionsFor: () => new PermissionsBitField(allowed ? PermissionsBitField.All : 0n),
-    send: vi.fn(async (_message: unknown) => ({ id: `panel-${id}` })),
+    send: vi.fn(async (_message: unknown) => ({ id: `panel-${id}`, edit })),
     messages: {
-      edit: vi.fn(async () => ({})),
+      edit,
       delete: vi.fn(async () => undefined),
     },
   };
   client.channels.cache.set(id, channel as never);
+  world.guild.channels.cache.set(id, channel);
   return channel;
 }
 
@@ -96,7 +99,7 @@ function suspendPost(channel: ReturnType<typeof gateChannel>) {
   channel.send.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
-        release = () => resolve({ id: 'provisional' });
+        release = () => resolve({ id: 'provisional', edit: channel.messages.edit });
       }),
   );
   return async () => {

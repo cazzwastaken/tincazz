@@ -11,8 +11,8 @@ finishing does not change any settings.
 
 1. **Logs:** Choose **All logs** for one staff-only destination or choose each route separately.
    Pick a text or announcement channel, then press **Set … to this channel**. Tincazz posts a
-   confirmation there before changing the route. It will not use the join gate or honeypot
-   channel for logs. Use `/settings logs clear` to remove an existing destination.
+   permission check there and confirms the change after saving it. It will not use the join gate
+   or honeypot channel for logs. Use `/settings logs clear` to remove an existing destination.
 2. **Message logging:** Choose **Off**, **Deleted messages, without text**, or **Edits and
    deletions, with text** to apply that mode, or skip the step. These logs only go to the mod log,
    and the [privacy checks](#message-logging-and-privacy) still apply.

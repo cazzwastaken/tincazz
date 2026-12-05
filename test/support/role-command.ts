@@ -56,6 +56,10 @@ export function commandGuild(guildId: string) {
 
   const guild = {
     id: guildId,
+    available: true,
+    async fetch() {
+      return this;
+    },
     ownerId: '0',
     channels: { cache: new Map() },
     roles: { cache: roles },

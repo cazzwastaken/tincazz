@@ -3,6 +3,7 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
+  MessageFlags,
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
@@ -79,7 +80,6 @@ import {
   validateAutoRole,
 } from '../../features/settings/index.js';
 import {
-  type LogDestination,
   type LogRoute,
   updateLogDestination,
   updateMessageLogging,
@@ -549,23 +549,22 @@ export class SettingsCommand extends Command {
   }
 
   private async logsSet(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const route = interaction.options.getString('type', true) as LogRoute;
-    const channel = interaction.options.getChannel('channel', true) as unknown as LogDestination;
+    const channel = interaction.options.getChannel('channel', true);
     const result = await updateLogDestination(
       {
         db: this.container.db,
-        guildId: interaction.guildId as string,
-        guild: interaction.guild,
+        getGuild: () => interaction.guild,
+        manageServerText: settingsNeedsManageServer,
         actorId: interaction.user.id,
       },
       route,
-      () => channel,
-      (message, error) => this.container.logger.warn(message, error),
+      channel.id,
+      (message) => this.container.logger.warn(message),
     );
-    return interaction.reply(
-      result.ok
-        ? cardReply(card(accents.brand, result.text), { ephemeral: true })
-        : errorReply(result.text),
+    return interaction.editReply(
+      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
     );
   }
 
@@ -596,19 +595,18 @@ export class SettingsCommand extends Command {
   }
 
   private async logsMessages(interaction: ChatInputCommandInteraction) {
-    const result = updateMessageLogging(
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await updateMessageLogging(
       {
         db: this.container.db,
-        guildId: interaction.guildId as string,
-        guild: interaction.guild,
+        getGuild: () => interaction.guild,
+        manageServerText: settingsNeedsManageServer,
         actorId: interaction.user.id,
       },
       interaction.options.getString('mode', true),
     );
-    return interaction.reply(
-      result.ok
-        ? cardReply(card(accents.brand, result.text), { ephemeral: true })
-        : errorReply(result.text),
+    return interaction.editReply(
+      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
     );
   }
 

@@ -40,14 +40,16 @@ function fakeChannel(
   type: ChannelType = ChannelType.GuildText,
   bits = PermissionsBitField.All,
 ) {
+  const editConfirmation = vi.fn(async (_options: unknown) => undefined);
   return {
     id,
     guildId,
     type,
     flags: { any: () => false },
     isSendable: () => true,
-    permissionsFor: () => new PermissionsBitField(bits),
-    send: vi.fn(async (_options: unknown) => ({ id: '11' })),
+    permissionsFor: vi.fn(() => new PermissionsBitField(bits)),
+    editConfirmation,
+    send: vi.fn(async (_options: unknown) => ({ id: '11', edit: editConfirmation })),
     messages: { delete: vi.fn(async (_id: string) => undefined) },
   };
 }
@@ -56,13 +58,22 @@ function fakeGuild(
   channels: ReturnType<typeof fakeChannel>[] = [],
   bits = PermissionsBitField.All,
 ) {
+  const actorPermissions = new PermissionsBitField(manage);
   return {
     id: guildId,
     available: true,
     ownerId: '123',
+    actorPermissions,
+    fetch: vi.fn(async () => undefined),
     channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) },
     roles: { cache: new Map() },
-    members: { me: { ...makeMe(), permissions: new PermissionsBitField(bits) }, cache: new Map() },
+    members: {
+      me: { ...makeMe(), permissions: new PermissionsBitField(bits) },
+      cache: new Map(),
+      fetch: vi.fn(async (_options: { user: string; force: boolean }) => ({
+        permissions: actorPermissions,
+      })),
+    },
   };
 }
 
@@ -130,6 +141,7 @@ interface PressOptions {
   originalId?: string;
   authorId?: string;
   guild?: TestGuild | null;
+  duringDefer?: () => void;
 }
 
 async function press(
@@ -145,7 +157,9 @@ async function press(
     userId: options.who ?? actorId,
     messageId: '88',
   });
-  const deferUpdate = vi.fn(async () => undefined);
+  const deferUpdate = vi.fn(async () => {
+    options.duringDefer?.();
+  });
   const interaction = {
     ...base,
     applicationId: appId,
@@ -242,6 +256,76 @@ describe('/setup', () => {
     expect(channel.send).not.toHaveBeenCalled();
   });
 
+  it.each(['apply', 'mode'] as const)(
+    'rechecks the current actor for %s after deferring',
+    async (kind) => {
+      const channel = fakeChannel('50');
+      const guild = fakeGuild([channel]);
+      const { card } = await open(guild);
+      const step =
+        kind === 'apply'
+          ? await selectChannel(guild, card, channel.id)
+          : (await press(guild, customId(card, 'page', 'messages'))).card;
+      expect(guild.members.fetch).not.toHaveBeenCalled();
+      const denied = await press(guild, customId(step, kind), kind === 'mode' ? ['content'] : [], {
+        duringDefer: () => {
+          guild.actorPermissions.remove(manage);
+        },
+      });
+      expect(guild.members.fetch).toHaveBeenCalledExactlyOnceWith({ user: actorId, force: true });
+      expect(guild.fetch).toHaveBeenCalledOnce();
+      expect(JSON.stringify(denied.card)).toContain('Manage Server');
+      expect(controls(denied.card)).toEqual([]);
+      expect(rows()).toEqual([]);
+      expect(channel.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it('fails closed when the server role and owner refresh fails', async () => {
+    const guild = fakeGuild();
+    const { card } = await open(guild);
+    const messages = (await press(guild, customId(card, 'page', 'messages'))).card;
+    guild.fetch.mockRejectedValueOnce(new Error('Discord failed'));
+    const denied = await press(guild, customId(messages, 'mode'), ['content']);
+    expect(JSON.stringify(denied.card)).toContain("couldn't check your server permissions");
+    expect(rows()).toEqual([]);
+  });
+
+  it('does not commit a route after permission is lost during the provisional send', async () => {
+    const channel = fakeChannel('50');
+    const guild = fakeGuild([channel]);
+    client.channels.cache.set(channel.id, channel as never);
+    const step = await selectChannel(guild, (await open(guild)).card, channel.id);
+    channel.send.mockImplementationOnce(async () => {
+      guild.actorPermissions.remove(manage);
+      return { id: '11', edit: channel.editConfirmation };
+    });
+    const denied = await press(guild, customId(step, 'apply'));
+    expect(JSON.stringify(denied.card)).toContain('Manage Server');
+    expect(guild.members.fetch).toHaveBeenCalledTimes(2);
+    expect(destinations()).toEqual([undefined, undefined, undefined]);
+    expect(channel.messages.delete).toHaveBeenCalledExactlyOnceWith('11');
+    expect(channel.editConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('leaves only a neutral notice if channel permission loss prevents commit and cleanup', async () => {
+    const channel = fakeChannel('50');
+    const guild = fakeGuild([channel]);
+    client.channels.cache.set(channel.id, channel as never);
+    const step = await selectChannel(guild, (await open(guild)).card, channel.id);
+    channel.send.mockImplementationOnce(async () => {
+      channel.permissionsFor.mockReturnValue(new PermissionsBitField(0n));
+      return { id: '11', edit: channel.editConfirmation };
+    });
+    channel.messages.delete.mockRejectedValueOnce(new Error('Missing Access'));
+    const denied = await press(guild, customId(step, 'apply'));
+    expect(JSON.stringify(denied.card)).toContain('I need View Channel and Send Messages');
+    expect(JSON.stringify(channel.send.mock.calls)).toContain('Settings have not changed yet.');
+    expect(channel.messages.delete).toHaveBeenCalledExactlyOnceWith('11');
+    expect(channel.editConfirmation).not.toHaveBeenCalled();
+    expect(rows()).toEqual([]);
+  });
+
   it('requires the original private card, its actor, and a loaded server', async () => {
     const channel = fakeChannel('50');
     const guild = fakeGuild([channel]);
@@ -280,10 +364,18 @@ describe('/setup', () => {
     const { card } = await open(guild);
     const selected = await selectChannel(guild, card, first.id, 'mod');
     expect(destinations()).toEqual([undefined, audit.id, undefined]);
+    const routesAtConfirmation = vi.fn(destinations);
+    first.editConfirmation.mockImplementationOnce(async () => {
+      routesAtConfirmation();
+    });
     const chosen = await press(guild, customId(selected, 'apply'));
     expect(JSON.stringify(chosen.card)).toContain('Set the mod log to <#50>');
     expect(destinations()).toEqual([first.id, audit.id, undefined]);
     expect(first.send).toHaveBeenCalledOnce();
+    expect(routesAtConfirmation.mock.results[0]?.value).toEqual([first.id, audit.id, undefined]);
+    expect(JSON.stringify(first.editConfirmation.mock.calls)).toContain(
+      'was set to receive mod logs',
+    );
     expect(JSON.stringify(audit.send.mock.calls)).toContain('set the mod log');
 
     const all = await selectChannel(guild, chosen.card, shared.id, 'all');
@@ -335,7 +427,7 @@ describe('/setup', () => {
             1,
           );
         else setHoneypot(container.db, guildId, channel.id, '12', 1);
-        return { id: '11' };
+        return { id: '11', edit: channel.editConfirmation };
       });
       const raced = await press(guild, apply);
       expect(JSON.stringify(raced.card)).toContain("can't be a log channel");
@@ -391,6 +483,13 @@ describe('/setup', () => {
     expect(text).toContain('/settings escalation add');
     expect(text).toContain('/mod ban duration');
     expect(text).toContain('**Moderate Members** blocks');
+    expect(text).toContain('channel overrides can grant or deny them');
+    expect(text).toContain(
+      '/mod-channel purge` needs **View Channel**, **Read Message History** and **Manage Messages**',
+    );
+    expect(text).not.toContain('**Manage Messages** blocks `/mod-channel purge`');
+    expect(text).not.toContain('**Manage Channels** blocks `/mod-channel slowmode`');
+    expect(text).not.toContain('**Manage Roles** blocks `/mod-channel lock`');
 
     const groups = customId(moderation.card, 'group');
     const protection = JSON.stringify((await press(guild, groups, ['protection'])).card);

@@ -331,11 +331,20 @@ function optionalCard(
         },
       ),
     );
-    if (missing?.length)
-      text.push(
-        '**Missing bot permissions for moderation:**',
-        ...missing.map(({ name, blocks }) => `-# ⚠️ **${name}** blocks ${blocks}.`),
-      );
+    const serverBlockers = missing?.flatMap(({ name, blocks }) => {
+      if (name === 'Manage Messages' || name === 'Manage Channels') return [];
+      return [
+        `-# ⚠️ **${name}** blocks ${name === 'Manage Roles' ? 'auto-roles, always-roles and the jackpot role' : blocks}.`,
+      ];
+    });
+    if (serverBlockers?.length)
+      text.push('**Missing server-level bot permissions:**', ...serverBlockers);
+    text.push(
+      '**Channel moderation:** check the bot’s effective permissions in the target channel; channel overrides can grant or deny them.',
+      '-# `/mod-channel purge` needs **View Channel**, **Read Message History** and **Manage Messages**.',
+      '-# `/mod-channel slowmode` needs **View Channel** and **Manage Channels**.',
+      '-# `/mod-channel lock` and `unlock` need **View Channel** and **Manage Roles**.',
+    );
   }
   if (!missing) text.push("-# ⚠️ I couldn't read my own permissions in this server.");
   return card(
