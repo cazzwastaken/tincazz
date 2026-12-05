@@ -146,7 +146,10 @@ Every automatic card goes to the mod log, so while timed bans wait and no mod lo
 If Discord refuses the unban (usually a missing **Ban Members**) or its answer is lost, Tincazz
 never tries again on its own: the case is **failed** or **unconfirmed** and the mod log card says it
 was automatic and how to finish it with `/mod unban`. A staff action on the same user waits for an
-expiry in progress, and the other way round.
+expiry in progress, and the other way round. A honeypot softban (a ban and an immediate unban) uses
+the same per-member guard: while a `/mod` action or an expiry for that member is running, it does
+not softban, deletes the message and posts a **Honeypot failed** card saying why, so its unban can
+never undo a ban staff are placing.
 
 Replies are private and name the member or channel acted on. Case numbers are scoped to the
 server. `/mod case` shows the target and the moderator as mentions with their IDs (readable even
