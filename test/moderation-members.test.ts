@@ -26,7 +26,12 @@ import { historyButton } from '../src/features/moderation/member-command.js';
 import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
-import { countTempBans, getTempBan, removeTempBan } from '../src/features/moderation/temp-bans.js';
+import {
+  countTempBans,
+  getTempBan,
+  removeTempBan,
+  setTempBan,
+} from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -528,6 +533,30 @@ describe('/mod timed bans', () => {
     // With no expiry left to remove, a ban without a duration is refused again.
     expect(await run('ban', { 'user-id': targetId })).toContain('already banned');
     expect(records()).toHaveLength(3);
+  });
+
+  it('drops a stale expiry when a permanent ban is sent, whatever Discord answers', async () => {
+    // An expiry left behind for a user who is no longer banned (lifted while the bot was away).
+    setTempBan(container.db, {
+      guildId,
+      userId: absentId,
+      caseId: 99,
+      expiresAt: now + day,
+      banReason: null,
+    });
+    world.banById.mockRejectedValueOnce(new Error('socket hang up'));
+    expect(await run('ban', { 'user-id': absentId })).toContain('unconfirmed');
+    // A permanent ban must never be lifted by the old expiry.
+    expect(row(absentId)).toBeUndefined();
+    setTempBan(container.db, {
+      guildId,
+      userId: targetId,
+      caseId: 98,
+      expiresAt: now + day,
+      banReason: null,
+    });
+    expect(await run('ban', { user })).toContain('Banned');
+    expect(row()).toBeUndefined();
   });
 
   it('refuses message deletion for a user who is already banned', async () => {

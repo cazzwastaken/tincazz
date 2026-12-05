@@ -344,6 +344,11 @@ export async function writeCheckedMember(
             banReason: auditReason(reserved.entry),
           });
         }
+        // A permanent ban outlives any expiry left from an earlier ban, whatever Discord answers:
+        // an old expiry must never lift it.
+        if (reserved.created && action === 'ban' && expiresAt === undefined) {
+          removeTempBan(tx, guild.id, targetId);
+        }
         return reserved;
       });
       if (!result.created) return reply(previousReceipt(result.entry));
