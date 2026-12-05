@@ -333,10 +333,11 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   cases, the first few per minute with a card and the rest in one `gate_kicks` summary.
 - Timed bans: a refused ban read (no Ban Members) is not retried every 5 minutes: the timer asks
   nothing while the permission is missing, retries hourly and posts one `temp_ban_blocked` card per
-  episode (`blocked_at`). A ban Tincazz took over is checked against the audit log before it is
-  lifted, and left with a `temp_ban_kept` (`why: 'unverifiable'`) card when that can't be checked and
-  its empty reason can't tell it from a newer ban. Raw audit events only forget expiries set before
-  the entry's snowflake time. A failing row never delays the others.
+  episode (`blocked_at`). A ban Tincazz took over and older rows with unknown provenance need an
+  exact reason match and a clear audit check. Without one, Tincazz keeps the ban with a
+  `temp_ban_kept` (`why: 'unverifiable'`) card, even when the reason matches. For bans Tincazz sent,
+  raw audit entries are ordered against the Discord write, not the case reservation before the DM.
+  A failing row never delays the others.
 - **Ban Members** is required for the honeypot (`/settings honeypot`), together with View
   Channel, Send Messages and Manage Messages in the honeypot channel. It softbans with `deleteMessageSeconds: 3600` and cannot ban
   members whose highest role is at or above the bot's.

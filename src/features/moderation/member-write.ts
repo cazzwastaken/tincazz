@@ -36,7 +36,14 @@ import {
   unconfirmedDm,
   unusedReasonDm,
 } from './member-notify.js';
-import { getTempBan, removeTempBan, setTempBan } from './temp-bans.js';
+import {
+  confirmTempBanWrite,
+  getTempBan,
+  removeTempBan,
+  setTempBan,
+  startTempBanWrite,
+  tempBanAuditSince,
+} from './temp-bans.js';
 
 export type WriteContext = {
   db: Db;
@@ -95,6 +102,7 @@ function changeBanExpiry(
   context: WriteContext,
   request: Mutation,
   banReason: string | null,
+  checkedAt: number,
 ): string {
   const { db, guild, actor, interactionId } = context;
   const { targetId, durationMs, reason } = request;
@@ -125,7 +133,24 @@ function changeBanExpiry(
       if (expiresAt === undefined) removeTempBan(tx, guild.id, targetId);
       else {
         const caseId = reserved.entry.id;
-        setTempBan(tx, { guildId: guild.id, userId: targetId, caseId, expiresAt, banReason });
+        const identity =
+          previous?.banReason === banReason
+            ? {
+                provenance: previous.provenance,
+                auditSince: tempBanAuditSince(tx, previous),
+                confirmedAt: previous.confirmedAt,
+                banAuditAt: previous.banAuditAt,
+                externalAuditAt: previous.externalAuditAt,
+              }
+            : { provenance: 'adopted' as const, auditSince: checkedAt };
+        setTempBan(tx, {
+          guildId: guild.id,
+          userId: targetId,
+          caseId,
+          expiresAt,
+          banReason,
+          ...identity,
+        });
       }
       return reserved;
     });
@@ -305,7 +330,7 @@ const reply = (text: string): WriteResult => ({ kind: 'reply', text });
 export async function checkMemberWrite(
   context: WriteContext,
   request: Mutation,
-): Promise<CheckedWrite | { banned: string | null; bot: GuildMember } | string> {
+): Promise<CheckedWrite | { banned: string | null; bot: GuildMember; checkedAt: number } | string> {
   const { guild, actor, botId } = context;
   const { action, targetId } = request;
   if (targetId === actor.id) return "You can't target yourself.";
@@ -333,11 +358,12 @@ export async function checkMemberWrite(
   const write = memberActions[action].write(guild, request, member);
   if (typeof write === 'string') return write;
   if (action === 'ban') {
+    const checkedAt = Date.now();
     const state = await banState(guild, targetId);
     if (state === 'unknown') {
       return "I couldn't check whether that user is already banned. No action was taken.";
     }
-    if (state.banned) return { banned: state.reason, bot };
+    if (state.banned) return { banned: state.reason, bot, checkedAt };
   }
   return { bot, target: member, write };
 }
@@ -349,7 +375,9 @@ export async function runMemberWrite(
 ): Promise<WriteResult> {
   const checked = await checkMemberWrite(context, request);
   if (typeof checked === 'string') return reply(checked);
-  if ('banned' in checked) return reply(changeBanExpiry(context, request, checked.banned));
+  if ('banned' in checked) {
+    return reply(changeBanExpiry(context, request, checked.banned, checked.checkedAt));
+  }
   return writeCheckedMember(context, request, checked);
 }
 
@@ -407,6 +435,7 @@ export async function writeCheckedMember(
             caseId: reserved.entry.id,
             expiresAt,
             banReason: auditReason(reserved.entry),
+            provenance: 'written',
           });
         }
         // A permanent ban outlives any expiry left from an earlier ban, whatever Discord answers:
@@ -473,13 +502,33 @@ export async function writeCheckedMember(
     }
   }
   if (write) {
-    const skipped = options.beforeWrite ? await options.beforeWrite() : undefined;
+    let skipped = options.beforeWrite ? await options.beforeWrite() : undefined;
     const attemptedAt = Date.now();
+    const tempBanKey =
+      action === 'ban' && expiresAt !== undefined
+        ? { guildId: guild.id, userId: targetId, caseId: entry.id }
+        : undefined;
+    if (tempBanKey && !skipped) {
+      try {
+        startTempBanWrite(db, tempBanKey, attemptedAt);
+      } catch {
+        container.logger.error(
+          `Could not record the timed ban write for case ${guild.id}/${entry.id}`,
+        );
+        skipped = "I couldn't record the timed ban write, so no ban was sent.";
+      }
+    }
     const {
       saved: settled,
       status,
       text,
     } = await applyDiscordCase(db, entry, write, extras, options.silent, skipped);
+    if (tempBanKey && status === 'applied') {
+      const confirmedAt = Date.now();
+      bestEffort('confirm the timed ban write', () =>
+        confirmTempBanWrite(db, tempBanKey, confirmedAt),
+      );
+    }
     if (
       status !== 'failed' &&
       (action === 'ban' || action === 'kick') &&
@@ -494,7 +543,7 @@ export async function writeCheckedMember(
         action,
       });
     }
-    if (action === 'ban' && expiresAt !== undefined && settled?.status === 'failed') {
+    if (tempBanKey && status === 'failed') {
       // A refused ban has nothing to lift. An unconfirmed one keeps its expiry, which checks first.
       bestEffort('forget a refused timed ban', () =>
         removeTempBan(db, guild.id, targetId, entry.id),

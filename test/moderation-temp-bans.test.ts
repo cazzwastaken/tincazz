@@ -71,7 +71,17 @@ function timedBan(target: string, expiresAt: number) {
   });
   const banReason = auditReason(entry);
   bans.set(target, banReason);
-  setTempBan(container.db, { guildId, userId: target, caseId: entry.id, expiresAt, banReason });
+  const writtenAt = entry.createdAt + 1;
+  setTempBan(container.db, {
+    guildId,
+    userId: target,
+    caseId: entry.id,
+    expiresAt,
+    banReason,
+    provenance: 'written',
+    auditSince: writtenAt,
+    confirmedAt: writtenAt + 1,
+  });
   return entry;
 }
 
@@ -115,7 +125,12 @@ afterEach(() => {
 });
 
 /** A ban someone else made, which staff gave an end with `/mod ban duration` at `createdAt`. */
-function takenOver(target: string, reason: string | null, createdAt = t0 - 2 * hour) {
+function takenOver(
+  target: string,
+  reason: string | null,
+  createdAt = t0 - 2 * hour,
+  provenance: 'adopted' | 'legacy' = 'adopted',
+) {
   const { entry } = reserveCase(container.db, {
     guildId,
     interactionId: `take-${target}-${createdAt}`,
@@ -134,18 +149,25 @@ function takenOver(target: string, reason: string | null, createdAt = t0 - 2 * h
     caseId: entry.id,
     expiresAt: t0,
     banReason: reason,
+    provenance,
+    auditSince: provenance === 'adopted' ? createdAt : null,
   });
   return entry;
 }
 
 /** Audit log ban entries, newest first, as `fetchAuditLogs` pages them. */
-function auditBans(entries: { id: string; targetId: string; executorId: string; at: number }[]) {
+function auditBans(
+  entries: {
+    id: string;
+    targetId: string;
+    executorId: string;
+    at: number;
+    reason?: string | null;
+  }[],
+) {
   guild.fetchAuditLogs.mockImplementation(async () => ({
     entries: new Map(
-      entries.map(({ id, targetId, executorId, at }) => [
-        id,
-        { id, targetId, executorId, createdTimestamp: at },
-      ]),
+      entries.map(({ at, ...entry }) => [entry.id, { ...entry, createdTimestamp: at }]),
     ),
   }));
 }
@@ -398,13 +420,14 @@ describe('timed ban expiry', () => {
     ]);
   });
 
-  it('keeps a taken-over ban that the audit log shows someone banned again after', async () => {
+  it('keeps a taken-over ban when a later replacement copies the entire Tincazz reason', async () => {
     canReadAudit();
-    const ban = takenOver(userId, null);
+    const reason = `Tincazz case #13 (${staffId}): Raid`;
+    const ban = takenOver(userId, reason);
     auditBans([
       { id: '3', targetId: otherId, executorId: staffId, at: t0 - 10 * minute },
-      { id: '2', targetId: userId, executorId: botId, at: t0 - 20 * minute },
-      { id: '1', targetId: userId, executorId: staffId, at: t0 - hour },
+      { id: '2', targetId: userId, executorId: staffId, at: t0 - hour, reason },
+      { id: '1', targetId: userId, executorId: botId, at: t0 - 3 * hour, reason },
     ]);
     start();
     await vi.advanceTimersByTimeAsync(0);
@@ -422,7 +445,7 @@ describe('timed ban expiry', () => {
     canReadAudit();
     takenOver(userId, null);
     auditBans([
-      { id: '2', targetId: userId, executorId: botId, at: t0 - hour },
+      { id: '2', targetId: otherId, executorId: botId, at: t0 - hour },
       { id: '1', targetId: userId, executorId: staffId, at: t0 - 3 * hour },
     ]);
     start();
@@ -448,10 +471,10 @@ describe('timed ban expiry', () => {
       },
     ],
   ] as const)(
-    'leaves a taken-over ban without a reason %s, and tells staff',
+    'leaves a taken-over ban even with an unchanged reason %s, and tells staff',
     async (_name, setUp) => {
       const createdAt = setUp() ?? undefined;
-      const ban = takenOver(userId, null, createdAt);
+      const ban = takenOver(userId, 'Spam bot', createdAt);
       start();
       await vi.advanceTimersByTimeAsync(0);
       expect(guild.bans.remove).not.toHaveBeenCalled();
@@ -462,30 +485,95 @@ describe('timed ban expiry', () => {
     },
   );
 
-  it('lifts a taken-over ban with its own reason when the audit log cannot be read', async () => {
-    takenOver(userId, 'Spam bot');
+  it('does not assume a legacy ban was written by Tincazz even with a case reason', async () => {
+    const ban = takenOver(userId, `Tincazz case #1 (${staffId}): Raid`, undefined, 'legacy');
     start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(guild.fetchAuditLogs).not.toHaveBeenCalled();
-    expect(guild.bans.remove).toHaveBeenCalledOnce();
-  });
-
-  it('recognises its own ban by the case prefix even if Discord stored the reason differently', async () => {
-    const ban = timedBan(userId, t0);
-    bans.set(userId, `Tincazz case #${ban.id} (${staffId}): Raid, trimmed by Discord`);
-    // Another Tincazz case for the same user is a different ban.
-    const other = timedBan(otherId, t0);
-    bans.set(otherId, `Tincazz case #${other.id}0 (${staffId}): Raid`);
-    start();
-    await vi.advanceTimersByTimeAsync(tempBanTimerLimits.gapMs);
-    expect(guild.bans.remove).toHaveBeenCalledExactlyOnceWith(userId, expect.any(String));
+    expect(guild.bans.remove).not.toHaveBeenCalled();
     expect(modEvents()).toContainEqual({
       type: 'temp_ban_kept',
-      userId: otherId,
-      caseId: other.id,
+      userId,
+      caseId: ban.id,
+      why: 'unverifiable',
+    });
+  });
+
+  it('leaves a replacement with the same case prefix and a different reason in place', async () => {
+    const ban = timedBan(userId, t0);
+    bans.set(userId, `${bans.get(userId)} edited`);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(modEvents()).toContainEqual({
+      type: 'temp_ban_kept',
+      userId,
+      caseId: ban.id,
       why: 'replaced',
     });
   });
+
+  it('leaves an unseen replacement that copied a written ban’s exact reason when audit proves it', async () => {
+    canReadAudit();
+    const ban = timedBan(userId, t0);
+    const reason = auditReason(ban);
+    auditBans([
+      { id: '2', targetId: userId, executorId: staffId, at: t0 - hour, reason },
+      { id: '1', targetId: userId, executorId: botId, at: ban.createdAt + 1, reason },
+    ]);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(modEvents()).toContainEqual({
+      type: 'temp_ban_kept',
+      userId,
+      caseId: ban.id,
+      why: 'replaced',
+    });
+  });
+
+  it.each([true, false])(
+    'after a restart, requires own audit evidence for an unconfirmed write (%s)',
+    async (sawOwnAudit) => {
+      const { entry } = reserveCase(container.db, {
+        guildId,
+        interactionId: 'pending-ban',
+        actorId: staffId,
+        targetId: userId,
+        action: 'ban',
+        reason: 'Raid',
+        createdAt: t0 - hour,
+        expiresAt: t0,
+      });
+      const reason = auditReason(entry);
+      bans.set(userId, reason);
+      setTempBan(container.db, {
+        guildId,
+        userId,
+        caseId: entry.id,
+        expiresAt: t0,
+        banReason: reason,
+        provenance: 'written',
+        auditSince: t0 - hour + 1,
+      });
+      if (sawOwnAudit) {
+        canReadAudit();
+        auditBans([{ id: '1', targetId: userId, executorId: botId, at: t0 - minute, reason }]);
+      }
+      recoverPendingCases(container.db);
+      expect(caseByInteraction(container.db, guildId, 'pending-ban')?.status).toBe('unknown');
+      start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(guild.bans.remove).toHaveBeenCalledTimes(sawOwnAudit ? 1 : 0);
+      if (!sawOwnAudit) {
+        expect(modEvents()).toContainEqual({
+          type: 'temp_ban_kept',
+          userId,
+          caseId: entry.id,
+          why: 'unverifiable',
+        });
+      }
+    },
+  );
 
   it.each([
     [

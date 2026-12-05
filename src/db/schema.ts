@@ -494,6 +494,18 @@ export const moderationTempBans = sqliteTable(
     /** When to try next: the expiry, or later after a failed read. */
     nextAttemptAt: integer('next_attempt_at').notNull(),
     banReason: text('ban_reason'),
+    /** How this expiry got its ban. Rows from before provenance was recorded are legacy. */
+    provenance: text('provenance', { enum: ['written', 'adopted', 'legacy'] })
+      .notNull()
+      .default('legacy'),
+    /** Before the ban read for an adoption, or when the timed ban was sent (not reserved). */
+    auditSince: integer('audit_since'),
+    /** When Discord confirmed a ban we sent, if it did. */
+    confirmedAt: integer('confirmed_at'),
+    /** The audit time of this exact ban, when we saw Discord attribute it to this bot. */
+    banAuditAt: integer('ban_audit_at'),
+    /** Latest external change seen during or after our write, which may have raced it. */
+    externalAuditAt: integer('external_audit_at'),
     /**
      * When Discord last refused to show the ban (Ban Members is missing). Staff are told once per
      * server while any row is blocked; cleared once a ban in the server can be read again.

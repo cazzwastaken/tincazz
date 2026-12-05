@@ -131,7 +131,8 @@ describe('help pages', () => {
     const text = page('moderation');
     expect(text).toContain('`ban duration:7d`');
     expect(text).toContain('365 days');
-    expect(text).toContain('lifts it by itself');
+    expect(text).toContain('sets an automatic end');
+    expect(text).toContain('**View Audit Log**');
   });
 
   it('explains the join gate and what staff still set up', () => {

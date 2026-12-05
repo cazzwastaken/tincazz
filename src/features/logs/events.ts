@@ -246,8 +246,8 @@ export type ModEvent =
       rule: EscalationRule;
     } & EscalationSkip)
   /**
-   * A timed ban left in place: Discord now holds a different ban for the user (`replaced`), or a
-   * ban Tincazz took over could not be told apart from a newer one (`unverifiable`).
+   * A timed ban left in place: Discord now holds a different ban for the user (`replaced`), or
+   * there wasn't enough evidence to tell whether it was replaced (`unverifiable`).
    */
   | { type: 'temp_ban_kept'; userId: string; caseId: number; why: 'replaced' | 'unverifiable' }
   /** Discord refused to show bans (Ban Members is missing), so timed bans wait. Once per episode. */

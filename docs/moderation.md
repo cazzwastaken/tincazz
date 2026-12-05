@@ -165,20 +165,22 @@ permanent. `delete-hours` is refused for a user who is already banned: nothing w
 
 A timed ban stops being Tincazz's to lift when:
 
-- staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
-  with another bot). Tincazz notices the second from Discord's audit log, which needs **View Audit
-  Log**. Without it, a ban lifted by hand is noticed at its end (there is nothing left to lift), but a
-  ban someone replaced is only caught by its changed reason, see below. An entry older than the
-  timed ban (one that reached the bot late) does not end it;
-- at its end, Discord holds a ban for the user with a different reason from the one Tincazz saw (it
-  was replaced while the bot was offline). Tincazz leaves it in place and posts a **Timed ban not
-  lifted** card;
-- it is a ban Tincazz took over (one it did not send, given an end with `/mod ban duration`) and,
-  at its end, Discord's audit log shows someone else banning the user after the take-over. Such a
-  ban carries no Tincazz case number, so the same reason could belong to a newer ban. When the audit
-  log can't answer (no **View Audit Log**, the read fails, or the take-over is older than the 45 days
-  Discord keeps entries), a ban with a reason is lifted only if the reason is unchanged, and a ban
-  with no reason is left in place with a **Timed ban not lifted** card that says why, so staff decide.
+- Staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
+  with another bot). Tincazz can see outside changes with **View Audit Log**. A late audit entry
+  from before the ban doesn't cancel its end, nor does a change while the bot is still sending the
+  pre-ban DM.
+- Discord holds a ban with a different reason from the one Tincazz recorded, or the audit log
+  shows it was replaced. Tincazz leaves it in place and posts a **Timed ban not lifted** card.
+- Staff gave an existing ban an end with `/mod ban duration`, but Tincazz can't check whether it
+  was replaced. This also applies to older timed bans recorded before Tincazz tracked who sent
+  them. The same reason can belong to a newer ban, even when it contains a Tincazz case number.
+  Without a clear audit check (for example, **View Audit Log** is missing, the read fails, or the
+  original end was set more than 45 days ago), Tincazz leaves the ban in place and tells staff.
+
+For bans Tincazz sent, it checks the full reason and looks for a replacement in the audit log when
+available. If another moderator copies the exact reason and Tincazz can't see the replacement in
+the audit log, it may not detect the change. Discord also can't make the final check and unban
+one operation: a manual change can still race the unban.
 
 If Discord can't say whether the user is still banned, or the server is unavailable, Tincazz tries
 again every 5 minutes; a server that removed the bot keeps its timed bans until its data is purged.

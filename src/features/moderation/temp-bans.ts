@@ -1,10 +1,17 @@
 import { container } from '@sapphire/framework';
 import { AuditLogEvent, SnowflakeUtil } from 'discord.js';
-import { and, asc, count, eq, inArray, isNotNull, lt, lte, min } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, lte, min } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
-import { moderationCases, moderationTempBans } from '../../db/schema.js';
+import { moderationTempBans } from '../../db/schema.js';
+import { getCase } from './cases.js';
 
 export type TempBan = typeof moderationTempBans.$inferSelect;
+
+type TempBanKey = Pick<TempBan, 'guildId' | 'userId' | 'caseId'>;
+type BanIdentity = Pick<
+  TempBan,
+  'provenance' | 'auditSince' | 'confirmedAt' | 'banAuditAt' | 'externalAuditAt'
+>;
 
 declare module '@sapphire/pieces' {
   interface Container {
@@ -29,9 +36,18 @@ export function getTempBan(db: DbOrTx, guildId: string, userId: string): TempBan
 /** Sets or replaces a user's expiry. */
 export function setTempBan(
   db: DbOrTx,
-  row: Pick<TempBan, 'guildId' | 'userId' | 'caseId' | 'expiresAt' | 'banReason'>,
+  row: TempBanKey & Pick<TempBan, 'expiresAt' | 'banReason'> & Partial<BanIdentity>,
 ): void {
-  const values = { ...row, nextAttemptAt: row.expiresAt, blockedAt: null };
+  const values = {
+    provenance: 'legacy' as const,
+    auditSince: null,
+    confirmedAt: null,
+    banAuditAt: null,
+    externalAuditAt: null,
+    ...row,
+    nextAttemptAt: row.expiresAt,
+    blockedAt: null,
+  };
   db.insert(moderationTempBans)
     .values(values)
     .onConflictDoUpdate({
@@ -64,33 +80,45 @@ export function removeTempBan(
   return removed.length > 0;
 }
 
-/**
- * Removes a user's expiry only when the case that set it is older than `before`, so a late event
- * can't forget a ban staff made after it. Returns whether one was removed.
- */
-export function removeTempBanSetBefore(
-  db: DbOrTx,
-  guildId: string,
-  userId: string,
-  before: number,
-): boolean {
-  const olderCases = db
-    .select({ id: moderationCases.id })
-    .from(moderationCases)
-    .where(and(eq(moderationCases.guildId, guildId), lt(moderationCases.createdAt, before)));
-  const removed = db
-    .delete(moderationTempBans)
+/** For pre-migration rows only, the original case time is the best available audit bound. */
+export function tempBanAuditSince(db: DbOrTx, row: TempBan): number | null {
+  return row.provenance === 'legacy'
+    ? (row.auditSince ?? getCase(db, row.guildId, row.caseId)?.createdAt ?? null)
+    : row.auditSince;
+}
+
+function updateIdentity(db: DbOrTx, row: TempBanKey, values: Partial<BanIdentity>) {
+  db.update(moderationTempBans)
+    .set(values)
     .where(
       and(
-        eq(moderationTempBans.guildId, guildId),
-        eq(moderationTempBans.userId, userId),
-        inArray(moderationTempBans.caseId, olderCases),
+        eq(moderationTempBans.guildId, row.guildId),
+        eq(moderationTempBans.userId, row.userId),
+        eq(moderationTempBans.caseId, row.caseId),
       ),
     )
-    .returning({ userId: moderationTempBans.userId })
-    .all();
-  if (removed.length > 0) rearmTempBans();
-  return removed.length > 0;
+    .run();
+}
+
+/** The reservation has no cutoff until the write is about to go out, after the DM. */
+export function startTempBanWrite(db: DbOrTx, key: TempBanKey, at: number): void {
+  updateIdentity(db, key, { auditSince: at });
+}
+
+function forgetWrittenReplacement(db: DbOrTx, row: TempBan, confirmedAt: number): boolean {
+  // Discord's audit time can order changes inside the same REST request; otherwise only an
+  // external action strictly after the response is known to be later than our write.
+  return row.externalAuditAt !== null && row.externalAuditAt > (row.banAuditAt ?? confirmedAt)
+    ? removeTempBan(db, row.guildId, row.userId, row.caseId)
+    : false;
+}
+
+export function confirmTempBanWrite(db: DbOrTx, key: TempBanKey, at: number): void {
+  const row = getTempBan(db, key.guildId, key.userId);
+  if (row?.caseId !== key.caseId) return;
+  // A change delivered before the response can only be ordered by the audit trail.
+  if (row.banAuditAt !== null && forgetWrittenReplacement(db, row, at)) return;
+  updateIdentity(db, key, { confirmedAt: at });
 }
 
 /** Tries a row again later, unless another case has replaced it meanwhile. */
@@ -182,15 +210,11 @@ export interface RawBanAudit {
   action_type: number;
   user_id: string | null;
   target_id: string | null;
+  reason?: string | null;
 }
 
-/**
- * A ban or unban by anyone but this bot takes the user out of Tincazz's hands: their timed ban, if
- * any, is forgotten. Read from raw gateway events, before (and whatever) the mod log budget drops.
- * Only an expiry set before the entry is forgotten: one set after it (the event came late) is a
- * newer decision.
- */
-export function onExternalBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undefined) {
+/** Reconciles native ban changes independently of the mod log and its rate budget. */
+export function onBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undefined) {
   const {
     guild_id: guildId,
     action_type: action,
@@ -198,13 +222,35 @@ export function onExternalBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string
     target_id: targetId,
   } = entry;
   if (action !== AuditLogEvent.MemberBanAdd && action !== AuditLogEvent.MemberBanRemove) return;
-  // This bot's own bans and unbans are its cases; an unknown executor can't be told apart.
-  if (!guildId || !targetId || !executorId || !botId || executorId === botId) return;
+  if (!guildId || !targetId || !executorId || !botId) return;
+  const row = getTempBan(db, guildId, targetId);
+  if (!row) return;
+  const since = tempBanAuditSince(db, row);
+  if (since === null) return;
   let at: number;
   try {
     at = SnowflakeUtil.timestampFrom(entry.id);
   } catch {
     return;
   }
-  removeTempBanSetBefore(db, guildId, targetId, at);
+  if (row.provenance !== 'written') {
+    if (executorId !== botId && at > since) removeTempBan(db, guildId, targetId, row.caseId);
+    return;
+  }
+  if (at < since) return;
+  if (executorId === botId) {
+    if (
+      action !== AuditLogEvent.MemberBanAdd ||
+      entry.reason !== row.banReason ||
+      (row.banAuditAt !== null && at <= row.banAuditAt)
+    )
+      return;
+    row.banAuditAt = at;
+    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row, row.confirmedAt)) return;
+    updateIdentity(db, row, { banAuditAt: at });
+  } else if (row.externalAuditAt === null || at > row.externalAuditAt) {
+    row.externalAuditAt = at;
+    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row, row.confirmedAt)) return;
+    updateIdentity(db, row, { externalAuditAt: at });
+  }
 }
