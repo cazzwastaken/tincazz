@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, lt } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
   type AppealStatus,
@@ -137,6 +137,7 @@ export interface AppealDecision {
   status: Exclude<AppealStatus, 'open'>;
   actorId: string;
   reason?: string;
+  unbanCaseId?: number;
   now: number;
 }
 
@@ -148,11 +149,17 @@ export function decideAppeal(
   db: DbOrTx,
   guildId: string,
   caseId: number,
-  { status, actorId, reason, now }: AppealDecision,
+  { status, actorId, reason, now, unbanCaseId }: AppealDecision,
 ): Appeal | undefined {
   return db
     .update(moderationAppeals)
-    .set({ status, decidedBy: actorId, decidedAt: now, decisionReason: reason ?? null })
+    .set({
+      status,
+      decidedBy: actorId,
+      decidedAt: now,
+      decisionReason: reason ?? null,
+      unbanCaseId,
+    })
     .where(and(key(guildId, caseId), eq(moderationAppeals.status, 'open')))
     .returning()
     .get();
@@ -177,9 +184,7 @@ export function noteAppealOutcome(
 }
 
 /**
- * Whether a newer case ended the ban this case started: an unban (by staff, an accepted appeal or
- * the expiry) that Discord did not refuse. A later ban case without one is the same ban with a new
- * expiry. Such a case makes the old Appeal button stale, so it can't lift a later ban.
+ * Whether a newer applied case lifted this ban. An uncertain or pending unban proves nothing.
  */
 export function banLiftedSince(
   db: DbOrTx,
@@ -197,10 +202,9 @@ export function banLiftedSince(
           eq(moderationCases.targetId, userId),
           gt(moderationCases.id, caseId),
           eq(moderationCases.action, 'unban'),
-          ne(moderationCases.status, 'failed'),
+          eq(moderationCases.status, 'applied'),
         ),
       )
-      .orderBy(desc(moderationCases.id))
       .limit(1)
       .get() !== undefined
   );

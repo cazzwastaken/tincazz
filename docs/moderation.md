@@ -200,23 +200,26 @@ While appeals are on:
   escalates) still skips it. A user banned by `user-id` after leaving gets no DM, so no button.
 - **The button works from the DM.** It opens a form (20 to 1,000 characters). The button only
   works for the banned user, for a ban that went through (applied, or unconfirmed by Discord) and
-  that no later unban lifted, while appeals are still on and the user is still banned (checked with
-  Discord when the form is sent). Each ban case can be appealed once. Invisible and control
-  characters are removed, and the text is shown as plain text: no mention, link or Markdown
-  renders.
+  that no later unban lifted, while appeals are still on. When the form is sent, the current
+  Discord ban must match the original case's audit reason. Each ban case can be appealed once.
+  Invisible and control characters are removed, and the text is shown as plain text: no mention,
+  link or Markdown renders.
 - **The appeal is posted in the appeals channel** with **Accept and unban** and **Deny**. Both need
   **Ban Members**, checked again on every press, and staff that [anti-nuke](#anti-nuke)
   quarantined are refused. The first decision wins; a second press says who decided first.
 - **Accept** unbans through a normal **Unban** case by the staff member who pressed it, related to
   the ban case, so the bot's own checks (Ban Members) apply and a refused or unconfirmed unban is
-  never retried (the card says so; check the ban list). It ends a [timed ban](#timed-bans) too. If
-  the ban was already lifted, by hand, by its end or by a later unban case, the appeal is accepted
-  with nothing to undo: an old appeal can never lift a newer ban.
+  never retried (the card says so; check the ban list). The decision and unban case are saved
+  together before Discord is asked. If staff already lifted the original ban, accepting does not
+  undo anything. If Discord reports a different or unverifiable ban, check it manually; Tincazz
+  won't lift it. Avoid replacing a ban while handling its appeal: Discord does not offer an atomic
+  check-and-unban.
 - **Deny** asks for an optional reason, which the user sees.
 - **The user is told** the decision by DM when Discord lets the bot reach them (a banned user often
   shares no server with the bot any more, so it often can't), and the card says whether the DM
   arrived. An unconfirmed unban is not announced to the user.
-- **The card** updates to show the decision, who made it and when. The mod log gets one line per
+- **The card** updates to show the decision, who made it and when, only while its channel is
+  still private. The mod log gets one line per
   decision: the unban's case card (it names the appeal), or one **Appeal denied** or **Appeal
   accepted** card when no case was made. Submitting an appeal posts nothing to the mod log.
 

@@ -1,6 +1,6 @@
 import { ChannelType, type GuildMember, PermissionFlagsBits, type Role } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
-import { getCase, type ModerationCase } from '../moderation/cases.js';
+import { auditReason, getCase, type ModerationCase } from '../moderation/cases.js';
 import { appealLimits, appealsChannelPermissions } from './config.js';
 import { type Appeal, appealsChannelId, banLiftedSince, getAppeal } from './store.js';
 
@@ -13,6 +13,8 @@ export const appealReplies = {
   lifted: 'That ban has already been lifted.',
   notBanned: "You aren't banned from that server anymore.",
   banUnknown: "I couldn't check your ban right now. Try again in a moment.",
+  banReplaced:
+    "I couldn't match this button to your current ban. Ask the server's staff to review it.",
   serverGone: "I'm not in that server anymore, so I can't send your appeal.",
   already: 'You already appealed this ban. Staff will decide on it.',
   decided: 'Your appeal of this ban was already decided.',
@@ -21,6 +23,11 @@ export const appealReplies = {
     "I couldn't deliver your appeal to the server's staff right now. Try again later; your appeal was not saved.",
   sent: "Your appeal was sent to the server's staff. You'll get a DM with their decision if I can still reach you.",
 };
+
+/** A later Discord ban for this user must not be confused with the appealed one. */
+export function matchesAppealedBan(entry: ModerationCase, reason: string | null): boolean {
+  return reason === auditReason(entry);
+}
 
 /** Why this user can't appeal this ban case, or the case when they can. Database only. */
 export function appealableCase(

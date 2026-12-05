@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import {
+  ChannelType,
   MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
@@ -23,6 +24,7 @@ import {
 import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
 import {
+  auditReason,
   caseByInteraction,
   finishCase,
   listCases,
@@ -48,6 +50,7 @@ let client: ReturnType<typeof createClient>;
 let world: ReturnType<typeof makeModWorld>;
 let userSend: ReturnType<typeof vi.fn>;
 let cardEdit: ReturnType<typeof vi.fn>;
+let anyoneCanRead: boolean;
 
 beforeAll(async () => {
   client = createClient(testEnv);
@@ -67,9 +70,10 @@ beforeEach(() => {
   });
   // Banned, so no longer a member; until a test says otherwise.
   world.members.delete(targetId);
-  world.fetchBan.mockImplementation(async () => ({ reason: 'Tincazz case #1' }));
+  Object.assign(world.guild, { roles: { everyone: { id: guildId } } });
   userSend = vi.fn(async () => ({}));
   cardEdit = vi.fn(async () => ({}));
+  anyoneCanRead = false;
   setAppealsChannel(container.db, guildId, appealsId, 1);
   const { entry } = reserveCase(container.db, {
     guildId,
@@ -81,6 +85,7 @@ beforeEach(() => {
     createdAt: 1,
   });
   finishCase(container.db, guildId, entry.id, 'applied');
+  world.fetchBan.mockImplementation(async () => ({ reason: auditReason(entry) }));
   claimAppeal(
     container.db,
     { guildId, caseId: 1, userId: targetId, text: 'Please let me back in, sorry.', now: 2 },
@@ -105,6 +110,8 @@ function staffInteraction(
     customId,
     guildId,
     guild: world.guild,
+    channelId: appealsId,
+    message: { id: 'card-1' },
     user: makeUser(userId),
     memberPermissions: new PermissionsBitField(bits),
     deferred: false,
@@ -114,6 +121,17 @@ function staffInteraction(
       users: { fetch: vi.fn(async () => ({ send: userSend })) },
       channels: {
         fetch: vi.fn(async () => ({
+          id: appealsId,
+          guildId,
+          type: ChannelType.GuildText,
+          permissionsFor: (who: unknown) =>
+            new PermissionsBitField(
+              who === world.guild.members.me
+                ? PermissionsBitField.All
+                : anyoneCanRead
+                  ? PermissionFlagsBits.ViewChannel
+                  : 0n,
+            ),
           isTextBased: () => true,
           isDMBased: () => false,
           messages: { edit: cardEdit },
@@ -169,6 +187,13 @@ describe('Accept', () => {
       caseId: 1,
       expiresAt: 10 ** 13,
       banReason: null,
+    });
+    world.unban.mockImplementationOnce(async () => {
+      expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+        status: 'accepted',
+        unbanCaseId: 2,
+      });
+      expect(caseByInteraction(container.db, guildId, 'appeal:1')?.status).toBe('pending');
     });
     const pressed = await accept();
     expect(pressed.deferUpdate).toHaveBeenCalledOnce();
@@ -273,7 +298,58 @@ describe('Accept', () => {
     }
     await accept();
     expect(world.unban).not.toHaveBeenCalled();
-    expect(world.fetchBan).not.toHaveBeenCalled();
+    expect(world.fetchBan).toHaveBeenCalledOnce();
+    expect(json(userSend.mock.calls)).not.toContain('no longer banned');
+  });
+
+  it('leaves a replacement Discord ban in place even without a later Tincazz case', async () => {
+    world.fetchBan.mockResolvedValueOnce({ reason: 'Another moderator replaced it' });
+    expect(staffReply(await accept())).toContain("doesn't match the original ban");
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(userSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses if anti-nuke quarantines the moderator while Discord checks the ban', async () => {
+    world.fetchBan.mockImplementationOnce(async () => {
+      beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+      return { reason: 'unchanged' };
+    });
+    expect(staffReply(await accept())).toContain('quarantine');
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it('leaves the appeal open if the acceptance and reservation cannot be saved together', async () => {
+    container.db.$client.exec(`
+      CREATE TRIGGER refuse_decision BEFORE UPDATE ON moderation_appeals
+      BEGIN SELECT RAISE(ABORT, 'test rejects decision'); END;
+    `);
+    expect(staffReply(await accept())).toContain("couldn't record the case");
+    expect(caseByInteraction(container.db, guildId, 'appeal:1')).toBeUndefined();
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it('does not let a staff member decide from a different card', async () => {
+    const source = staffInteraction(encodeAppealId({ kind: 'accept', guildId, caseId: 1 }));
+    source.message.id = 'orphan';
+    await acceptAppeal(source as never, container.db, { kind: 'accept', guildId, caseId: 1 });
+    expect(staffReply(source)).toContain("doesn't exist anymore");
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it('logs a refusal without claiming the appeal unbanned the user', async () => {
+    world.unban.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+    await accept();
+    expect(userSend).not.toHaveBeenCalled();
+    expect(modEvents()).toEqual([
+      expect.objectContaining({
+        type: 'case',
+        detail: { kind: 'appeal', banCaseId: 1 },
+        entry: expect.objectContaining({ status: 'failed' }),
+      }),
+    ]);
   });
 
   it('does not tell the user about an unban Discord did not confirm, and says so on the card', async () => {
@@ -318,6 +394,13 @@ describe('Deny', () => {
       expect.objectContaining({ type: 'appeal_decided', decision: 'denied', notified: true }),
     ]);
     expect(json(pressed.editReply.mock.calls[0])).toContain('Denied the appeal of case #1');
+  });
+
+  it('does not publish a denial reason after the appeals channel becomes public', async () => {
+    anyoneCanRead = true;
+    await denyForm();
+    expect(cardEdit).not.toHaveBeenCalled();
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('denied');
   });
 
   it("says when the user couldn't be told", async () => {

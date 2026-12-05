@@ -176,7 +176,7 @@ export function decisionDm(server: string, appeal: Appeal) {
   const name = `**${staffText(server)}**`;
   const lines =
     appeal.status === 'accepted'
-      ? [`Your appeal was accepted: you are no longer banned from ${name}.`]
+      ? [`Your appeal was accepted for the referenced ban from ${name}.`]
       : [`Your appeal of your ban from ${name} was denied.`];
   if (appeal.status === 'denied' && appeal.decisionReason) {
     lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);

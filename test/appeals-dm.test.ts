@@ -18,7 +18,7 @@ import {
   getAppeal,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
-import { getCase } from '../src/features/moderation/cases.js';
+import { auditReason, getCase } from '../src/features/moderation/cases.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
 import { setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -153,7 +153,8 @@ function appealsWorld({ everyoneCanView = false } = {}) {
     roles: { everyone },
   });
   // Banned unless a test says otherwise.
-  world.fetchBan.mockImplementation(async () => ({ reason: null }));
+  const entry = getCase(container.db, guildId, 1);
+  world.fetchBan.mockImplementation(async () => ({ reason: entry ? auditReason(entry) : null }));
   client.guilds.cache.set(guildId, world.guild as never);
   setAppealsChannel(container.db, guildId, appealsId, 1);
   return { channel, send };
@@ -263,6 +264,10 @@ describe('the appeal form', () => {
     world.fetchBan.mockRejectedValueOnce(new Error('timeout'));
     expect(json((await press('appeal-form', id)).editReply.mock.calls[0])).toContain(
       appealReplies.banUnknown,
+    );
+    world.fetchBan.mockResolvedValueOnce({ reason: 'Replaced directly in Discord' });
+    expect(json((await press('appeal-form', id)).editReply.mock.calls[0])).toContain(
+      appealReplies.banReplaced,
     );
     expect(getAppeal(container.db, guildId, caseId)).toBeUndefined();
   });

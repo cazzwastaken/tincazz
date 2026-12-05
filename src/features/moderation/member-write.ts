@@ -6,7 +6,7 @@ import {
   type MessageCreateOptions,
   RESTJSONErrorCodes,
 } from 'discord.js';
-import type { Db } from '../../db/index.js';
+import type { Db, DbOrTx } from '../../db/index.js';
 import { countNukeAction } from '../antinuke/detect.js';
 import { withAppealButton } from '../appeals/cards.js';
 import { appealsChannelId } from '../appeals/store.js';
@@ -201,8 +201,8 @@ async function applyDiscordCase(
     };
   }
   if (status === 'failed') {
-    // Staff see a refusal in their reply; an automatic action has nobody watching but the log.
-    if (extras.automatic) {
+    // Optional automatic or appeal enforcement must also leave a trace in the mod log.
+    if (extras.automatic || extras.detail?.kind === 'appeal') {
       void logCase(saved, { ...extras, outcome: { kind: 'refused', why: 'denied' } });
     }
     return { status, saved, text: `${refusal} Case #${entry.id} (**failed**).` };
@@ -260,6 +260,8 @@ export interface WriteOptions {
   silent?: boolean;
   /** Facts for the card of a staff action taken another way than `/mod` (an accepted appeal). */
   detail?: CaseExtras['detail'];
+  /** Link a feature's state in the case reservation transaction, before any Discord write. */
+  onReserve?: (tx: DbOrTx, entry: ModerationCase) => void;
 }
 
 const reply = (text: string): WriteResult => ({ kind: 'reply', text });
@@ -358,6 +360,7 @@ export async function writeCheckedMember(
             (action === 'unban' ? getTempBan(tx, guild.id, targetId)?.caseId : undefined),
           status: write ? undefined : 'applied',
         });
+        if (reserved.created) options.onReserve?.(tx, reserved.entry);
         // Saved with the case, before the ban: a restart mid-ban still leaves the expiry, which
         // checks that the ban exists before lifting it.
         if (reserved.created && action === 'ban' && expiresAt !== undefined) {

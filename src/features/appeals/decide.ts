@@ -14,12 +14,12 @@ import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { logMod } from '../logs/send.js';
 import { getCase } from '../moderation/cases.js';
 import type { Mutation } from '../moderation/member-actions.js';
-import { authorizeModerator } from '../moderation/member-authority.js';
+import { authorizeModerator, targetHierarchyProblem } from '../moderation/member-authority.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { banState, checkMemberWrite, writeCheckedMember } from '../moderation/member-write.js';
 import { cardReply } from '../ui/index.js';
 import { appealCard, decisionDm, denyModal } from './cards.js';
-import { plainText } from './checks.js';
+import { appealsChannelProblem, matchesAppealedBan, plainText } from './checks.js';
 import { appealLimits } from './config.js';
 import type { AppealId } from './custom-ids.js';
 import {
@@ -37,6 +37,8 @@ export const decisionReplies = {
     `That appeal was already ${appeal.status} by <@${appeal.decidedBy}>.`,
   busy: 'Another moderation action for this user is still running. Try again in a moment.',
   banUnknown: "I couldn't check whether they are still banned. Nothing was changed.",
+  banReplaced:
+    "This doesn't match the original ban. Check Discord's ban list; nothing was changed.",
 };
 
 /** The interaction ID of an accepted appeal's unban: one per appeal, so it is never sent twice. */
@@ -82,7 +84,7 @@ async function tellUser(
 }
 
 /** Shows the decision on the appeal card, wherever it was posted. Best effort. */
-async function refreshCard(client: Client, db: Db, appeal: Appeal) {
+async function refreshCard(client: Client, db: Db, guild: Guild, appeal: Appeal) {
   if (!appeal.channelId || !appeal.messageId) return;
   const ban = getCase(db, appeal.guildId, appeal.caseId);
   if (!ban) return;
@@ -90,7 +92,15 @@ async function refreshCard(client: Client, db: Db, appeal: Appeal) {
     appeal.unbanCaseId === null ? undefined : getCase(db, appeal.guildId, appeal.unbanCaseId);
   try {
     const channel = await client.channels.fetch(appeal.channelId);
-    if (!channel?.isTextBased() || channel.isDMBased()) return;
+    const me = guild.members.me;
+    if (
+      !channel?.isTextBased() ||
+      channel.isDMBased() ||
+      channel.guildId !== guild.id ||
+      !me ||
+      appealsChannelProblem(channel, me, guild.roles.everyone)
+    )
+      return;
     await channel.messages.edit(appeal.messageId, {
       ...cardReply(appealCard(appeal, ban, unban)),
       allowedMentions: { parse: [] },
@@ -105,7 +115,7 @@ async function finish(client: Client, db: Db, guild: Guild, decided: Appeal) {
   const notified = await tellUser(client, decided.userId, decisionDm(guild.name, decided));
   const saved =
     noteAppealOutcome(db, decided.guildId, decided.caseId, { userNotified: notified }) ?? decided;
-  await refreshCard(client, db, saved);
+  await refreshCard(client, db, guild, saved);
   return { saved, notified };
 }
 
@@ -125,10 +135,22 @@ function quickProblem(
     return decisionReplies.noPermission;
   }
   if (isQuarantined(db, id.guildId, interaction.user.id)) return quarantinedStaffText;
+  const appeal = staffCard(db, interaction, id);
+  return typeof appeal === 'string' ? appeal : undefined;
+}
+
+/** Old or orphaned cards cannot decide a different appeal with the same case number. */
+function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteraction, id: AppealId) {
   const appeal = getAppeal(db, id.guildId, id.caseId);
-  if (!appeal) return decisionReplies.gone;
+  if (
+    !appeal ||
+    appeal.channelId !== interaction.channelId ||
+    appeal.messageId !== interaction.message?.id
+  ) {
+    return decisionReplies.gone;
+  }
   if (appeal.status !== 'open') return decisionReplies.decided(appeal);
-  return undefined;
+  return appeal;
 }
 
 /** Fresh staff checks: Ban Members on a fetched member, not timed out, not quarantined. */
@@ -154,18 +176,60 @@ export async function acceptAppeal(
   const guild = interaction.guild as Guild;
   const actor = await authorize(db, guild, interaction.user.id);
   if (typeof actor === 'string') return tellStaff(interaction, actor);
-  const appeal = getAppeal(db, guild.id, id.caseId);
-  if (!appeal) return tellStaff(interaction, decisionReplies.gone);
-  if (appeal.status !== 'open') return tellStaff(interaction, decisionReplies.decided(appeal));
+  const appeal = staffCard(db, interaction, id);
+  if (typeof appeal === 'string') return tellStaff(interaction, appeal);
   const { userId } = appeal;
   if (!lockMember(guild.id, userId)) return tellStaff(interaction, decisionReplies.busy);
   try {
-    // A later unban means this case's ban is over: an old appeal must never lift a newer ban.
-    const lifted = banLiftedSince(db, guild.id, userId, appeal.caseId);
-    const state = lifted ? { banned: false as const } : await banState(guild, userId);
+    const ban = getCase(db, guild.id, appeal.caseId);
+    if (ban?.action !== 'ban' || ban.targetId !== userId) {
+      return tellStaff(interaction, decisionReplies.gone);
+    }
+    const request: Mutation = {
+      action: 'unban',
+      targetId: userId,
+      reason: `Appeal of case #${appeal.caseId} accepted.`,
+      dm: undefined,
+      unusedIncludeReason: false,
+      durationMs: 0,
+      deleteHours: 0,
+    };
+    const context = {
+      db,
+      guild,
+      actor,
+      interactionId: appealInteractionId(appeal.caseId),
+      botId: interaction.client.user.id,
+    };
+    const checked = await checkMemberWrite(context, request);
+    if (typeof checked === 'string') return tellStaff(interaction, checked);
+    if ('banned' in checked) return tellStaff(interaction, decisionReplies.banUnknown);
+    const freshActor = await authorize(db, guild, actor.id);
+    if (typeof freshActor === 'string') return tellStaff(interaction, freshActor);
+    if (checked.target) {
+      const problem = targetHierarchyProblem(
+        freshActor,
+        checked.bot,
+        checked.target,
+        'unban',
+        guild.ownerId,
+      );
+      if (problem) return tellStaff(interaction, problem);
+    }
+    const state = await banState(guild, userId);
     if (state === 'unknown') return tellStaff(interaction, decisionReplies.banUnknown);
+    if (
+      !freshActor.permissions.has(PermissionFlagsBits.BanMembers) ||
+      (freshActor.communicationDisabledUntilTimestamp ?? 0) > Date.now()
+    ) {
+      return tellStaff(interaction, decisionReplies.noPermission);
+    }
+    if (isQuarantined(db, guild.id, actor.id)) return tellStaff(interaction, quarantinedStaffText);
+    const current = staffCard(db, interaction, id);
+    if (typeof current === 'string') return tellStaff(interaction, current);
+    const lifted = banLiftedSince(db, guild.id, userId, appeal.caseId);
     const now = Date.now();
-    if (!state.banned) {
+    if (lifted || !state.banned) {
       const decided = decideAppeal(db, guild.id, appeal.caseId, {
         status: 'accepted',
         actorId: actor.id,
@@ -187,45 +251,31 @@ export async function acceptAppeal(
       );
     }
 
-    const request: Mutation = {
-      action: 'unban',
-      targetId: userId,
-      reason: `Appeal of case #${appeal.caseId} accepted.`,
-      dm: undefined,
-      unusedIncludeReason: false,
-      durationMs: 0,
-      deleteHours: 0,
-    };
-    const context = {
-      db,
-      guild,
-      actor,
-      interactionId: appealInteractionId(appeal.caseId),
-      botId: interaction.client.user.id,
-    };
-    // The bot's own checks come before the claim, so a refusal leaves the appeal open.
-    const checked = await checkMemberWrite(context, request);
-    if (typeof checked === 'string') return tellStaff(interaction, checked);
-    if ('banned' in checked) return tellStaff(interaction, decisionReplies.banUnknown);
-    const decided = decideAppeal(db, guild.id, appeal.caseId, {
-      status: 'accepted',
-      actorId: actor.id,
-      now,
-    });
-    if (!decided) return tellStaff(interaction, alreadyDecided(db, appeal));
-    const result = await writeCheckedMember(context, request, checked, {
+    if (!matchesAppealedBan(ban, state.reason)) {
+      return tellStaff(interaction, decisionReplies.banReplaced);
+    }
+    const result = await writeCheckedMember({ ...context, actor: freshActor }, request, checked, {
       relatedCaseId: appeal.caseId,
       detail: { kind: 'appeal', banCaseId: appeal.caseId },
+      onReserve(tx, entry) {
+        if (
+          !decideAppeal(tx, guild.id, appeal.caseId, {
+            status: 'accepted',
+            actorId: freshActor.id,
+            now,
+            unbanCaseId: entry.id,
+          })
+        )
+          throw new Error('Appeal was already decided');
+      },
     });
-    const unbanCaseId = result.kind === 'recorded' ? result.entry.id : undefined;
-    const withCase =
-      (unbanCaseId === undefined
-        ? decided
-        : noteAppealOutcome(db, guild.id, appeal.caseId, { unbanCaseId })) ?? decided;
-    const applied = result.kind === 'recorded' && result.entry.status === 'applied';
+    if (result.kind === 'reply') return tellStaff(interaction, result.text);
+    const withCase = getAppeal(db, guild.id, appeal.caseId);
+    if (!withCase) return tellStaff(interaction, result.text);
+    const applied = result.entry.status === 'applied';
     if (!applied) {
       // Refused or unconfirmed: the user is not told they are unbanned.
-      await refreshCard(interaction.client, db, withCase);
+      await refreshCard(interaction.client, db, guild, withCase);
       return tellStaff(interaction, `Accepted, but: ${result.text}`);
     }
     const { notified } = await finish(interaction.client, db, guild, withCase);
@@ -267,6 +317,8 @@ export async function denyAppeal(
   const guild = interaction.guild as Guild;
   const actor = await authorize(db, guild, interaction.user.id);
   if (typeof actor === 'string') return reply(actor);
+  const current = staffCard(db, interaction, id);
+  if (typeof current === 'string') return reply(current);
   const reason = plainText(rawReason, appealLimits.denyReasonMax);
   const decided = decideAppeal(db, guild.id, id.caseId, {
     status: 'denied',

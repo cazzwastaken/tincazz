@@ -9,6 +9,7 @@ import {
   appealProblem,
   appealReplies,
   appealsChannelProblem,
+  matchesAppealedBan,
   plainText,
 } from './checks.js';
 import { appealLimits } from './config.js';
@@ -57,6 +58,7 @@ export async function submitAppeal(
   const state = await banState(guild, userId);
   if (state === 'unknown') return appealReplies.banUnknown;
   if (!state.banned) return appealReplies.notBanned;
+  if (!matchesAppealedBan(problem.entry, state.reason)) return appealReplies.banReplaced;
 
   // Checked again at every post: a channel that became readable by everyone gets no appeals.
   const channelId = appealsChannelId(db, guildId);

@@ -170,6 +170,9 @@ describe('which bans can be appealed', () => {
     addCase('unban', 'applied', otherId);
     expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
     addCase('unban', 'unknown');
+    addCase('unban', 'pending');
+    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    addCase('unban', 'applied');
     const second = addCase('ban');
     expect(appealableCase(db, guildId, first, userId)).toEqual({ why: appealReplies.lifted });
     expect('entry' in appealableCase(db, guildId, second, userId)).toBe(true);
