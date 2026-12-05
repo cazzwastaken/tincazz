@@ -7,6 +7,7 @@ import {
   RESTJSONErrorCodes,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { countNukeAction } from '../antinuke/detect.js';
 import { previousReceipt, userText } from './case-views.js';
 import {
   auditReason,
@@ -400,6 +401,12 @@ export async function writeCheckedMember(
   if (dm && dmMessage && member && !member.user.bot && spec.notifyFirst) {
     const sent = await sendNotice(member, dmMessage);
     early = sent ? dmSent : unconfirmedDm;
+  }
+  if (write && (action === 'ban' || action === 'kick') && actor.id !== context.botId) {
+    // Discord's audit log names the bot for this, so anti-nuke counts it against the staff
+    // member here: their own actions and the escalations of their warnings. Automatic actions
+    // (gate kicks, expiry) act as the bot and are never counted.
+    countNukeAction(guild, { actorId: actor.id, id: `case:${entry.id}`, at: createdAt, action });
   }
   if (write) {
     const result = await applyDiscordCase(db, entry, write, extras, options.silent);

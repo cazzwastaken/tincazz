@@ -1,0 +1,146 @@
+import { container } from '@sapphire/framework';
+import {
+  AuditLogEvent,
+  DiscordAPIError,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
+import { vi } from 'vitest';
+
+export const nukeIds = {
+  guildId: '200000000000000001',
+  ownerId: '200000000000000002',
+  botId: '200000000000000003',
+  actorId: '200000000000000004',
+  otherId: '200000000000000005',
+  logChannelId: '200000000000000006',
+} as const;
+
+const { guildId, ownerId, botId, actorId, otherId } = nukeIds;
+
+/** A role stub: position, permissions and whether an integration manages it. */
+export function nukeRole(id: string, position: number, bits = 0n, managed = false) {
+  return {
+    id,
+    name: `role-${id}`,
+    position,
+    managed,
+    permissions: new PermissionsBitField(bits),
+    comparePositionTo: (other: { position: number }) => position - other.position,
+  };
+}
+export type NukeRole = ReturnType<typeof nukeRole>;
+
+export function nukeMember(id: string, roles: NukeRole[], bits = 0n) {
+  const highest = roles.reduce(
+    (top, role) => (role.position > top.position ? role : top),
+    nukeRole(guildId, 0),
+  );
+  return {
+    id,
+    user: { id, bot: false },
+    roles: { cache: new Map(roles.map((role) => [role.id, role])), highest },
+    permissions: new PermissionsBitField(bits),
+    send: vi.fn(async (_options: { content: string }) => undefined),
+  };
+}
+export type NukeMember = ReturnType<typeof nukeMember>;
+
+export function apiError(code: RESTJSONErrorCodes, status: number) {
+  return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
+}
+
+const { Administrator, BanMembers, ManageChannels, ManageRoles, ManageMessages } =
+  PermissionFlagsBits;
+
+/**
+ * A server where the actor holds a removable staff role, a harmless role, a role above the bot
+ * and an integration's role; the bot sits at position 10 with Manage Roles.
+ */
+export function makeNukeWorld() {
+  const roles = {
+    staff: nukeRole('300000000000000001', 5, BanMembers | ManageChannels),
+    mods: nukeRole('300000000000000002', 4, ManageMessages),
+    plain: nukeRole('300000000000000003', 3),
+    high: nukeRole('300000000000000004', 12, Administrator),
+    managed: nukeRole('300000000000000005', 6, ManageRoles, true),
+  };
+  const everyone = nukeRole(guildId, 0);
+  const botRole = nukeRole('300000000000000009', 10, ManageRoles | BanMembers);
+  const actor = nukeMember(actorId, Object.values(roles));
+  const bot = nukeMember(botId, [botRole], ManageRoles | BanMembers);
+  const owner = nukeMember(ownerId, []);
+  const other = nukeMember(otherId, []);
+  const members = new Map<string, NukeMember>(
+    [actor, bot, owner, other].map((member) => [member.id, member]),
+  );
+  const fetch = vi.fn(async ({ user }: { user: string; force?: boolean }) => {
+    const found = members.get(user);
+    if (!found) throw apiError(RESTJSONErrorCodes.UnknownMember, 404);
+    return found;
+  });
+  const removeRole = vi.fn(
+    async ({ user, role }: { user: string; role: string; reason: string }) => {
+      members.get(user)?.roles.cache.delete(role);
+      return user;
+    },
+  );
+  const addRole = vi.fn(async ({ user, role }: { user: string; role: string; reason: string }) => {
+    const found = Object.values(roles).find(({ id }) => id === role);
+    if (found) members.get(user)?.roles.cache.set(role, found);
+    return user;
+  });
+  const roleCache = new Map<string, NukeRole>(
+    [...Object.values(roles), everyone, botRole].map((role) => [role.id, role]),
+  );
+  const guild = {
+    id: guildId,
+    name: 'Nuke Test',
+    ownerId: ownerId as string,
+    roles: { everyone, cache: roleCache },
+    members: { fetch, removeRole, addRole, me: bot },
+    fetchOwner: vi.fn(async () => owner),
+    fetch: vi.fn(async () => guild),
+  };
+  return {
+    guild,
+    roles,
+    everyone,
+    botRole,
+    actor,
+    bot,
+    owner,
+    other,
+    members,
+    fetch,
+    removeRole,
+    addRole,
+  };
+}
+export type NukeWorld = ReturnType<typeof makeNukeWorld>;
+
+/** Points `container.client` at a stub with this bot's ID and a mod log channel. */
+export function stubNukeClient() {
+  const logSend = vi.fn(async (_message: unknown) => undefined);
+  const channel = { isSendable: () => true, send: logSend };
+  container.client = {
+    user: { id: botId },
+    channels: {
+      cache: new Map([[nukeIds.logChannelId, channel]]),
+      fetch: vi.fn(async () => channel),
+    },
+  } as never;
+  return { logSend };
+}
+
+let nextEntry = 0;
+/** An audit log entry of `action` by `executorId`, recorded at `at`. */
+export function auditEntry(
+  executorId: string | null,
+  at: number,
+  action: AuditLogEvent = AuditLogEvent.MemberBanAdd,
+  id = String(++nextEntry),
+) {
+  return { id, action, executorId, createdTimestamp: at };
+}

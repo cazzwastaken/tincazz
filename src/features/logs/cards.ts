@@ -1,4 +1,5 @@
 import type { ContainerBuilder } from 'discord.js';
+import { nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
 import { durationText } from '../duration/index.js';
 import { gateAgeText } from '../gate/cards.js';
 import { members } from '../members/config.js';
@@ -618,6 +619,13 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
       return caseCard(event, now);
+    case 'antinuke':
+      return build(
+        accents.error,
+        nukeReportTitle(event.report),
+        nukeReportLines(event.report, 'log'),
+        now,
+      );
     case 'escalation_skipped':
       return build(
         accents.gold,

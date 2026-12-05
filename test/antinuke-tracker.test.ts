@@ -1,0 +1,163 @@
+import { AuditLogEvent } from 'discord.js';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  antinukeLimits,
+  forgetNukeActor,
+  type NukeAction,
+  type NukeTracker,
+  nukeActionOf,
+  recordNukeAction,
+  sweepNukeTracker,
+} from '../src/features/antinuke/index.js';
+
+const W = 60_000;
+let next = 0;
+function record(
+  tracker: NukeTracker,
+  at: number,
+  {
+    actorId = 'a',
+    guildId = 'g',
+    action = 'ban' as NukeAction,
+    id = String(++next),
+    threshold = 5,
+  } = {},
+) {
+  return recordNukeAction(tracker, { guildId, actorId, id, at, action, threshold, windowMs: W });
+}
+
+describe('which audit entries count', () => {
+  it('counts bans, kicks, channel deletes and role deletes only', () => {
+    expect(nukeActionOf(AuditLogEvent.MemberBanAdd)).toBe('ban');
+    expect(nukeActionOf(AuditLogEvent.MemberKick)).toBe('kick');
+    expect(nukeActionOf(AuditLogEvent.ChannelDelete)).toBe('channel-delete');
+    expect(nukeActionOf(AuditLogEvent.RoleDelete)).toBe('role-delete');
+    for (const other of [
+      AuditLogEvent.MemberBanRemove,
+      AuditLogEvent.MemberUpdate,
+      AuditLogEvent.MemberPrune,
+      AuditLogEvent.MemberRoleUpdate,
+      AuditLogEvent.ChannelCreate,
+      AuditLogEvent.ChannelUpdate,
+      AuditLogEvent.RoleCreate,
+      AuditLogEvent.MessageDelete,
+      AuditLogEvent.MessageBulkDelete,
+      AuditLogEvent.ThreadDelete,
+      AuditLogEvent.WebhookDelete,
+    ]) {
+      expect(nukeActionOf(other)).toBeUndefined();
+    }
+  });
+});
+
+describe('the sliding window', () => {
+  it('responds at the threshold, once per window, with the counts', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 4; i++) expect(record(tracker, i * 1000)).toBeUndefined();
+    const summary = record(tracker, 4000, { action: 'channel-delete' });
+    expect(summary).toEqual({
+      counts: { ban: 4, 'channel-delete': 1 },
+      total: 5,
+      firstAt: 0,
+      lastAt: 4000,
+    });
+    // More in the same window: no second response.
+    for (let i = 5; i < 20; i++) expect(record(tracker, i * 1000)).toBeUndefined();
+    // After the window, a new burst responds again.
+    for (let i = 0; i < 4; i++) expect(record(tracker, 64_000 + i)).toBeUndefined();
+    expect(record(tracker, 64_010)?.total).toBe(5);
+  });
+
+  it('does not respond one below the threshold, or when spread over more than the window', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 4; i++) expect(record(tracker, i)).toBeUndefined();
+    const spread: NukeTracker = new Map();
+    // Five actions, each 15 seconds apart: never five within 60 seconds.
+    for (let i = 0; i < 10; i++) expect(record(spread, i * 15_000)).toBeUndefined();
+  });
+
+  it('uses the time of each action, not when it arrived', () => {
+    const tracker: NukeTracker = new Map();
+    // Delivered together, but recorded by Discord 20 seconds apart.
+    for (let i = 0; i < 6; i++) expect(record(tracker, i * 20_000)).toBeUndefined();
+    // Out of order: a late entry still lands in its own window.
+    const late: NukeTracker = new Map();
+    for (const at of [10_000, 30_000, 20_000, 40_000]) expect(record(late, at)).toBeUndefined();
+    expect(record(late, 5_000)?.total).toBe(5);
+  });
+
+  it('counts each ID once', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 10; i++) expect(record(tracker, i, { id: 'same' })).toBeUndefined();
+  });
+
+  it('keeps people and servers apart', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 4; i++) {
+      expect(record(tracker, i, { actorId: 'a' })).toBeUndefined();
+      expect(record(tracker, i, { actorId: 'b' })).toBeUndefined();
+      expect(record(tracker, i, { guildId: 'other' })).toBeUndefined();
+    }
+  });
+
+  it('starts over for a restored person, and forgets quiet servers', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 4; i++) record(tracker, i);
+    forgetNukeActor(tracker, 'g', 'a');
+    expect(record(tracker, 10)).toBeUndefined();
+    sweepNukeTracker(tracker, 10 * W, W);
+    expect(tracker.size).toBe(0);
+  });
+
+  it('bounds its memory', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < antinukeLimits.maxActorsPerGuild + 50; i++) {
+      record(tracker, 0, { actorId: `a${i}` });
+    }
+    expect(tracker.get('g')?.actors.size).toBe(antinukeLimits.maxActorsPerGuild);
+    for (let i = 0; i < antinukeLimits.maxSeenPerGuild + 50; i++)
+      record(tracker, 1, { actorId: 'x' });
+    expect(tracker.get('g')?.seen.size).toBeLessThanOrEqual(antinukeLimits.maxSeenPerGuild + 1);
+  });
+
+  it('matches a simple model for actions arriving in order', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 30_000 }), { maxLength: 60 }),
+        fc.integer({ min: 2, max: 8 }),
+        (gaps, threshold) => {
+          const tracker: NukeTracker = new Map();
+          // The model: actions since the last response, and no response before `quiet`.
+          let since: number[] = [];
+          let quiet = 0;
+          let at = 0;
+          for (const [i, gap] of gaps.entries()) {
+            at += gap;
+            let expected = false;
+            if (at >= quiet) {
+              since.push(at);
+              const inWindow = since.filter((t) => t > at - W).length;
+              if (inWindow >= threshold) {
+                expected = true;
+                since = [];
+                quiet = at + W;
+              }
+            }
+            const got = recordNukeAction(tracker, {
+              guildId: 'g',
+              actorId: 'a',
+              id: String(i),
+              at,
+              action: 'kick',
+              threshold,
+              windowMs: W,
+            });
+            if ((got !== undefined) !== expected) return false;
+          }
+          return true;
+        },
+      ),
+    );
+  });
+});

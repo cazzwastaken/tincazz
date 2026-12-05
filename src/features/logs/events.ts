@@ -1,4 +1,5 @@
 import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import type { NukeReport } from '../antinuke/report.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
@@ -181,6 +182,7 @@ export type AutoModActionFacts =
 export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
 
 export type ModEvent =
+  | { type: 'antinuke'; report: NukeReport }
   | {
       type: 'case';
       entry: ModerationCase;

@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { nukeTracker, setAntinukeSettings } from '../src/features/antinuke/index.js';
 import {
   dayMs,
   gateJoin,
@@ -246,6 +247,20 @@ describe('the join gate age kick', () => {
     } finally {
       gateLimits.dmsPerWindow = dms;
     }
+  });
+
+  it('never counts its kicks for anti-nuke, which are automatic', async () => {
+    setAntinukeSettings(
+      container.db,
+      guildId,
+      { enabled: true, threshold: 2, windowSeconds: 60, mode: 'quarantine' },
+      1,
+    );
+    container.antinukeTracker = undefined;
+    const raid = Array.from({ length: 4 }, () => joined(1));
+    expect(await Promise.all(raid.map(join))).toEqual(Array(4).fill('kicked'));
+    expect(nukeTracker().size).toBe(0);
+    expect(modEvents().some(({ type }) => type === 'antinuke')).toBe(false);
   });
 });
 

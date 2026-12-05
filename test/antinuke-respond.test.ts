@@ -1,0 +1,323 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { container } from '@sapphire/framework';
+import { AuditLogEvent, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import {
+  type AntinukeSettings,
+  heldBackRoleIds,
+  isQuarantined,
+  onAntinukeAuditEntry,
+  quarantineRoles,
+  respondToNuke,
+  setAntinukeSettings,
+  trust,
+} from '../src/features/antinuke/index.js';
+import { admitLaterModEvent } from '../src/features/moderation/message-budget.js';
+import { setLogChannel } from '../src/features/settings/store.js';
+import {
+  apiError,
+  auditEntry,
+  makeNukeWorld,
+  type NukeWorld,
+  nukeIds,
+  stubNukeClient,
+} from './support/antinuke.js';
+
+const { guildId, ownerId, botId, actorId, otherId, logChannelId } = nukeIds;
+const t0 = 1_800_000_000_000;
+
+let world: NukeWorld;
+let logSend: ReturnType<typeof stubNukeClient>['logSend'];
+let error: ReturnType<typeof vi.fn>;
+
+function enable(settings: Partial<AntinukeSettings> = {}) {
+  setAntinukeSettings(
+    container.db,
+    guildId,
+    { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine', ...settings },
+    1,
+  );
+}
+
+/** Feeds `count` audit entries by `executor`, `gapMs` apart, and returns how many responses started. */
+function burst(
+  executor: string | null,
+  count: number,
+  { gapMs = 1000, start = t0, action = AuditLogEvent.MemberBanAdd } = {},
+) {
+  let started = 0;
+  for (let i = 0; i < count; i++) {
+    if (
+      onAntinukeAuditEntry(auditEntry(executor, start + i * gapMs, action), world.guild as never)
+    ) {
+      started++;
+    }
+  }
+  return started;
+}
+
+/** Lets a started response finish. */
+async function settled() {
+  for (let i = 0; i < 5; i++) await sleep(0);
+}
+
+const ownerDms = () => world.owner.send.mock.calls.map(([message]) => message.content);
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  container.antinukeTracker = undefined;
+  error = vi.fn();
+  container.logger = { warn: vi.fn(), error, info: vi.fn(), debug: vi.fn() } as never;
+  ({ logSend } = stubNukeClient());
+  world = makeNukeWorld();
+});
+
+afterEach(() => {
+  closeDatabase(container.db);
+});
+
+describe('what anti-nuke counts from the audit log', () => {
+  it('responds once when one person passes the threshold in the window', async () => {
+    enable({ mode: 'alert' });
+    expect(burst(actorId, 4)).toBe(0);
+    expect(burst(actorId, 10, { start: t0 + 4000 })).toBe(1);
+    await settled();
+    expect(world.owner.send).toHaveBeenCalledOnce();
+    expect(ownerDms()[0]).toContain('5 bans in 60 seconds');
+  });
+
+  it('adds up bans, kicks, channel deletes and role deletes', async () => {
+    enable({ mode: 'alert' });
+    burst(actorId, 2);
+    burst(actorId, 1, { start: t0 + 2000, action: AuditLogEvent.MemberKick });
+    burst(actorId, 1, { start: t0 + 3000, action: AuditLogEvent.ChannelDelete });
+    expect(burst(actorId, 1, { start: t0 + 4000, action: AuditLogEvent.RoleDelete })).toBe(1);
+    await settled();
+    expect(ownerDms()[0]).toContain('2 bans, 1 kick, 1 channel deleted and 1 role deleted');
+  });
+
+  describe('false positives', () => {
+    it('is off until enabled', () => {
+      expect(burst(actorId, 20)).toBe(0);
+      enable();
+      setAntinukeSettings(
+        container.db,
+        guildId,
+        { enabled: false, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+        2,
+      );
+      expect(burst(actorId, 20)).toBe(0);
+    });
+
+    it('never counts the owner, this bot or a trusted user or bot', () => {
+      enable();
+      trust(container.db, guildId, otherId, 1);
+      expect(burst(ownerId, 20)).toBe(0);
+      expect(burst(botId, 20)).toBe(0);
+      expect(burst(otherId, 20)).toBe(0);
+      expect(burst(null, 20)).toBe(0);
+    });
+
+    it('ignores one below the threshold, and the same number spread past the window', () => {
+      enable();
+      expect(burst(actorId, 4)).toBe(0);
+      // By the entries' own times, 20 seconds apart, even if they arrive together.
+      expect(burst(otherId, 12, { gapMs: 20_000 })).toBe(0);
+    });
+
+    it('counts a repeated entry once', () => {
+      enable();
+      for (let i = 0; i < 10; i++) {
+        onAntinukeAuditEntry(
+          auditEntry(actorId, t0, AuditLogEvent.MemberBanAdd, 'same'),
+          world.guild as never,
+        );
+      }
+      expect(burst(actorId, 3, { start: t0 + 1 })).toBe(0);
+    });
+
+    it('ignores unrelated audit entries', () => {
+      enable();
+      for (const action of [
+        AuditLogEvent.MemberBanRemove,
+        AuditLogEvent.MemberUpdate,
+        AuditLogEvent.MemberRoleUpdate,
+        AuditLogEvent.MemberPrune,
+        AuditLogEvent.ChannelCreate,
+        AuditLogEvent.ChannelUpdate,
+        AuditLogEvent.MessageDelete,
+        AuditLogEvent.MessageBulkDelete,
+      ]) {
+        expect(burst(actorId, 10, { action })).toBe(0);
+      }
+    });
+
+    it('keeps different people and servers apart', () => {
+      enable();
+      setAntinukeSettings(
+        container.db,
+        '999',
+        { enabled: true, threshold: 5, windowSeconds: 60, mode: 'alert' },
+        1,
+      );
+      expect(burst(actorId, 4)).toBe(0);
+      expect(burst(otherId, 4)).toBe(0);
+      const elsewhere = { ...world.guild, id: '999' };
+      for (let i = 0; i < 4; i++) {
+        expect(onAntinukeAuditEntry(auditEntry(actorId, t0 + i), elsewhere as never)).toBe(false);
+      }
+    });
+  });
+});
+
+describe('quarantine', () => {
+  it('saves then removes only the dangerous roles it can, and names the rest', async () => {
+    enable();
+    const { staff, mods, plain, high, managed } = world.roles;
+    const savedFirst: boolean[] = [];
+    world.removeRole.mockImplementation(async ({ user, role }) => {
+      savedFirst.push(
+        quarantineRoles(container.db, guildId, user).some(
+          (row) => row.roleId === role && row.status === 'pending',
+        ),
+      );
+      world.actor.roles.cache.delete(role);
+      return user;
+    });
+    world.everyone.permissions.add(PermissionFlagsBits.MentionEveryone);
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+
+    const removed = world.removeRole.mock.calls.map(([options]) => options.role).sort();
+    expect(removed).toEqual([staff.id, mods.id].sort());
+    expect(savedFirst).toEqual([true, true]);
+    for (const [options] of world.removeRole.mock.calls) {
+      expect(options.reason.startsWith('Tincazz anti-nuke')).toBe(true);
+    }
+    expect(world.actor.roles.cache.has(plain.id)).toBe(true);
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual(
+      [
+        { roleId: staff.id, status: 'removed' },
+        { roleId: mods.id, status: 'removed' },
+      ].sort((a, b) => a.roleId.localeCompare(b.roleId)),
+    );
+
+    const card = JSON.stringify(logSend.mock.calls[0]?.[0]);
+    expect(card).toContain('Anti-nuke: quarantined');
+    expect(card).toContain(`<@&${staff.id}>`);
+    expect(card).toContain(`At or above my highest role:** <@&${high.id}>`);
+    expect(card).toContain(`Managed by an integration:** <@&${managed.id}>`);
+    expect(card).toContain('Mention Everyone');
+    const dm = ownerDms()[0] ?? '';
+    expect(dm).toContain('Nuke Test');
+    expect(dm).toContain(`**${high.name}**`);
+    expect(dm).not.toContain('<@&');
+  });
+
+  it('records refusals and uncertain removals, and never sends a removal twice', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    world.removeRole.mockImplementation(async ({ role }) => {
+      if (role === staff.id) throw apiError(RESTJSONErrorCodes.MissingPermissions, 403);
+      throw new Error('Discord did not confirm the moderation request (HTTP 503)');
+    });
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledTimes(2);
+    const statuses = Object.fromEntries(
+      quarantineRoles(container.db, guildId, actorId).map(({ roleId, status }) => [roleId, status]),
+    );
+    expect(statuses).toEqual({ [staff.id]: 'refused', [mods.id]: 'unknown' });
+    expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set([mods.id]));
+    expect(ownerDms()[0]).toContain('Discord refused to remove');
+    expect(ownerDms()[0]).toContain("I won't try again");
+  });
+
+  it('removes nothing when the quarantine cannot be saved', async () => {
+    enable();
+    container.db.$client.exec('DROP TABLE antinuke_quarantine_roles');
+    await respondToNuke(
+      world.guild as never,
+      actorId,
+      { counts: { ban: 5 }, total: 5, firstAt: 0, lastAt: 0 },
+      {
+        enabled: true,
+        threshold: 5,
+        windowSeconds: 60,
+        mode: 'quarantine',
+      },
+    );
+    expect(world.removeRole).not.toHaveBeenCalled();
+    expect(ownerDms()[0]).toContain("couldn't save the quarantine");
+    expect(error.mock.calls.flat().join(' ')).not.toContain('antinuke_quarantine_roles');
+  });
+
+  it('still refuses their staff actions when their roles cannot be read', async () => {
+    enable();
+    world.fetch.mockRejectedValue(new Error('network'));
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).not.toHaveBeenCalled();
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    expect(ownerDms()[0]).toContain("couldn't read their roles");
+  });
+
+  it('has nothing to do for someone no longer in the server', async () => {
+    enable();
+    world.members.delete(actorId);
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    expect(ownerDms()[0]).toContain('not in the server');
+  });
+
+  it('names the roles it needs Manage Roles for', async () => {
+    enable();
+    world.bot.permissions.remove(PermissionFlagsBits.ManageRoles);
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).not.toHaveBeenCalled();
+    expect(ownerDms()[0]).toContain('I need Manage Roles to remove');
+  });
+});
+
+describe('alert mode', () => {
+  it('never touches roles', async () => {
+    enable({ mode: 'alert' });
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).not.toHaveBeenCalled();
+    expect(world.fetch).not.toHaveBeenCalled();
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    expect(ownerDms()[0]).toContain('nothing was changed');
+  });
+});
+
+describe('the alert', () => {
+  it('reaches the owner with no mod log set', async () => {
+    enable({ mode: 'alert' });
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(logSend).not.toHaveBeenCalled();
+  });
+
+  it("skips the mod log's rate budget", async () => {
+    enable({ mode: 'alert' });
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    while (admitLaterModEvent(guildId, 'audit')) {}
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(logSend).toHaveBeenCalledOnce());
+    expect(JSON.stringify(logSend.mock.calls[0]?.[0])).toContain('Anti-nuke: alert');
+  });
+
+  it('goes to the mod log even when the owner cannot be DMed', async () => {
+    enable({ mode: 'alert' });
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    world.owner.send.mockRejectedValue(new Error('Cannot send messages to this user'));
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(logSend).toHaveBeenCalledOnce());
+  });
+});
