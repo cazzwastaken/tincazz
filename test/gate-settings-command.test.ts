@@ -232,3 +232,34 @@ describe('other features refuse the verification role', () => {
     );
   });
 });
+
+describe('other features refuse the gate channel', () => {
+  beforeEach(() => {
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'm' }, 1);
+  });
+
+  async function settings(group: string, sub: string, options: Record<string, unknown>) {
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      guildId,
+      subcommandGroup: group,
+      subcommand: sub,
+      options: { channel: gateChannel('70'), ...options },
+      guild: world.guild,
+    });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await settle();
+    return JSON.stringify([interaction.reply.mock.calls, interaction.editReply.mock.calls]);
+  }
+
+  it.each([
+    ['logs', 'set', { type: 'mod' }, 'a log channel'],
+    ['honeypot', 'set', {}, 'the honeypot'],
+    ['halloffame', 'set', {}, 'the Hall of Fame channel'],
+  ] as const)('/settings %s %s', async (group, sub, options, as) => {
+    expect(await settings(group, sub, options)).toContain(
+      `<#70> holds the join gate's Verify panel, so it can't be ${as}`,
+    );
+  });
+});

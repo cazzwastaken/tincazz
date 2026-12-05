@@ -9,6 +9,7 @@ import {
   type PermissionsBitField,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { isHoneypotChannel } from '../honeypot/store.js';
 import { logConfig } from '../logs/send.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
@@ -132,6 +133,9 @@ export async function hallSetCommand(
   }
   if (isHoneypotChannel(db, guildId, channel.id)) {
     return interaction.reply(errorReply(hallHoneypotTaken(channel.id)));
+  }
+  if (isGateChannel(db, guildId, channel.id)) {
+    return interaction.reply(errorReply(gateChannelTaken(channel.id, 'the Hall of Fame channel')));
   }
   const current = hallSettings(db, guildId);
   const threshold = asked ?? current.threshold;

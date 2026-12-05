@@ -135,6 +135,15 @@ export function clearGatePanelsUsing(
 }
 
 /** Whether `roleId` is the role the gate's Verify button gives. */
+/** Whether this channel holds the join gate's panel. */
+export function isGateChannel(db: DbOrTx, guildId: string, channelId: string): boolean {
+  return joinGate(db, guildId).channelId === channelId;
+}
+
+/** Why a channel can't be used as something else because the panel is there. */
+export const gateChannelTaken = (channelId: string, as: string) =>
+  `<#${channelId}> holds the join gate's Verify panel, so it can't be ${as}.`;
+
 export function isGateRole(db: DbOrTx, guildId: string, roleId: string): boolean {
   return joinGate(db, guildId).roleId === roleId;
 }

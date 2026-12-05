@@ -12,7 +12,12 @@ import {
   gateAgeActions,
   messageLogsModes,
 } from '../../db/schema.js';
-import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
+import {
+  gateChannelTaken,
+  gateLimits,
+  gateRoleTaken,
+  isGateChannel,
+} from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
 import {
   hallChannelTypes,
@@ -516,6 +521,9 @@ export class SettingsCommand extends Command {
 
     if (isHoneypotChannel(db, guildId, channel.id)) {
       return interaction.reply(errorReply(honeypotTaken(channel.id, 'a log channel')));
+    }
+    if (isGateChannel(db, guildId, channel.id)) {
+      return interaction.reply(errorReply(gateChannelTaken(channel.id, 'a log channel')));
     }
     const asked = type === 'all' ? [...logKinds] : [type];
     const kinds = asked.filter((kind) => logChannelId(db, guildId, kind) !== channel.id);
