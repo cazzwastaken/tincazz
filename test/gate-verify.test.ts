@@ -7,6 +7,7 @@ import { openDatabase } from '../src/db/index.js';
 import {
   dayMs,
   encodeGateVerifyId,
+  gateOverwriteProblem,
   gateReplies,
   gateRoleForbiddenPermissions,
   isGateVerifyId,
@@ -219,6 +220,21 @@ describe('the verification role mask', () => {
     ]) {
       expect(gateRoleForbiddenPermissions & bit).toBe(0n);
     }
+  });
+});
+
+describe('the overwrite refusal', () => {
+  it('names each permission once, aliases included, and caps the channels it lists', () => {
+    const allow = PermissionFlagsBits.ManageGuildExpressions | PermissionFlagsBits.ManageThreads;
+    const overwrites = Array.from({ length: 7 }, (_, i) => ({ channelId: `7${i}`, allow }));
+    const text = gateOverwriteProblem('10', overwrites) ?? '';
+    expect(text.match(/Manage Guild Expressions/g)).toHaveLength(1);
+    expect(text).not.toContain('Emojis');
+    expect(text).toContain('Manage Threads');
+    expect(text).toContain('<#74> and 2 more');
+    expect(
+      gateOverwriteProblem('10', [{ channelId: '70', allow: PermissionFlagsBits.ViewChannel }]),
+    ).toBeUndefined();
   });
 });
 

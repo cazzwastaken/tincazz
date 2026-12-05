@@ -68,6 +68,8 @@ export function gateOverwriteProblem(
   const bits = risky.reduce((all, { allow }) => all | (allow & gateRoleForbiddenPermissions), 0n);
   const names = new PermissionsBitField(bits)
     .toArray()
+    // The old name of Manage Expressions shares its bit: name it once.
+    .filter((name) => name !== 'ManageEmojisAndStickers')
     .map((name) => name.replace(/([a-z])([A-Z])/g, '$1 $2'));
   const shown = risky.slice(0, gateOverwriteNames).map(({ channelId }) => `<#${channelId}>`);
   const more = risky.length - shown.length;
