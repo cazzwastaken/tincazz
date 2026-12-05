@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import type { Guild, GuildAuditLogsEntry } from 'discord.js';
 import { antinukeLimits } from './config.js';
 import { respondToNuke } from './respond.js';
-import { antinukeSettings, isTrusted } from './store.js';
+import { antinukeSettings } from './store.js';
 import {
   type NukeAction,
   type NukeTracker,
@@ -27,17 +27,8 @@ export function nukeTracker(): NukeTracker {
   return container.antinukeTracker;
 }
 
-/** Whether anti-nuke never counts this person: the owner, this bot and trusted IDs. */
-export function isNukeExempt(guild: Guild, actorId: string): boolean {
-  return (
-    actorId === guild.ownerId ||
-    actorId === container.client.user?.id ||
-    isTrusted(container.db, guild.id, actorId)
-  );
-}
-
 /**
- * Counts one destructive action against `actorId` when anti-nuke is on and they are not exempt,
+ * Counts one destructive action when anti-nuke is on, except for the owner and this bot,
  * and starts a response (without waiting for it) when they reach the threshold. Never throws.
  * Returns whether a response started.
  */
@@ -47,7 +38,13 @@ export function countNukeAction(
 ): boolean {
   try {
     const settings = antinukeSettings(container.db, guild.id);
-    if (!settings.enabled || isNukeExempt(guild, input.actorId)) return false;
+    if (
+      !settings.enabled ||
+      input.actorId === guild.ownerId ||
+      input.actorId === container.client.user?.id
+    ) {
+      return false;
+    }
     const windowMs = settings.windowSeconds * 1000;
     const tracker = nukeTracker();
     const now = Date.now();
@@ -72,8 +69,8 @@ export function countNukeAction(
 }
 
 /**
- * A raw audit log entry: bans, kicks, channel deletes and role deletes count against whoever made
- * them, at the entry's own time, each entry once. Independent of the mod log and its budget.
+ * Bans, kicks, prunes, channel deletes and role deletes count against whoever made them, at the
+ * entry's own time, once per entry. Independent of the mod log and its budget.
  */
 export function onAntinukeAuditEntry(
   entry: Pick<GuildAuditLogsEntry, 'action' | 'createdTimestamp' | 'executorId' | 'id'>,

@@ -92,9 +92,10 @@ src/
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
     antinuke/     owner-only anti-nuke: settings, trusted IDs and quarantines (`store.ts`), the
-                  per-executor sliding window over raw audit entries and `/mod` bans and kicks
-                  (`tracker.ts`, `detect.ts`; in memory, deduped by entry ID), the quarantine and
-                  alert (`respond.ts`, roles saved before removal, never retried), `restore.ts`,
+                  per-executor sliding window over raw audit entries and applied or unconfirmed
+                  `/mod` bans and kicks (`tracker.ts`, `detect.ts`; in memory, deduped by ID), the
+                  quarantine and alert (`respond.ts`, trusted actors only alert; roles saved before
+                  removal, never retried), `restore.ts`,
                   `health.ts` (whether protection works), the alert text (`report.ts`) and `/antinuke`
                   (`commands.ts`)
     animation/    shared frame playback: per-channel frame budget, per-card update lock, display
@@ -330,13 +331,17 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   Channel, Send Messages and Manage Messages in the honeypot channel. It softbans with `deleteMessageSeconds: 3600` and cannot ban
   members whose highest role is at or above the bot's.
 - **Anti-nuke** (`/antinuke`, server owner only, checked at run time after a fresh guild fetch)
-  needs View Audit Log to count bans, kicks, channel deletes and role deletes made outside Tincazz
-  (`GuildAuditLogEntryCreate`, already received through GuildModeration) and Manage Roles to
-  quarantine. It counts raw audit entries in its own listener, never through the mod log budget, at
-  each entry's own time and once per entry ID. Bans and kicks through `/mod` (escalations included)
-  are counted in `writeCheckedMember` against the staff member; the bot's own automatic actions
-  (expiry, gate kicks, honeypot) never count. Quarantine saves the roles before removing them, one
-  request each with the `Tincazz anti-nuke` audit prefix, which `moderation/rest.ts` never retries.
+  needs View Audit Log to count bans, kicks, prunes, channel deletes and role deletes outside
+  Tincazz (`GuildAuditLogEntryCreate`, already received through GuildModeration) and Manage Roles
+  to quarantine. It counts raw audit entries in its own listener, never through the mod log budget,
+  at each entry's own time and once per entry ID (one operation per prune, not per member). Bans and
+  kicks through `/mod` (escalations included) count against the staff member in `writeCheckedMember`
+  only when Discord applied the write or might have, regardless of whether the case outcome saved.
+  The owner and this bot are never counted (including automatic actions). Trusted users and bots
+  still count and alert, but their current trust or ownership is checked before quarantine and
+  between role removals. The default 5 actions in 60 seconds can quarantine a non-owner admin
+  responding to a raid. Quarantine saves the roles before removing them, one request each with the
+  `Tincazz anti-nuke` audit prefix, which `moderation/rest.ts` never retries.
   It removes the same `dangerousPermissions` auto-roles and always-roles refuse, and both also skip
   a member's held-back roles, so nothing hands a quarantined role straight back. Keep
   `test/antinuke-*.test.ts` passing, including the false-positive cases.

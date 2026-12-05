@@ -1,5 +1,4 @@
 import { escapeMarkdown, PermissionsBitField } from 'discord.js';
-import type { AntinukeMode } from '../../db/schema.js';
 import { antinukeLimits } from './config.js';
 import type { AntinukeSettings } from './store.js';
 import type { NukeAction, NukeSummary } from './tracker.js';
@@ -15,6 +14,8 @@ export interface QuarantineOutcome {
   member: 'found' | 'absent' | 'unknown';
   /** False when the quarantine could not be saved, so nothing was removed. */
   saved: boolean;
+  /** Remaining removals stopped because the actor became exempt during quarantine. */
+  interrupted?: 'trusted' | 'owner';
   removed: RoleRef[];
   /** Discord refused the removal: the role is still theirs. */
   refused: RoleRef[];
@@ -29,16 +30,23 @@ export interface QuarantineOutcome {
 }
 
 /** The alert sent to the mod log and the owner. */
-export interface NukeReport {
+export type NukeReport = {
   actorId: string;
-  mode: AntinukeMode;
   summary: NukeSummary;
   threshold: number;
   windowSeconds: number;
-  quarantine?: QuarantineOutcome;
   /** Dangerous permissions `@everyone` holds, by name. */
   everyone: string[];
-}
+} & (
+  | { quarantine: QuarantineOutcome; alertReason?: never }
+  | {
+      quarantine?: never;
+      alertReason:
+        | 'alert-mode'
+        | 'settings-changed'
+        | NonNullable<QuarantineOutcome['interrupted']>;
+    }
+);
 
 /** The settings as one line, such as "quarantine at 5 actions in 60 seconds". */
 export function antinukeSettingsText({
@@ -52,6 +60,7 @@ export function antinukeSettingsText({
 const actionNames: Record<NukeAction, [string, string]> = {
   ban: ['ban', 'bans'],
   kick: ['kick', 'kicks'],
+  prune: ['member prune', 'member prunes'],
   'channel-delete': ['channel deleted', 'channels deleted'],
   'role-delete': ['role deleted', 'roles deleted'],
 };
@@ -87,20 +96,28 @@ function roleList(roles: RoleRef[], audience: Audience): string {
   return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
 }
 
+const alertOnlyText: Record<NonNullable<NukeReport['alertReason']>, string> = {
+  'alert-mode':
+    '**Alert only:** anti-nuke is set to alert; nothing was changed. If this is unexpected, remove their roles or ban them now.',
+  trusted:
+    '**Trusted actor:** their actions still count, but anti-nuke did not quarantine them. If this is unexpected, check their roles and remove trust with `/antinuke untrust`.',
+  owner: '**Server owner:** anti-nuke did not quarantine them because they own the server.',
+  'settings-changed':
+    '**Alert only:** quarantine was turned off while this response was in progress; nothing was changed.',
+};
+
 /** The alert's lines, for the mod log card (with mentions) or the owner's DM (with names). */
 export function nukeReportLines(report: NukeReport, audience: Audience): string[] {
   const { actorId, summary, threshold, windowSeconds, quarantine } = report;
   const lines = [
-    report.quarantine
+    quarantine
       ? '**Automatic:** Tincazz acted on its own, as anti-nuke is set to quarantine.'
-      : '**Automatic:** Tincazz noticed this on its own; anti-nuke is set to alert only.',
+      : '**Automatic:** Tincazz noticed this on its own.',
     `**Who:** <@${actorId}> · \`${actorId}\``,
     `**What:** ${summaryText(summary)} in ${windowSeconds.toLocaleString('en-US')} seconds (the limit is ${threshold.toLocaleString('en-US')}).`,
   ];
   if (!quarantine) {
-    lines.push(
-      '**Alert only:** nothing was changed. If this is not expected, remove their roles or ban them now; if it is, `/antinuke trust` them.',
-    );
+    lines.push(alertOnlyText[report.alertReason]);
   } else if (quarantine.member === 'absent') {
     lines.push('They are not in the server, so there were no roles to remove.');
   } else if (quarantine.member === 'unknown') {
@@ -139,14 +156,22 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
         `**Managed by an integration:** ${roleList(managed, audience)}. Only removing that bot or integration takes these away: kick it, or remove the integration in Server Settings.`,
       );
     }
+    if (quarantine.interrupted) {
+      lines.push(
+        quarantine.interrupted === 'trusted'
+          ? '**Quarantine stopped:** this actor became trusted while requests were in flight. No further removals were sent.'
+          : '**Quarantine stopped:** this actor became the server owner while requests were in flight. No further removals were sent.',
+      );
+    }
     if (
+      !quarantine.interrupted &&
       removed.length +
         refused.length +
         uncertain.length +
         noManageRoles.length +
         above.length +
         managed.length ===
-      0
+        0
     ) {
       lines.push('They hold no role with moderator permissions.');
     }
@@ -159,9 +184,14 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
       `⚠️ **\`@everyone\` has ${report.everyone.join(', ')}**, so anyone can do this. Take those away from \`@everyone\` in Server Settings > Roles.`,
     );
   }
-  lines.push(
-    "-# Check Discord's audit log. Deleted channels and roles are not restored. If this was expected, `/antinuke restore` and `/antinuke trust`.",
-  );
+  lines.push("-# Check Discord's audit log. Deleted channels and roles are not restored.");
+  if (quarantine?.saved) {
+    lines.push(
+      quarantine.interrupted
+        ? '-# Use `/antinuke restore` to end the quarantine.'
+        : '-# If this was expected, use `/antinuke restore` and `/antinuke trust`.',
+    );
+  }
   return lines;
 }
 

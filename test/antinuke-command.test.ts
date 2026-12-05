@@ -126,7 +126,9 @@ describe('/antinuke is for the owner only', () => {
 
 describe('/antinuke enable and disable', () => {
   it('turns on with the defaults, then changes them, logging each change', async () => {
-    expect(await run('enable')).toContain('quarantine at 5 actions in 60 seconds');
+    const enabled = await run('enable');
+    expect(enabled).toContain('quarantine at 5 actions in 60 seconds');
+    expect(enabled).toContain('can quarantine a non-owner admin responding to a raid');
     expect(antinukeSettings(container.db, guildId)).toEqual({
       enabled: true,
       threshold: antinukeLimits.defaultThreshold,
@@ -161,14 +163,16 @@ describe('/antinuke enable and disable', () => {
 
 describe('/antinuke trust and untrust', () => {
   it('trusts users and bots, up to the limit, and logs each change', async () => {
-    expect(await run('trust', { user: user(otherId) })).toContain('Trusted');
+    const trusted = await run('trust', { user: user(otherId) });
+    expect(trusted).toContain('still counts their actions and alerts');
+    expect(trusted).toContain("won't quarantine them");
     expect(isTrusted(container.db, guildId, otherId)).toBe(true);
     expect(await run('trust', { user: user(otherId) })).toContain('already trusted');
     expect(await run('trust', { user: user(ownerId) })).toContain('never counted');
     expect(await run('trust', { user: user(botId) })).toContain('never counted');
     for (let i = 1; i < antinukeLimits.maxTrusted; i++) trust(container.db, guildId, `t${i}`, i);
     expect(await run('trust', { user: user(actorId) })).toContain('up to 25');
-    expect(await run('untrust', { user: user(otherId) })).toContain('counts');
+    expect(await run('untrust', { user: user(otherId) })).toContain('can be quarantined');
     expect(await run('untrust', { user: user(otherId) })).toContain("isn't trusted");
     expect(configEvents()).toEqual([
       { type: 'antinuke_trusted', actorId: ownerId, userId: otherId },

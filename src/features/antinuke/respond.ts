@@ -16,7 +16,14 @@ import {
   type QuarantineOutcome,
   type RoleRef,
 } from './report.js';
-import { type AntinukeSettings, beginQuarantine, setQuarantineRoleStatus } from './store.js';
+import {
+  type AntinukeSettings,
+  antinukeSettings,
+  beginQuarantine,
+  discardUnsentQuarantineRoles,
+  isTrusted,
+  setQuarantineRoleStatus,
+} from './store.js';
 import type { NukeSummary } from './tracker.js';
 
 declare module '@sapphire/pieces' {
@@ -41,12 +48,34 @@ async function fetchMember(
   }
 }
 
+type AlertReason = NonNullable<NukeReport['alertReason']>;
+
+function quarantineExemption(guild: Guild, actorId: string): QuarantineOutcome['interrupted'] {
+  if (actorId === guild.ownerId) return 'owner';
+  if (isTrusted(container.db, guild.id, actorId)) return 'trusted';
+  return undefined;
+}
+
 /**
  * Takes the actor's roles that carry moderator permissions, where the bot can: the quarantine and
  * every role it is about to remove are saved first, then each is removed once, one request per
  * role, and its outcome saved. An uncertain removal is never sent again.
  */
-async function quarantine(guild: Guild, actorId: string, now: number): Promise<QuarantineOutcome> {
+async function quarantine(
+  guild: Guild,
+  actorId: string,
+  now: number,
+): Promise<QuarantineOutcome | AlertReason> {
+  const [member, bot] = await Promise.all([
+    fetchMember(guild, actorId),
+    fetchMember(guild, container.client.user?.id ?? ''),
+  ]);
+  // Trust, ownership or protection mode can change while the member reads are in flight.
+  const exempt = quarantineExemption(guild, actorId);
+  if (exempt) return exempt;
+  const current = antinukeSettings(container.db, guild.id);
+  if (!current.enabled || current.mode !== 'quarantine') return 'settings-changed';
+
   const outcome: QuarantineOutcome = {
     member: 'found',
     saved: false,
@@ -57,10 +86,6 @@ async function quarantine(guild: Guild, actorId: string, now: number): Promise<Q
     above: [],
     noManageRoles: [],
   };
-  const [member, bot] = await Promise.all([
-    fetchMember(guild, actorId),
-    fetchMember(guild, container.client.user?.id ?? ''),
-  ]);
   const save = (roleIds: string[]) => {
     try {
       beginQuarantine(container.db, { guildId: guild.id, userId: actorId, roleIds, now });
@@ -88,11 +113,30 @@ async function quarantine(guild: Guild, actorId: string, now: number): Promise<Q
     else if (!canManageRoles) outcome.noManageRoles.push(ref(role));
     else removable.push(role);
   }
-  outcome.saved = save(removable.map(({ id }) => id));
+  const roleIds = removable.map(({ id }) => id);
+  outcome.saved = save(roleIds);
   if (!outcome.saved) return outcome;
 
   const reason = `${antinukeAuditPrefix}: quarantined for mass destructive actions`;
-  for (const role of removable) {
+  for (const [index, role] of removable.entries()) {
+    // The first removal starts without yielding since the checks above. Later ones may not.
+    const exempt = index > 0 ? quarantineExemption(guild, actorId) : undefined;
+    if (exempt) {
+      outcome.interrupted = exempt;
+      try {
+        discardUnsentQuarantineRoles(container.db, {
+          guildId: guild.id,
+          userId: actorId,
+          roleIds: roleIds.slice(index),
+          now,
+        });
+      } catch {
+        container.logger.error(
+          `Anti-nuke: could not clear unsent role removals for ${actorId} in ${guild.id}`,
+        );
+      }
+      break;
+    }
     let status: 'removed' | 'refused' | 'unknown';
     try {
       // One role per request: a role array would replace their roles with the cached ones.
@@ -138,8 +182,8 @@ async function alertOwner(guild: Guild, report: NukeReport) {
 }
 
 /**
- * Answers someone who passed the threshold: quarantines them (or only alerts, in alert mode), then
- * alerts the mod log and DMs the owner. The alert skips the mod log's rate budget. Never throws.
+ * Answers someone who passed the threshold: quarantines them when allowed, then alerts the mod
+ * log and DMs the owner. The alert skips the mod log's rate budget. Never throws.
  */
 export async function respondToNuke(
   guild: Guild,
@@ -148,6 +192,7 @@ export async function respondToNuke(
   settings: AntinukeSettings,
   now = Date.now(),
 ): Promise<NukeReport | undefined> {
+  if (actorId === container.client.user?.id) return undefined;
   container.antinukeResponses ??= new Set();
   const running = container.antinukeResponses;
   const key = `${guild.id}:${actorId}`;
@@ -155,18 +200,20 @@ export async function respondToNuke(
   running.add(key);
   try {
     const everyone = guild.roles.everyone.permissions.bitfield & antinukePermissions;
+    const outcome =
+      quarantineExemption(guild, actorId) ??
+      (settings.mode === 'quarantine' ? await quarantine(guild, actorId, now) : 'alert-mode');
     const report: NukeReport = {
       actorId,
-      mode: settings.mode,
       summary,
       threshold: settings.threshold,
       windowSeconds: settings.windowSeconds,
       everyone: permissionNames(everyone),
-      ...(settings.mode === 'quarantine'
-        ? { quarantine: await quarantine(guild, actorId, now) }
-        : {}),
+      ...(typeof outcome === 'string' ? { alertReason: outcome } : { quarantine: outcome }),
     };
-    container.logger.warn(`Anti-nuke: ${settings.mode} for ${actorId} in ${guild.id}`);
+    container.logger.warn(
+      `Anti-nuke: ${typeof outcome === 'string' ? `alert (${outcome})` : 'quarantine'} for ${actorId} in ${guild.id}`,
+    );
     await Promise.all([
       logMod(guild.id, { type: 'antinuke', report }, now),
       alertOwner(guild, report),

@@ -14,7 +14,6 @@ import { previousReceipt, userText } from './case-views.js';
 import {
   auditReason,
   finishCase,
-  getCase,
   logCase as logCaseCard,
   type ModerationCase,
   reserveCase,
@@ -146,16 +145,22 @@ function bestEffort(what: string, write: () => unknown) {
 
 type CaseExtras = NonNullable<Parameters<typeof logCaseCard>[1]>;
 
+type DiscordCaseResult = {
+  status: 'applied' | 'failed' | 'unknown';
+  saved: ModerationCase | undefined;
+  text?: string;
+};
+
 async function applyDiscordCase(
   db: Db,
   entry: ModerationCase,
   write: DiscordWrite,
   extras: CaseExtras,
   silent = false,
-) {
+): Promise<DiscordCaseResult> {
   const logCase: typeof logCaseCard = (...args) =>
     silent ? Promise.resolve() : logCaseCard(...args);
-  let status: 'applied' | 'failed' | 'unknown' = 'applied';
+  let status: DiscordCaseResult['status'] = 'applied';
   let refusal = 'Discord rejected the action.';
   try {
     await write(entry);
@@ -189,21 +194,29 @@ async function applyDiscordCase(
   if (!saved) {
     // Without a saved outcome the row stays pending; the mod log keeps the only trace.
     void logCase(entry, { ...extras, outcome: { kind: 'unsaved', status } });
-    return `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`;
+    return {
+      status,
+      saved,
+      text: `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`,
+    };
   }
   if (status === 'failed') {
     // Staff see a refusal in their reply; an automatic action has nobody watching but the log.
     if (extras.automatic) {
       void logCase(saved, { ...extras, outcome: { kind: 'refused', why: 'denied' } });
     }
-    return `${refusal} Case #${entry.id} (**failed**).`;
+    return { status, saved, text: `${refusal} Case #${entry.id} (**failed**).` };
   }
   if (status === 'unknown') {
     // The bot's own audit entries are ignored, so this card is the only trace in the mod log.
     void logCase(saved, { ...extras, outcome: { kind: 'unconfirmed' } });
-    return `Case #${entry.id} (**unconfirmed**): I couldn't confirm the result. Check Discord’s audit log before trying again.`;
+    return {
+      status,
+      saved,
+      text: `Case #${entry.id} (**unconfirmed**): I couldn't confirm the result. Check Discord’s audit log before trying again.`,
+    };
   }
-  return saved;
+  return { status, saved };
 }
 
 /** A DM to send once the case is durable and the per-user guard is released. */
@@ -415,15 +428,27 @@ export async function writeCheckedMember(
     const sent = await sendNotice(member, dmMessage);
     early = sent ? dmSent : unconfirmedDm;
   }
-  if (write && (action === 'ban' || action === 'kick') && actor.id !== context.botId) {
-    // Discord's audit log names the bot for this, so anti-nuke counts it against the staff
-    // member here: their own actions and the escalations of their warnings. Automatic actions
-    // (gate kicks, expiry) act as the bot and are never counted.
-    countNukeAction(guild, { actorId: actor.id, id: `case:${entry.id}`, at: createdAt, action });
-  }
   if (write) {
-    const result = await applyDiscordCase(db, entry, write, extras, options.silent);
-    const settled = typeof result === 'string' ? getCase(db, guild.id, entry.id) : result;
+    const attemptedAt = Date.now();
+    const {
+      saved: settled,
+      status,
+      text,
+    } = await applyDiscordCase(db, entry, write, extras, options.silent);
+    if (
+      status !== 'failed' &&
+      (action === 'ban' || action === 'kick') &&
+      actor.id !== context.botId
+    ) {
+      // Discord's audit log names the bot. Count the staff actor (including warning escalations)
+      // only if Discord applied the write or might have, even if saving the outcome failed.
+      countNukeAction(guild, {
+        actorId: actor.id,
+        id: `case:${entry.id}`,
+        at: attemptedAt,
+        action,
+      });
+    }
     if (action === 'ban' && expiresAt !== undefined && settled?.status === 'failed') {
       // A refused ban has nothing to lift. An unconfirmed one keeps its expiry, which checks first.
       bestEffort('forget a refused timed ban', () =>
@@ -433,13 +458,12 @@ export async function writeCheckedMember(
     if (action === 'unban' && settled?.status === 'applied') {
       bestEffort('forget a lifted timed ban', () => removeTempBan(db, guild.id, targetId));
     }
-    if (typeof result === 'string') {
-      entry = settled ?? entry;
+    entry = settled ?? entry;
+    if (text) {
       return recorded(
-        early === dmSent ? `${result} The member had already been sent the DM notice.` : result,
+        early === dmSent ? `${text} The member had already been sent the DM notice.` : text,
       );
     }
-    entry = result;
   }
   void logCase(entry, extras);
   const text = `Case #${entry.id}: ${spec.applied(userText(targetId), entry)}`;

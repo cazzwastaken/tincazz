@@ -443,7 +443,7 @@ export const settingsSections: readonly SectionSpec[] = [
       lines.push(
         `**Anti-nuke:** ${antinuke.settings.enabled ? `on: ${antinukeSettingsText(antinuke.settings)}` : 'off'} · ${count(antinuke.trusted, 'trusted ID')} · ${count(antinuke.quarantined, 'quarantine')}${cmd('/antinuke status')}`,
         ...antinuke.problems.map((problem) => `⚠️ ${problem}`),
-        '-# Only the server owner changes anti-nuke, with `/antinuke`: past the limit, someone who bans, kicks or deletes channels or roles loses their moderator roles below mine.',
+        '-# Only the server owner manages this with `/antinuke`. Bans, kicks, member prunes, and channel and role deletes count. Trusted users and bots still trigger alerts, but are not quarantined.',
       );
       return lines;
     },

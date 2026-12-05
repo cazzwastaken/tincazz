@@ -396,8 +396,8 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         event.type === 'antinuke_trusted' ? 'Anti-nuke trust added' : 'Anti-nuke trust removed',
         [
           event.type === 'antinuke_trusted'
-            ? `${mention(event.actorId)} trusted ${who(event.userId)}: anti-nuke never counts their actions`
-            : `${mention(event.actorId)} stopped trusting ${who(event.userId)}: anti-nuke counts their actions again`,
+            ? `${mention(event.actorId)} trusted ${who(event.userId)}: anti-nuke still alerts on their actions but won't quarantine them`
+            : `${mention(event.actorId)} stopped trusting ${who(event.userId)}: anti-nuke can quarantine them again`,
         ],
         now,
       );

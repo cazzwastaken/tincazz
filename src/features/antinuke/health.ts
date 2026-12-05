@@ -61,7 +61,7 @@ export function antinukeProblems(settings: AntinukeSettings, health: AntinukeHea
   const problems: string[] = [];
   if (!health.viewAuditLog) {
     problems.push(
-      "I need **View Audit Log** to see bans, kicks and deletes made outside Tincazz, so it isn't protecting the server",
+      "I need **View Audit Log** to see bans, kicks, prunes and deletes made outside Tincazz, so it isn't protecting the server",
     );
   }
   if (settings.mode === 'quarantine' && !health.manageRoles) {

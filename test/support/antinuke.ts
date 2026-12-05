@@ -52,6 +52,15 @@ export function apiError(code: RESTJSONErrorCodes, status: number) {
   return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
 }
 
+/** A test barrier that can be released after an asynchronous write reaches a known point. */
+export function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((wake) => {
+    resolve = wake;
+  });
+  return { promise, resolve };
+}
+
 const { Administrator, BanMembers, ManageChannels, ManageRoles, ManageMessages } =
   PermissionFlagsBits;
 

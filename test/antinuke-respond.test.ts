@@ -21,6 +21,7 @@ import {
   makeNukeWorld,
   type NukeWorld,
   nukeIds,
+  signal,
   stubNukeClient,
 } from './support/antinuke.js';
 
@@ -97,6 +98,36 @@ describe('what anti-nuke counts from the audit log', () => {
     expect(ownerDms()[0]).toContain('2 bans, 1 kick, 1 channel deleted and 1 role deleted');
   });
 
+  it('counts a bulk prune once per audit ID, not once per removed member or delivery', async () => {
+    enable({ mode: 'alert' });
+    const prune = {
+      ...auditEntry(actorId, t0, AuditLogEvent.MemberPrune),
+      extra: { removed: 500, days: 7 },
+    };
+    for (let i = 0; i < 5; i++) {
+      expect(onAntinukeAuditEntry(prune, world.guild as never)).toBe(false);
+    }
+    expect(burst(actorId, 4, { start: t0 + 1000 })).toBe(1);
+    await settled();
+    expect(ownerDms()[0]).toContain('1 member prune and 4 bans');
+  });
+
+  it.each([false, true])('alerts without quarantining a trusted actor (bot: %s)', async (bot) => {
+    enable();
+    world.actor.user.bot = bot;
+    trust(container.db, guildId, actorId, 1);
+    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    expect(world.removeRole).not.toHaveBeenCalled();
+    const card = JSON.stringify(logSend.mock.calls[0]?.[0]);
+    expect(card).toContain('Anti-nuke: alert');
+    expect(card).toContain('Trusted actor');
+    expect(ownerDms()[0]).toContain('Trusted actor');
+    expect(ownerDms()[0]).toContain('5 bans in 60 seconds');
+  });
+
   describe('false positives', () => {
     it('is off until enabled', () => {
       expect(burst(actorId, 20)).toBe(0);
@@ -110,12 +141,10 @@ describe('what anti-nuke counts from the audit log', () => {
       expect(burst(actorId, 20)).toBe(0);
     });
 
-    it('never counts the owner, this bot or a trusted user or bot', () => {
+    it('never counts the owner, this bot or an unknown executor', () => {
       enable();
-      trust(container.db, guildId, otherId, 1);
       expect(burst(ownerId, 20)).toBe(0);
       expect(burst(botId, 20)).toBe(0);
-      expect(burst(otherId, 20)).toBe(0);
       expect(burst(null, 20)).toBe(0);
     });
 
@@ -143,7 +172,6 @@ describe('what anti-nuke counts from the audit log', () => {
         AuditLogEvent.MemberBanRemove,
         AuditLogEvent.MemberUpdate,
         AuditLogEvent.MemberRoleUpdate,
-        AuditLogEvent.MemberPrune,
         AuditLogEvent.ChannelCreate,
         AuditLogEvent.ChannelUpdate,
         AuditLogEvent.MessageDelete,
@@ -216,6 +244,70 @@ describe('quarantine', () => {
     expect(dm).toContain('Nuke Test');
     expect(dm).toContain(`**${high.name}**`);
     expect(dm).not.toContain('<@&');
+  });
+
+  it.each(['trust', 'owner', 'disabled', 'alert-mode'] as const)(
+    'skips quarantine when %s changes during the member reads',
+    async (change) => {
+      enable();
+      setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+      const read = signal();
+      world.fetch.mockImplementationOnce(async () => {
+        await read.promise;
+        return world.actor;
+      });
+      expect(burst(actorId, 5)).toBe(1);
+      let recipient = world.owner;
+      let reason: string;
+      switch (change) {
+        case 'trust':
+          trust(container.db, guildId, actorId, 2);
+          reason = 'Trusted actor';
+          break;
+        case 'owner':
+          world.guild.ownerId = actorId;
+          recipient = world.actor;
+          world.guild.fetchOwner.mockResolvedValue(recipient);
+          reason = 'because they own the server';
+          break;
+        case 'disabled':
+        case 'alert-mode':
+          enable(change === 'disabled' ? { enabled: false } : { mode: 'alert' });
+          reason = 'quarantine was turned off';
+          break;
+      }
+      read.resolve();
+      await vi.waitFor(() => expect(recipient.send).toHaveBeenCalledOnce());
+      expect(recipient.send.mock.calls[0]?.[0].content).toContain(reason);
+      expect(JSON.stringify(logSend.mock.calls[0]?.[0])).toContain(reason);
+      expect(world.removeRole).not.toHaveBeenCalled();
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    },
+  );
+
+  it('stops sending removals and clears unsent reservations if trust is added mid-quarantine', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    const sent = signal();
+    const accepted = signal();
+    world.removeRole.mockImplementationOnce(async ({ user, role }) => {
+      sent.resolve();
+      await accepted.promise;
+      world.actor.roles.cache.delete(role);
+      return user;
+    });
+    expect(burst(actorId, 5)).toBe(1);
+    await sent.promise;
+    trust(container.db, guildId, actorId, 2);
+    accepted.resolve();
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ user: actorId, role: staff.id }),
+    );
+    expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+    expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set([staff.id]));
+    expect(ownerDms()[0]).toContain('Quarantine stopped');
+    expect(ownerDms()[0]).toContain('No further removals were sent');
   });
 
   it('records refusals and uncertain removals, and never sends a removal twice', async () => {

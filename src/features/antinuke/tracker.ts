@@ -2,7 +2,7 @@ import { AuditLogEvent } from 'discord.js';
 import { antinukeLimits } from './config.js';
 
 /** The destructive actions anti-nuke counts. */
-export const nukeActions = ['ban', 'kick', 'channel-delete', 'role-delete'] as const;
+const nukeActions = ['ban', 'kick', 'prune', 'channel-delete', 'role-delete'] as const;
 export type NukeAction = (typeof nukeActions)[number];
 
 /** The counted action for an audit log entry type, or undefined for every other type. */
@@ -12,6 +12,8 @@ export function nukeActionOf(type: AuditLogEvent): NukeAction | undefined {
       return 'ban';
     case AuditLogEvent.MemberKick:
       return 'kick';
+    case AuditLogEvent.MemberPrune:
+      return 'prune';
     case AuditLogEvent.ChannelDelete:
       return 'channel-delete';
     case AuditLogEvent.RoleDelete:

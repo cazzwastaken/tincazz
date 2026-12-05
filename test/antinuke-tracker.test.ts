@@ -28,15 +28,15 @@ function record(
 }
 
 describe('which audit entries count', () => {
-  it('counts bans, kicks, channel deletes and role deletes only', () => {
+  it('counts bans, kicks, member prunes, channel deletes and role deletes only', () => {
     expect(nukeActionOf(AuditLogEvent.MemberBanAdd)).toBe('ban');
     expect(nukeActionOf(AuditLogEvent.MemberKick)).toBe('kick');
+    expect(nukeActionOf(AuditLogEvent.MemberPrune)).toBe('prune');
     expect(nukeActionOf(AuditLogEvent.ChannelDelete)).toBe('channel-delete');
     expect(nukeActionOf(AuditLogEvent.RoleDelete)).toBe('role-delete');
     for (const other of [
       AuditLogEvent.MemberBanRemove,
       AuditLogEvent.MemberUpdate,
-      AuditLogEvent.MemberPrune,
       AuditLogEvent.MemberRoleUpdate,
       AuditLogEvent.ChannelCreate,
       AuditLogEvent.ChannelUpdate,

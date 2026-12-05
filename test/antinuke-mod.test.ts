@@ -1,5 +1,10 @@
 import { container } from '@sapphire/framework';
-import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import type { ModCommand } from '../src/commands/admin/mod.js';
@@ -12,11 +17,12 @@ import {
   trust,
 } from '../src/features/antinuke/index.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
+import { signal } from './support/antinuke.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
-import { makeModWorld, member, modIds } from './support/moderation.js';
+import { apiError, makeModWorld, member, modIds } from './support/moderation.js';
 
-const { guildId, actorId, botId } = modIds;
+const { guildId, actorId, botId, targetId } = modIds;
 const { BanMembers } = PermissionFlagsBits;
 
 let client: ReturnType<typeof createClient>;
@@ -115,6 +121,89 @@ describe('staff actions through the bot', () => {
     );
   });
 
+  it.each([false, true])(
+    'counts an uncertain kick but not a simultaneous refused ban (settlement fails: %s)',
+    async (failSettlement) => {
+      if (failSettlement) {
+        container.db.$client.exec(`
+          CREATE TRIGGER fail_case_finalization BEFORE UPDATE ON moderation_cases
+          BEGIN SELECT RAISE(ABORT, 'simulated finalization failure'); END;
+        `);
+      }
+      const entered = signal();
+      const release = signal();
+      let writes = 0;
+      const write = (error: Error) => async () => {
+        if (++writes === 2) entered.resolve();
+        await release.promise;
+        throw error;
+      };
+      await banById();
+      world.banById.mockImplementationOnce(
+        write(apiError(RESTJSONErrorCodes.MissingPermissions, 403)),
+      );
+      world.target.kick.mockImplementationOnce(write(new Error('Connection reset')));
+      const refused = banById();
+      const uncertain = run('kick', { user: makeUser(targetId), notify: false });
+      const both = Promise.all([refused, uncertain]);
+      try {
+        await Promise.race([entered.promise, refused, uncertain]);
+        expect(writes).toBe(2);
+        await noResponse();
+      } finally {
+        release.resolve();
+        await both;
+      }
+      const [banReply, kickReply] = await both;
+      expect(banReply).toContain(failSettlement ? "couldn't save the result" : '**failed**');
+      expect(kickReply).toContain(failSettlement ? "couldn't save the result" : '**unconfirmed**');
+      await noResponse();
+
+      await banById();
+      await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
+      expect(owner.send.mock.calls[0]?.[0].content).toMatch(/2 bans and 1 kick|1 kick and 2 bans/u);
+    },
+  );
+
+  it('uses when Discord was asked, not when the pre-kick DM started', async () => {
+    const startedAt = Date.now();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+    const sending = signal();
+    const delivered = signal();
+    world.target.send.mockImplementationOnce(async () => {
+      sending.resolve();
+      await delivered.promise;
+      return undefined;
+    });
+    const kick = run('kick', { user: makeUser(targetId), notify: true });
+    try {
+      await Promise.race([sending.promise, kick]);
+      expect(world.target.send).toHaveBeenCalledOnce();
+      expect(world.target.kick).not.toHaveBeenCalled();
+      time.mockReturnValue(startedAt + 61_000);
+      await banById();
+      await banById();
+      await noResponse();
+      delivered.resolve();
+      expect(await kick).toContain('Kicked');
+      await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
+      expect(owner.send.mock.calls[0]?.[0].content).toContain('2 bans and 1 kick');
+    } finally {
+      delivered.resolve();
+      await kick;
+      time.mockRestore();
+    }
+  });
+
+  it('counts a trusted moderator but only alerts', async () => {
+    trust(container.db, guildId, actorId, 1);
+    for (let i = 0; i < 3; i++) await banById();
+    await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
+    expect(owner.send.mock.calls[0]?.[0].content).toContain('Trusted actor');
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    expect(removeRole).not.toHaveBeenCalled();
+  });
+
   it('count kick and ban escalations against the warning moderator', async () => {
     setEscalationRule(container.db, guildId, { warnings: 1, action: 'kick', durationMs: null }, 1);
     for (let i = 0; i < 3; i++) {
@@ -168,21 +257,13 @@ describe('staff actions through the bot', () => {
       await noResponse();
     });
 
-    it('anything while anti-nuke is off, or by a trusted moderator', async () => {
+    it('anything while anti-nuke is off', async () => {
       setAntinukeSettings(
         container.db,
         guildId,
         { enabled: false, threshold: 3, windowSeconds: 60, mode: 'quarantine' },
         2,
       );
-      for (let i = 0; i < 4; i++) await banById();
-      setAntinukeSettings(
-        container.db,
-        guildId,
-        { enabled: true, threshold: 3, windowSeconds: 60, mode: 'quarantine' },
-        3,
-      );
-      trust(container.db, guildId, actorId, 3);
       for (let i = 0; i < 4; i++) await banById();
       await noResponse();
     });

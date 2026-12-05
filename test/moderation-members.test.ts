@@ -721,26 +721,34 @@ describe('/mod durable outcomes', () => {
     expect(records()).toHaveLength(1);
   });
 
-  it('keeps a pending case when Discord accepts the write but local finalization fails', async () => {
-    const send = vi.fn(async () => undefined);
-    client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
-    setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
-    container.db.$client.exec(`
+  it.each([
+    [undefined, 'Discord applied it'],
+    [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'Discord refused it'],
+    [new Error('Connection reset'), 'Discord did not confirm it'],
+  ] as const)(
+    'logs the known outcome when local finalization fails: %s',
+    async (error, outcome) => {
+      const send = vi.fn(async () => undefined);
+      client.channels.cache.set(logChannelId, { isSendable: () => true, send } as never);
+      setLogChannel(container.db, guildId, 'mod', logChannelId, 1);
+      container.db.$client.exec(`
       CREATE TRIGGER fail_case_finalization BEFORE UPDATE ON moderation_cases
       BEGIN SELECT RAISE(ABORT, 'simulated finalization failure'); END;
     `);
-    const result = await run('kick', { user, notify: true });
-    expect(result).toContain("couldn't save the result of case #1");
-    expect(result).toContain('audit log before trying again');
-    expect(records()).toMatchObject([{ status: 'pending' }]);
-    expect(world.target.kick).toHaveBeenCalledOnce();
-    // The stuck pending row leaves a trace in the mod log, built from the in-memory case.
-    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
-    const card = JSON.stringify(send.mock.calls);
-    expect(card).toContain('Case #1');
-    expect(card).toContain('Discord applied it');
-    expect(card).toContain('Not saved');
-  });
+      if (error) world.target.kick.mockRejectedValueOnce(error);
+      const result = await run('kick', { user, notify: true });
+      expect(result).toContain("couldn't save the result of case #1");
+      expect(result).toContain('audit log before trying again');
+      expect(records()).toMatchObject([{ status: 'pending' }]);
+      expect(world.target.kick).toHaveBeenCalledOnce();
+      // The stuck pending row leaves a trace in the mod log, built from the in-memory case.
+      await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const card = JSON.stringify(send.mock.calls);
+      expect(card).toContain('Case #1');
+      expect(card).toContain(outcome);
+      expect(card).toContain('Not saved');
+    },
+  );
 
   it('serializes mutations for one member and releases the guard afterwards', async () => {
     const discord = new EventEmitter();

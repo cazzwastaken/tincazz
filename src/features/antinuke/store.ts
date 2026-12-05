@@ -193,6 +193,25 @@ export function beginQuarantine(
   });
 }
 
+/** Drops role reservations for requests this response never sent. */
+export function discardUnsentQuarantineRoles(
+  db: DbOrTx,
+  input: { guildId: string; userId: string; roleIds: readonly string[]; now: number },
+): void {
+  const { guildId, userId, roleIds, now } = input;
+  db.delete(antinukeQuarantineRoles)
+    .where(
+      and(
+        eq(antinukeQuarantineRoles.guildId, guildId),
+        eq(antinukeQuarantineRoles.userId, userId),
+        eq(antinukeQuarantineRoles.status, 'pending'),
+        eq(antinukeQuarantineRoles.createdAt, now),
+        inArray(antinukeQuarantineRoles.roleId, roleIds),
+      ),
+    )
+    .run();
+}
+
 export function setQuarantineRoleStatus(
   db: DbOrTx,
   key: { guildId: string; userId: string; roleId: string },

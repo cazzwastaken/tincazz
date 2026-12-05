@@ -297,35 +297,35 @@ verification role see the mod log.
 
 Anti-nuke is off until the **server owner** turns it on. It watches for one person (or bot) making
 many destructive changes in a short time, the way a compromised staff account or a rogue bot wipes a
-server, and stops them.
+server. It warns the owner and can take away the actor's moderator roles.
 
 `/antinuke` is its own command, hidden behind **Administrator** by default, and every subcommand
 checks that you are the server owner when it runs (after re-reading the server, so a transferred
 ownership counts at once):
 
-| Command                                          | Use it to                                                                                                                                                                         |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/antinuke enable [threshold] [seconds] [mode]`  | Turn it on, or change it. The default is `quarantine` at 5 actions in 60 seconds; `threshold` is 2 to 50, `seconds` 10 to 600. Values you leave out stay as they were.            |
-| `/antinuke disable`                              | Turn it off. Open quarantines stay until you restore them.                                                                                                                        |
-| `/antinuke trust user`, `/antinuke untrust user` | Never count a user or bot, such as another moderation bot or an admin who bans in bulk on purpose (up to 25). Their roles aren't checked either, so trust only those you rely on. |
-| `/antinuke status`                               | See whether protection is effective, and why not: the bot's permissions, roles it can't quarantine, a dangerous `@everyone`, the trusted IDs and open quarantines.                |
-| `/antinuke restore user`                         | End someone's quarantine and give back the roles it removed.                                                                                                                      |
+| Command                                          | Use it to                                                                                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/antinuke enable [threshold] [seconds] [mode]`  | Turn it on, or change it. The default is `quarantine` at 5 actions in 60 seconds; `threshold` is 2 to 50, `seconds` 10 to 600. Values you leave out stay as they were. |
+| `/antinuke disable`                              | Turn it off. Open quarantines stay until you restore them.                                                                                                             |
+| `/antinuke trust user`, `/antinuke untrust user` | Make a user or bot alert-only, or let anti-nuke quarantine them again. Trusted actors still count toward the limit and trigger alerts (up to 25 can be trusted).       |
+| `/antinuke status`                               | See whether protection is effective, and why not: the bot's permissions, roles it can't quarantine, a dangerous `@everyone`, the trusted IDs and open quarantines.     |
+| `/antinuke restore user`                         | End someone's quarantine and give back the roles it removed.                                                                                                           |
 
 Each change goes to the config log. `/settings show` lists anti-nuke under **Protection** and raises
 anything that stops it working on the overview.
 
-**What counts.** Bans, kicks, channel deletes and role deletes, per person, in a sliding window of
-the configured length. They are read from Discord's audit log as each entry is created, one by one,
-at the time Discord recorded it, and each entry counts once (a repeated event doesn't count twice).
-This is separate from the mod log: its rate limit never hides an action from anti-nuke. Bans and
-kicks staff make through `/mod`, including a warning's [escalation](#warning-escalation) to a kick or
-ban, count against the staff member who ran it (Discord's audit log names the bot for those). Never
-counted:
+**What counts.** Bans, kicks, member prunes, channel deletes and role deletes, per actor, in a
+sliding window of the configured length. Each Discord audit entry counts once at the time Discord
+recorded it, even if delivered more than once. One prune counts as one operation, no matter how many
+members it removes. This is separate from the mod log: its rate limit never hides an action from
+anti-nuke. Bans and kicks through `/mod`, including a warning's [escalation](#warning-escalation),
+count against the staff member when Discord applies the action or its outcome can't be confirmed.
+They still count if Tincazz can't save that outcome locally. Never counted:
 
-- the server owner, Tincazz itself and trusted IDs;
+- the server owner and Tincazz itself;
 - anything Tincazz does on its own: lifting timed bans, join gate kicks and honeypot softbans;
-- timeouts, unbans, warnings, a timeout escalation, changing when a ban ends, message deletes,
-  pruning members and anything else.
+- timeouts, unbans, warnings, a timeout escalation, changing when a ban ends, message deletes and
+  anything else.
 
 Counting is in memory: a restart starts every count again, and nothing is counted while the bot is
 offline.
@@ -340,6 +340,12 @@ offline.
   quarantined, their `/mod` and `/mod-channel` actions through Tincazz are refused (reading cases still
   works), and auto-roles and always-roles never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
+  Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
+  lift a quarantine that already started; use `/antinuke restore` for that.
+
+**Raid response can trigger anti-nuke.** The default of 5 actions in 60 seconds can quarantine a
+non-owner admin responding to a raid. Consider `mode:alert` while tuning the limit, or use
+`/antinuke trust` for responders or bots you rely on.
 
 Either way an alert goes to the mod log (straight away, past its rate limit) and is DMed to the
 owner, so it arrives even without a mod log. It names who did what, the roles removed, and what

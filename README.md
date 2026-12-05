@@ -76,11 +76,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   **Appeal** button; the banned user appeals each ban once from the DM, and staff with Ban Members
   accept (a normal unban case) or deny it from the card, first decision wins. The user is told the
   decision by DM when the bot can still reach them. See [ban appeals](docs/moderation.md#ban-appeals).
-- Anti-nuke: the server owner turns it on with `/antinuke enable`. Someone who bans, kicks, or
-  deletes channels or roles 5 times in 60 seconds (configurable) loses their moderator roles below
-  the bot and can't use `/mod` until the owner runs `/antinuke restore`; the owner gets a DM and the
-  mod log an alert. `mode:alert` only alerts. `/antinuke trust` exempts other bots, and
-  `/antinuke status` says whether protection is effective. See [anti-nuke](docs/moderation.md#anti-nuke).
+- Anti-nuke: the server owner turns it on with `/antinuke enable`. Bans, kicks, member prunes, and
+  channel and role deletes count. By default, 5 actions in 60 seconds can quarantine even a non-owner
+  admin responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
+  alerts without quarantine. See [anti-nuke](docs/moderation.md#anti-nuke).
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
 ## Server install or user app

@@ -18,7 +18,7 @@ export class AntinukeCommand extends Command {
   public constructor(context: Command.LoaderContext) {
     super(context, {
       name: 'antinuke',
-      description: 'Stop mass bans, kicks and deletes (server owner only)',
+      description: 'Watch for mass bans, kicks, prunes and deletes (server owner only)',
     });
   }
 
@@ -69,13 +69,13 @@ export class AntinukeCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('trust')
-            .setDescription('Never count a user or bot (such as another moderation bot)')
+            .setDescription('Alert on a user or bot without quarantining them')
             .addUserOption(user('The user or bot to trust')),
         )
         .addSubcommand((sub) =>
           sub
             .setName('untrust')
-            .setDescription('Count a trusted user or bot again')
+            .setDescription('Allow anti-nuke to quarantine a trusted user or bot again')
             .addUserOption(user('The user or bot to stop trusting')),
         )
         .addSubcommand((sub) =>

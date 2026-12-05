@@ -71,9 +71,12 @@ export function antinukeStatusText(
       `**Bot and integration roles with moderator permissions** (only kicking that bot removes them; trust bots you rely on): ${roleList(health.managed)}`,
     );
   }
-  lines.push(`**Trusted:** ${userList(trusted)}`, `**Quarantined:** ${userList(quarantined)}`);
   lines.push(
-    "-# Counts bans, kicks, channel deletes and role deletes per person while I'm online. The owner and trusted IDs are never counted. Deleted channels and roles are not restored.",
+    `**Trusted** (alert only): ${userList(trusted)}`,
+    `**Quarantined:** ${userList(quarantined)}`,
+  );
+  lines.push(
+    "-# Counts bans, kicks, member prunes, channel deletes and role deletes per actor while I'm online. The owner and Tincazz are never counted. Deleted channels and roles are not restored.",
   );
   return lines.join('\n');
 }
@@ -154,10 +157,15 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
             ? `Anti-nuke is already on: ${antinukeSettingsText(next)}.`
             : `Anti-nuke is on: ${antinukeSettingsText(next)}.`,
           next.mode === 'quarantine'
-            ? 'Anyone past the limit loses their roles with moderator permissions (those below mine), and you and the mod log are alerted.'
-            : 'Anyone past the limit is reported to you and the mod log; nothing is changed.',
+            ? 'Past the limit, I alert you and the mod log and remove roles with moderator permissions below mine, unless the actor is trusted.'
+            : 'Past the limit, I alert you and the mod log; nothing is changed.',
           ...problems.map((problem) => `⚠️ ${problem}.`),
-          '-# Trust any other moderation bot and anyone who bans in bulk on purpose with `/antinuke trust`, or they will be counted too. `/antinuke status` shows whether protection is effective.',
+          ...(next.mode === 'quarantine'
+            ? [
+                `⚠️ The default of ${antinukeLimits.defaultThreshold} actions in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine a non-owner admin responding to a raid.`,
+              ]
+            : []),
+          '-# `/antinuke trust` keeps someone in alert only, and `/antinuke status` shows whether protection is effective.',
         ].join('\n'),
       );
     }
@@ -191,7 +199,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
       void logConfig(guild.id, { type: 'antinuke_trusted', actorId, userId: user.id }, now);
       return reply(
         accents.brand,
-        `Trusted <@${user.id}>: anti-nuke never counts their actions. Their roles are not checked either, so trust only people and bots you rely on.`,
+        `Trusted <@${user.id}>: anti-nuke still counts their actions and alerts at the limit, but won't quarantine them. This does not lift a previous quarantine.`,
       );
     }
     case 'untrust': {
@@ -200,7 +208,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
         return reply(accents.error, `<@${user.id}> isn't trusted.`);
       }
       void logConfig(guild.id, { type: 'antinuke_untrusted', actorId, userId: user.id }, now);
-      return reply(accents.brand, `Anti-nuke counts <@${user.id}>'s actions again.`);
+      return reply(accents.brand, `<@${user.id}> is no longer trusted and can be quarantined.`);
     }
     case 'status': {
       const settings = antinukeSettings(db, guild.id);
