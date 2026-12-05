@@ -92,8 +92,14 @@ const caseOutcomes: Partial<Record<ModerationCase['status'], CaseOutcome>> = {
   pending: { kind: 'unsaved', status: 'unknown' },
 };
 
-async function kick(member: GuildMember, minAgeDays: number): Promise<GateKickOutcome> {
+async function kick(member: GuildMember, now: number): Promise<GateKickOutcome | undefined> {
   const { guild, user } = member;
+  // Read the gate again: staff may have changed it while this join waited in the queue.
+  const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
+  if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, now)) {
+    return undefined;
+  }
+  // DMs count against the window the kick started in.
   const burst = burstFor(guild.id, minAgeDays);
   const bot = guild.members.me;
   // `kickable` covers Kick Members, the owner and both role positions.
@@ -155,9 +161,11 @@ async function kick(member: GuildMember, minAgeDays: number): Promise<GateKickOu
     if (result.kind === 'reply') return 'not-kicked';
     const { entry } = result;
     const outcome = outcomes[entry.status];
-    // The first few of a window each get a case card; the rest of a raid share one summary.
-    if (burst.cards < gateLimits.cardsPerWindow) {
-      burst.cards++;
+    // The first few of a window each get a case card; the rest of a raid share one summary. The
+    // window may have closed while Discord answered, so record in the current one.
+    const current = burstFor(guild.id, minAgeDays);
+    if (current.cards < gateLimits.cardsPerWindow) {
+      current.cards++;
       const caseOutcome = caseOutcomes[entry.status];
       void logCase(entry, {
         automatic: true,
@@ -165,9 +173,9 @@ async function kick(member: GuildMember, minAgeDays: number): Promise<GateKickOu
         ...(caseOutcome ? { outcome: caseOutcome } : {}),
       });
     } else if (outcome === 'kicked') {
-      burst.kicked.push(user.id);
+      current.kicked.push(user.id);
     } else {
-      burst.failed++;
+      current.failed++;
     }
     return outcome;
   } finally {
@@ -195,7 +203,7 @@ export async function gateJoin(
     const guildId = member.guild.id;
     const run = (queues.get(guildId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => kick(member, minAgeDays));
+      .then(() => kick(member, now));
     queues.set(guildId, run);
     const cleanup = () => {
       if (queues.get(guildId) === run) queues.delete(guildId);

@@ -182,6 +182,42 @@ describe('the join gate age kick', () => {
     ]);
   });
 
+  it('checks the gate again before each queued kick', async () => {
+    let release = () => {};
+    const first = joined(1);
+    first.kick.mockReturnValue(new Promise((resolve) => (release = () => resolve({}))));
+    const second = joined(1);
+    const results = Promise.all([join(first), join(second)]);
+    await vi.waitFor(() => expect(first.kick).toHaveBeenCalled());
+    // Staff turn the check off while the first kick is still running.
+    setGateAge(container.db, guildId, 0, 'kick', 2);
+    release();
+    expect(await results).toEqual(['kicked', undefined]);
+    expect(second.kick).not.toHaveBeenCalled();
+    expect(second.send).not.toHaveBeenCalled();
+  });
+
+  it('counts a kick that ends after its window closed in the next summary', async () => {
+    const cards = gateLimits.cardsPerWindow;
+    gateLimits.cardsPerWindow = 0;
+    try {
+      let release = () => {};
+      const m = joined(1);
+      m.kick.mockReturnValue(new Promise((resolve) => (release = () => resolve({}))));
+      const result = join(m);
+      await vi.waitFor(() => expect(m.kick).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(gateLimits.windowMs);
+      release();
+      expect(await result).toBe('kicked');
+      await vi.advanceTimersByTimeAsync(gateLimits.windowMs);
+      expect(modEvents()).toEqual([
+        expect.objectContaining({ type: 'gate_kicks', kicked: 1, userIds: [m.id] }),
+      ]);
+    } finally {
+      gateLimits.cardsPerWindow = cards;
+    }
+  });
+
   it('summarises a raid after the first few cards and DMs only the first few', async () => {
     const dms = gateLimits.dmsPerWindow;
     gateLimits.dmsPerWindow = 2;
