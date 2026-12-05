@@ -201,6 +201,40 @@ describe('timed ban expiry', () => {
     expect(cases()[0]).toMatchObject({ action: 'unban', status: 'applied' });
   });
 
+  it('lifts other due bans at once while one cannot be read or throws', async () => {
+    const otherGuildId = '100000000000000011';
+    // Due first, and failing in two different ways.
+    timedBan(userId, t0 - hour);
+    setTempBan(container.db, {
+      guildId: otherGuildId,
+      userId,
+      caseId: 1,
+      expiresAt: t0 - hour,
+      banReason: null,
+    });
+    timedBan(otherId, t0);
+    guild.bans.fetch.mockRejectedValueOnce(new HTTPError(503, 'Unavailable', 'GET', '/x', {}));
+    client.guilds.cache.set(otherGuildId, {
+      get available(): boolean {
+        throw new Error('broken cache');
+      },
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    // No pause after the rows that failed: the healthy one is lifted in the same wake.
+    expect(guild.bans.remove).toHaveBeenCalledExactlyOnceWith(otherId, expect.any(String));
+    expect(getTempBan(container.db, guildId, userId)?.nextAttemptAt).toBe(
+      t0 + tempBanTimerLimits.retryMs,
+    );
+    expect(getTempBan(container.db, otherGuildId, userId)?.nextAttemptAt).toBe(
+      t0 + tempBanTimerLimits.retryMs,
+    );
+    // And the failures do not hold back a ban that ends before their retry.
+    timedBan('100000000000000012', t0 + minute);
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(guild.bans.remove).toHaveBeenLastCalledWith('100000000000000012', expect.any(String));
+  });
+
   it('waits for a staff action on the same user, and does nothing after a staff unban', async () => {
     timedBan(userId, t0);
     lockMember(guildId, userId);

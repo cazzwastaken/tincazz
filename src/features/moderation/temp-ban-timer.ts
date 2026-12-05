@@ -22,7 +22,7 @@ export const tempBanTimerLimits = {
   retryMs: 5 * 60_000,
   /** When to try again while a staff action for the same user is running. */
   busyRetryMs: 30_000,
-  /** Pause between two expiries that asked Discord, so a backlog can't flood it. */
+  /** Pause after an expiry that sent an unban, so a backlog can't flood Discord. */
   gapMs: 1_000,
   /** Rows handled per wake; the timer wakes again at once while more are due. */
   perWake: 25,
@@ -55,7 +55,7 @@ function sameBan(fetched: string | null, known: string | null): boolean {
  * Ends one timed ban: confirms the ban still exists and is the one Tincazz knows, reserves the
  * `unban` case (whose interaction ID stops a second run), and unbans once. Never replays an
  * uncertain write; a refused or uncertain one is left to staff through the mod log. Returns
- * whether it asked Discord anything, for pacing.
+ * whether it sent an unban, for pacing: a row that was only read or put off costs no pause.
  */
 async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
   const { db, logger } = container;
@@ -86,13 +86,13 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       } else {
         deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
       }
-      return true;
+      return false;
     }
     if (!sameBan(banReason, current.banReason)) {
       // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
       removeTempBan(db, guildId, userId, caseId);
       void logMod(guildId, { type: 'temp_ban_kept', userId, caseId });
-      return true;
+      return false;
     }
 
     let reserved: ReturnType<typeof reserveCase>;
@@ -115,10 +115,10 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     } catch {
       logger.error(`Could not record the end of timed ban case ${guildId}/${caseId}`);
       deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
-      return true;
+      return false;
     }
     // An earlier run already reserved it; its result is in that case. Never send it again.
-    if (!reserved.created) return true;
+    if (!reserved.created) return false;
     const { entry } = reserved;
 
     let status: 'applied' | 'failed' | 'unknown' = 'applied';
@@ -150,13 +150,23 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
   }
 }
 
-/** Lifts the timed bans due now, a few at a time and paced. */
+/**
+ * Lifts the timed bans due now, a few at a time, pausing only after a sent unban. A row that fails
+ * is put off on its own, so it never holds back the others.
+ */
 async function liftDueTempBans(client: Client, stopped: () => boolean) {
-  let asked = false;
+  let sent = false;
   for (const row of dueTempBans(container.db, Date.now(), tempBanTimerLimits.perWake)) {
     if (stopped()) return;
-    if (asked && tempBanTimerLimits.gapMs > 0) await wait(tempBanTimerLimits.gapMs);
-    asked = await liftTempBan(client, row);
+    if (sent && tempBanTimerLimits.gapMs > 0) await wait(tempBanTimerLimits.gapMs);
+    try {
+      sent = await liftTempBan(client, row);
+    } catch {
+      sent = false;
+      container.logger.warn(`Could not lift timed ban case ${row.guildId}/${row.caseId}`);
+      // Put off only this row. If even that fails, the wake fails and the timer backs off.
+      deferTempBan(container.db, row, Date.now() + tempBanTimerLimits.retryMs);
+    }
   }
 }
 
