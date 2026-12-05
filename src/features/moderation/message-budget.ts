@@ -93,11 +93,21 @@ export function admitLaterModEvent(guildId: string, bucket: NoisyLogBucket): boo
 /**
  * Sends an admitted card. The window already limits how many there are, so they are sent one
  * after another per server instead of being dropped. Only for cards without message text.
+ *
+ * The card takes its place in the queue and its time now; `build` runs in its turn, so a card
+ * still being collected or named holds back the cards after it instead of being overtaken.
  */
-export function sendAdmittedModEvent(guildId: string, event: ModEvent, at = Date.now()) {
+export function sendAdmittedModEvent(
+  guildId: string,
+  build: () => ModEvent | Promise<ModEvent>,
+  at = Date.now(),
+) {
   container.moderationLogQueues ??= new Map();
   const queues = container.moderationLogQueues;
-  const next = (queues.get(guildId) ?? Promise.resolve()).then(() => logMod(guildId, event, at));
+  const next = (queues.get(guildId) ?? Promise.resolve())
+    // One failed card never stops the ones queued after it.
+    .catch(() => undefined)
+    .then(async () => logMod(guildId, await build(), at));
   queues.set(guildId, next);
   return next.finally(() => {
     if (queues.get(guildId) === next) queues.delete(guildId);

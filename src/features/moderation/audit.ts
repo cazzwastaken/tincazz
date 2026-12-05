@@ -225,8 +225,9 @@ function ruleName(execution: AutoModerationActionExecution): Promise<string | un
 
 /**
  * One card per AutoMod trigger: the actions of one rule match share it. The card is admitted by the
- * budget at once (so its timeout can stand in for the audit card), then collected and named
- * without holding a send slot, so a burst of triggers is not dropped while they wait.
+ * budget and takes its place in the server's queue at once, with the trigger's time (so its timeout
+ * can stand in for the audit card, and cards keep trigger order). It is then collected and named in
+ * its turn without holding a send slot, so a burst of triggers is not dropped while they wait.
  */
 export async function onModAutoModExecution(
   execution: AutoModerationActionExecution,
@@ -249,19 +250,29 @@ export async function onModAutoModExecution(
   // A dropped trigger is still collected, so its other actions are not counted as new triggers.
   triggers.set(key, trigger);
   markTimeout(guild.id, trigger);
-  try {
-    if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
-  } finally {
-    triggers.delete(key);
+  const collected = (async () => {
+    try {
+      if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
+    } finally {
+      triggers.delete(key);
+    }
+  })();
+  if (!accepted) {
+    await collected;
+    return false;
   }
-  if (!accepted) return false;
-  await sendAdmittedModEvent(guild.id, {
-    type: 'automod',
-    ruleId,
-    ruleName: await ruleName(execution),
-    userId,
-    channelId,
-    actions: trigger.actions,
+  // Queued now, at the trigger's time: the card keeps its place while its actions are collected
+  // and its rule is named.
+  await sendAdmittedModEvent(guild.id, async () => {
+    await collected;
+    return {
+      type: 'automod',
+      ruleId,
+      ruleName: await ruleName(execution),
+      userId,
+      channelId,
+      actions: trigger.actions,
+    };
   });
   return true;
 }

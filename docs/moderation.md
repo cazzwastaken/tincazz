@@ -281,7 +281,9 @@ dropped without notice. AutoMod cards have their own allowance of 20 per server 
 burst of message events can't crowd them out (or the other way round). Each server also has only a
 few cards waiting on Discord at once, so one busy server can't make another server's cards drop.
 AutoMod cards are counted against their allowance as soon as the trigger arrives, then collected and
-sent one after another, so a burst of triggers is not dropped while their cards wait.
+sent one after another, so a burst of triggers is not dropped while their cards wait. Each card
+keeps the time and the place in line of its first trigger, even when another rule's name is known
+sooner, so the cards read in the order AutoMod acted.
 In a raid or nuke, Discord's own audit log is the complete record.
 
 ## Replacing a moderation bot

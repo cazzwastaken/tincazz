@@ -71,6 +71,7 @@ beforeEach(() => {
   container.moderationAutoModTimeouts = undefined;
   container.moderationAutoModTriggers = undefined;
   container.moderationAutoModRuleNames = undefined;
+  container.moderationLogQueues = undefined;
   container.moderationOwnDeletes = undefined;
   autoModLimits.collectMs = 5;
   send.mockClear();
@@ -562,6 +563,57 @@ it('posts a card for each of 8 simultaneous AutoMod triggers, however slow Disco
   } finally {
     send.mockImplementation(async () => ({}));
   }
+});
+
+it('posts AutoMod cards in trigger order, timed at the first trigger, however names resolve', async () => {
+  let release = () => {};
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetchRule = vi.fn(async ({ autoModerationRule }: { autoModerationRule: string }) => {
+    if (autoModerationRule === '44') await slow;
+    return { name: autoModerationRule === '44' ? 'No invites' : 'No slurs' };
+  });
+  Object.assign(guild, { autoModerationRules: { fetch: fetchRule } });
+  const first = 1_800_000_000_000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(first);
+  const trigger = (ruleId: string) =>
+    onModAutoModExecution({
+      action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+      guild,
+      ruleId,
+      userId: authorId,
+      channelId: sourceId,
+    } as never);
+  const a = trigger('44');
+  clock.mockReturnValue(first + 120_000);
+  const b = trigger('45');
+  // The second rule's name is known first; its card still waits its turn.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(send).not.toHaveBeenCalled();
+  release();
+  await Promise.all([a, b]);
+  const cards = send.mock.calls.map(([payload]) => JSON.stringify(payload));
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toContain('AutoMod · No invites');
+  expect(cards[0]).toContain(`<t:${first / 1000}:f>`);
+  expect(cards[1]).toContain('AutoMod · No slurs');
+  expect(cards[1]).toContain(`<t:${(first + 120_000) / 1000}:f>`);
+  clock.mockRestore();
+});
+
+it('keeps posting AutoMod cards after one fails to send', async () => {
+  send.mockRejectedValueOnce(new Error('Missing Access'));
+  const trigger = (userId: string) =>
+    onModAutoModExecution({
+      action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+      guild,
+      ruleId: '44',
+      userId,
+      channelId: sourceId,
+    } as never);
+  await Promise.all([trigger('61'), trigger('62')]);
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it('skips the audit timeout card that arrives while an AutoMod trigger is still collecting', async () => {
