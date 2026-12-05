@@ -51,6 +51,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   user > Apps > Mod history), and use
   `/mod-channel` to purge, slow or lock a channel. Configure separate moderation, configuration,
   and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
+- `/settings import dyno` previews or imports supported legacy Dyno moderation cases without
+  replaying them. Staff need access to the original channel to see them in case history.
+  See [import Dyno history](docs/moderation.md#import-dyno-history).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
 - `/poll` (or `?poll`): ask a question, members vote with reactions and a live bar chart shows the result. Yes/no or up to 9 options, optional anonymity and a timer up to 7 days. See [polls](docs/polls.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in

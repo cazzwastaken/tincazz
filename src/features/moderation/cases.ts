@@ -1,17 +1,45 @@
-import { and, asc, count, desc, eq, gt, lt, notExists, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import type { DbOrTx } from '../../db/index.js';
+import type { Db, DbOrTx } from '../../db/index.js';
 import { moderationCases } from '../../db/schema.js';
 import { logMod, type ModEvent } from '../logs/index.js';
 import { moderationAuditPrefix } from './rest.js';
 
 export type ModerationCase = typeof moderationCases.$inferSelect;
 type TerminalStatus = Exclude<ModerationCase['status'], 'pending'>;
-type CaseInput = Omit<ModerationCase, 'id' | 'status' | 'relatedCaseId' | 'expiresAt'> & {
+type CaseInput = Omit<
+  ModerationCase,
+  'id' | 'status' | 'relatedCaseId' | 'expiresAt' | 'importChannelId'
+> & {
   status?: 'applied';
   relatedCaseId?: number;
   expiresAt?: number;
 };
+
+export type DynoCaseInput = Pick<CaseInput, 'actorId' | 'targetId' | 'reason' | 'createdAt'> & {
+  action: 'ban' | 'unban' | 'kick' | 'warn';
+  messageId: string;
+};
+
+export interface DynoImportResult {
+  added: number;
+  duplicates: number;
+}
 
 export function caseByInteraction(db: DbOrTx, guildId: string, interactionId: string) {
   return db
@@ -23,22 +51,68 @@ export function caseByInteraction(db: DbOrTx, guildId: string, interactionId: st
     .get();
 }
 
-/** Reserve the audit trail before any Discord write. A repeated interaction must not write again. */
-export function reserveCase(db: DbOrTx, input: CaseInput) {
-  const inserted = db
+function insertCase(db: DbOrTx, input: CaseInput, importChannelId?: string) {
+  return db
     .insert(moderationCases)
     .values({
       ...input,
+      importChannelId,
       id: sql<number>`(select coalesce(max(${moderationCases.id}), 0) + 1 from ${moderationCases} where ${moderationCases.guildId} = ${input.guildId})`,
       status: input.status ?? 'pending',
     })
-    .onConflictDoNothing({ target: [moderationCases.guildId, moderationCases.interactionId] })
-    .returning()
-    .get();
+    .onConflictDoNothing({ target: [moderationCases.guildId, moderationCases.interactionId] });
+}
+
+/** Reserve the audit trail before any Discord write. A repeated interaction must not write again. */
+export function reserveCase(db: DbOrTx, input: CaseInput) {
+  const inserted = insertCase(db, input).returning().get();
   if (inserted) return { created: true, entry: inserted };
   const entry = caseByInteraction(db, input.guildId, input.interactionId);
   if (!entry) throw new Error('Could not reserve moderation case');
   return { created: false, entry };
+}
+
+/** A Dyno scan inserts only inert history; its source message ID makes it safe to repeat. */
+export function recordDynoCases(
+  db: Db,
+  guildId: string,
+  importChannelId: string,
+  cases: readonly DynoCaseInput[],
+  dryRun: boolean,
+): DynoImportResult {
+  if (!cases.length) return { added: 0, duplicates: 0 };
+  const interactionIdOf = (messageId: string) => `import:dyno:${messageId}`;
+  if (dryRun) {
+    const row = db
+      .select({ n: count() })
+      .from(moderationCases)
+      .where(
+        and(
+          eq(moderationCases.guildId, guildId),
+          inArray(
+            moderationCases.interactionId,
+            cases.map(({ messageId }) => interactionIdOf(messageId)),
+          ),
+        ),
+      )
+      .get();
+    const duplicates = row?.n ?? 0;
+    return { added: cases.length - duplicates, duplicates };
+  }
+  const added = db.transaction((tx) => {
+    let inserted = 0;
+    // Discord returns newest first; number a batch from its oldest message.
+    for (let i = cases.length - 1; i >= 0; i--) {
+      const { messageId, ...entry } = cases[i] as DynoCaseInput;
+      inserted += insertCase(
+        tx,
+        { ...entry, guildId, interactionId: interactionIdOf(messageId), status: 'applied' },
+        importChannelId,
+      ).run().changes;
+    }
+    return inserted;
+  });
+  return { added, duplicates: cases.length - added };
 }
 
 export function finishCase(db: DbOrTx, guildId: string, id: number, status: TerminalStatus) {
@@ -64,6 +138,22 @@ export function getCase(db: DbOrTx, guildId: string, id: number) {
     .get();
 }
 
+export function hasImportedCases(db: DbOrTx, guildId: string, targetId: string): boolean {
+  return (
+    db
+      .select({ id: moderationCases.id })
+      .from(moderationCases)
+      .where(
+        and(
+          eq(moderationCases.guildId, guildId),
+          eq(moderationCases.targetId, targetId),
+          isNotNull(moderationCases.importChannelId),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
 /** Cases per `/mod history` page; Older and Newer move by one page. */
 export const historyPageSize = 10;
 
@@ -82,8 +172,21 @@ export interface HistoryPage {
 
 const reversals = alias(moderationCases, 'reversals');
 
-function historyFilter(db: DbOrTx, guildId: string, targetId: string, activeWarnings: boolean) {
-  const base = and(eq(moderationCases.guildId, guildId), eq(moderationCases.targetId, targetId));
+function historyFilter(
+  db: DbOrTx,
+  guildId: string,
+  targetId: string,
+  activeWarnings: boolean,
+  readableImports?: string[],
+) {
+  const native = isNull(moderationCases.importChannelId);
+  const base = and(
+    eq(moderationCases.guildId, guildId),
+    eq(moderationCases.targetId, targetId),
+    !activeWarnings && readableImports?.length
+      ? or(native, inArray(moderationCases.importChannelId, readableImports))
+      : native,
+  );
   if (!activeWarnings) return base;
   const reversed = db
     .select({ id: reversals.id })
@@ -108,9 +211,13 @@ export function historyPage(
   db: DbOrTx,
   guildId: string,
   targetId: string,
-  { activeWarnings = false, cursor }: { activeWarnings?: boolean; cursor?: HistoryCursor } = {},
+  {
+    activeWarnings = false,
+    cursor,
+    readableImports,
+  }: { activeWarnings?: boolean; cursor?: HistoryCursor; readableImports?: string[] } = {},
 ): HistoryPage {
-  const filter = historyFilter(db, guildId, targetId, activeWarnings);
+  const filter = historyFilter(db, guildId, targetId, activeWarnings, readableImports);
   const newer = cursor?.direction === 'newer';
   const rows = db
     .select()
@@ -211,7 +318,13 @@ export function revokeWarning(db: DbOrTx, input: RevokeInput): RevokeResult {
     const duplicate = caseByInteraction(tx, input.guildId, input.interactionId);
     if (duplicate) return { kind: 'duplicate', entry: duplicate };
     const warning = getCase(tx, input.guildId, input.relatedCaseId);
-    if (warning?.action !== 'warn' || warning.status !== 'applied') return { kind: 'not-found' };
+    if (
+      warning?.action !== 'warn' ||
+      warning.status !== 'applied' ||
+      warning.importChannelId !== null
+    ) {
+      return { kind: 'not-found' };
+    }
     if (warningReversal(tx, input.guildId, warning.id)) return { kind: 'already-revoked' };
     const { entry } = reserveCase(tx, {
       ...input,

@@ -1,7 +1,5 @@
 import { container } from '@sapphire/framework';
 import {
-  type ActionRowBuilder,
-  type ButtonBuilder,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   MessageFlags,
@@ -10,22 +8,27 @@ import {
 import type { Db } from '../../db/index.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { addBotText } from '../install/index.js';
-import { noCase, previousReceipt, showCase, showHistory } from './case-views.js';
+import {
+  noCase,
+  type PrivateCaseView,
+  previousReceipt,
+  showCase,
+  showHistory,
+} from './case-views.js';
 import { caseByInteraction, getCase } from './cases.js';
 import type { HistoryButtonId } from './custom-ids.js';
 import { escalateWarning } from './escalation.js';
+import { canReadDynoSource } from './import-source.js';
 import { authorizeModerator, type MemberAction } from './member-authority.js';
 import { lockMember, unlockMember } from './member-locks.js';
 import { dmSent, sendNotice, unconfirmedDm, unusedReasonDm } from './member-notify.js';
 import { parseMutation, selectTarget } from './member-parse.js';
 import { runMemberWrite, type WriteResult } from './member-write.js';
 
-type ActionRow = ActionRowBuilder<ButtonBuilder>;
-
 /** `/mod`: member actions and private case views. */
 export async function memberModerationCommand(interaction: ChatInputCommandInteraction, db: Db) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = async (body: string | { content: string; components: ActionRow[] }) => {
+  const reply = async (body: string | PrivateCaseView) => {
     const payload = typeof body === 'string' ? { content: body } : body;
     try {
       return await interaction.editReply({ ...payload, allowedMentions: { parse: [] } });
@@ -46,13 +49,24 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   }
   if (action === 'case') {
     const entry = getCase(db, guild.id, options.getInteger('id', true));
-    return reply(entry ? showCase(db, entry) : noCase);
+    if (!entry) return reply(noCase);
+    if (entry.importChannelId !== null) {
+      if (!(await canReadDynoSource(guild, actor, entry.importChannelId))) return reply(noCase);
+      return reply({ content: showCase(db, entry), flags: MessageFlags.SuppressEmbeds });
+    }
+    return reply(showCase(db, entry));
   }
   if (action === 'history') {
     const target = selectTarget(options, action);
     if (typeof target === 'string') return reply(target);
     return reply(
-      showHistory(db, guild.id, target.id, options.getBoolean('active-warnings') === true),
+      await showHistory(
+        db,
+        guild,
+        actor,
+        target.id,
+        options.getBoolean('active-warnings') === true,
+      ),
     );
   }
 
@@ -112,7 +126,7 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
 /** The "Mod history" user menu: the same private history as `/mod history`, for the same staff. */
 export async function historyMenu(interaction: UserContextMenuCommandInteraction, db: Db) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = async (body: { content: string; components: ActionRow[] }) => {
+  const reply = async (body: PrivateCaseView) => {
     try {
       return await interaction.editReply({ ...body, allowedMentions: { parse: [] } });
     } catch {
@@ -124,7 +138,7 @@ export async function historyMenu(interaction: UserContextMenuCommandInteraction
   if (!guild) return reply({ content: addBotText, components: [] });
   const actor = await authorizeModerator(guild, interaction.user.id, 'history');
   if (typeof actor === 'string') return reply({ content: actor, components: [] });
-  return reply(showHistory(db, guild.id, interaction.targetUser.id, false));
+  return reply(await showHistory(db, guild, actor, interaction.targetUser.id, false));
 }
 
 /**
@@ -133,7 +147,7 @@ export async function historyMenu(interaction: UserContextMenuCommandInteraction
  */
 export async function historyButton(interaction: ButtonInteraction, db: Db, id: HistoryButtonId) {
   await interaction.deferUpdate();
-  const show = async (body: { content: string; components: ActionRow[] }) => {
+  const show = async (body: PrivateCaseView) => {
     try {
       return await interaction.editReply({ ...body, allowedMentions: { parse: [] } });
     } catch {
@@ -146,5 +160,5 @@ export async function historyButton(interaction: ButtonInteraction, db: Db, id: 
   const actor = await authorizeModerator(guild, interaction.user.id, 'history');
   if (typeof actor === 'string') return show({ content: actor, components: [] });
   const cursor = { direction: id.direction, id: id.cursor };
-  return show(showHistory(db, guild.id, id.targetId, id.activeWarnings, cursor));
+  return show(await showHistory(db, guild, actor, id.targetId, id.activeWarnings, cursor));
 }

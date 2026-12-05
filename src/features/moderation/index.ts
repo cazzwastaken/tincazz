@@ -12,6 +12,7 @@ export {
   type PurgeButtonId,
 } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
+export { dynoImportCommand } from './dyno-import.js';
 export {
   type EscalationRule,
   escalationLimits,

@@ -50,7 +50,11 @@ export function appealableCase(
 ): { entry: ModerationCase } | { why: string } {
   if (!appealsChannelId(db, guildId)) return { why: appealReplies.off };
   const entry = getCase(db, guildId, caseId);
-  if (entry?.action !== 'ban' || entry.interactionId !== interactionId) {
+  if (
+    entry?.action !== 'ban' ||
+    entry.importChannelId !== null ||
+    entry.interactionId !== interactionId
+  ) {
     return { why: appealReplies.notAppealable };
   }
   if (entry.targetId !== userId) return { why: appealReplies.notYours };
@@ -86,29 +90,6 @@ export function appealProblem(
   if (appeal && appeal.userId !== userId) return { why: appealReplies.notYours };
   const why = existingAppealProblem(appeal, now);
   return why ? { why } : { ...target, appeal };
-}
-
-// Control characters other than newline and tab, and the invisible format characters (zero-width,
-// bidirectional overrides) that can hide or reorder text on the card.
-const invisible = /[^\P{Cc}\n\t]|[\p{Bidi_Control}\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]/gu;
-
-/**
- * A user's free text made plain: invisible and control characters removed, tabs as spaces, runs of
- * spaces and of blank lines collapsed, trimmed and cut to `max` characters. Shown later through
- * `staffText`, which escapes Markdown and mention markup.
- */
-export function plainText(raw: string, max: number): string {
-  const text = raw
-    .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
-    .replace(invisible, '')
-    .replace(/\t/gu, ' ')
-    .replace(/ {2,}/gu, ' ')
-    .replace(/ *\n */gu, '\n')
-    .replace(/\n{3,}/gu, '\n\n')
-    .trim();
-  // By code point, so a cut never leaves half a surrogate pair.
-  const points = Array.from(text);
-  return points.length > max ? points.slice(0, max).join('').trimEnd() : text;
 }
 
 export interface AppealsChannelLike {

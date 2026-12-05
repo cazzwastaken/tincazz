@@ -467,6 +467,8 @@ export const moderationCases = sqliteTable(
     relatedCaseId: integer('related_case_id'),
     createdAt: integer('created_at').notNull(),
     expiresAt: integer('expires_at'),
+    /** Dyno history is visible only while its original channel can still be read. */
+    importChannelId: text('import_channel_id'),
   },
   (table) => [
     primaryKey({ columns: [table.guildId, table.id] }),

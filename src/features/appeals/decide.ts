@@ -17,9 +17,10 @@ import type { Mutation } from '../moderation/member-actions.js';
 import { authorizeModerator, targetHierarchyProblem } from '../moderation/member-authority.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { banState, checkMemberWrite, writeCheckedMember } from '../moderation/member-write.js';
+import { plainText } from '../moderation/staff-text.js';
 import { cardReply } from '../ui/index.js';
 import { appealCard, decisionDm, denyModal } from './cards.js';
-import { appealsChannelProblem, matchesAppealedBan, plainText } from './checks.js';
+import { appealsChannelProblem, matchesAppealedBan } from './checks.js';
 import { appealLimits } from './config.js';
 import type { AppealId } from './custom-ids.js';
 import {
@@ -223,7 +224,7 @@ export async function acceptAppeal(
   if (!lockMember(guild.id, userId)) return tellStaff(interaction, decisionReplies.busy);
   try {
     const ban = getCase(db, guild.id, appeal.caseId);
-    if (ban?.action !== 'ban' || ban.targetId !== userId) {
+    if (ban?.action !== 'ban' || ban.importChannelId !== null || ban.targetId !== userId) {
       return tellStaff(interaction, decisionReplies.gone);
     }
     if (banLiftedSince(db, guild.id, userId, appeal.caseId)) {

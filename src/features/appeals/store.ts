@@ -232,6 +232,7 @@ export function banLiftedSince(
           gt(moderationCases.id, caseId),
           eq(moderationCases.action, 'unban'),
           eq(moderationCases.status, 'applied'),
+          isNull(moderationCases.importChannelId),
         ),
       )
       .limit(1)

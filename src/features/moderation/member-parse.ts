@@ -90,7 +90,11 @@ export function parseMutation(
   if (action === 'revoke-warning') {
     const relatedCaseId = options.getInteger('case', true);
     const warning = getCase(db, guildId, relatedCaseId);
-    if (warning?.action !== 'warn' || warning.status !== 'applied') {
+    if (
+      warning?.action !== 'warn' ||
+      warning.status !== 'applied' ||
+      warning.importChannelId !== null
+    ) {
       return 'That case is not a recorded warning in this server.';
     }
     return { ...fields, action, relatedCaseId, targetId: warning.targetId };

@@ -51,6 +51,7 @@ function caseEntry(overrides: Partial<ModerationCase> = {}): ModerationCase {
     createdAt: 1000,
     expiresAt: null,
     relatedCaseId: null,
+    importChannelId: null,
     ...overrides,
   };
 }

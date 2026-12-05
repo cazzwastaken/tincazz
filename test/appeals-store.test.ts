@@ -24,13 +24,12 @@ import {
   decodeAppealId,
   encodeAppealId,
   getAppeal,
-  plainText,
   refuseAppealCard,
   retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
-import { staffText } from '../src/features/moderation/staff-text.js';
+import { plainText, staffText } from '../src/features/moderation/staff-text.js';
 
 const guildId = '100000000000000001';
 const staffId = '100000000000000002';
@@ -319,6 +318,7 @@ describe('the appeal card', () => {
       relatedCaseId: null,
       createdAt: t0,
       expiresAt: t0 + 1,
+      importChannelId: null,
     };
     const appeal = {
       guildId,

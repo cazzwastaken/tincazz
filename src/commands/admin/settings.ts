@@ -59,6 +59,7 @@ import {
   sendLog,
 } from '../../features/logs/index.js';
 import {
+  dynoImportCommand,
   escalationAddCommand,
   escalationLimits,
   escalationRemoveCommand,
@@ -171,6 +172,27 @@ export class SettingsCommand extends Command {
                 .setName('section')
                 .setDescription('Open one section instead of the overview')
                 .addChoices(settingsSections.map(({ id, label }) => ({ name: label, value: id }))),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('import')
+            .setDescription('Bring moderation history into Tincazz')
+            .addSubcommand((sub) =>
+              sub
+                .setName('dyno')
+                .setDescription('Preview or import legacy Dyno moderation cases')
+                .addChannelOption(gameChannelOption)
+                .addBooleanOption((o) =>
+                  o.setName('dry-run').setDescription('Preview without saving (default: true)'),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('before')
+                    .setDescription('Continue before this message ID from the previous report')
+                    .setMinLength(memberLimits.minIdLength)
+                    .setMaxLength(memberLimits.maxIdLength),
+                ),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -484,12 +506,14 @@ export class SettingsCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
+    const group = interaction.options.getSubcommandGroup(false);
+    const sub = interaction.options.getSubcommand();
+    if (group === 'import' && sub === 'dyno')
+      return dynoImportCommand(interaction, this.container.db);
     // The default member permission can be widened in Server Settings -> Integrations.
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(settingsNeedsManageServer));
     }
-    const group = interaction.options.getSubcommandGroup(false);
-    const sub = interaction.options.getSubcommand();
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
     if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);

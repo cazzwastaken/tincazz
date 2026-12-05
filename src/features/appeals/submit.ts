@@ -3,6 +3,7 @@ import type { Client, Guild } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { banState } from '../moderation/member-write.js';
+import { plainText } from '../moderation/staff-text.js';
 import { cardReply } from '../ui/index.js';
 import { fetchCardChannel, findAppealCard, freshCardPermissions } from './card-history.js';
 import { appealCard } from './cards.js';
@@ -11,7 +12,6 @@ import {
   appealReplies,
   appealsChannelProblem,
   matchesAppealedBan,
-  plainText,
 } from './checks.js';
 import { appealLimits } from './config.js';
 import type { AppealBanId } from './custom-ids.js';

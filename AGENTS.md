@@ -159,7 +159,10 @@ src/
                   path of `/mod`, as an `escalate:<warning interaction>` case), the per-user guard
                   shared by staff actions, the timer and escalation (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
-                  and Discord audit log and AutoMod events
+                  and Discord audit log and AutoMod events.
+                  `/settings import dyno` previews or stores supported legacy Dyno cases as
+                  history only. Imported cases follow current read access to the original channel
+                  and never count as active warnings or participate in appeals.
     appeals/      ban appeals: the appeals channel (a `guild_settings` column) and one appeal per ban
                   case (`moderation_appeals`: claimed before its card is posted, the first decision
                   wins), `ap:*` custom IDs, who may appeal which ban (the target, of an applied or

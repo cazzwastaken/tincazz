@@ -38,6 +38,28 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
 as `1h30m` aren't accepted.
 
+### Import Dyno history
+
+Run `/settings import dyno channel:#dyno-mod-log` to preview without saving. The server owner or
+staff with **Manage Server** and permission to open `/mod history` can run it. Both you and the
+bot need **View Channel** and **Read Message History** in the source text or announcement channel.
+
+The importer recognises the [published legacy format](https://github.com/Sinister-Auth/dyno-bot/blob/master/Dyno-moderation-master/src/ModUtils.ts#L201-L222)
+from the standard Dyno bot: **Ban**, **Unban**, **Kick** and **Warn**. It skips **Softban**, **Mute**,
+**Unmute** and role persistence; a Dyno mute is not a Discord timeout. Other Dyno formats are
+counted as unrecognised, not guessed. Custom Dyno bots, webhooks and crossposts are not imported.
+
+Each private report covers up to 100 messages (not 100 cases). If it gives a `before` ID, pass that
+ID to the next run in the same channel to scan older messages. Set `dry-run:false` to save a batch.
+Run the same batch in either mode to see how many source messages are already imported; they are
+not saved twice. If the scan or its access checks fail, that batch saves nothing.
+
+Imported cases are labelled **Dyno import** in private history. They don't send logs or DMs, repeat
+actions, change active warnings, trigger escalation, set timers or take part in appeals. Staff must
+still be able to read the original channel to see its imported cases, and the bot must still be
+able to check access there. Deleting the channel or losing access hides those cases from views;
+it doesn't delete the stored history.
+
 ### DMs to members
 
 `warn`, `kick`, `ban` and `timeout` send the member a best-effort DM by default: what happened, the
@@ -534,10 +556,10 @@ In a raid or nuke, Discord's own audit log is the complete record.
    has [warning escalation](#warning-escalation): recreate each Dyno warning punishment with
    `/settings escalation add`, and turn Dyno's off at the same time so one warning isn't punished
    twice. Tincazz counts only warnings given through `/mod warn`, so a member's Dyno warnings don't
-   count toward its rules. It has [ban appeals](#ban-appeals): turn Dyno's appeal form off when
-   you run `/settings appeals set`, and finish the appeals still open there, since bans made by
-   Dyno carry no Tincazz case and no Appeal button. This release does not import cases or appeals.
-   Avoid running two bots that enforce the same rule. Keep access to existing records.
+   count toward its rules. Finish any open Dyno appeals there; Dyno bans do not get a Tincazz
+   Appeal button. [Import supported cases](#import-dyno-history) for reference only; this does not
+   transfer timers, active warnings, or appeals. Keep the original log available to staff.
+   Avoid running two bots that enforce the same rule.
 4. Tincazz now has [anti-nuke](#anti-nuke): it counts bans, kicks, channel deletes and role
    deletes per person and quarantines whoever passes the limit by removing their moderator roles
    below the bot. It does not recreate deleted channels or roles, back up the server, lock it down,
