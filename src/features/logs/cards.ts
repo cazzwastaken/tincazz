@@ -590,7 +590,9 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `**Member:** ${who(event.userId)}`,
           '**Moderator:** automatic',
-          `The ban from case #${event.caseId} was due to end, but Discord now holds a different ban for this user (someone replaced it while I wasn't watching), so I left it in place.`,
+          event.why === 'replaced'
+            ? `The ban from case #${event.caseId} was due to end, but Discord now holds a different ban for this user (someone replaced it while I wasn't watching), so I left it in place.`
+            : `The ban from case #${event.caseId} was due to end. It is a ban I took over and it has no reason, so I can't tell it from a newer ban someone made while I wasn't watching, and I couldn't check Discord's audit log (it needs **View Audit Log** and keeps 45 days). To be safe I left it in place.`,
           `If the ban should end, lift it with \`/mod unban user-id:${event.userId}\`.`,
         ],
         now,

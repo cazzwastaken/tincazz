@@ -176,8 +176,11 @@ export type ModEvent =
       warnings: number;
       rule: EscalationRule;
     } & EscalationSkip)
-  /** A timed ban left in place because Discord now holds a different ban for the user. */
-  | { type: 'temp_ban_kept'; userId: string; caseId: number }
+  /**
+   * A timed ban left in place: Discord now holds a different ban for the user (`replaced`), or a
+   * ban Tincazz took over could not be told apart from a newer one (`unverifiable`).
+   */
+  | { type: 'temp_ban_kept'; userId: string; caseId: number; why: 'replaced' | 'unverifiable' }
   /** Discord refused to show bans (Ban Members is missing), so timed bans wait. Once per episode. */
   | { type: 'temp_ban_blocked'; waiting: number; retryAt: number }
   | {

@@ -513,9 +513,18 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   expect(modText({ type: 'case', entry: unban, outcome: { kind: 'unconfirmed' } })).not.toContain(
     'automatic unban',
   );
-  const kept = modText({ type: 'temp_ban_kept', userId: '77', caseId: 3 });
+  const kept = modText({ type: 'temp_ban_kept', userId: '77', caseId: 3, why: 'replaced' });
   expect(kept).toContain('Timed ban not lifted');
   expect(kept).toContain('/mod unban user-id:77');
+  const unsureBan = modText({
+    type: 'temp_ban_kept',
+    userId: '77',
+    caseId: 3,
+    why: 'unverifiable',
+  });
+  expect(unsureBan).toContain("can't tell it from a newer ban");
+  expect(unsureBan).toContain('**View Audit Log**');
+  expect(unsureBan).toContain('/mod unban user-id:77');
   const blocked = modText({ type: 'temp_ban_blocked', waiting: 2, retryAt: 1_800_003_600_000 });
   expect(blocked).toContain("Timed bans can't be lifted");
   expect(blocked).toContain('**Moderator:** automatic');

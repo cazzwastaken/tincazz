@@ -1,8 +1,22 @@
 import { container } from '@sapphire/framework';
-import { type Client, DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
+import {
+  AuditLogEvent,
+  type Client,
+  DiscordAPIError,
+  type Guild,
+  PermissionFlagsBits,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/index.js';
-import { auditReason, finishCase, logCase, type ModerationCase, reserveCase } from './cases.js';
+import {
+  auditReason,
+  finishCase,
+  getCase,
+  logCase,
+  type ModerationCase,
+  reserveCase,
+} from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { lockMember, unlockMember } from './member-locks.js';
 import { moderationAuditPrefix } from './rest.js';
@@ -35,6 +49,10 @@ export const tempBanTimerLimits = {
   gapMs: 1_000,
   /** Rows handled per wake; the timer wakes again at once while more are due. */
   perWake: 25,
+  /** How long Discord keeps audit log entries: an older take-over can't be checked there. */
+  auditRetentionMs: 45 * 24 * 60 * 60_000,
+  /** Audit log pages of 100 bans read at most to look for a newer ban. */
+  auditPages: 3,
 };
 
 /** The interaction ID of the unban that ends a timed ban, so it can only ever run once. */
@@ -49,15 +67,57 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /** `Tincazz case #12 (`: the start of every audit reason Tincazz sends (see `auditReason`). */
 const caseReasonPrefix = new RegExp(`^${moderationAuditPrefix}\\d+ \\(`);
 
+/** The case prefix of a ban Tincazz sent, or undefined for one it took over. */
+const ownPrefix = (reason: string | null) => reason?.match(caseReasonPrefix)?.[0];
+
 /**
  * Whether Discord still holds the ban Tincazz knows. A ban Tincazz sent is recognised by its case
  * prefix alone, in case Discord stores the audit reason slightly differently; any other ban (one
  * Tincazz took over) must keep the exact reason it had.
  */
 function sameBan(fetched: string | null, known: string | null): boolean {
-  const ours = known?.match(caseReasonPrefix)?.[0];
+  const ours = ownPrefix(known);
   if (ours) return (fetched ?? '').startsWith(ours);
   return (fetched ?? '').trim() === (known ?? '').trim();
+}
+
+/**
+ * Whether the audit log shows someone other than this bot banning the user after `since`, when the
+ * take-over was saved: `replaced`, `clear`, or `unknown` when it can't be told (no View Audit Log,
+ * a failed read, too old for the audit log, or more bans than the pages read).
+ */
+async function bannedAgainSince(
+  guild: Guild,
+  userId: string,
+  since: number,
+  botId: string,
+): Promise<'replaced' | 'clear' | 'unknown'> {
+  if (!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) return 'unknown';
+  if (Date.now() - since > tempBanTimerLimits.auditRetentionMs) return 'unknown';
+  let before: string | undefined;
+  try {
+    for (let page = 0; page < tempBanTimerLimits.auditPages; page++) {
+      const { entries } = await guild.fetchAuditLogs({
+        type: AuditLogEvent.MemberBanAdd,
+        limit: 100,
+        ...(before ? { before } : {}),
+      });
+      let last: string | undefined;
+      let size = 0;
+      // Newest first.
+      for (const entry of entries.values()) {
+        size++;
+        last = entry.id;
+        if (entry.createdTimestamp <= since) return 'clear';
+        if (entry.targetId === userId && entry.executorId !== botId) return 'replaced';
+      }
+      if (size < 100 || !last) return 'clear';
+      before = last;
+    }
+  } catch {
+    return 'unknown';
+  }
+  return 'unknown';
 }
 
 /**
@@ -106,11 +166,21 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       return false;
     }
     unblockTempBans(db, guildId, Date.now());
-    if (!sameBan(banReason, current.banReason)) {
-      // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
+    const kept = (why: 'replaced' | 'unverifiable') => {
       removeTempBan(db, guildId, userId, caseId);
-      void logMod(guildId, { type: 'temp_ban_kept', userId, caseId });
+      void logMod(guildId, { type: 'temp_ban_kept', userId, caseId, why });
       return false;
+    };
+    // Someone replaced the ban unseen (the bot was offline or can't read the audit log).
+    if (!sameBan(banReason, current.banReason)) return kept('replaced');
+    if (!ownPrefix(current.banReason)) {
+      // A ban Tincazz took over carries no case prefix, so the same reason can be a newer ban
+      // (replaced while the bot was offline). Ask the audit log; without an answer, only a reason
+      // that tells bans apart is enough to lift it.
+      const since = getCase(db, guildId, caseId)?.createdAt ?? 0;
+      const check = await bannedAgainSince(guild, userId, since, botId);
+      if (check === 'replaced') return kept('replaced');
+      if (check === 'unknown' && !(current.banReason ?? '').trim()) return kept('unverifiable');
     }
 
     let reserved: ReturnType<typeof reserveCase>;

@@ -121,10 +121,17 @@ A timed ban stops being Tincazz's to lift when:
 - staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
   with another bot). Tincazz notices the second from Discord's audit log, which needs **View Audit
   Log**. Without it, a ban lifted by hand is noticed at its end (there is nothing left to lift), but a
-  ban someone replaced is only caught by its changed reason, see below;
+  ban someone replaced is only caught by its changed reason, see below. An entry older than the
+  timed ban (one that reached the bot late) does not end it;
 - at its end, Discord holds a ban for the user with a different reason from the one Tincazz saw (it
   was replaced while the bot was offline). Tincazz leaves it in place and posts a **Timed ban not
-  lifted** card.
+  lifted** card;
+- it is a ban Tincazz took over (one it did not send, given an end with `/mod ban duration`) and,
+  at its end, Discord's audit log shows someone else banning the user after the take-over. Such a
+  ban carries no Tincazz case number, so the same reason could belong to a newer ban. When the audit
+  log can't answer (no **View Audit Log**, the read fails, or the take-over is older than the 45 days
+  Discord keeps entries), a ban with a reason is lifted only if the reason is unchanged, and a ban
+  with no reason is left in place with a **Timed ban not lifted** card that says why, so staff decide.
 
 If Discord can't say whether the user is still banned, or the server is unavailable, Tincazz tries
 again every 5 minutes; a server that removed the bot keeps its timed bans until its data is purged.
