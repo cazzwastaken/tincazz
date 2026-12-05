@@ -204,6 +204,23 @@ it('renders economy, configuration and moderation log details', () => {
       ['Join gate cleared', 'panel in <#70> giving <@&10>', 'The age check is off too'],
     ],
     [
+      { type: 'appeals_set', actorId: '9', channelId: '70', previousChannelId: '69' },
+      ['Appeals on', '<@9>', 'appeals in <#70>', 'Previously <#69>'],
+    ],
+    [
+      { type: 'appeals_cleared', actorId: '9', channelId: '70', open: 2 },
+      ['Appeals off', '<@9>', 'was <#70>', '2 open appeals'],
+    ],
+    [
+      {
+        type: 'setting_auto_cleared',
+        setting: 'appeals',
+        id: '70',
+        detail: 'The appeals channel was deleted.',
+      },
+      ['Appeals channel <#70> was removed', 'appeals channel was deleted'],
+    ],
+    [
       { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
       ['<@1>', '<@&77>', 'hierarchy'],
     ],

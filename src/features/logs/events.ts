@@ -81,7 +81,8 @@ export type ConfigEvent =
         | 'game_channel'
         | 'hall_of_fame'
         | 'hall_exempt'
-        | 'join_gate';
+        | 'join_gate'
+        | 'appeals';
       id: string;
       detail: string;
     }
@@ -105,6 +106,9 @@ export type ConfigEvent =
       roleId?: string;
       minAgeDays: number;
     }
+  | { type: 'appeals_set'; actorId: string; channelId: string; previousChannelId?: string }
+  /** `open` appeals stay where they are and can still be decided. */
+  | { type: 'appeals_cleared'; actorId: string; channelId: string; open: number }
   | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
   | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
   | {

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { moderationChannelLocks } from '../src/db/schema.js';
+import { appealsChannelId, setAppealsChannel } from '../src/features/appeals/index.js';
 import {
   addHallExempt,
   hallExemptChannels,
@@ -49,6 +50,17 @@ it('preserves the game restriction and clears every route to a deleted log chann
   expect(gameChannels(container.db, '2')).toEqual([]);
   expect(gameChannelDenied(container.db, '2', '50')).toContain('Games are paused');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('turns appeals off when their channel is deleted, and tells the config log', async () => {
+  setLogChannel(container.db, '2', 'config', '50', 1);
+  setAppealsChannel(container.db, '2', '70', 1);
+  setAppealsChannel(container.db, '3', '71', 1);
+  client.emit(Events.ChannelDelete, { id: '70', guildId: '2' } as never);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(appealsChannelId(container.db, '2')).toBeUndefined();
+  expect(appealsChannelId(container.db, '3')).toBe('71');
+  expect(JSON.stringify(send.mock.calls[0])).toContain('Appeals channel <#70> was removed');
 });
 
 it('drops the saved moderation overwrite for a deleted channel only', async () => {

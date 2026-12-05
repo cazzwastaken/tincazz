@@ -1180,6 +1180,7 @@ describe('/settings show names only real commands', () => {
         coverage: { checked: 2, passing: 0, whyNone: 'x' },
         missingPermissions: [{ name: 'Ban Members', blocks: 'x', kind: 'action' }],
         timedBans: 1,
+        appeals: { channelId: '9', open: 1, problem: 'x' },
         escalation: [{ warnings: 3, action: 'kick', durationMs: null }],
       },
     };

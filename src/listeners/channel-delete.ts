@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { DMChannel, NonThreadGuildBasedChannel } from 'discord.js';
+import { clearAppealsChannelEverywhere } from '../features/appeals/index.js';
 import { clearGatePanelsUsing, gateClearedDetail } from '../features/gate/index.js';
 import {
   clearHallChannelEverywhere,
@@ -27,6 +28,7 @@ export class ChannelDeleteListener extends Listener {
         clearedHalls,
         clearedExempt,
         clearedGates,
+        clearedAppeals,
       } = db.transaction((tx) => {
         if ('guild' in channel) forgetChannelLock(tx, channel.guild.id, channel.id);
         return {
@@ -37,6 +39,7 @@ export class ChannelDeleteListener extends Listener {
           clearedHalls: clearHallChannelEverywhere(tx, channel.id, now),
           clearedExempt: removeExemptEverywhere(tx, channel.id),
           clearedGates: clearGatePanelsUsing(tx, { channelId: channel.id }, now),
+          clearedAppeals: clearAppealsChannelEverywhere(tx, channel.id, now),
         };
       });
       for (const { guildId, paused } of removedGames) {
@@ -89,6 +92,15 @@ export class ChannelDeleteListener extends Listener {
           setting: 'join_gate',
           id: channel.id,
           detail: gateClearedDetail('channel', previous),
+        });
+      }
+      for (const guildId of clearedAppeals) {
+        void logConfig(guildId, {
+          type: 'setting_auto_cleared',
+          setting: 'appeals',
+          id: channel.id,
+          detail:
+            'The appeals channel was deleted, so ban appeals are off and new ban DMs have no Appeal button. Turn them on again with `/settings appeals set`.',
         });
       }
       for (const guildId of clearedExempt) {

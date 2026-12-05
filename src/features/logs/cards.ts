@@ -296,6 +296,7 @@ const clearedSettingLabels = {
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
+  appeals: (id: string) => `Appeals channel <#${id}>`,
 } as const;
 
 export function economyLogCard(event: EconomyEvent, now: number): ContainerBuilder {
@@ -500,6 +501,30 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         accents.loss,
         'Setting cleared automatically',
         [`${clearedSettingLabels[event.setting](event.id)} was removed`, event.detail],
+        now,
+      );
+    case 'appeals_set':
+      return build(
+        accents.brand,
+        'Appeals on',
+        [
+          `${mention(event.actorId)} turned ban appeals on: appeals in <#${event.channelId}>, decided by members with Ban Members`,
+          ...(event.previousChannelId ? [`Previously <#${event.previousChannelId}>`] : []),
+        ],
+        now,
+      );
+    case 'appeals_cleared':
+      return build(
+        accents.brand,
+        'Appeals off',
+        [
+          `${mention(event.actorId)} turned ban appeals off (was <#${event.channelId}>)`,
+          ...(event.open > 0
+            ? [
+                `${plural(event.open, 'open appeal')} stay${event.open === 1 ? 's' : ''} where ${event.open === 1 ? 'it is' : 'they are'} and can still be decided.`,
+              ]
+            : []),
+        ],
         now,
       );
     case 'honeypot_set':

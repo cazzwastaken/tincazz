@@ -12,6 +12,7 @@ import {
   gateAgeActions,
   messageLogsModes,
 } from '../../db/schema.js';
+import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
 import {
   gateChannelTaken,
   gateLimits,
@@ -265,6 +266,28 @@ export class SettingsCommand extends Command {
         )
         .addSubcommandGroup((group) =>
           group
+            .setName('appeals')
+            .setDescription('Ban appeals from the ban DM')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Post ban appeals in a staff-only channel (turns appeals on)')
+                .addChannelOption((o) =>
+                  o
+                    .setName('channel')
+                    .setDescription('A channel @everyone cannot read')
+                    .setRequired(true)
+                    .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('clear')
+                .setDescription('Turn ban appeals off (open ones can still be decided)'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
             .setName('autorole')
             .setDescription('Roles given to new joiners')
             .addSubcommand((sub) =>
@@ -477,6 +500,11 @@ export class SettingsCommand extends Command {
     }
     if (group === 'escalation' && sub === 'remove') {
       return escalationRemoveCommand(interaction, this.container.db);
+    }
+    if (group === 'appeals') {
+      const deps = { db: this.container.db };
+      if (sub === 'set') return appealsSetCommand(interaction, deps);
+      if (sub === 'clear') return appealsClearCommand(interaction, deps);
     }
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);

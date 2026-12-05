@@ -97,6 +97,11 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       },
       missingPermissions: missingModerationPermissions({ has: () => false }),
       timedBans: Number.MAX_SAFE_INTEGER,
+      appeals: {
+        channelId: id(5),
+        open: Number.MAX_SAFE_INTEGER,
+        problem: `Everyone can read <#${id(5)}>. ${'x'.repeat(200)}`,
+      },
       escalation: Array.from({ length: 10 }, (_, i) => ({
         warnings: 2 + i,
         action: 'ban' as const,
@@ -128,6 +133,7 @@ function emptyView(): SettingsView {
       dm: { notify: true, includeReason: true },
       missingPermissions: [],
       timedBans: 0,
+      appeals: { open: 0 },
       escalation: [],
     },
   };
@@ -247,6 +253,22 @@ describe('settings overview', () => {
     expect(text).not.toContain('Kick Members');
     // A member action permission is listed in Moderation, not raised on the overview.
     expect(settingsOverviewText(view)).not.toContain('Ban Members');
+  });
+
+  it('shows appeals with their open count, and raises one that cannot work', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toMatch(
+      /⚪ \*\*Ban appeals:\*\* off · `\/settings appeals set`/u,
+    );
+    expect(settingsSectionText(view, 'moderation')).toContain('**Ban appeals:** off');
+    view.moderation.appeals = { channelId: '70', open: 3 };
+    expect(settingsOverviewText(view)).toContain('🟢 **Ban appeals:** <#70>, 3 open');
+    const text = settingsSectionText(view, 'moderation');
+    expect(text).toContain('**Ban appeals:** in <#70>, 3 open');
+    expect(text).toContain('Ban DMs are sent by default');
+    view.moderation.appeals.problem = 'channel no longer exists';
+    expect(settingsOverviewText(view)).toContain('Ban appeals');
+    expect(settingsOverviewText(view)).toContain('channel no longer exists');
   });
 
   it('shows how many timed bans are waiting to be lifted, and when Ban Members is missing', () => {

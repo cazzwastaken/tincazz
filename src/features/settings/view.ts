@@ -3,6 +3,7 @@ import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
 import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
 import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
+import { appealsChannelId, appealsChannelProblem, countOpenAppeals } from '../appeals/index.js';
 import {
   gateChannelProblem,
   gateOverwriteProblem,
@@ -29,6 +30,24 @@ import {
   messageLogsMode,
   moderationDmDefaults,
 } from './store.js';
+
+function appealsView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  me: GuildMember | undefined,
+): SettingsView['moderation']['appeals'] {
+  const channelId = appealsChannelId(db, guildId);
+  const open = countOpenAppeals(db, guildId);
+  if (!channelId) return { open };
+  const channel = guild?.channels.cache.get(channelId);
+  const problem = !channel
+    ? 'channel no longer exists'
+    : guild && me
+      ? appealsChannelProblem(channel as never, me, guild.roles.everyone)
+      : undefined;
+  return { channelId, open, ...(problem ? { problem } : {}) };
+}
 
 /**
  * Everything `/settings show` displays, with a problem next to each value the bot can't use. Read
@@ -129,6 +148,7 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
         ? missingModerationPermissions(me.permissions)
         : undefined,
       timedBans: countTempBans(db, guildId),
+      appeals: appealsView(db, guild, guildId, me),
       escalation: escalationRules(db, guildId),
     },
     hallOfFame: {

@@ -55,6 +55,8 @@ export interface SettingsView {
     missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
     /** Timed bans waiting for Tincazz to lift them. */
     timedBans: number;
+    /** Ban appeals: the channel (off without one), the open count and why it can't work. */
+    appeals: { channelId?: string; open: number; problem?: string };
     /** Warning escalation rules, fewest warnings first. */
     escalation: EscalationRule[];
   };
@@ -250,6 +252,14 @@ export const settingsSections: readonly SectionSpec[] = [
         command: '/settings moderation dm',
       },
       {
+        on: Boolean(view.moderation.appeals.channelId),
+        name: 'Ban appeals',
+        state: view.moderation.appeals.channelId
+          ? `<#${view.moderation.appeals.channelId}>, ${view.moderation.appeals.open.toLocaleString('en-US')} open`
+          : 'off',
+        command: '/settings appeals set',
+      },
+      {
         on: view.moderation.escalation.length > 0,
         name: 'Warning escalation',
         state:
@@ -266,6 +276,12 @@ export const settingsSections: readonly SectionSpec[] = [
       if (blocked.length > 0) {
         problems.push(
           `Warning escalation is skipped while I'm missing ${listText(blocked.map((name) => `**${name}**`))}: open **Moderation**`,
+        );
+      }
+      const { appeals } = view.moderation;
+      if (appeals.channelId && appeals.problem) {
+        problems.push(
+          `Ban appeals can't be posted in <#${appeals.channelId}>: ${appeals.problem}${cmd('/settings appeals set')}`,
         );
       }
       const { timedBans } = view.moderation;
@@ -319,6 +335,13 @@ export const settingsSections: readonly SectionSpec[] = [
         '-# `/mod ban duration` bans until a set time; `/mod ban` again changes or removes it.',
         `**DMs to punished members:** ${dmText(dm)}${cmd('/settings moderation dm')}`,
         '-# Staff can still choose per action with `notify` and `include-reason`. Notes never DM.',
+      );
+      const { appeals } = view.moderation;
+      lines.push(
+        `**Ban appeals:** ${appeals.channelId ? `in <#${appeals.channelId}>, ${appeals.open.toLocaleString('en-US')} open${warn(appeals.problem)}` : 'off'}${cmd('/settings appeals set` or `clear')}`,
+        appeals.channelId
+          ? '-# Ban DMs are sent by default and carry an Appeal button; members with Ban Members accept or deny each appeal once.'
+          : '-# Once on, ban DMs carry an Appeal button and appeals are posted in a staff-only channel.',
       );
       const { escalation } = view.moderation;
       lines.push(
