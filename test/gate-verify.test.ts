@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { Collection, OverwriteType, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -8,6 +8,7 @@ import {
   dayMs,
   encodeGateVerifyId,
   gateReplies,
+  gateRoleForbiddenPermissions,
   isGateVerifyId,
   isTooYoung,
   oldEnoughAt,
@@ -15,6 +16,7 @@ import {
   setJoinGate,
   verifyMember,
 } from '../src/features/gate/index.js';
+import { dangerousPermissions } from '../src/features/settings/config.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '2';
@@ -27,9 +29,19 @@ const role = (id: string, permissions = 0n, position = 2) => ({
   permissions: { bitfield: permissions },
 });
 
+const overwriteChannel = (id: string, roleId: string, allow: bigint) => ({
+  id,
+  permissionOverwrites: {
+    cache: new Collection([
+      [roleId, { id: roleId, type: OverwriteType.Role, allow: new PermissionsBitField(allow) }],
+    ]),
+  },
+});
+
 let guild: {
   id: string;
   roles: { cache: Collection<string, ReturnType<typeof role>> };
+  channels: { cache: Collection<string, ReturnType<typeof overwriteChannel>> };
   members: { me: { roles: { highest: { position: number } }; permissions: PermissionsBitField } };
 };
 
@@ -53,6 +65,7 @@ beforeEach(() => {
   guild = {
     id: guildId,
     roles: { cache: new Collection([['10', role('10')]]) },
+    channels: { cache: new Collection() },
     members: {
       me: {
         roles: { highest: { position: 8 } },
@@ -106,6 +119,26 @@ describe('the Verify button', () => {
       },
       'moderator permissions',
     ],
+    [
+      'when the role can manage nicknames, threads or see the audit log',
+      () => {
+        guild.roles.cache.set(
+          '10',
+          role('10', PermissionFlagsBits.ManageNicknames | PermissionFlagsBits.ViewAuditLog),
+        );
+      },
+      'moderator permissions',
+    ],
+    [
+      'when a channel overwrite gives the role a moderator permission',
+      () => {
+        guild.channels.cache.set(
+          '71',
+          overwriteChannel('71', '10', PermissionFlagsBits.ManageThreads),
+        );
+      },
+      '<#71>',
+    ],
   ])('refuses %s and points at staff', async (_name, setUp, why) => {
     setUp();
     const m = member();
@@ -133,10 +166,59 @@ describe('the Verify button', () => {
     expect(await verify(member({ createdAt: now - 7 * dayMs }))).toBe(gateReplies.verified);
   });
 
+  it('ignores harmless channel overwrites and other roles', async () => {
+    guild.channels.cache.set(
+      '71',
+      overwriteChannel(
+        '71',
+        '10',
+        PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages,
+      ),
+    );
+    guild.channels.cache.set(
+      '72',
+      overwriteChannel('72', '11', PermissionFlagsBits.ManageMessages),
+    );
+    expect(await verify(member())).toBe(gateReplies.verified);
+  });
+
   it('answers when Discord refuses the role', async () => {
     const m = member();
     m.roles.add.mockRejectedValue(new Error('Missing Permissions'));
     expect(await verify(m)).toBe(gateReplies.failed);
+  });
+});
+
+describe('the verification role mask', () => {
+  it('is stricter than the auto-role mask and covers every moderation bit', () => {
+    expect(gateRoleForbiddenPermissions & dangerousPermissions).toBe(dangerousPermissions);
+    for (const bit of [
+      PermissionFlagsBits.ManageNicknames,
+      PermissionFlagsBits.ManageThreads,
+      PermissionFlagsBits.ManageEvents,
+      PermissionFlagsBits.ManageGuildExpressions,
+      PermissionFlagsBits.CreateEvents,
+      PermissionFlagsBits.CreateGuildExpressions,
+      PermissionFlagsBits.MuteMembers,
+      PermissionFlagsBits.DeafenMembers,
+      PermissionFlagsBits.MoveMembers,
+      PermissionFlagsBits.ViewAuditLog,
+      PermissionFlagsBits.ViewGuildInsights,
+      PermissionFlagsBits.PinMessages,
+      PermissionFlagsBits.BypassSlowmode,
+    ]) {
+      expect(gateRoleForbiddenPermissions & bit).toBe(bit);
+    }
+    for (const bit of [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.AddReactions,
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.Speak,
+    ]) {
+      expect(gateRoleForbiddenPermissions & bit).toBe(0n);
+    }
   });
 });
 

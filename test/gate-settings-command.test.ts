@@ -3,6 +3,7 @@ import {
   ChannelType,
   Events,
   MessageFlags,
+  OverwriteType,
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
@@ -141,6 +142,43 @@ describe('/settings gate set', () => {
     if (role && role.id === guildId) world.roles.set(guildId, role as never);
     const channel = gateChannel('70');
     expect(await run('set', { channel, role })).toContain(why);
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+  });
+
+  it('refuses a role with a stricter-only moderation permission', async () => {
+    world.roles.set('12', {
+      ...world.roles.get('10'),
+      id: '12',
+      permissions: { bitfield: PermissionFlagsBits.ManageNicknames },
+    } as never);
+    const channel = gateChannel('70');
+    expect(await run('set', { channel, role: world.roles.get('12') })).toContain(
+      'moderator permissions',
+    );
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a role that a channel overwrite gives moderator permissions', async () => {
+    world.guild.channels.cache.set('75', {
+      id: '75',
+      permissionOverwrites: {
+        cache: new Map([
+          [
+            '10',
+            {
+              id: '10',
+              type: OverwriteType.Role,
+              allow: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+            },
+          ],
+        ]),
+      },
+    });
+    const channel = gateChannel('70');
+    const text = await set(channel);
+    expect(text).toContain('<#75>');
+    expect(text).toContain('Manage Messages');
     expect(channel.send).not.toHaveBeenCalled();
     expect(joinGate(container.db, guildId).channelId).toBeUndefined();
   });

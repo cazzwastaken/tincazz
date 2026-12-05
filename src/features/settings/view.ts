@@ -3,7 +3,13 @@ import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
 import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
 import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
-import { gateChannelProblem, gateRoleAssignProblem, joinGate } from '../gate/index.js';
+import {
+  gateChannelProblem,
+  gateOverwriteProblem,
+  gateRoleAssignProblem,
+  joinGate,
+  roleOverwrites,
+} from '../gate/index.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
@@ -85,7 +91,10 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
     gateProblem = !channel
       ? 'channel no longer exists'
       : (gateChannelProblem(channel as never, me) ??
-        (role ? gateRoleAssignProblem(roleFacts(role), bot) : 'role no longer exists'));
+        (role && guild
+          ? (gateRoleAssignProblem(roleFacts(role), bot) ??
+            gateOverwriteProblem(role.id, roleOverwrites(guild, role.id)))
+          : 'role no longer exists'));
   }
   const kickProblem =
     gate.minAgeDays > 0 &&

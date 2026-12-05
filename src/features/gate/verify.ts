@@ -4,7 +4,7 @@ import type { DbOrTx } from '../../db/index.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { isTooYoung, oldEnoughAt } from './age.js';
 import { gateReplies } from './cards.js';
-import { gateRoleAssignProblem } from './checks.js';
+import { gateOverwriteProblem, gateRoleAssignProblem, roleOverwrites } from './checks.js';
 import { joinGate } from './store.js';
 
 /**
@@ -28,8 +28,11 @@ export async function verifyMember(
     if (member.roles.cache.has(roleId)) return gateReplies.already;
     const role = guild.roles.cache.get(roleId);
     if (!role) return gateReplies.roleGone;
-    // The role can gain moderator permissions, or move above the bot, after it was set.
-    const problem = gateRoleAssignProblem(roleFacts(role), botFacts(guild));
+    // The role can gain moderator permissions (on itself or in a channel overwrite), or move above
+    // the bot, after it was set.
+    const problem =
+      gateRoleAssignProblem(roleFacts(role), botFacts(guild)) ??
+      gateOverwriteProblem(roleId, roleOverwrites(guild, roleId));
     if (problem) return gateReplies.cannotGive(problem);
     // Under either age action: with `kick` the join kick may have failed or been skipped (the
     // bot was offline, lacked Kick Members), and the button must not let the account in anyway.

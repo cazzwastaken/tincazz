@@ -8,7 +8,13 @@ import { botFacts, roleFacts } from '../settings/autorole.js';
 import { autoRoles } from '../settings/store.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { gateAgeText, gatePanelCard } from './cards.js';
-import { gateChannelConflict, gateChannelProblem, gateRoleProblem } from './checks.js';
+import {
+  gateChannelConflict,
+  gateChannelProblem,
+  gateOverwriteProblem,
+  gateRoleProblem,
+  roleOverwrites,
+} from './checks.js';
 import { gateLimits } from './config.js';
 import { deleteGatePanel, gatePanel } from './panel.js';
 import { clearJoinGate, joinGate, setGateAge, setJoinGate } from './store.js';
@@ -64,7 +70,9 @@ export async function gateSetCommand(
   if (channelProblem) return refuse(interaction, channelProblem);
   const fresh = guild.roles.cache.get(role.id);
   if (!fresh) return refuse(interaction, "That role isn't in this server anymore.");
-  const roleProblem = gateRoleProblem(db, roleFacts(fresh), botFacts(guild), caller);
+  const roleProblem =
+    gateRoleProblem(db, roleFacts(fresh), botFacts(guild), caller) ??
+    gateOverwriteProblem(role.id, roleOverwrites(guild, role.id));
   if (roleProblem) return refuse(interaction, roleProblem);
 
   const current = joinGate(db, guild.id);

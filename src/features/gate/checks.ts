@@ -1,4 +1,10 @@
-import { ChannelType, type GuildMember, type PermissionsBitField } from 'discord.js';
+import {
+  ChannelType,
+  type Guild,
+  type GuildMember,
+  OverwriteType,
+  PermissionsBitField,
+} from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import { hallSettings } from '../halloffame/store.js';
 import { honeypot } from '../honeypot/store.js';
@@ -10,9 +16,12 @@ import {
   type InvokerFacts,
   type RoleFacts,
 } from '../settings/autorole.js';
-import { dangerousPermissions } from '../settings/config.js';
 import { autoRoles, jackpotRoleId, logChannelId } from '../settings/store.js';
-import { gateChannelPermissions } from './config.js';
+import {
+  gateChannelPermissions,
+  gateOverwriteNames,
+  gateRoleForbiddenPermissions,
+} from './config.js';
 import { joinGate } from './store.js';
 
 export const gateRoleModerator =
@@ -23,8 +32,46 @@ export function gateRoleAssignProblem(role: RoleFacts, bot: BotFacts): string | 
   if (role.id === role.guildId) return "`@everyone` can't be the verification role.";
   const problem = botCannotAssign(role, bot);
   if (problem) return problem;
-  if ((role.permissions & dangerousPermissions) !== 0n) return gateRoleModerator;
+  if ((role.permissions & gateRoleForbiddenPermissions) !== 0n) return gateRoleModerator;
   return undefined;
+}
+
+/** A channel's permission overwrite for one role: what it allows. */
+export interface RoleOverwriteFacts {
+  channelId: string;
+  allow: bigint;
+}
+
+/** Every channel overwrite of the server for this role (threads have none of their own). */
+export function roleOverwrites(guild: Guild, roleId: string): RoleOverwriteFacts[] {
+  const found: RoleOverwriteFacts[] = [];
+  for (const channel of guild.channels.cache.values()) {
+    if (!('permissionOverwrites' in channel)) continue;
+    const overwrite = channel.permissionOverwrites.cache.get(roleId);
+    if (overwrite?.type === OverwriteType.Role) {
+      found.push({ channelId: channel.id, allow: overwrite.allow.bitfield });
+    }
+  }
+  return found;
+}
+
+/**
+ * Why channel overwrites make this role unsafe to hand out at a public button (they allow it a
+ * moderator permission somewhere), or undefined when none do.
+ */
+export function gateOverwriteProblem(
+  roleId: string,
+  overwrites: readonly RoleOverwriteFacts[],
+): string | undefined {
+  const risky = overwrites.filter(({ allow }) => (allow & gateRoleForbiddenPermissions) !== 0n);
+  if (risky.length === 0) return undefined;
+  const bits = risky.reduce((all, { allow }) => all | (allow & gateRoleForbiddenPermissions), 0n);
+  const names = new PermissionsBitField(bits)
+    .toArray()
+    .map((name) => name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  const shown = risky.slice(0, gateOverwriteNames).map(({ channelId }) => `<#${channelId}>`);
+  const more = risky.length - shown.length;
+  return `Channel overwrites give <@&${roleId}> moderator permissions (${names.join(', ')}) in ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}, so it can't be the verification role. Remove those permissions from the overwrites first.`;
 }
 
 /** Why an admin can't make this role the verification role, or undefined when they can. */

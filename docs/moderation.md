@@ -191,7 +191,11 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
   **Verify** button in the channel. Pressing it gives the member the role, with a private reply.
   The role must be one the bot can give (below its highest role, not managed by an integration),
   below your own highest role, without moderator permissions, and not an auto-role, an always-role
-  or the gamba jackpot role, since those would hand it out without verifying. Those features refuse
+  or the gamba jackpot role, since those would hand it out without verifying. Since anyone can
+  press the button, "moderator permissions" is stricter here than for auto-roles: it also covers
+  Manage Nicknames, Manage Threads, Manage or Create Events and Expressions, Mute, Deafen and Move
+  Members, Priority Speaker, Pin Messages, Bypass Slowmode, View Audit Log and the insight and
+  monetization views, and a channel overwrite that allows the role any of them is refused too. Those features refuse
   the verification role in turn. The panel's channel can't be a log, honeypot or Hall of Fame
   channel, and those settings refuse it in turn. Running `set` again with the same channel and role posts the panel
   again if it is missing; another channel moves it and deletes the old panel.
@@ -218,7 +222,8 @@ What stays the admin's job:
 
 The button checks everything again when it is pressed: a member still in Discord's membership
 screening is asked to finish it first, a member who has the role is told so, and a deleted role, a
-role moved above the bot's or one that gained moderator permissions, or a missing **Manage Roles**
+role moved above the bot's or one that gained moderator permissions (on the role or through a
+channel overwrite), or a missing **Manage Roles**
 is answered privately with a request to tell staff. Successful verifications are not logged.
 
 Each age kick is an automatic **Kick** case, reserved before the DM and the kick, with an ID built

@@ -1,4 +1,32 @@
 import { PermissionFlagsBits } from 'discord.js';
+import { dangerousPermissions } from '../settings/config.js';
+
+/**
+ * A verification role is given to anyone who presses a public button, so it may carry none of
+ * these, on the role or through a channel overwrite: the auto-role set plus every other permission
+ * that moderates members, messages, threads, events or expressions, or reads staff-only insight.
+ * Checked when it is set and again at every press.
+ */
+export const gateRoleForbiddenPermissions: bigint =
+  dangerousPermissions |
+  PermissionFlagsBits.ManageNicknames |
+  PermissionFlagsBits.ManageThreads |
+  PermissionFlagsBits.ManageEvents |
+  PermissionFlagsBits.CreateEvents |
+  PermissionFlagsBits.ManageGuildExpressions |
+  PermissionFlagsBits.CreateGuildExpressions |
+  PermissionFlagsBits.MuteMembers |
+  PermissionFlagsBits.DeafenMembers |
+  PermissionFlagsBits.MoveMembers |
+  PermissionFlagsBits.PrioritySpeaker |
+  PermissionFlagsBits.ViewAuditLog |
+  PermissionFlagsBits.ViewGuildInsights |
+  PermissionFlagsBits.ViewCreatorMonetizationAnalytics |
+  PermissionFlagsBits.PinMessages |
+  PermissionFlagsBits.BypassSlowmode;
+
+/** Channels named in a refusal about overwrites before it just counts the rest. */
+export const gateOverwriteNames = 5;
 
 export const gateLimits = {
   /** The largest minimum account age `/settings gate age` accepts. */
