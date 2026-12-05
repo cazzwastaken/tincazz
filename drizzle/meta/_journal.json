@@ -211,6 +211,13 @@
       "when": 1796438032099,
       "tag": "0029_antinuke",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1796440184966,
+      "tag": "0030_appeals",
+      "breakpoints": true
     }
   ]
 }

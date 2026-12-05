@@ -232,6 +232,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   antinukeThreshold: integer('antinuke_threshold').notNull().default(5),
   antinukeWindowSeconds: integer('antinuke_window_seconds').notNull().default(60),
   antinukeMode: text('antinuke_mode', { enum: antinukeModes }).notNull().default('quarantine'),
+  /** Where ban appeals are posted for staff; null means appeals are off. */
+  appealsChannelId: text('appeals_channel_id'),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -581,4 +583,40 @@ export const antinukeQuarantineRoles = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (table) => [primaryKey({ columns: [table.guildId, table.userId, table.roleId] })],
+);
+
+export const appealStatuses = ['open', 'accepted', 'denied'] as const;
+export type AppealStatus = (typeof appealStatuses)[number];
+
+/**
+ * A banned user's appeal of one ban case: at most one per case (the primary key). The row is the
+ * claim, inserted before the card is posted; the first staff decision moves it out of `open`.
+ */
+export const moderationAppeals = sqliteTable(
+  'moderation_appeals',
+  {
+    guildId: text('guild_id').notNull(),
+    /** The ban case appealed. */
+    caseId: integer('case_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** The user's appeal, sanitised and bounded. */
+    text: text('text').notNull(),
+    status: text('status', { enum: appealStatuses }).notNull(),
+    /** Where the card was posted; null until it is (or when posting was cut off). */
+    channelId: text('channel_id'),
+    messageId: text('message_id'),
+    createdAt: integer('created_at').notNull(),
+    decidedBy: text('decided_by'),
+    decidedAt: integer('decided_at'),
+    /** The optional reason staff gave for a denial, shown to the user. */
+    decisionReason: text('decision_reason'),
+    /** The unban case an accepted appeal created. */
+    unbanCaseId: integer('unban_case_id'),
+    /** Whether the user was told the decision by DM; null before it was tried. */
+    userNotified: integer('user_notified', { mode: 'boolean' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.caseId] }),
+    index('moderation_appeals_status_idx').on(table.guildId, table.status),
+  ],
 );

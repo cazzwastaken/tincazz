@@ -1,0 +1,274 @@
+import { ChannelType, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import fc from 'fast-check';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type Db, openDatabase } from '../src/db/index.js';
+import {
+  appealableCase,
+  appealLimits,
+  appealProblem,
+  appealReplies,
+  appealsChannelId,
+  appealsChannelProblem,
+  attachAppealCard,
+  claimAppeal,
+  clearAppealsChannelEverywhere,
+  countOpenAppeals,
+  decideAppeal,
+  decodeAppealId,
+  dropAppealClaim,
+  encodeAppealId,
+  getAppeal,
+  plainText,
+  setAppealsChannel,
+} from '../src/features/appeals/index.js';
+import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
+
+const guildId = '100000000000000001';
+const staffId = '100000000000000002';
+const userId = '100000000000000003';
+const otherId = '100000000000000009';
+const t0 = 1_800_000_000_000;
+let db: Db;
+let seq = 0;
+
+function addCase(
+  action: 'ban' | 'unban' | 'kick',
+  status: 'pending' | 'applied' | 'failed' | 'unknown' = 'applied',
+  target = userId,
+) {
+  const { entry } = reserveCase(db, {
+    guildId,
+    actorId: staffId,
+    interactionId: `i${seq++}`,
+    targetId: target,
+    action,
+    reason: 'Spam',
+    createdAt: t0,
+  });
+  if (status !== 'pending') finishCase(db, guildId, entry.id, status);
+  return entry.id;
+}
+
+const claim = (caseId: number, now = t0) =>
+  claimAppeal(
+    db,
+    { guildId, caseId, userId, text: 'Please let me back', now },
+    appealLimits.abandonedClaimMs,
+  );
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  setAppealsChannel(db, guildId, '70', t0);
+});
+
+describe('appeal custom IDs', () => {
+  it('round-trips every kind', () => {
+    for (const kind of ['open', 'form', 'accept', 'deny', 'deny-form'] as const) {
+      const id = { kind, guildId, caseId: 42 };
+      const encoded = encodeAppealId(id);
+      expect(encoded.length).toBeLessThanOrEqual(100);
+      expect(decodeAppealId(encoded)).toEqual(id);
+      expect(decodeAppealId(encoded, kind)).toEqual(id);
+    }
+    expect(decodeAppealId(encodeAppealId({ kind: 'open', guildId, caseId: 1 }), 'accept')).toBe(
+      undefined,
+    );
+  });
+
+  it('rejects anything else', () => {
+    for (const bad of [
+      '',
+      'ap',
+      `ap:o:${guildId}`,
+      `ap:x:${guildId}:1`,
+      `ap:o:${guildId}:0`,
+      `ap:o:${guildId}:01`,
+      `ap:o:123:1`,
+      `ap:o:${guildId}:1:extra`,
+      `mp:o:${guildId}:1`,
+      `ap:__proto__:${guildId}:1`,
+    ]) {
+      expect(decodeAppealId(bad), bad).toBeUndefined();
+    }
+  });
+
+  it('fuzz: never throws, and only decodes what it encodes', () => {
+    const kind = fc.constantFrom('open', 'form', 'accept', 'deny', 'deny-form' as const);
+    const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
+    const caseId = fc.integer({ min: 1, max: 999_999_999 });
+    fc.assert(
+      fc.property(kind, snowflake, caseId, (k, g, c) => {
+        const id = { kind: k, guildId: g, caseId: c };
+        expect(decodeAppealId(encodeAppealId(id))).toEqual(id);
+      }),
+    );
+    fc.assert(
+      fc.property(fc.string({ maxLength: 120 }), (raw) => {
+        const decoded = decodeAppealId(raw);
+        if (decoded) expect(encodeAppealId(decoded)).toBe(raw);
+      }),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(fc.oneof(fc.constantFrom('ap', 'o', 'a', guildId, '1', ''), fc.string()), {
+          maxLength: 6,
+        }),
+        (parts) => {
+          const raw = parts.join(':');
+          const decoded = decodeAppealId(raw);
+          if (decoded) expect(encodeAppealId(decoded)).toBe(raw);
+        },
+      ),
+    );
+  });
+});
+
+describe('the appeals channel setting', () => {
+  it('sets, replaces and clears, and is cleared when its channel is deleted', () => {
+    expect(appealsChannelId(db, guildId)).toBe('70');
+    expect(setAppealsChannel(db, guildId, '71', t0)).toBe('70');
+    expect(clearAppealsChannelEverywhere(db, '70', t0)).toEqual([]);
+    expect(clearAppealsChannelEverywhere(db, '71', t0)).toEqual([guildId]);
+    expect(appealsChannelId(db, guildId)).toBeUndefined();
+  });
+});
+
+describe('which bans can be appealed', () => {
+  it('only the target, of an applied or unconfirmed ban, while appeals are on', () => {
+    const ban = addCase('ban');
+    expect(appealableCase(db, guildId, ban, userId)).toMatchObject({ entry: { id: ban } });
+    expect(appealableCase(db, guildId, ban, otherId)).toEqual({ why: appealReplies.notYours });
+    expect(appealableCase(db, guildId, 99, userId)).toEqual({ why: appealReplies.notAppealable });
+    const kick = addCase('kick');
+    expect(appealableCase(db, guildId, kick, userId)).toEqual({
+      why: appealReplies.notAppealable,
+    });
+    expect(appealableCase(db, guildId, addCase('ban', 'pending'), userId)).toEqual({
+      why: appealReplies.pending,
+    });
+    expect(appealableCase(db, guildId, addCase('ban', 'failed'), userId)).toEqual({
+      why: appealReplies.failed,
+    });
+    expect('entry' in appealableCase(db, guildId, addCase('ban', 'unknown'), userId)).toBe(true);
+    setAppealsChannel(db, guildId, undefined, t0);
+    expect(appealableCase(db, guildId, ban, userId)).toEqual({ why: appealReplies.off });
+  });
+
+  it('not a ban that a later unban lifted, so an old button cannot lift a new ban', () => {
+    const first = addCase('ban');
+    addCase('unban', 'failed');
+    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    // Another user's unban changes nothing.
+    addCase('unban', 'applied', otherId);
+    expect('entry' in appealableCase(db, guildId, first, userId)).toBe(true);
+    addCase('unban', 'unknown');
+    const second = addCase('ban');
+    expect(appealableCase(db, guildId, first, userId)).toEqual({ why: appealReplies.lifted });
+    expect('entry' in appealableCase(db, guildId, second, userId)).toBe(true);
+  });
+
+  it('keeps a ban appealable when only its expiry changed', () => {
+    const ban = addCase('ban');
+    addCase('ban');
+    expect('entry' in appealableCase(db, guildId, ban, userId)).toBe(true);
+  });
+});
+
+describe('appeal claims and decisions', () => {
+  it('allows one appeal per ban case', () => {
+    const ban = addCase('ban');
+    expect(claim(ban)).toMatchObject({ status: 'open', userId, messageId: null });
+    expect(claim(ban)).toBeUndefined();
+    expect(appealProblem(db, guildId, ban, userId, t0)).toEqual({ why: appealReplies.already });
+    attachAppealCard(db, guildId, ban, '70', 'm1');
+    expect(getAppeal(db, guildId, ban)).toMatchObject({ channelId: '70', messageId: 'm1' });
+    expect(countOpenAppeals(db, guildId)).toBe(1);
+  });
+
+  it('lets the user retry a claim whose card was never posted', () => {
+    const ban = addCase('ban');
+    claim(ban);
+    dropAppealClaim(db, guildId, ban);
+    expect(getAppeal(db, guildId, ban)).toBeUndefined();
+    claim(ban);
+    // Abandoned by a restart: taken over after a while, never before.
+    expect(claim(ban, t0 + 1000)).toBeUndefined();
+    const later = t0 + appealLimits.abandonedClaimMs + 1;
+    expect(appealProblem(db, guildId, ban, userId, later)).toMatchObject({ entry: { id: ban } });
+    expect(claim(ban, later)).toMatchObject({ createdAt: later });
+    // A posted card is never dropped or taken over.
+    attachAppealCard(db, guildId, ban, '70', 'm1');
+    dropAppealClaim(db, guildId, ban);
+    expect(claim(ban, later + appealLimits.abandonedClaimMs * 2)).toBeUndefined();
+    expect(getAppeal(db, guildId, ban)?.messageId).toBe('m1');
+  });
+
+  it('records only the first decision', () => {
+    const ban = addCase('ban');
+    claim(ban);
+    const first = decideAppeal(db, guildId, ban, {
+      status: 'denied',
+      actorId: staffId,
+      reason: 'No',
+      now: t0 + 1,
+    });
+    expect(first).toMatchObject({ status: 'denied', decidedBy: staffId, decisionReason: 'No' });
+    expect(
+      decideAppeal(db, guildId, ban, { status: 'accepted', actorId: otherId, now: t0 + 2 }),
+    ).toBeUndefined();
+    expect(getAppeal(db, guildId, ban)?.status).toBe('denied');
+    expect(countOpenAppeals(db, guildId)).toBe(0);
+    expect(appealProblem(db, guildId, ban, userId, t0)).toEqual({ why: appealReplies.decided });
+  });
+});
+
+describe('appeal text', () => {
+  it('drops invisible characters and collapses whitespace', () => {
+    expect(plainText('  a​b‮c\t\td \r\n\r\n\r\n\r\ne  ', 100)).toBe('abc d\n\ne');
+    expect(plainText('😀😀😀', 2)).toBe('😀😀');
+  });
+
+  it('fuzz: bounded, trimmed, and free of control and invisible characters', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'grapheme', maxLength: 300 }), fc.nat(200), (raw, max) => {
+        const text = plainText(raw, max);
+        expect(Array.from(text).length).toBeLessThanOrEqual(max);
+        expect(text).toBe(text.trim());
+        expect(text).not.toMatch(/[^\P{Cc}\n]|\p{Bidi_Control}|[\u200B-\u200F\u2028\u2029]/u);
+        expect(text).not.toMatch(/\n{3}/u);
+        expect(plainText(text, max)).toBe(text);
+      }),
+    );
+    expect(appealLimits.textMin).toBeLessThan(appealLimits.textMax);
+  });
+});
+
+describe('the appeals channel check', () => {
+  const me = {} as never;
+  const everyone = {} as never;
+  const channel = (everyoneCanView: boolean | null, bot = PermissionsBitField.All) => ({
+    id: '70',
+    type: ChannelType.GuildText,
+    permissionsFor: (who: unknown) =>
+      who === everyone
+        ? everyoneCanView === null
+          ? null
+          : new PermissionsBitField(everyoneCanView ? PermissionFlagsBits.ViewChannel : 0n)
+        : new PermissionsBitField(bot),
+  });
+
+  it('refuses a channel everyone can read, or might', () => {
+    expect(appealsChannelProblem(channel(true), me, everyone)).toContain('Everyone can read');
+    expect(appealsChannelProblem(channel(null), me, everyone)).toContain('Everyone can read');
+    expect(appealsChannelProblem(channel(false), me, everyone)).toBeUndefined();
+  });
+
+  it('needs View Channel and Send Messages, in a text channel', () => {
+    expect(
+      appealsChannelProblem(channel(false, PermissionFlagsBits.ViewChannel), me, everyone),
+    ).toContain('View Channel and Send Messages');
+    expect(
+      appealsChannelProblem({ ...channel(false), type: ChannelType.GuildVoice }, me, everyone),
+    ).toContain('text or announcement');
+  });
+});

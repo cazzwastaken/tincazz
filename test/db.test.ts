@@ -69,6 +69,7 @@ describe('database', () => {
       'hall_of_fame_entries',
       'job_runs',
       'ledger',
+      'moderation_appeals',
       'moderation_cases',
       'moderation_channel_locks',
       'moderation_escalation_rules',
