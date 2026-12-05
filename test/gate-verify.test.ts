@@ -1,7 +1,7 @@
 import { container } from '@sapphire/framework';
 import { Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import fc from 'fast-check';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
