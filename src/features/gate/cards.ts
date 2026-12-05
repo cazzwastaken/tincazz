@@ -33,7 +33,7 @@ export function gateAgeText({ minAgeDays, ageAction }: Pick<JoinGate, 'minAgeDay
 export function gateKickDm(server: string, minAgeDays: number, oldEnough: number, caseId: number) {
   return {
     content: [
-      `You were removed from **${server}** because your Discord account is newer than ${days(minAgeDays)}.`,
+      `You are being kicked from **${server}** because your Discord account is newer than ${days(minAgeDays)}.`,
       `You can join again from <t:${Math.floor(oldEnough / 1000)}:f>.`,
       `-# Tincazz case #${caseId}`,
     ].join('\n'),

@@ -108,6 +108,7 @@ describe('the join gate age kick', () => {
       m.kick.mock.invocationCallOrder[0] ?? 0,
     );
     const dm = JSON.stringify(m.send.mock.calls[0]);
+    expect(dm).toContain('You are being kicked from **Test Server**');
     expect(dm).toContain('newer than 7 days');
     expect(dm).toContain(`<t:${Math.floor((now + 5 * dayMs) / 1000)}:f>`);
     expect(m.kick).toHaveBeenCalledWith(expect.stringContaining('Tincazz case #1'));
