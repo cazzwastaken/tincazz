@@ -58,7 +58,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, and the Hall of Fame
+- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate and the Hall of Fame
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
   with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
@@ -67,6 +67,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
   changes and bulk results. Always-roles and bulk changes are limited to roles without moderator permissions.
 - Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
+- Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
+  other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
+  younger than a number of days as they join, with a DM, or refuses them at the button. Kicks are
+  automatic cases; a raid is summarised in the mod log. See [the join gate](docs/moderation.md#join-gate).
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
 ## Server install or user app
@@ -75,7 +79,7 @@ Tincazz can be added to a server or to your own Discord account.
 
 | Install                                                      | What works                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, `/settings`, the image commands and the `?` prefix                                                                                                        |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                             |
 | **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
@@ -100,9 +104,10 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
 3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
    - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
      History** for its cards, polls, the Hall of Fame and the log channels;
-   - **Manage Roles** for the jackpot role, auto-roles, always-roles, `/role` and `/mod-channel lock`;
+   - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
+     role, `/role` and `/mod-channel lock`;
    - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, lifting timed bans, ban
-     escalation, the honeypot), **Kick Members** (`/mod kick`, kick escalation), **Moderate
+     escalation, the honeypot), **Kick Members** (`/mod kick`, kick escalation, the join gate's age kick), **Moderate
      Members** (`/mod timeout` and `untimeout`, timeout escalation), **Manage
      Messages** (`/mod-channel purge`, the honeypot), **Manage Channels** (`/mod-channel slowmode`),
      **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, and noticing a
@@ -111,7 +116,7 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
 
    Leave out the ones for features you won't use; `/settings show` lists the server-level
    moderation permissions it is missing.
-   Keep its highest role above the jackpot, auto-roles, always-roles and roles managed with `/role`. The `bot` scope is required for every
+   Keep its highest role above the jackpot, auto-roles, always-roles, the verification role and roles managed with `/role`. The `bot` scope is required for every
    server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
 4. As someone with Manage Server, run `/settings show`: it lists what needs attention first, one
    line per feature with the command that changes it, and a menu (or `section:`) for the details.
