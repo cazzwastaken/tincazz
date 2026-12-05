@@ -21,6 +21,7 @@ import {
   type TriggerDeps,
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
+import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { testEnv } from './support/env.js';
 
@@ -433,6 +434,48 @@ describe('handleHoneypotMessage', () => {
     expect(await handleHoneypotMessage(unsure, deps)).toBe('failed');
     // The ban may have landed, so its wipe must stay out of the message logs.
     expect(isOwnBanPurge('2', '5')).toBe(true);
+  });
+
+  it('skips the softban while a moderation write for the member is running', async () => {
+    container.moderationMemberLocks = undefined;
+    // A /mod ban (or a timed ban ending) for this member is in flight.
+    expect(lockMember('2', '5')).toBe(true);
+    const m = makeMessage();
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.guild.bans.remove).not.toHaveBeenCalled();
+    expect(m.delete).toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith(
+      '2',
+      expect.objectContaining({
+        type: 'honeypot_failed',
+        reason: 'a moderation action for them was already running',
+      }),
+    );
+    // The staff action keeps its guard.
+    expect(lockMember('2', '5')).toBe(false);
+    unlockMember('2', '5');
+  });
+
+  it('holds the member guard during the softban and releases it after success or failure', async () => {
+    container.moderationMemberLocks = undefined;
+    const m = makeMessage();
+    m.guild.bans.create.mockImplementationOnce(async () => {
+      expect(lockMember('2', '5')).toBe(false);
+      return {};
+    });
+    expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+    expect(lockMember('2', '5')).toBe(true);
+    unlockMember('2', '5');
+
+    resetGuard();
+    const broken = makeMessage();
+    broken.guild.bans.create.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(await handleHoneypotMessage(broken, deps)).toBe('failed');
+    expect(lockMember('2', '5')).toBe(true);
+    unlockMember('2', '5');
   });
 
   it('flags a failed unban', async () => {
