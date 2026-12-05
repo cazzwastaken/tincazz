@@ -16,6 +16,14 @@ export const utilityCommands: readonly string[] = [
 /** Interaction handlers that serve utilities, so they also answer without the bot in the server. */
 export const utilityHandlers: readonly string[] = ['caption-modal', 'help-components'];
 
+/**
+ * Handlers of a server feature that are used in a DM, where there is no server: the Appeal button
+ * of a ban DM and its form. They do not extend `ServerInteractionHandler`; instead they ignore
+ * every interaction from a server, read the server from the custom ID, check that the bot is still
+ * there and that the presser is the one the button was sent to.
+ */
+export const dmHandlers: readonly string[] = ['appeal-open', 'appeal-form'];
+
 export const addBotText =
   'This needs Tincazz in this server. Ask a server admin to add Tincazz (with its bot) to use it here.';
 

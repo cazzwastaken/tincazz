@@ -1,0 +1,149 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  type ContainerBuilder,
+  LabelBuilder,
+  type MessageCreateOptions,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+} from 'discord.js';
+import type { ModerationCase } from '../moderation/cases.js';
+import { staffText } from '../moderation/staff-text.js';
+import { accents, card } from '../ui/index.js';
+import { appealLimits } from './config.js';
+import { appealTextInputId, encodeAppealId } from './custom-ids.js';
+import type { Appeal } from './store.js';
+
+const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
+
+/** The Appeal button under a ban DM. */
+export function appealButtonRow(guildId: string, caseId: number) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(encodeAppealId({ kind: 'open', guildId, caseId }))
+      .setLabel('Appeal')
+      .setStyle(ButtonStyle.Secondary),
+  );
+}
+
+/** A ban DM with the Appeal button for its case under it. */
+export function withAppealButton(
+  message: MessageCreateOptions,
+  guildId: string,
+  caseId: number,
+): MessageCreateOptions {
+  return { ...message, components: [appealButtonRow(guildId, caseId)] };
+}
+
+/** The form the Appeal button opens. */
+export function appealModal(guildId: string, caseId: number): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(encodeAppealId({ kind: 'form', guildId, caseId }))
+    .setTitle('Appeal your ban')
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel('Why should the ban be lifted?')
+        .setDescription("The server's staff read this and decide.")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(appealTextInputId)
+            .setStyle(TextInputStyle.Paragraph)
+            .setMinLength(appealLimits.textMin)
+            .setMaxLength(appealLimits.textMax)
+            .setRequired(true),
+        ),
+    );
+}
+
+/** The optional reason form Deny opens. */
+export function denyModal(guildId: string, caseId: number): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(encodeAppealId({ kind: 'deny-form', guildId, caseId }))
+    .setTitle(`Deny the appeal of case #${caseId}`)
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel('Reason (optional)')
+        .setDescription('Sent to the banned user with the decision.')
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(appealTextInputId)
+            .setStyle(TextInputStyle.Paragraph)
+            .setMaxLength(appealLimits.denyReasonMax)
+            .setRequired(false),
+        ),
+    );
+}
+
+function decisionLines(appeal: Appeal): string[] {
+  if (appeal.status === 'open' || !appeal.decidedBy || appeal.decidedAt === null) return [];
+  const by = `<@${appeal.decidedBy}> (${appeal.decidedBy}) ${at(appeal.decidedAt)}`;
+  const lines =
+    appeal.status === 'accepted'
+      ? [
+          `### ✅ Accepted by ${by}`,
+          appeal.unbanCaseId === null
+            ? 'They were no longer banned, so nothing was lifted.'
+            : `Unbanned in case #${appeal.unbanCaseId}.`,
+        ]
+      : [`### ❌ Denied by ${by}`];
+  if (appeal.decisionReason) lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);
+  if (appeal.userNotified === true) lines.push('-# The user was told by DM.');
+  if (appeal.userNotified === false) lines.push("-# I couldn't DM the user the decision.");
+  return lines;
+}
+
+/**
+ * The appeal as staff see it in the appeals channel: who, which ban, its reason and what they
+ * wrote. Accept and Deny while it is open; the decision and who made it once decided.
+ */
+export function appealCard(appeal: Appeal, ban: ModerationCase): ContainerBuilder {
+  const lines = [
+    `## Ban appeal · case #${ban.id}`,
+    `**User:** <@${appeal.userId}> (${appeal.userId})`,
+    `**Banned:** ${at(ban.createdAt)} by <@${ban.actorId}>${ban.expiresAt ? `, until ${at(ban.expiresAt)}` : ''}`,
+    `**Ban reason:** ${staffText(ban.reason)}`,
+    `**Appeal** (${at(appeal.createdAt)}):`,
+    staffText(appeal.text)
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n'),
+  ];
+  const accent =
+    appeal.status === 'open'
+      ? accents.brand
+      : appeal.status === 'accepted'
+        ? accents.win
+        : accents.error;
+  const container = card(accent, lines.join('\n'));
+  const decision = decisionLines(appeal);
+  if (decision.length > 0)
+    return container.addTextDisplayComponents((t) => t.setContent(decision.join('\n')));
+  return container.addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(encodeAppealId({ kind: 'accept', guildId: appeal.guildId, caseId: ban.id }))
+        .setLabel('Accept and unban')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(encodeAppealId({ kind: 'deny', guildId: appeal.guildId, caseId: ban.id }))
+        .setLabel('Deny')
+        .setStyle(ButtonStyle.Danger),
+    ),
+  );
+}
+
+/** The DM that tells the user the decision. */
+export function decisionDm(server: string, appeal: Appeal) {
+  const name = `**${staffText(server)}**`;
+  const lines =
+    appeal.status === 'accepted'
+      ? [`Your appeal was accepted: you are no longer banned from ${name}.`]
+      : [`Your appeal of your ban from ${name} was denied.`];
+  if (appeal.status === 'denied' && appeal.decisionReason) {
+    lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);
+  }
+  lines.push(`-# Tincazz case #${appeal.caseId}`);
+  return { content: lines.join('\n'), allowedMentions: { parse: [] } };
+}

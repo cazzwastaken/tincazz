@@ -1,6 +1,8 @@
 import { container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
+import { appealsChannelId } from '../appeals/store.js';
 import { logMod } from '../logs/index.js';
+import { moderationDmDefaults } from '../settings/store.js';
 import { countActiveWarnings } from './cases.js';
 import {
   activeWarningsText,
@@ -64,6 +66,18 @@ async function skipReason(
 }
 
 /**
+ * The DM choice of an escalated action: the warning's. With appeals on, a ban DMs anyway (it
+ * carries the Appeal button) unless staff passed `notify:false` on the warning.
+ */
+function escalationDm(context: WriteContext, rule: EscalationRule, warnRequest: Mutation) {
+  if (warnRequest.dm || rule.action !== 'ban' || warnRequest.notify === false)
+    return warnRequest.dm;
+  if (!appealsChannelId(context.db, context.guild.id)) return undefined;
+  const { includeReason } = moderationDmDefaults(context.db, context.guild.id);
+  return { includeReason, explicit: false };
+}
+
+/**
  * Applies the server's escalation rule, if a new warning brought the user's active warnings to
  * exactly its count. Run under the same per-user guard as the warning, right after it, so two
  * warnings can never both see the same count. The action goes through the same reserve, write
@@ -112,7 +126,7 @@ export async function escalateWarning(
     targetId: warning.targetId,
     reason: `Automatic: ${activeWarningsText(warnings)}, the last in case #${warning.id}.`,
     // The warning's DM choice, which already follows the staff options and server defaults.
-    dm: reachable ? warnRequest.dm : undefined,
+    dm: reachable ? escalationDm(context, rule, warnRequest) : undefined,
     unusedIncludeReason: false,
     durationMs: rule.durationMs ?? 0,
     deleteHours: 0,

@@ -11,6 +11,8 @@ export type Mutation = {
   reason: string;
   /** Undefined when the member is not to be DMed. */
   dm: DmChoice | undefined;
+  /** Staff's own `notify` option, when they set it: an explicit `false` beats every default. */
+  notify?: boolean;
   /** Staff set `include-reason` although no DM is to be sent, so the reply says it had no effect. */
   unusedIncludeReason: boolean;
   /** The timeout length, or how long a timed ban lasts; 0 for a permanent ban and other actions. */

@@ -3,10 +3,12 @@ import { MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { encodeAppealId } from '../src/features/appeals/index.js';
 import { encodeSpinId } from '../src/features/gamba/custom-ids.js';
 import {
   addBotText,
   botMissing,
+  dmHandlers,
   utilityCommands,
   utilityHandlers,
 } from '../src/features/install/index.js';
@@ -102,14 +104,33 @@ describe('the bot-in-server precondition', () => {
 describe('component handlers', () => {
   it('guards every handler but the utility ones', () => {
     const handlers = [...client.stores.get('interaction-handlers').values()];
-    for (const name of utilityHandlers) expect(handlers.map((h) => h.name)).toContain(name);
+    const exempt = [...utilityHandlers, ...dmHandlers];
+    for (const name of exempt) expect(handlers.map((h) => h.name)).toContain(name);
     for (const handler of handlers) {
       // Sapphire loads pieces through Node's own import, so `instanceof` would compare two copies
       // of the class: check the method the base class requires instead.
       expect(
         typeof Reflect.get(handler, 'parseServer') === 'function',
         `${handler.name} must extend ServerInteractionHandler`,
-      ).toBe(!utilityHandlers.includes(handler.name));
+      ).toBe(!exempt.includes(handler.name));
+    }
+  });
+
+  it('runs the DM handlers only in a DM, never in a server', async () => {
+    const ids = {
+      'appeal-open': encodeAppealId({ kind: 'open', guildId: '100000000000000001', caseId: 1 }),
+      'appeal-form': encodeAppealId({ kind: 'form', guildId: '100000000000000001', caseId: 1 }),
+    };
+    expect(Object.keys(ids).sort()).toEqual([...dmHandlers].sort());
+    for (const [name, customId] of Object.entries(ids)) {
+      const handler = client.stores.get('interaction-handlers').get(name);
+      for (const where of [interaction('1', true), interaction('1', false)]) {
+        const raw = { ...where, customId };
+        expect((await handler?.parse(raw as never))?.isNone(), name).toBe(true);
+        expect(raw.reply).not.toHaveBeenCalled();
+      }
+      const dm = { ...interaction(null, false), customId };
+      expect((await handler?.parse(dm as never))?.isSome(), name).toBe(true);
     }
   });
 

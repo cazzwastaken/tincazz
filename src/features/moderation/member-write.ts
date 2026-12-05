@@ -8,6 +8,8 @@ import {
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { countNukeAction } from '../antinuke/detect.js';
+import { withAppealButton } from '../appeals/cards.js';
+import { appealsChannelId } from '../appeals/store.js';
 import { previousReceipt, userText } from './case-views.js';
 import {
   auditReason,
@@ -376,7 +378,7 @@ export async function writeCheckedMember(
       ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } }
       : {};
   const { dm } = request;
-  const message = (saved: ModerationCase) =>
+  const notice = (saved: ModerationCase) =>
     options.notice?.(saved) ??
     (spec.dm &&
       noticeMessage({
@@ -387,6 +389,13 @@ export async function writeCheckedMember(
         includeReason: dm?.includeReason ?? false,
         until: saved.expiresAt,
       }));
+  // Every ban DM, escalations and timed bans included, carries the Appeal button for its own case
+  // while appeals are on.
+  const appeals = action === 'ban' && appealsChannelId(db, guild.id) !== undefined;
+  const message = (saved: ModerationCase) => {
+    const base = notice(saved);
+    return base && appeals ? withAppealButton(base, guild.id, saved.id) : base;
+  };
   let early = '';
   const recorded = (text: string, notice?: PendingNotice): WriteResult => ({
     kind: 'recorded',
