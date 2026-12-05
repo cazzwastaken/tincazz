@@ -4,7 +4,7 @@ import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
 import { logNoisyModEvent, noisyLogLimits } from '../src/features/moderation/message-budget.js';
 
-vi.mock('../src/features/logs/send.js', () => ({ logMod: vi.fn(async () => undefined) }));
+vi.mock('../src/features/logs/send.js', () => ({ logMod: vi.fn(async () => true) }));
 
 const notice = (): ModEvent => ({ type: 'messages_bulk_deleted', channelId: '1', count: 2 });
 
@@ -12,7 +12,10 @@ const notice = (): ModEvent => ({ type: 'messages_bulk_deleted', channelId: '1',
 function hangSends() {
   const waiting: Array<() => void> = [];
   vi.mocked(logMod).mockImplementation(
-    () => new Promise<void>((resolve) => waiting.push(() => resolve())),
+    () =>
+      new Promise<boolean>((resolve) => {
+        waiting.push(() => resolve(true));
+      }),
   );
   return () => {
     for (const resolve of waiting.splice(0)) resolve();
@@ -24,7 +27,7 @@ const sentTo = () => vi.mocked(logMod).mock.calls.map(([guildId]) => guildId);
 beforeEach(() => {
   container.moderationLogBudgets = undefined;
   vi.mocked(logMod).mockReset();
-  vi.mocked(logMod).mockResolvedValue(undefined);
+  vi.mocked(logMod).mockResolvedValue(true);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(1_200_000);
 });
@@ -54,7 +57,7 @@ describe('noisy mod log budget', () => {
     expect(await Promise.race([logNoisyModEvent('a', notice, { bucket: 'audit' })])).toBe(false);
     release();
     await Promise.all(first);
-    vi.mocked(logMod).mockResolvedValue(undefined);
+    vi.mocked(logMod).mockResolvedValue(true);
     expect(await logNoisyModEvent('a', notice, { bucket: 'audit' })).toBe(true);
   });
 

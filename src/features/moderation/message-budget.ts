@@ -33,7 +33,7 @@ declare module '@sapphire/pieces' {
   interface Container {
     moderationLogBudgets?: Partial<Record<NoisyLogBucket, SignalBudget>>;
     /** Per server, the last admitted card still waiting its turn to be sent. */
-    moderationLogQueues?: Map<string, Promise<void>>;
+    moderationLogQueues?: Map<string, Promise<boolean>>;
   }
 }
 
@@ -57,7 +57,7 @@ function admit(guildId: string, bucket: NoisyLogBucket, now: number): boolean {
   return true;
 }
 
-/** Drop excess events; never queue text or delay a checked audience. Resolves whether it was sent. */
+/** Drop excess events; never queue text or delay a checked audience. Resolves whether admitted. */
 export async function logNoisyModEvent(
   guildId: string,
   build: () => ModEvent,
@@ -96,6 +96,7 @@ export function admitLaterModEvent(guildId: string, bucket: NoisyLogBucket): boo
  *
  * The card takes its place in the queue and its time now; `build` runs in its turn, so a card
  * still being collected or named holds back the cards after it instead of being overtaken.
+ * Resolves whether the card was delivered.
  */
 export function sendAdmittedModEvent(
   guildId: string,
@@ -105,11 +106,14 @@ export function sendAdmittedModEvent(
   container.moderationLogQueues ??= new Map();
   const queues = container.moderationLogQueues;
   const next = (queues.get(guildId) ?? Promise.resolve())
-    // One failed card never stops the ones queued after it.
-    .catch(() => undefined)
     .then(async () => {
       const event = await build();
-      if (event) await logMod(guildId, event, at);
+      return event ? logMod(guildId, event, at) : false;
+    })
+    .catch(() => {
+      // One failed card never stops the ones queued after it or suppresses an audit fallback.
+      container.logger.warn(`Could not prepare queued mod log event in ${guildId}`);
+      return false;
     });
   queues.set(guildId, next);
   return next.finally(() => {

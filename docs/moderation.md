@@ -405,6 +405,10 @@ offline.
   Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
   lift a quarantine that already started; use `/antinuke restore` for that.
 
+If you turn quarantine off during a response, it stops sending role removals; use `/antinuke
+restore` to end any quarantine that already started. If a quarantine or restore is already making
+role changes for the member, Tincazz sends an alert without starting a new quarantine.
+
 **Raid response can trigger anti-nuke.** The default of 5 actions in 60 seconds can quarantine a
 non-owner admin responding to a raid. Consider `mode:alert` while tuning the limit, or use
 `/antinuke trust` for responders or bots you rely on.
@@ -494,13 +498,13 @@ Discord AutoMod provides moderation signals; Tincazz never forwards its matched 
 one event per action of a rule (block the message, send an alert, time out), so the bot collects them
 for a moment and posts one card per trigger, titled with the rule's name (fetched once and kept for 10
 minutes; the rule ID is shown if it can't be read). If Discord
-also records an AutoMod timeout as a member update in its audit log, that audit card is skipped when
-it comes within 10 seconds of the AutoMod card for the same member, ends at the same time (within 5
-seconds) and was not made by a moderator. Discord only says who made an audit entry by user ID, and
-the bot knows whether that user is a person only when it has them cached: a cached person other than
-the member always gets their own card, while an uncached executor is judged by the timing alone. If
-the audit entry arrives first, or the AutoMod card was dropped, both cards (or only the audit card)
-appear.
+also records an AutoMod timeout as a member update in its audit log, Tincazz waits for the AutoMod
+card before skipping the audit card for the same member. They must arrive within 10 seconds, the
+timeouts must end at the same time (within 5 seconds), and the executor must not be a moderator.
+Discord only gives the executor's user ID. A cached person other than the member always gets their
+own card, while an uncached executor is judged by timing alone. If the audit entry arrives first,
+it can get its own card. If the AutoMod card isn't delivered, the audit card can still be sent
+without the rule or source channel.
 
 ## Message logging and privacy
 

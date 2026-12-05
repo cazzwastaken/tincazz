@@ -30,21 +30,29 @@ export async function sendLog(channelId: string, card: ContainerBuilder): Promis
 async function deliver(guildId: string, kind: LogKind, build: () => ContainerBuilder) {
   try {
     const channelId = logChannelId(container.db, guildId, kind);
-    if (!channelId) return;
-    await sendLog(channelId, build());
+    return channelId ? await sendLog(channelId, build()) : false;
   } catch {
     container.logger.warn(`Could not log ${kind} event`);
+    return false;
   }
 }
 
-export function logEconomy(guildId: string, event: EconomyEvent, now = Date.now()): Promise<void> {
-  return deliver(guildId, 'economy', () => economyLogCard(event, now));
+export async function logEconomy(
+  guildId: string,
+  event: EconomyEvent,
+  now = Date.now(),
+): Promise<void> {
+  await deliver(guildId, 'economy', () => economyLogCard(event, now));
 }
 
-export function logMod(guildId: string, event: ModEvent, now = Date.now()): Promise<void> {
+export function logMod(guildId: string, event: ModEvent, now = Date.now()): Promise<boolean> {
   return deliver(guildId, 'mod', () => modLogCard(event, now));
 }
 
-export function logConfig(guildId: string, event: ConfigEvent, now = Date.now()): Promise<void> {
-  return deliver(guildId, 'config', () => configLogCard(event, now));
+export async function logConfig(
+  guildId: string,
+  event: ConfigEvent,
+  now = Date.now(),
+): Promise<void> {
+  await deliver(guildId, 'config', () => configLogCard(event, now));
 }

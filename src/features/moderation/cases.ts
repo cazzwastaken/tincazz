@@ -364,6 +364,6 @@ export function auditReason(entry: ModerationCase): string {
 type CaseExtras = Omit<Extract<ModEvent, { type: 'case' }>, 'type' | 'entry'>;
 
 /** Posts the case card. Never throws; the card carries the reason, never a note's text. */
-export function logCase(entry: ModerationCase, extras: CaseExtras = {}): Promise<void> {
-  return logMod(entry.guildId, { type: 'case', entry, ...extras }, entry.createdAt);
+export async function logCase(entry: ModerationCase, extras: CaseExtras = {}): Promise<void> {
+  await logMod(entry.guildId, { type: 'case', entry, ...extras }, entry.createdAt);
 }

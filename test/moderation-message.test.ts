@@ -662,37 +662,62 @@ it('keeps posting AutoMod cards after one fails to send', async () => {
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-it('skips the audit timeout card that arrives while an AutoMod trigger is still collecting', async () => {
-  autoModLimits.collectMs = 40;
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  vi.setSystemTime(1_800_000_000_000);
-  const now = Date.now();
-  const trigger = onModAutoModExecution({
-    action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
-    guild,
-    ruleId: '44',
-    userId: authorId,
-    channelId: sourceId,
-  } as never);
-  await onModAuditEntry(
-    {
-      action: AuditLogEvent.MemberUpdate,
-      id: 'audit-during',
-      executorId: authorId,
-      targetId: authorId,
-      createdTimestamp: now,
-      changes: [{ key: 'communication_disabled_until', new: new Date(now + 60_000).toISOString() }],
-    } as never,
-    guild,
-  );
-  // However long the audit entry took, the trigger is still collecting until its window ends.
-  await vi.advanceTimersByTimeAsync(autoModLimits.collectMs - 1);
-  expect(send).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
-  await trigger;
-  expect(send).toHaveBeenCalledOnce();
-  expect(card()).toContain('AutoMod');
-});
+it.each(['delivered', 'source restricted', 'send failed'] as const)(
+  'deduplicates an audit timeout arriving during AutoMod collection only if the card is delivered (%s)',
+  async (outcome) => {
+    autoModLimits.collectMs = 40;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(1_800_000_000_000);
+    const now = Date.now();
+    const execution = {
+      guild,
+      ruleId: '44',
+      autoModerationRule: { name: 'Private rule name' },
+      userId: authorId,
+      channelId: sourceId,
+      matchedContent: 'private message text',
+    };
+    const trigger = onModAutoModExecution({
+      ...execution,
+      action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+    } as never);
+    await onModAutoModExecution({
+      ...execution,
+      action: { type: AutoModerationActionType.Timeout, metadata: { durationSeconds: 60 } },
+    } as never);
+    const audit = onModAuditEntry(
+      {
+        action: AuditLogEvent.MemberUpdate,
+        id: 'audit-during',
+        executorId: authorId,
+        targetId: authorId,
+        createdTimestamp: now,
+        changes: [
+          { key: 'communication_disabled_until', new: new Date(now + 60_000).toISOString() },
+        ],
+      } as never,
+      guild,
+    );
+
+    if (outcome === 'source restricted') {
+      channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+    } else if (outcome === 'send failed') {
+      send.mockRejectedValueOnce(new Error('Missing Access'));
+    }
+    await vi.advanceTimersByTimeAsync(autoModLimits.collectMs - 1);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all([trigger, audit]);
+    expect(send).toHaveBeenCalledTimes(outcome === 'send failed' ? 2 : 1);
+    if (outcome === 'delivered') {
+      expect(card()).toContain('AutoMod · Private rule name');
+    } else {
+      expect(card()).toContain('Member timed out');
+      expect(card()).toContain("From Discord's audit log");
+      expect(card()).not.toMatch(/AutoMod|Private rule name|private message text|<#20>|Rule `44`/);
+    }
+  },
+);
 
 it('posts one card for every action of one AutoMod trigger, with the rule name', async () => {
   const fetchRule = vi.fn(async () => ({ name: 'No invites' }));

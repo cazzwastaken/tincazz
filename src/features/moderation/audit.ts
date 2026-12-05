@@ -92,19 +92,20 @@ export const autoModLimits = {
 };
 
 interface PendingTrigger {
-  ruleId: string;
   userId: string;
-  channelId: string;
   actions: AutoModActionFacts[];
-  /** The card was admitted by the budget, so a timeout in it may stand in for its audit card. */
-  accepted: boolean;
+  /** Present for admitted triggers: whether their queued card was delivered. */
+  delivery?: Promise<boolean>;
 }
 
 declare module '@sapphire/pieces' {
   interface Container {
-    /** `guildId:userId` to the AutoMod timeout whose card was accepted, and when to forget it. */
-    moderationAutoModTimeouts?: Map<string, { forgetAt: number; until: number }>;
-    /** `guildId:ruleId:userId` to the AutoMod actions still being collected into one card. */
+    /** `guildId:userId` to a recent AutoMod timeout and its card's delivery result. */
+    moderationAutoModTimeouts?: Map<
+      string,
+      { forgetAt: number; until: number; delivery: Promise<boolean> }
+    >;
+    /** AutoMod triggers still collecting actions, keyed by server, source, rule, user and message. */
     moderationAutoModTriggers?: Map<string, PendingTrigger>;
     /** `guildId:ruleId` to the rule's name, and when it was fetched. */
     moderationAutoModRuleNames?: Map<string, { name: string; at: number }>;
@@ -127,12 +128,10 @@ const ruleNames = () => {
   return container.moderationAutoModRuleNames;
 };
 
-function rememberAutoModTimeout(
-  guildId: string,
-  userId: string,
-  durationSeconds: number,
-  now = Date.now(),
-) {
+function markTimeout(guildId: string, trigger: PendingTrigger, action: AutoModActionFacts) {
+  const { delivery, userId } = trigger;
+  if (!delivery || action.kind !== 'timeout' || !action.seconds) return;
+  const now = Date.now();
   const timeouts = autoModTimeouts();
   for (const [key, { forgetAt }] of timeouts) {
     if (forgetAt > now) break;
@@ -140,26 +139,30 @@ function rememberAutoModTimeout(
   }
   const key = `${guildId}:${userId}`;
   timeouts.delete(key);
-  timeouts.set(key, { forgetAt: now + autoModTimeoutMs, until: now + durationSeconds * 1000 });
+  timeouts.set(key, {
+    forgetAt: now + autoModTimeoutMs,
+    until: now + action.seconds * 1000,
+    delivery,
+  });
 }
 
 type TimeoutEntry = Pick<GuildAuditLogsEntry, 'executor' | 'executorId' | 'targetId'>;
 
 /**
- * Whether a timeout audit entry repeats an AutoMod timeout that already has a card: one for the
- * same member in the last few seconds, ending at the same time, set by someone who is not a
- * moderator. discord.js only knows the executor when the user is cached, so an unknown executor
- * is judged by the timing alone; a cached human other than the member is always a moderator.
+ * Finds the delivery result for a matching AutoMod timeout: same member and end time, within the
+ * last few seconds. discord.js only knows the executor when the user is cached, so an unknown
+ * executor is judged by timing alone; a cached human other than the member is always a moderator.
  */
-function repeatsAutoModTimeout(guildId: string, entry: TimeoutEntry, until: number | undefined) {
+function matchingAutoModDelivery(guildId: string, entry: TimeoutEntry, until: number | undefined) {
   const { executor, executorId, targetId } = entry;
-  if (!targetId || until === undefined) return false;
+  if (!targetId || until === undefined) return;
   const remembered = autoModTimeouts().get(`${guildId}:${targetId}`);
-  if (!remembered || remembered.forgetAt <= Date.now()) return false;
-  if (Math.abs(remembered.until - until) > untilToleranceMs) return false;
+  if (!remembered || remembered.forgetAt <= Date.now()) return;
+  if (Math.abs(remembered.until - until) > untilToleranceMs) return;
   // A member cannot time themselves out: as the executor, they stand for AutoMod acting on them.
-  if (executorId === targetId || !executor) return true;
-  return executor.bot || executor.system;
+  if (executorId === targetId || !executor || executor.bot || executor.system) {
+    return remembered.delivery;
+  }
 }
 
 export function onModAuditEntry(entry: GuildAuditLogsEntry, guild: Guild) {
@@ -167,10 +170,16 @@ export function onModAuditEntry(entry: GuildAuditLogsEntry, guild: Guild) {
   if (!botId) return;
   const event = auditLogEvent(entry, botId);
   if (!event) return;
-  // Discord may also record an AutoMod timeout as a member update. Only this order is handled: an
-  // audit entry that arrives before the AutoMod event still gets its own card.
-  if (event.action === 'timeout' && repeatsAutoModTimeout(guild.id, entry, event.until)) return;
   const options = { bucket: 'audit', at: entry.createdTimestamp } as const;
+  // An audit entry that arrives first still gets its own card. If it matches a pending card,
+  // wait for delivery so a dropped AutoMod card doesn't erase the native audit signal.
+  const delivery =
+    event.action === 'timeout' ? matchingAutoModDelivery(guild.id, entry, event.until) : undefined;
+  if (delivery) {
+    return delivery.then((sent) => {
+      if (!sent) return logNoisyModEvent(guild.id, () => event, options);
+    });
+  }
   return logNoisyModEvent(guild.id, () => event, options);
 }
 
@@ -186,13 +195,6 @@ function actionFacts(execution: AutoModerationActionExecution): AutoModActionFac
       return { kind: 'block-interaction' };
     default:
       return undefined;
-  }
-}
-
-function markTimeout(guildId: string, trigger: PendingTrigger) {
-  const timeout = trigger.actions.find((action) => action.kind === 'timeout');
-  if (trigger.accepted && timeout?.kind === 'timeout' && timeout.seconds) {
-    rememberAutoModTimeout(guildId, trigger.userId, timeout.seconds);
   }
 }
 
@@ -243,15 +245,16 @@ export async function onModAutoModExecution(
   const key = `${guild.id}:${channelId}:${ruleId}:${userId}:${messageId ?? ''}`;
   const pending = triggers.get(key);
   if (pending) {
-    if (!pending.actions.some(({ kind }) => kind === action.kind)) pending.actions.push(action);
-    markTimeout(guild.id, pending);
+    if (!pending.actions.some(({ kind }) => kind === action.kind)) {
+      pending.actions.push(action);
+      markTimeout(guild.id, pending, action);
+    }
     return;
   }
   const accepted = admitLaterModEvent(guild.id, 'automod');
-  const trigger: PendingTrigger = { ruleId, userId, channelId, actions: [action], accepted };
+  const trigger: PendingTrigger = { userId, actions: [action] };
   // A dropped trigger is still collected, so its other actions are not counted as new triggers.
   triggers.set(key, trigger);
-  markTimeout(guild.id, trigger);
   const collected = (async () => {
     try {
       if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
@@ -265,7 +268,7 @@ export async function onModAutoModExecution(
   }
   // Queued now, at the trigger's time: the card keeps its place while its actions are collected
   // and its rule is named. Its audience may change before this card reaches the front.
-  await sendAdmittedModEvent(guild.id, async () => {
+  trigger.delivery = sendAdmittedModEvent(guild.id, async () => {
     await collected;
     const name = await ruleName(execution);
     if (!canLogChannelSignal(container.db, guild, channelId)) return undefined;
@@ -278,5 +281,6 @@ export async function onModAutoModExecution(
       actions: trigger.actions,
     };
   });
-  return true;
+  markTimeout(guild.id, trigger, action);
+  return trigger.delivery;
 }
