@@ -17,6 +17,7 @@ import type { BetLimits } from '../gamba/bet.js';
 import { payoutBps, pot, wager } from '../gamba/config.js';
 import { threeOfAKindOdds } from '../gamba/index.js';
 import { outcomeEmoji } from '../gamba/outcomes.js';
+import { gateLimits } from '../gate/config.js';
 import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
@@ -53,7 +54,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }
@@ -336,6 +337,7 @@ function moderationPage(): Page {
       '### Cases\n`/mod case` and `history` reply privately to staff; history shows who acted and why, with Older and Newer buttons. Use `note` for an internal record (`warn` and `note` also take a `user-id` for someone who left) or `revoke-warning` to correct a warning without erasing history.',
       `### Warning escalation\nOff until set up. \`/settings escalation add warnings:3 action:timeout duration:1d\` makes a warning that brings someone to exactly 3 active warnings also time them out (\`timeout\` up to 28 days, \`kick\`, or \`ban\` with an optional duration), up to ${escalationLimits.maxRules} rules. It applies only if the moderator who warned and the bot both may take that action; otherwise the warning stands and the reply says why. One DM covers both.`,
       '### Channels\n`/mod-channel purge count:50` checks the newest messages and, once you press **Delete messages**, deletes the unpinned ones under 14 days old in one go (`author` keeps only one person’s). Use `slowmode` (such as `10s`, `5m` or `off`), `lock`, and `unlock` to manage a text channel. A lock only denies `@everyone`: roles or members the channel itself allows to post, and Administrators, still can, and the reply says how many.',
+      `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a panel whose **Verify** button gives the role (no moderator permissions; not an auto-role, always-role or the jackpot role). Hide the other channels from \`@everyone\` and allow the role yourself, and give it to members already here with \`/role add-all\`. \`/settings gate age days:7\` kicks accounts younger than that on join, with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` refuses them at the button instead; \`days:0\` is off). Kicks are automatic cases; a burst is summarised in the mod log. \`/settings gate clear\` turns it off.`,
       '### Logs\n`/settings logs set` configures independent **mod**, **config**, and **economy** destinations (`type:all` sets all three to one channel). Case cards carry the reason, never a note. `/settings logs messages` opts in to deleted messages without text, or edits and deletions with text, and says how many channels pass the privacy check.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],

@@ -65,7 +65,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   moderation: {
     emoji: '🛡️',
     label: 'Moderation',
-    description: 'Staff actions, case history, channel controls and logs',
+    description: 'Staff actions, case history, channel controls, the join gate and logs',
   },
 };
 
@@ -115,6 +115,9 @@ const aliases: Record<string, HelpPage> = {
   purge: 'moderation',
   cases: 'moderation',
   logs: 'moderation',
+  gate: 'moderation',
+  verify: 'moderation',
+  verification: 'moderation',
 };
 
 /** A forgiving topic lookup for `?help <topic>`; anything unknown opens the home page. */

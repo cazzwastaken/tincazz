@@ -127,6 +127,15 @@ describe('help pages', () => {
     expect(text).toContain('lifts it by itself');
   });
 
+  it('explains the join gate and what staff still set up', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings gate set channel:#verify role:@Member');
+    expect(text).toContain('/role add-all');
+    expect(text).toContain('up to 365 days');
+    expect(text).toContain('`action:block`');
+    expect(text).toContain('/settings gate clear');
+  });
+
   it('explains warning escalation from its limits', () => {
     const text = page('moderation');
     expect(text).toContain('/settings escalation add warnings:3 action:timeout duration:1d');
@@ -296,6 +305,8 @@ describe('parseTopic', () => {
       ['purge', 'moderation'],
       ['cases', 'moderation'],
       ['logs', 'moderation'],
+      ['gate', 'moderation'],
+      ['?verify', 'moderation'],
       ['nope', 'home'],
       ['constructor', 'home'],
       ['__proto__', 'home'],
