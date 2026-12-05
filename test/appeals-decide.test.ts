@@ -1,0 +1,345 @@
+import { container } from '@sapphire/framework';
+import {
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
+import {
+  type AppealId,
+  acceptAppeal,
+  attachAppealCard,
+  claimAppeal,
+  denyAppeal,
+  denyAppealButton,
+  encodeAppealId,
+  getAppeal,
+  setAppealsChannel,
+} from '../src/features/appeals/index.js';
+import type { ModEvent } from '../src/features/logs/events.js';
+import { logMod } from '../src/features/logs/send.js';
+import {
+  caseByInteraction,
+  finishCase,
+  listCases,
+  reserveCase,
+} from '../src/features/moderation/cases.js';
+import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import { testEnv } from './support/env.js';
+import { makeUser } from './support/interaction.js';
+import { apiError, makeModWorld, modIds } from './support/moderation.js';
+
+vi.mock('../src/features/logs/send.js', () => ({
+  logMod: vi.fn(async () => undefined),
+  logConfig: vi.fn(async () => undefined),
+  logEconomy: vi.fn(async () => undefined),
+  sendLog: vi.fn(async () => true),
+}));
+
+const { guildId, actorId, targetId, botId } = modIds;
+const otherStaffId: string = '100000000000000007';
+const appealsId = '100000000000000010';
+
+let client: ReturnType<typeof createClient>;
+let world: ReturnType<typeof makeModWorld>;
+let userSend: ReturnType<typeof vi.fn>;
+let cardEdit: ReturnType<typeof vi.fn>;
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+});
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
+  vi.mocked(logMod).mockClear();
+  world = makeModWorld();
+  // A second moderator with Ban Members, below the bot.
+  world.members.set(otherStaffId, {
+    ...world.actor,
+    id: otherStaffId,
+    user: makeUser(otherStaffId),
+  });
+  // Banned, so no longer a member; until a test says otherwise.
+  world.members.delete(targetId);
+  world.fetchBan.mockImplementation(async () => ({ reason: 'Tincazz case #1' }));
+  userSend = vi.fn(async () => ({}));
+  cardEdit = vi.fn(async () => ({}));
+  setAppealsChannel(container.db, guildId, appealsId, 1);
+  const { entry } = reserveCase(container.db, {
+    guildId,
+    actorId,
+    interactionId: 'ban-1',
+    targetId,
+    action: 'ban',
+    reason: 'Spam',
+    createdAt: 1,
+  });
+  finishCase(container.db, guildId, entry.id, 'applied');
+  claimAppeal(
+    container.db,
+    { guildId, caseId: 1, userId: targetId, text: 'Please let me back in, sorry.', now: 2 },
+    1,
+  );
+  attachAppealCard(container.db, guildId, 1, appealsId, 'card-1');
+});
+
+afterEach(() => closeDatabase(container.db));
+
+const json = (value: unknown) => JSON.stringify(value);
+const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as ModEvent);
+
+/** A press on the appeal card (or its Deny form) by a staff member. */
+function staffInteraction(
+  customId: string,
+  userId: string = actorId,
+  bits = PermissionFlagsBits.BanMembers,
+) {
+  const interaction = {
+    id: `press-${Math.random()}`,
+    customId,
+    guildId,
+    guild: world.guild,
+    user: makeUser(userId),
+    memberPermissions: new PermissionsBitField(bits),
+    deferred: false,
+    replied: false,
+    client: {
+      user: makeUser(botId, true),
+      users: { fetch: vi.fn(async () => ({ send: userSend })) },
+      channels: {
+        fetch: vi.fn(async () => ({
+          isTextBased: () => true,
+          isDMBased: () => false,
+          messages: { edit: cardEdit },
+        })),
+      },
+    },
+    deferUpdate: vi.fn(async () => {
+      interaction.deferred = true;
+    }),
+    deferReply: vi.fn(async (_options: unknown) => {
+      interaction.deferred = true;
+    }),
+    reply: vi.fn(async (_options: unknown) => ({})),
+    followUp: vi.fn(async (_options: unknown) => ({})),
+    editReply: vi.fn(async (_options: unknown) => ({})),
+    showModal: vi.fn(async (_modal: unknown) => ({})),
+    fields: { getTextInputValue: () => 'Not convincing <@&1>' },
+  };
+  return interaction;
+}
+
+async function press(
+  name: 'appeal-decision' | 'appeal-deny-form',
+  kind: 'accept' | 'deny' | 'deny-form',
+  userId: string = actorId,
+  bits = PermissionFlagsBits.BanMembers,
+) {
+  const interaction = staffInteraction(encodeAppealId({ kind, guildId, caseId: 1 }), userId, bits);
+  const handler = client.stores.get('interaction-handlers').get(name);
+  const parsed = await handler?.parse(interaction as never);
+  if (!parsed?.isSome()) throw new Error(`${name} did not take the press`);
+  // Run through this test's own module graph, where the log sender is mocked: Sapphire loads
+  // the handler pieces through Node's import, outside Vitest's mocks.
+  const id = parsed.unwrap() as AppealId;
+  const db = container.db;
+  if (kind === 'accept') await acceptAppeal(interaction as never, db, id);
+  else if (kind === 'deny') await denyAppealButton(interaction as never, db, id);
+  else await denyAppeal(interaction as never, db, id, interaction.fields.getTextInputValue());
+  return interaction;
+}
+
+const accept = (userId: string = actorId, bits = PermissionFlagsBits.BanMembers) =>
+  press('appeal-decision', 'accept', userId, bits);
+const denyForm = (userId: string = actorId) => press('appeal-deny-form', 'deny-form', userId);
+const staffReply = (interaction: ReturnType<typeof staffInteraction>) =>
+  json(interaction.followUp.mock.calls.at(-1) ?? interaction.reply.mock.calls.at(-1));
+
+describe('Accept', () => {
+  it('unbans once through a reserved case, tells the user and updates the card', async () => {
+    setTempBan(container.db, {
+      guildId,
+      userId: targetId,
+      caseId: 1,
+      expiresAt: 10 ** 13,
+      banReason: null,
+    });
+    const pressed = await accept();
+    expect(pressed.deferUpdate).toHaveBeenCalledOnce();
+    expect(world.unban).toHaveBeenCalledOnce();
+    expect(world.unban.mock.calls[0]?.[1]).toContain('Tincazz case #2');
+    const unban = caseByInteraction(container.db, guildId, 'appeal:1');
+    expect(unban).toMatchObject({
+      id: 2,
+      action: 'unban',
+      actorId,
+      targetId,
+      status: 'applied',
+      relatedCaseId: 1,
+    });
+    expect(getTempBan(container.db, guildId, targetId)).toBeUndefined();
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      status: 'accepted',
+      decidedBy: actorId,
+      unbanCaseId: 2,
+      userNotified: true,
+    });
+    expect(json(userSend.mock.calls[0])).toContain('Your appeal was accepted');
+    const card = json(cardEdit.mock.calls.at(-1));
+    expect(card).toContain('Accepted by <@');
+    expect(card).toContain('Unbanned in case #2');
+    expect(card).not.toContain('ap:a:');
+    // One mod log line: the unban's case card, naming the appeal.
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ type: 'case', detail: { kind: 'appeal', banCaseId: 1 } }),
+    ]);
+    expect(staffReply(pressed)).toContain('Unbanned');
+    expect(pressed.followUp.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.Ephemeral });
+  });
+
+  it('never unbans twice: a second press finds it decided', async () => {
+    await accept();
+    const again = await accept(otherStaffId);
+    expect(staffReply(again)).toContain('already accepted by <@');
+    expect(world.unban).toHaveBeenCalledOnce();
+    expect(listCases(container.db, guildId, targetId)).toHaveLength(2);
+  });
+
+  it('lets only one of Accept and Deny win when they race', async () => {
+    const [accepted, denied] = await Promise.all([accept(), denyForm(otherStaffId)]);
+    const status = getAppeal(container.db, guildId, 1)?.status;
+    expect(['accepted', 'denied']).toContain(status);
+    expect(world.unban.mock.calls.length).toBe(status === 'accepted' ? 1 : 0);
+    const loser =
+      status === 'accepted' ? json(denied.editReply.mock.calls[0]) : staffReply(accepted);
+    expect(loser).toContain('already');
+  });
+
+  it('needs Ban Members, checked on a fresh member, and refuses quarantined staff', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    const noBan = await accept();
+    expect(staffReply(noBan)).toContain('Ban Members');
+    expect(noBan.editReply).not.toHaveBeenCalled();
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.BanMembers);
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+    expect(staffReply(await accept())).toContain('quarantine');
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(cardEdit).not.toHaveBeenCalled();
+  });
+
+  it('leaves the appeal open when the bot cannot unban', async () => {
+    world.bot.permissions = new PermissionsBitField(0n);
+    expect(staffReply(await accept())).toContain('Ban Members');
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it('accepts a ban already lifted without undoing anything, with one log line', async () => {
+    world.fetchBan.mockRejectedValue(apiError(RESTJSONErrorCodes.UnknownBan, 404));
+    const pressed = await accept();
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      status: 'accepted',
+      unbanCaseId: null,
+    });
+    expect(staffReply(pressed)).toContain('already lifted');
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ type: 'appeal_decided', decision: 'accepted', banCaseId: 1 }),
+    ]);
+  });
+
+  it('never lifts a newer ban from an old appeal', async () => {
+    for (const [action, id] of [
+      ['unban', 'u'],
+      ['ban', 'b'],
+    ] as const) {
+      const { entry } = reserveCase(container.db, {
+        guildId,
+        actorId,
+        interactionId: id,
+        targetId,
+        action,
+        reason: 'x',
+        createdAt: 3,
+      });
+      finishCase(container.db, guildId, entry.id, 'applied');
+    }
+    await accept();
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(world.fetchBan).not.toHaveBeenCalled();
+  });
+
+  it('does not tell the user about an unban Discord did not confirm, and says so on the card', async () => {
+    world.unban.mockRejectedValue(new Error('socket hang up'));
+    const pressed = await accept();
+    expect(world.unban).toHaveBeenCalledOnce();
+    expect(caseByInteraction(container.db, guildId, 'appeal:1')?.status).toBe('unknown');
+    expect(userSend).not.toHaveBeenCalled();
+    expect(json(cardEdit.mock.calls.at(-1))).toContain("didn't confirm the unban");
+    expect(staffReply(pressed)).toContain('unconfirmed');
+    await accept();
+    expect(world.unban).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Deny', () => {
+  it('opens the reason form for staff with Ban Members only', async () => {
+    const opened = await press('appeal-decision', 'deny');
+    expect(json(opened.showModal.mock.calls[0])).toContain(
+      encodeAppealId({ kind: 'deny-form', guildId, caseId: 1 }),
+    );
+    const refused = await press('appeal-decision', 'deny', otherStaffId, 0n);
+    expect(refused.showModal).not.toHaveBeenCalled();
+    expect(staffReply(refused)).toContain('Ban Members');
+  });
+
+  it('denies with the reason, tells the user and logs one line', async () => {
+    const pressed = await denyForm();
+    expect(pressed.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      status: 'denied',
+      decidedBy: actorId,
+      decisionReason: 'Not convincing <@&1>',
+      userNotified: true,
+    });
+    const dm = json(userSend.mock.calls[0]);
+    expect(dm).toContain('was denied');
+    expect(dm).toContain('Not convincing ‹@&1>');
+    expect(json(cardEdit.mock.calls.at(-1))).toContain('Denied by <@');
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(modEvents()).toEqual([
+      expect.objectContaining({ type: 'appeal_decided', decision: 'denied', notified: true }),
+    ]);
+    expect(json(pressed.editReply.mock.calls[0])).toContain('Denied the appeal of case #1');
+  });
+
+  it("says when the user couldn't be told", async () => {
+    userSend.mockRejectedValue(apiError(RESTJSONErrorCodes.CannotSendMessagesToThisUser, 403));
+    const pressed = await denyForm();
+    expect(getAppeal(container.db, guildId, 1)?.userNotified).toBe(false);
+    expect(json(cardEdit.mock.calls.at(-1))).toContain("couldn't DM the user");
+    expect(json(pressed.editReply.mock.calls[0])).toContain("couldn't DM them");
+  });
+
+  it('refuses quarantined staff at the form too', async () => {
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+    const pressed = await denyForm();
+    expect(json(pressed.editReply.mock.calls[0])).toContain('quarantine');
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+  });
+});
+
+it('ignores appeal buttons that name another server', async () => {
+  const interaction = staffInteraction(
+    encodeAppealId({ kind: 'accept', guildId: '100000000000000099', caseId: 1 }),
+  );
+  const handler = client.stores.get('interaction-handlers').get('appeal-decision');
+  expect((await handler?.parse(interaction as never))?.isNone()).toBe(true);
+});

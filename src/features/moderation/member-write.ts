@@ -245,12 +245,14 @@ export interface WriteOptions {
   notice?: (saved: ModerationCase) => MessageCreateOptions;
   /** Posts no case card at all: the caller logs the result (the join gate summarises bursts). */
   silent?: boolean;
+  /** Facts for the card of a staff action taken another way than `/mod` (an accepted appeal). */
+  detail?: CaseExtras['detail'];
 }
 
 const reply = (text: string): WriteResult => ({ kind: 'reply', text });
 
 /** Checks a staff request against the target, the bot and Discord. A string refuses it. */
-async function checkMemberWrite(
+export async function checkMemberWrite(
   context: WriteContext,
   request: Mutation,
 ): Promise<CheckedWrite | { banned: string | null; bot: GuildMember } | string> {
@@ -374,9 +376,11 @@ export async function writeCheckedMember(
 
   const extras: CaseExtras = options.automatic
     ? { automatic: true, detail: options.automatic }
-    : request.deleteHours > 0
-      ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } }
-      : {};
+    : options.detail
+      ? { detail: options.detail }
+      : request.deleteHours > 0
+        ? { detail: { kind: 'ban-deletion', hours: request.deleteHours } }
+        : {};
   const { dm } = request;
   const notice = (saved: ModerationCase) =>
     options.notice?.(saved) ??

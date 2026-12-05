@@ -136,6 +136,8 @@ function caseDetailLines(detail: CaseDetail): string[] {
       return [
         `**Join gate:** the account was created ${time(detail.accountCreatedAt)}, less than ${plural(detail.minAgeDays, 'day')} ago`,
       ];
+    case 'appeal':
+      return [`**Appeal:** accepted their appeal of ban case #${detail.banCaseId}`];
   }
 }
 
@@ -700,6 +702,18 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
                 ),
               ]
             : ['They are no longer in the server, so no roles were given back.']),
+        ],
+        now,
+      );
+    case 'appeal_decided':
+      return build(
+        event.decision === 'accepted' ? accents.win : accents.loss,
+        event.decision === 'accepted' ? 'Appeal accepted' : 'Appeal denied',
+        [
+          `${who(event.actorId)} ${event.decision} the appeal of ${who(event.userId)} against ban case #${event.banCaseId}${event.decision === 'accepted' ? '; the ban was already lifted, so nothing was undone' : ''}.`,
+          event.notified
+            ? '-# The user was told by DM.'
+            : "-# I couldn't DM the user the decision.",
         ],
         now,
       );

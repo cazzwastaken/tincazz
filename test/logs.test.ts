@@ -237,6 +237,36 @@ it('renders economy, configuration and moderation log details', () => {
     ],
     [
       {
+        type: 'case',
+        entry: caseEntry({ id: 6, action: 'unban', reason: 'Appeal of case #2 accepted.' }),
+        detail: { kind: 'appeal', banCaseId: 2 },
+      },
+      ['Case #6 · Unban', '**Appeal:** accepted their appeal of ban case #2'],
+    ],
+    [
+      {
+        type: 'appeal_decided',
+        decision: 'denied',
+        userId: '1',
+        actorId: '9',
+        banCaseId: 2,
+        notified: false,
+      },
+      ['Appeal denied', 'denied the appeal of', 'ban case #2', "couldn't DM the user"],
+    ],
+    [
+      {
+        type: 'appeal_decided',
+        decision: 'accepted',
+        userId: '1',
+        actorId: '9',
+        banCaseId: 2,
+        notified: true,
+      },
+      ['Appeal accepted', 'already lifted', 'told by DM'],
+    ],
+    [
+      {
         type: 'honeypot_kick',
         userId: '1',
         channelId: '70',

@@ -76,16 +76,28 @@ export function denyModal(guildId: string, caseId: number): ModalBuilder {
     );
 }
 
-function decisionLines(appeal: Appeal): string[] {
+const unbanText: Record<ModerationCase['status'], (id: number) => string> = {
+  applied: (id) => `Unbanned in case #${id}.`,
+  failed: (id) =>
+    `⚠️ Discord refused the unban (case #${id}). Check my permissions, then lift it with \`/mod unban\` if the ban should end.`,
+  unknown: (id) =>
+    `⚠️ Discord didn't confirm the unban (case #${id}), and it won't be retried. Check the ban list.`,
+  pending: (id) =>
+    `⚠️ The unban (case #${id}) was cut off before Discord answered, and it won't be retried. Check the ban list.`,
+};
+
+function decisionLines(appeal: Appeal, unban: ModerationCase | undefined): string[] {
   if (appeal.status === 'open' || !appeal.decidedBy || appeal.decidedAt === null) return [];
   const by = `<@${appeal.decidedBy}> (${appeal.decidedBy}) ${at(appeal.decidedAt)}`;
   const lines =
     appeal.status === 'accepted'
       ? [
           `### ✅ Accepted by ${by}`,
-          appeal.unbanCaseId === null
-            ? 'They were no longer banned, so nothing was lifted.'
-            : `Unbanned in case #${appeal.unbanCaseId}.`,
+          unban
+            ? unbanText[unban.status](unban.id)
+            : appeal.unbanCaseId === null
+              ? 'The ban was already lifted, so nothing was undone.'
+              : `Unban case #${appeal.unbanCaseId}.`,
         ]
       : [`### ❌ Denied by ${by}`];
   if (appeal.decisionReason) lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);
@@ -98,7 +110,11 @@ function decisionLines(appeal: Appeal): string[] {
  * The appeal as staff see it in the appeals channel: who, which ban, its reason and what they
  * wrote. Accept and Deny while it is open; the decision and who made it once decided.
  */
-export function appealCard(appeal: Appeal, ban: ModerationCase): ContainerBuilder {
+export function appealCard(
+  appeal: Appeal,
+  ban: ModerationCase,
+  unban?: ModerationCase,
+): ContainerBuilder {
   const lines = [
     `## Ban appeal · case #${ban.id}`,
     `**User:** <@${appeal.userId}> (${appeal.userId})`,
@@ -117,7 +133,7 @@ export function appealCard(appeal: Appeal, ban: ModerationCase): ContainerBuilde
         ? accents.win
         : accents.error;
   const container = card(accent, lines.join('\n'));
-  const decision = decisionLines(appeal);
+  const decision = decisionLines(appeal, unban);
   if (decision.length > 0)
     return container.addTextDisplayComponents((t) => t.setContent(decision.join('\n')));
   return container.addActionRowComponents(

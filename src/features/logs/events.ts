@@ -174,7 +174,9 @@ export type CaseDetail =
   /** Applied by a warning escalation rule; `warnings` is unknown for a case recovered at startup. */
   | { kind: 'escalation'; warnings?: number }
   /** A kick by the join gate of an account younger than its minimum age. */
-  | { kind: 'join-gate'; minAgeDays: number; accountCreatedAt: number };
+  | { kind: 'join-gate'; minAgeDays: number; accountCreatedAt: number }
+  /** An unban from an accepted appeal of a ban case. */
+  | { kind: 'appeal'; banCaseId: number };
 
 /** Why a case card is not a plain record of a confirmed action. */
 export type CaseOutcome =
@@ -223,6 +225,19 @@ export type ModEvent =
       failed: number;
       notKicked: number;
       minAgeDays: number;
+    }
+  /**
+   * A decision on a ban appeal that made no case: a denial, or an acceptance when the ban was
+   * already lifted. An accepted appeal that unbans shows on the unban's case card instead.
+   */
+  | {
+      type: 'appeal_decided';
+      decision: 'accepted' | 'denied';
+      userId: string;
+      actorId: string;
+      banCaseId: number;
+      /** Whether the user got the DM with the decision. */
+      notified: boolean;
     }
   /** A warning reached an escalation rule, but the rule could not apply. The warning stands. */
   | ({
