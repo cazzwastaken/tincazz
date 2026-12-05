@@ -4,7 +4,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
-import { setAntinukeSettings, trust } from '../src/features/antinuke/index.js';
+import {
+  endQuarantine,
+  isQuarantined,
+  quarantinedStaffText,
+  setAntinukeSettings,
+  trust,
+} from '../src/features/antinuke/index.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -118,6 +124,21 @@ describe('staff actions through the bot', () => {
     }
     await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
     expect(owner.send.mock.calls[0]?.[0].content).toContain('3 kicks');
+  });
+
+  it('refuse a quarantined staff member until restore, but still show cases', async () => {
+    for (let i = 0; i < 3; i++) await banById();
+    await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(isQuarantined(container.db, guildId, actorId)).toBe(true));
+    const bans = world.banById.mock.calls.length;
+    expect(await banById()).toBe(quarantinedStaffText);
+    expect(await run('warn', { user: makeUser(newMember()), reason: 'x' })).toBe(
+      quarantinedStaffText,
+    );
+    expect(world.banById).toHaveBeenCalledTimes(bans);
+    expect(await run('case', { id: 1 })).toContain('**Case #1');
+    endQuarantine(container.db, guildId, actorId);
+    expect(await run('kick', { user: makeUser(newMember()) })).toContain('Kicked');
   });
 
   describe('do not count', () => {

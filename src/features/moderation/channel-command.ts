@@ -11,6 +11,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { addBotText } from '../install/index.js';
 import { caseByInteraction } from './cases.js';
@@ -78,12 +79,14 @@ async function freshContext(guild: Guild, actorId: string, originId: string, tar
  * data. Returns the target channel, or the reason to refuse.
  */
 async function authorizeChannelAction(
+  db: Db,
   guild: Guild,
   actorId: string,
   originId: string,
   targetId: string,
   type: ChannelAction['type'],
 ): Promise<ModerationChannel | string> {
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
   const context = await freshContext(guild, actorId, originId, targetId).catch(() => undefined);
   if (!context) return 'I could not verify the channel and permissions.';
   const { actor, bot, origin, target } = context;
@@ -160,6 +163,7 @@ export async function modChannelCommand(interaction: ChatInputCommandInteraction
   if (action.type === 'purge') {
     // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
     const target = await authorizeChannelAction(
+      db,
       interaction.guild,
       actorId,
       originId,
@@ -186,6 +190,7 @@ export async function modChannelCommand(interaction: ChatInputCommandInteraction
   busyChannels.add(targetId);
   try {
     const target = await authorizeChannelAction(
+      db,
       interaction.guild,
       actorId,
       originId,
@@ -242,6 +247,7 @@ export async function purgeButton(interaction: ButtonInteraction, db: Db, id: Pu
     takePurge(id.token);
     await interaction.deferUpdate();
     const target = await authorizeChannelAction(
+      db,
       interaction.guild,
       request.actorId,
       request.originId,

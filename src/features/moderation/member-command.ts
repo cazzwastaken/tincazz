@@ -8,6 +8,7 @@ import {
   type UserContextMenuCommandInteraction,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { addBotText } from '../install/index.js';
 import { noCase, previousReceipt, showCase, showHistory } from './case-views.js';
 import { caseByInteraction, getCase } from './cases.js';
@@ -39,6 +40,10 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
   const action = options.getSubcommand() as MemberAction;
   const actor = await authorizeModerator(guild, interaction.user.id, action);
   if (typeof actor === 'string') return reply(actor);
+  // Viewing cases stays open; acting waits for the owner's `/antinuke restore`.
+  if (action !== 'case' && action !== 'history' && isQuarantined(db, guild.id, actor.id)) {
+    return reply(quarantinedStaffText);
+  }
   if (action === 'case') {
     const entry = getCase(db, guild.id, options.getInteger('id', true));
     return reply(entry ? showCase(db, entry) : noCase);

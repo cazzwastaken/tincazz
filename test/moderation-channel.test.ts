@@ -16,6 +16,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
+import {
+  beginQuarantine,
+  endQuarantine,
+  quarantinedStaffText,
+} from '../src/features/antinuke/store.js';
 import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
 import { modChannelCommand, purgeButton } from '../src/features/moderation/channel-command.js';
@@ -168,6 +173,7 @@ function setup() {
   };
   const bot = { id: botId, isCommunicationDisabled: () => false };
   const guild = {
+    id: guildId,
     fetch: async () => undefined,
     channels: { fetch: async (id: string) => channels.get(id) ?? null },
     members: { fetch: async () => actor, fetchMe: async () => bot },
@@ -279,6 +285,23 @@ describe('/mod-channel authority', () => {
     expect((await h.run('slowmode', { duration: '15' })).text).toContain('while timed out');
     expect(h.origin.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).all()).toEqual([]);
+  });
+
+  it('refuses a member anti-nuke quarantined, including at purge confirm', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const prompt = await h.run('purge', { count: 2 });
+    beginQuarantine(db, { guildId, userId: actorId, roleIds: [], now: 1 });
+    const pressed = await h.press(prompt.id, 'confirm');
+    expect(pressed.text).toContain(quarantinedStaffText);
+    expect(pressed.text).toContain('Nothing was deleted');
+    expect(h.origin.post).not.toHaveBeenCalled();
+    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedStaffText);
+    expect(h.origin.channel.rateLimitPerUser).toBe(0);
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+    endQuarantine(db, guildId, actorId);
+    await h.run('slowmode', { duration: '15' });
+    expect(h.origin.channel.rateLimitPerUser).toBe(15);
   });
 
   it.each([ChannelType.DM, ChannelType.PublicThread, ChannelType.GuildForum])(
