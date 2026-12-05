@@ -20,6 +20,7 @@ import {
   appealsChannelId,
   attachAppealCard,
   claimAppeal,
+  getAppeal,
   refuseAppealCard,
   retryAppealCard,
 } from './store.js';
@@ -39,6 +40,17 @@ export function appealOpenProblem(
   const problem = appealProblem(db, id, userId, now);
   if ('why' in problem) return problem.why;
   return submitting.has(id.interactionId) ? appealReplies.posting : undefined;
+}
+
+/** Staff may attach the same publication while Discord is still returning its send receipt. */
+function confirmAppealCard(db: Db, appeal: Appeal, messageId: string): boolean {
+  if (attachAppealCard(db, appeal, messageId)) return true;
+  const saved = getAppeal(db, appeal.guildId, appeal.caseId);
+  return (
+    saved?.messageId === messageId &&
+    saved.channelId === appeal.channelId &&
+    saved.publishToken === appeal.publishToken
+  );
 }
 
 async function deliverAppeal(
@@ -62,7 +74,7 @@ async function deliverAppeal(
       const current = appealProblem(db, id, userId, Date.now());
       if ('why' in current) return current.why;
       if (appeal.messageId !== null) return appealReplies.already;
-      return attachAppealCard(db, appeal, card.messageId)
+      return confirmAppealCard(db, appeal, card.messageId)
         ? appealReplies.sent
         : appealReplies.posting;
     }
@@ -111,7 +123,7 @@ async function deliverAppeal(
     refuseAppealCard(db, pending, !appeal);
     return failed;
   }
-  return attachAppealCard(db, pending, messageId)
+  return confirmAppealCard(db, pending, messageId)
     ? appealReplies.sent
     : appealReplies.postUncertain;
 }

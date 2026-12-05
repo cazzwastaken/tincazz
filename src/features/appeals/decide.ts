@@ -19,7 +19,8 @@ import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { banState, checkMemberWrite, writeCheckedMember } from '../moderation/member-write.js';
 import { plainText } from '../moderation/staff-text.js';
 import { cardReply } from '../ui/index.js';
-import { appealCard, decisionDm, denyModal } from './cards.js';
+import { fetchCardChannel, freshCardPermissions } from './card-history.js';
+import { appealCard, appealUnbanText, decisionDm, denyModal } from './cards.js';
 import { appealsChannelProblem, matchesAppealedBan } from './checks.js';
 import { appealLimits } from './config.js';
 import type { AppealId } from './custom-ids.js';
@@ -85,26 +86,34 @@ async function tellUser(
   }
 }
 
-/** Shows the decision on the appeal card, wherever it was posted. Best effort. */
-async function refreshCard(client: Client, db: Db, guild: Guild, appeal: Appeal) {
+/** Shows the latest saved decision only if the original channel is still private. */
+async function refreshCard(db: Db, guild: Guild, appeal: Appeal) {
   if (!appeal.channelId || !appeal.messageId) return;
-  const ban = getCase(db, appeal.guildId, appeal.caseId);
-  if (!ban) return;
-  const unban =
-    appeal.unbanCaseId === null ? undefined : getCase(db, appeal.guildId, appeal.unbanCaseId);
   try {
-    const channel = await client.channels.fetch(appeal.channelId);
-    const me = guild.members.me;
+    const [channel, permissions] = await Promise.all([
+      fetchCardChannel(guild, appeal.channelId),
+      freshCardPermissions(guild),
+    ]);
     if (
-      !channel?.isTextBased() ||
-      channel.isDMBased() ||
-      channel.guildId !== guild.id ||
-      !me ||
-      appealsChannelProblem(channel, me, guild.roles.everyone)
+      typeof channel === 'string' ||
+      !permissions ||
+      appealsChannelProblem(channel, permissions.me, permissions.everyone)
     )
       return;
+    const current = getAppeal(db, appeal.guildId, appeal.caseId);
+    if (
+      !current ||
+      current.messageId !== appeal.messageId ||
+      current.channelId !== appeal.channelId
+    ) {
+      return;
+    }
+    const ban = getCase(db, appeal.guildId, appeal.caseId);
+    if (!ban) return;
+    const unban =
+      current.unbanCaseId === null ? undefined : getCase(db, guild.id, current.unbanCaseId);
     await channel.messages.edit(appeal.messageId, {
-      ...cardReply(appealCard(appeal, ban, unban)),
+      ...cardReply(appealCard(current, ban, unban)),
       allowedMentions: { parse: [] },
     });
   } catch {
@@ -112,40 +121,46 @@ async function refreshCard(client: Client, db: Db, guild: Guild, appeal: Appeal)
   }
 }
 
+/** A stale card is a read of the recorded decision, never a replay of its side effects. */
+async function reportDecision(
+  db: Db,
+  guild: Guild,
+  appeal: Appeal,
+  reply: (text: string) => Promise<void>,
+) {
+  const current = getAppeal(db, appeal.guildId, appeal.caseId);
+  if (!current || current.messageId !== appeal.messageId || current.status === 'open') {
+    return reply(decisionReplies.gone);
+  }
+  const unban =
+    current.unbanCaseId === null ? undefined : getCase(db, guild.id, current.unbanCaseId);
+  const outcome = appealUnbanText(current, unban);
+  await reply(`${decisionReplies.decided(current)}${outcome ? ` ${outcome}` : ''}`);
+  await refreshCard(db, guild, current);
+}
+
 /** Tells the user, saves whether that worked and updates the card. */
 async function finish(client: Client, db: Db, guild: Guild, decided: Appeal) {
   const notified = await tellUser(client, decided.userId, decisionDm(guild.name, decided));
   const saved =
     noteAppealOutcome(db, decided.guildId, decided.caseId, { userNotified: notified }) ?? decided;
-  await refreshCard(client, db, guild, saved);
-  return { saved, notified };
+  await refreshCard(db, guild, saved);
+  return notified;
 }
 
 const told = (notified: boolean) =>
   notified ? ' They were told by DM.' : " I couldn't DM them the decision.";
 
-/**
- * Staff-side checks that need no REST call, for the Deny button before its form: Ban Members as
- * Discord sent it with the press, not quarantined, and the appeal still open.
- */
-function quickProblem(
-  db: Db,
-  interaction: ButtonInteraction | ModalSubmitInteraction,
-  id: AppealId,
-): string | undefined {
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.BanMembers)) {
-    return decisionReplies.noPermission;
-  }
-  if (isQuarantined(db, id.guildId, interaction.user.id)) return quarantinedStaffText;
-  const appeal = staffCard(db, interaction, id);
-  return typeof appeal === 'string' ? appeal : undefined;
-}
-
 /** Old or orphaned cards cannot decide a different appeal with the same case number. */
 function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteraction, id: AppealId) {
   const appeal = getAppeal(db, id.guildId, id.caseId);
   const message = interaction.message;
-  if (!appeal || !message || appeal.channelId !== interaction.channelId) {
+  if (
+    !appeal ||
+    !message ||
+    interaction.guildId !== appeal.guildId ||
+    appeal.channelId !== interaction.channelId
+  ) {
     return decisionReplies.gone;
   }
   const token = 'publishToken' in id ? id.publishToken : undefined;
@@ -155,14 +170,13 @@ function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteracti
     if (
       (id.kind !== 'accept' && id.kind !== 'deny') ||
       !token ||
-      interaction.guildId !== appeal.guildId ||
       message.author.id !== interaction.client.user.id ||
       !attachAppealCard(db, appeal, message.id)
     )
       return decisionReplies.gone;
-  } else if (appeal.messageId !== message.id) return decisionReplies.gone;
-  if (appeal.status !== 'open') return decisionReplies.decided(appeal);
-  return appeal;
+    return { ...appeal, messageId: message.id };
+  }
+  return appeal.messageId === message.id ? appeal : decisionReplies.gone;
 }
 
 /** Fresh staff checks: Ban Members on a fetched member, not timed out, not quarantined. */
@@ -187,8 +201,8 @@ async function acceptLifted(
     actorId,
     now: Date.now(),
   });
-  if (!decided) return tellStaff(interaction, alreadyDecided(db, appeal));
-  const { notified } = await finish(interaction.client, db, guild, decided);
+  if (!decided) return reportDecision(db, guild, appeal, (text) => tellStaff(interaction, text));
+  const notified = await finish(interaction.client, db, guild, decided);
   void logMod(guild.id, {
     type: 'appeal_decided',
     decision: 'accepted',
@@ -220,6 +234,9 @@ export async function acceptAppeal(
   if (typeof actor === 'string') return tellStaff(interaction, actor);
   const appeal = staffCard(db, interaction, id);
   if (typeof appeal === 'string') return tellStaff(interaction, appeal);
+  if (appeal.status !== 'open') {
+    return reportDecision(db, guild, appeal, (text) => tellStaff(interaction, text));
+  }
   const { userId } = appeal;
   if (!lockMember(guild.id, userId)) return tellStaff(interaction, decisionReplies.busy);
   try {
@@ -272,6 +289,9 @@ export async function acceptAppeal(
     if (isQuarantined(db, guild.id, actor.id)) return tellStaff(interaction, quarantinedStaffText);
     const current = staffCard(db, interaction, id);
     if (typeof current === 'string') return tellStaff(interaction, current);
+    if (current.status !== 'open') {
+      return await reportDecision(db, guild, current, (text) => tellStaff(interaction, text));
+    }
     if (!state.banned || banLiftedSince(db, guild.id, userId, appeal.caseId)) {
       return await acceptLifted(interaction, db, guild, appeal, freshActor.id);
     }
@@ -301,19 +321,14 @@ export async function acceptAppeal(
     const applied = result.entry.status === 'applied';
     if (!applied) {
       // Refused or unconfirmed: the user is not told they are unbanned.
-      await refreshCard(interaction.client, db, guild, withCase);
+      await refreshCard(db, guild, withCase);
       return tellStaff(interaction, `Accepted, but: ${result.text}`);
     }
-    const { notified } = await finish(interaction.client, db, guild, withCase);
+    const notified = await finish(interaction.client, db, guild, withCase);
     return tellStaff(interaction, `${result.text}${told(notified)}`);
   } finally {
     unlockMember(guild.id, userId);
   }
-}
-
-function alreadyDecided(db: Db, appeal: Appeal): string {
-  const now = getAppeal(db, appeal.guildId, appeal.caseId);
-  return now ? decisionReplies.decided(now) : decisionReplies.gone;
 }
 
 /** Deny on an appeal card: quick checks, then the optional reason form (it must answer first). */
@@ -322,8 +337,21 @@ export async function denyAppealButton(
   db: Db,
   id: AppealId,
 ): Promise<void> {
-  const problem = quickProblem(db, interaction, id);
-  if (problem) return tellStaff(interaction, problem);
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.BanMembers)) {
+    return tellStaff(interaction, decisionReplies.noPermission);
+  }
+  if (isQuarantined(db, id.guildId, interaction.user.id)) {
+    return tellStaff(interaction, quarantinedStaffText);
+  }
+  const appeal = staffCard(db, interaction, id);
+  if (typeof appeal === 'string') return tellStaff(interaction, appeal);
+  if (appeal.status !== 'open') {
+    await interaction.deferUpdate();
+    const guild = interaction.guild as Guild;
+    const actor = await authorize(db, guild, interaction.user.id);
+    if (typeof actor === 'string') return tellStaff(interaction, actor);
+    return reportDecision(db, guild, appeal, (text) => tellStaff(interaction, text));
+  }
   await interaction.showModal(denyModal(id.guildId, id.caseId));
 }
 
@@ -345,6 +373,7 @@ export async function denyAppeal(
   if (typeof actor === 'string') return reply(actor);
   const current = staffCard(db, interaction, id);
   if (typeof current === 'string') return reply(current);
+  if (current.status !== 'open') return reportDecision(db, guild, current, reply);
   const reason = plainText(rawReason, appealLimits.denyReasonMax);
   const decided = decideAppeal(db, guild.id, id.caseId, {
     status: 'denied',
@@ -352,11 +381,8 @@ export async function denyAppeal(
     ...(reason ? { reason } : {}),
     now: Date.now(),
   });
-  if (!decided) {
-    const appeal = getAppeal(db, guild.id, id.caseId);
-    return reply(appeal ? decisionReplies.decided(appeal) : decisionReplies.gone);
-  }
-  const { notified } = await finish(interaction.client, db, guild, decided);
+  if (!decided) return reportDecision(db, guild, current, reply);
+  const notified = await finish(interaction.client, db, guild, decided);
   void logMod(guild.id, {
     type: 'appeal_decided',
     decision: 'denied',

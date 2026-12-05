@@ -100,25 +100,28 @@ const unbanText: Record<ModerationCase['status'], (id: number) => string> = {
   failed: (id) =>
     `⚠️ Discord refused the unban (case #${id}). Check my permissions, then lift it with \`/mod unban\` if the ban should end.`,
   unknown: (id) =>
-    `⚠️ Discord didn't confirm the unban (case #${id}), and it won't be retried. Check the ban list.`,
+    `⚠️ Discord didn't confirm the unban (case #${id}), and it won't be retried. Check Discord's ban list and audit log.`,
   pending: (id) =>
-    `⚠️ The unban (case #${id}) was cut off before Discord answered, and it won't be retried. Check the ban list.`,
+    `⚠️ No result is recorded for the unban (case #${id}). Check Discord's audit log before trying again.`,
 };
+
+/** The stored unban result, shared by the card and a reply to a stale button. */
+export function appealUnbanText(appeal: Appeal, unban: ModerationCase | undefined) {
+  if (appeal.status !== 'accepted') return undefined;
+  if (unban) return unbanText[unban.status](unban.id);
+  return appeal.unbanCaseId === null
+    ? 'The ban was already lifted, so nothing was undone.'
+    : `The result of unban case #${appeal.unbanCaseId} is unavailable. Check Discord's audit log.`;
+}
 
 function decisionLines(appeal: Appeal, unban: ModerationCase | undefined): string[] {
   if (appeal.status === 'open' || !appeal.decidedBy || appeal.decidedAt === null) return [];
   const by = `<@${appeal.decidedBy}> (${appeal.decidedBy}) ${at(appeal.decidedAt)}`;
-  const lines =
-    appeal.status === 'accepted'
-      ? [
-          `### ✅ Accepted by ${by}`,
-          unban
-            ? unbanText[unban.status](unban.id)
-            : appeal.unbanCaseId === null
-              ? 'The ban was already lifted, so nothing was undone.'
-              : `Unban case #${appeal.unbanCaseId}.`,
-        ]
-      : [`### ❌ Denied by ${by}`];
+  const lines = [
+    appeal.status === 'accepted' ? `### ✅ Accepted by ${by}` : `### ❌ Denied by ${by}`,
+  ];
+  const outcome = appealUnbanText(appeal, unban);
+  if (outcome) lines.push(outcome);
   if (appeal.decisionReason) {
     lines.push(`**Reason:** ${clip(staffText(appeal.decisionReason), reasonMax)}`);
   }

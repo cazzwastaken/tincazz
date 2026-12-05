@@ -15,9 +15,12 @@ import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   appealLimits,
   appealReplies,
+  attachAppealCard,
   claimAppeal,
+  decideAppeal,
   encodeAppealId,
   getAppeal,
+  retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { purgeGuild } from '../src/features/guilds/purge.js';
@@ -226,6 +229,7 @@ function appealsWorld({ everyoneCanView = false } = {}) {
     );
     const channel = {
       id,
+      guildId,
       type: ChannelType.GuildText,
       permissionsFor: (who: unknown) =>
         who === everyone
@@ -409,6 +413,37 @@ describe('the appeal form', () => {
     expect(json(again.editReply.mock.calls[0])).toContain(appealReplies.already);
     expect(send).toHaveBeenCalledOnce();
   });
+
+  it.each(['same card', 'different message', 'different publication'] as const)(
+    'checks delivery when staff attach the %s before the send returns',
+    async (kind) => {
+      const caseId = await banned();
+      const source = appealsWorld();
+      const send = source.send.getMockImplementation();
+      if (!send) throw new Error('Missing Discord send fixture');
+      source.send.mockImplementationOnce(async (message) => {
+        const sent = await send(message);
+        const db = container.db;
+        const pending = getAppeal(db, guildId, caseId);
+        if (!pending) throw new Error('No pending publication');
+        const attached =
+          kind === 'different publication'
+            ? retryAppealCard(db, pending, appealsId, Date.now())
+            : pending;
+        const messageId = kind === 'different message' ? 'other' : sent.id;
+        if (!attached || !attachAppealCard(db, attached, messageId)) {
+          throw new Error('Could not attach staff card');
+        }
+        decideAppeal(db, guildId, caseId, { status: 'denied', actorId, now: Date.now() });
+        return sent;
+      });
+      expect(await submit(caseId)).toContain(
+        kind === 'same card' ? appealReplies.sent : appealReplies.postUncertain,
+      );
+      expect(getAppeal(container.db, guildId, caseId)?.status).toBe('denied');
+      expect(source.send).toHaveBeenCalledOnce();
+    },
+  );
 
   it('checks the ban over REST and refuses a lifted or unreadable one', async () => {
     const caseId = await banned();

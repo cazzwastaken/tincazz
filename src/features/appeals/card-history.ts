@@ -21,8 +21,8 @@ export async function fetchCardChannel(
   try {
     const channel = await guild.channels.fetch(id, { force: true });
     if (
-      channel?.type === ChannelType.GuildText ||
-      channel?.type === ChannelType.GuildAnnouncement
+      channel?.guildId === guild.id &&
+      (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
     ) {
       return channel;
     }

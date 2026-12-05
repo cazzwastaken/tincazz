@@ -15,6 +15,7 @@ import {
   acceptAppeal,
   attachAppealCard,
   claimAppeal,
+  decideAppeal,
   denyAppeal,
   denyAppealButton,
   encodeAppealId,
@@ -71,7 +72,28 @@ beforeEach(() => {
   });
   // Banned, so no longer a member; until a test says otherwise.
   world.members.delete(targetId);
-  Object.assign(world.guild, { roles: { everyone: { id: guildId } } });
+  const everyone = { id: guildId };
+  const fetchRoles = vi.fn(async () => new Map([[guildId, everyone]]));
+  Object.assign(world.guild.members, { fetchMe: vi.fn(async () => world.bot) });
+  const fetchCardChannel = vi.fn(async (_id: string, options?: { force?: boolean }) =>
+    options?.force
+      ? {
+          ...cachedCardChannel(),
+          permissionsFor: (who: unknown) =>
+            new PermissionsBitField(
+              who === world.bot || who === world.guild.members.me
+                ? PermissionsBitField.All
+                : who === everyone && anyoneCanRead
+                  ? PermissionFlagsBits.ViewChannel
+                  : 0n,
+            ),
+        }
+      : cachedCardChannel(),
+  );
+  Object.assign(world.guild, {
+    channels: { fetch: fetchCardChannel },
+    roles: { everyone: { id: guildId }, fetch: fetchRoles },
+  });
   userSend = vi.fn(async () => ({}));
   cardEdit = vi.fn(async () => ({}));
   anyoneCanRead = false;
@@ -104,6 +126,20 @@ afterEach(() => closeDatabase(container.db));
 const json = (value: unknown) => JSON.stringify(value);
 const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as ModEvent);
 
+/** The cached channel still looks private after its permissions change. */
+function cachedCardChannel() {
+  return {
+    id: appealsId,
+    guildId,
+    type: ChannelType.GuildText,
+    isTextBased: () => true,
+    isDMBased: () => false,
+    permissionsFor: (who: unknown) =>
+      new PermissionsBitField(who === world.guild.members.me ? PermissionsBitField.All : 0n),
+    messages: { edit: cardEdit },
+  };
+}
+
 /** A press on the appeal card (or its Deny form) by a staff member. */
 function staffInteraction(
   customId: string,
@@ -124,24 +160,7 @@ function staffInteraction(
     client: {
       user: makeUser(botId, true),
       users: { fetch: vi.fn(async () => ({ send: userSend })) },
-      channels: {
-        fetch: vi.fn(async () => ({
-          id: appealsId,
-          guildId,
-          type: ChannelType.GuildText,
-          permissionsFor: (who: unknown) =>
-            new PermissionsBitField(
-              who === world.guild.members.me
-                ? PermissionsBitField.All
-                : anyoneCanRead
-                  ? PermissionFlagsBits.ViewChannel
-                  : 0n,
-            ),
-          isTextBased: () => true,
-          isDMBased: () => false,
-          messages: { edit: cardEdit },
-        })),
-      },
+      channels: { fetch: vi.fn(async () => cachedCardChannel()) },
     },
     deferUpdate: vi.fn(async () => {
       interaction.deferred = true;
@@ -237,6 +256,10 @@ describe('Accept', () => {
     await accept();
     const again = await accept(otherStaffId);
     expect(staffReply(again)).toContain('already accepted by <@');
+    expect(staffReply(again)).toContain('Unbanned in case #2');
+    expect(cardEdit).toHaveBeenCalledTimes(2);
+    expect(userSend).toHaveBeenCalledOnce();
+    expect(logMod).toHaveBeenCalledOnce();
     expect(world.unban).toHaveBeenCalledOnce();
     expect(listCases(container.db, guildId, targetId)).toHaveLength(2);
   });
@@ -280,6 +303,8 @@ describe('Accept', () => {
       unbanCaseId: null,
     });
     expect(staffReply(pressed)).toContain('already lifted');
+    expect(staffReply(await accept(otherStaffId))).toContain('already lifted');
+    expect(userSend).toHaveBeenCalledOnce();
     expect(modEvents()).toEqual([
       expect.objectContaining({ type: 'appeal_decided', decision: 'accepted', banCaseId: 1 }),
     ]);
@@ -395,6 +420,66 @@ describe('Accept', () => {
   });
 });
 
+describe('pressing a stale appeal card', () => {
+  it.each([
+    ['pending', 'No result is recorded for the unban'],
+    ['unknown', "Discord didn't confirm the unban"],
+    ['failed', 'Discord refused the unban'],
+  ] as const)('shows the stored %s unban without replaying it', async (status, outcome) => {
+    const db = container.db;
+    const { entry: unban } = reserveCase(db, {
+      guildId,
+      actorId,
+      interactionId: 'appeal:1',
+      targetId,
+      action: 'unban',
+      reason: 'Appeal accepted',
+      relatedCaseId: 1,
+      createdAt: 3,
+    });
+    decideAppeal(db, guildId, 1, {
+      status: 'accepted',
+      actorId,
+      unbanCaseId: unban.id,
+      now: 3,
+    });
+    if (status !== 'pending') finishCase(db, guildId, unban.id, status);
+
+    const accepted = await accept(otherStaffId);
+    const denied = await press('appeal-decision', 'deny', otherStaffId);
+    const form = await denyForm(otherStaffId);
+    expect(denied.showModal).not.toHaveBeenCalled();
+    for (const reply of [
+      staffReply(accepted),
+      staffReply(denied),
+      json(form.editReply.mock.calls[0]),
+    ]) {
+      expect(reply).toContain('already accepted');
+      expect(reply).toContain(outcome);
+      if (status !== 'failed') expect(reply).toContain('audit log');
+    }
+    const card = json(cardEdit.mock.calls.at(-1));
+    expect(card).toContain('Accepted by');
+    expect(card).toContain(outcome);
+    expect(card).not.toContain('ap:a:');
+    expect(card).not.toContain('ap:d:');
+    expect(world.fetchBan).not.toHaveBeenCalled();
+    expect(world.unban).not.toHaveBeenCalled();
+    expect(userSend).not.toHaveBeenCalled();
+    expect(logMod).not.toHaveBeenCalled();
+  });
+
+  it('does not show the decision or edit the card for staff who lost Ban Members', async () => {
+    decideAppeal(container.db, guildId, 1, { status: 'denied', actorId, now: 3 });
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    const denied = await press('appeal-decision', 'deny');
+    expect(denied.showModal).not.toHaveBeenCalled();
+    expect(staffReply(denied)).toContain('Ban Members');
+    expect(staffReply(denied)).not.toContain('already denied');
+    expect(cardEdit).not.toHaveBeenCalled();
+  });
+});
+
 describe('Deny', () => {
   it('opens the reason form for staff with Ban Members only', async () => {
     const opened = await press('appeal-decision', 'deny');
@@ -427,10 +512,18 @@ describe('Deny', () => {
   });
 
   it('does not publish a denial reason after the appeals channel becomes public', async () => {
+    // Only the fresh channel and role reads reflect this change.
     anyoneCanRead = true;
     await denyForm();
     expect(cardEdit).not.toHaveBeenCalled();
     expect(getAppeal(container.db, guildId, 1)?.status).toBe('denied');
+    const stale = await press('appeal-decision', 'deny', otherStaffId);
+    expect(staffReply(stale)).toContain('already denied');
+    expect(staffReply(stale)).not.toContain('Not convincing');
+    expect(stale.showModal).not.toHaveBeenCalled();
+    expect(cardEdit).not.toHaveBeenCalled();
+    expect(userSend).toHaveBeenCalledOnce();
+    expect(logMod).toHaveBeenCalledOnce();
   });
 
   it("says when the user couldn't be told", async () => {
