@@ -58,7 +58,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate and the Hall of Fame
+- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate and the Hall of Fame (`/settings show` also lists anti-nuke)
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
   with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
@@ -69,8 +69,14 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
 - Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
   other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
-  younger than a number of days as they join, with a DM, or refuses them at the button. Kicks are
-  automatic cases; a raid is summarised in the mod log. See [the join gate](docs/moderation.md#join-gate).
+  younger than a number of days as they join, with a DM, or refuses them at the button (the button
+  refuses young accounts under either action). Kicks are automatic cases; a raid is summarised in the
+  mod log. See [the join gate](docs/moderation.md#join-gate).
+- Anti-nuke: the server owner turns it on with `/antinuke enable`. Someone who bans, kicks, or
+  deletes channels or roles 5 times in 60 seconds (configurable) loses their moderator roles below
+  the bot and can't use `/mod` until the owner runs `/antinuke restore`; the owner gets a DM and the
+  mod log an alert. `mode:alert` only alerts. `/antinuke trust` exempts other bots, and
+  `/antinuke status` says whether protection is effective. See [anti-nuke](docs/moderation.md#anti-nuke).
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
 ## Server install or user app

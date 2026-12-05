@@ -10,7 +10,7 @@ With **Manage Server**, run `/settings logs set` for each route you want, or
 
 | Kind      | What goes there                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans and supported Discord-native moderation events. Optional message edit and delete logs also go here.                            |
+| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans, anti-nuke alerts and supported Discord-native moderation events. Optional message edit and delete logs also go here.          |
 | `config`  | Tincazz settings changes, automatic cleanup of deleted settings targets, and alerts about a setting the bot can't carry out (an auto-role or always-role it can't give, a blocked Hall of Fame channel), for an admin to fix. |
 | `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                               |
 
@@ -243,6 +243,76 @@ allow overwrite for View Channel and Read Message History on the gated channels 
 category); `/settings logs messages` and `/settings show` say how many channels pass. Never let the
 verification role see the mod log.
 
+## Anti-nuke
+
+Anti-nuke is off until the **server owner** turns it on. It watches for one person (or bot) making
+many destructive changes in a short time, the way a compromised staff account or a rogue bot wipes a
+server, and stops them.
+
+`/antinuke` is its own command, hidden behind **Administrator** by default, and every subcommand
+checks that you are the server owner when it runs (after re-reading the server, so a transferred
+ownership counts at once):
+
+| Command                                          | Use it to                                                                                                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/antinuke enable [threshold] [seconds] [mode]`  | Turn it on, or change it. The default is `quarantine` at 5 actions in 60 seconds; `threshold` is 2 to 50, `seconds` 10 to 600. Values you leave out stay as they were.            |
+| `/antinuke disable`                              | Turn it off. Open quarantines stay until you restore them.                                                                                                                        |
+| `/antinuke trust user`, `/antinuke untrust user` | Never count a user or bot, such as another moderation bot or an admin who bans in bulk on purpose (up to 25). Their roles aren't checked either, so trust only those you rely on. |
+| `/antinuke status`                               | See whether protection is effective, and why not: the bot's permissions, roles it can't quarantine, a dangerous `@everyone`, the trusted IDs and open quarantines.                |
+| `/antinuke restore user`                         | End someone's quarantine and give back the roles it removed.                                                                                                                      |
+
+Each change goes to the config log. `/settings show` lists anti-nuke under **Protection** and raises
+anything that stops it working on the overview.
+
+**What counts.** Bans, kicks, channel deletes and role deletes, per person, in a sliding window of
+the configured length. They are read from Discord's audit log as each entry is created, one by one,
+at the time Discord recorded it, and each entry counts once (a repeated event doesn't count twice).
+This is separate from the mod log: its rate limit never hides an action from anti-nuke. Bans and
+kicks staff make through `/mod`, including a warning's [escalation](#warning-escalation) to a kick or
+ban, count against the staff member who ran it (Discord's audit log names the bot for those). Never
+counted:
+
+- the server owner, Tincazz itself and trusted IDs;
+- anything Tincazz does on its own: lifting timed bans, join gate kicks and honeypot softbans;
+- timeouts, unbans, warnings, a timeout escalation, changing when a ban ends, message deletes,
+  pruning members and anything else.
+
+Counting is in memory: a restart starts every count again, and nothing is counted while the bot is
+offline.
+
+**What happens** when someone reaches the threshold, once per person per window:
+
+- **`quarantine`** (the default): Tincazz removes the person's roles that carry moderator permissions
+  (Administrator, Manage Server, Manage Roles, Manage Channels, Ban Members, Kick Members, Manage
+  Messages, Mention Everyone, Manage Webhooks, Moderate Members), but only those below its own
+  highest role and not managed by an integration. It saves the roles first, then removes them one at
+  a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
+  quarantined, their `/mod` and `/mod-channel` actions through Tincazz are refused (reading cases still
+  works), and auto-roles and always-roles never give those roles back, even if they rejoin.
+- **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
+
+Either way an alert goes to the mod log (straight away, past its rate limit) and is DMed to the
+owner, so it arrives even without a mod log. It names who did what, the roles removed, and what
+Tincazz couldn't do, with what you must do instead:
+
+- a role at or above the bot's highest role: remove it from them yourself, and move the bot's role
+  above your staff roles;
+- a role an integration manages (another bot's own role): only kicking that bot or removing the
+  integration takes it away;
+- Manage Roles missing: remove the roles yourself;
+- `@everyone` with moderator permissions: anyone can do this, so take those permissions away from
+  `@everyone` in Server Settings > Roles.
+
+**Restore.** `/antinuke restore user` ends the quarantine and gives back only the roles it removed
+(or may have removed) that still exist, that the member doesn't already have and that Tincazz can
+still give, one request each, never retried. Anything it skips is listed with the reason. It also
+starts their count again. The restore goes to the mod log.
+
+**What it doesn't do.** Deleted channels and roles are not recreated, banned members are not
+unbanned, and the server owner is never counted. A person whose staff roles sit above the bot, or
+a bot whose power comes from its integration role, can only be reported. Keep the bot's role high,
+staff permissions minimal and `/antinuke status` free of warnings.
+
 ## Permissions
 
 | Action                                 | Staff permission                                                   | Bot permission                                                     |
@@ -265,6 +335,9 @@ verification role see the mod log.
 | Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel              |
 | Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role               |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                          |
+| Configure anti-nuke                    | Server owner (the command is hidden behind Administrator)          | None                                                               |
+| Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                     |
+| Quarantine, and restore                | (set by `/antinuke enable`; restore is the owner's)                | Manage Roles, and a role above the roles it removes or gives back  |
 
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.
@@ -372,13 +445,21 @@ In a raid or nuke, Discord's own audit log is the complete record.
    twice. Tincazz counts only warnings given through `/mod warn`, so a member's Dyno warnings don't
    count toward its rules. This release does not import cases or appeals.
    Avoid running two bots that enforce the same rule. Keep access to existing records.
-4. Keep Wick or equivalent protections if you rely on
-   [anti-nuke quarantine or server restoration](https://docs.wickbot.com/intro/features/).
-   A manual moderation suite, a honeypot, and native raid controls do not replace those features.
-   Tincazz now has a [join gate](#join-gate): a Verify button that gives a role and an account age
+4. Tincazz now has [anti-nuke](#anti-nuke): it counts bans, kicks, channel deletes and role
+   deletes per person and quarantines whoever passes the limit by removing their moderator roles
+   below the bot. It does not recreate deleted channels or roles, back up the server, lock it down,
+   or act on roles above its own, so compare it with what
+   [Wick or a similar bot](https://docs.wickbot.com/intro/features/) does for you before removing
+   one. Before relying on it: trust your other moderation bots (`/antinuke trust`), or a Dyno or
+   Wick ban wave counts against them; run it in `mode:alert` for a while and check the alerts; make
+   sure `/antinuke status` says protection is effective (View Audit Log, Manage Roles, and the bot's
+   role above every staff role). Don't let two bots quarantine the same people: turn the other
+   bot's anti-nuke off once you switch to `quarantine`.
+   Tincazz also has a [join gate](#join-gate): a Verify button that gives a role and an account age
    check that kicks or refuses young accounts. It has no captcha, no per-member verification
    timeout and no raid lockdown, so compare it with what your gate does. Move one server at a time:
    turn the other bot's verification off as you run `/settings gate set`, reuse its verified role
    (or give the new one to everyone with `/role add-all` before closing the channels), and don't
    let two bots kick on account age at once.
+   A manual moderation suite, a honeypot, and native raid controls do not replace server backups.
    Test any future handover in alert-only mode before replacing security enforcement.
