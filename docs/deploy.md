@@ -30,8 +30,9 @@ Bot permissions:
 
 - **Kick Members**, **Moderate Members**, and channel-specific permissions: grant only the ones
   needed for the [moderation features](moderation.md#permissions) staff use.
-- **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log. It isn't
-  required to use the slash commands.
+- **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log, and for
+  anti-nuke to see bans, kicks and deletes. It isn't required to use the slash commands.
+- **Manage Roles** (and a role above your staff roles): for anti-nuke's quarantine.
 
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 

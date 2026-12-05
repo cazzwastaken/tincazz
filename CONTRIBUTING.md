@@ -93,6 +93,10 @@ unconfirmed write to staff instead of retrying it. One that follows a staff acti
 escalation, `escalate:<warning interaction>`) names that moderator instead, runs under the same
 guard right after it, applies only if the moderator and the bot both pass the action's own checks,
 and goes through the same write path as `/mod` rather than a copy of it.
+Anti-nuke follows the same rules for roles: it saves a quarantine's roles before removing them and
+sends each removal once, with the `Tincazz anti-nuke` audit prefix that `moderation/rest.ts` never
+retries. It counts staff bans and kicks through the bot against the staff member, and never counts
+an automatic action (one whose actor is the bot).
 Configuration changes and bot-health alerts (a setting the bot can't carry out, for an admin to
 fix) belong in the config log; moderation actions and enforcement in mod; economy events in
 economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`
