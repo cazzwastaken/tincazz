@@ -1,3 +1,4 @@
+import { container } from '@sapphire/framework';
 import {
   type ActionRowBuilder,
   type ButtonBuilder,
@@ -71,7 +72,17 @@ export async function memberModerationCommand(interaction: ChatInputCommandInter
     result = await runMemberWrite(context, request);
     // Still under the guard, so a second warning can't count the same warnings.
     if (request.action === 'warn' && result.kind === 'recorded') {
-      result = await escalateWarning(context, request, result);
+      const warned = result;
+      try {
+        result = await escalateWarning(context, request, warned);
+      } catch {
+        // The warning is recorded either way, so its reply and DM still go out. A database error
+        // can carry the reason as a SQL parameter: log IDs only.
+        container.logger.error(
+          `Could not apply the escalation rule to warning case #${warned.entry.id} in ${guild.id}`,
+        );
+        result = { ...warned, text: `${warned.text} I couldn't apply the escalation rule.` };
+      }
     }
   } finally {
     unlockMember(guild.id, request.targetId);

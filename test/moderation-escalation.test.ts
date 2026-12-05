@@ -1,5 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 import { container } from '@sapphire/framework';
+import Database from 'better-sqlite3';
 import { MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -353,6 +354,35 @@ describe('warning escalation', () => {
     expect(card).toContain('Refused');
     expect(card).toContain('The warning stands.');
     expect(card).not.toContain('unban');
+  });
+
+  it('keeps the warning reply and DM when the escalation throws, and logs IDs only', async () => {
+    rule(2, 'timeout', day);
+    await warn('first', { notify: false });
+    const error = vi.fn();
+    const logger = container.logger;
+    container.logger = { ...logger, error } as never;
+    // A database error from inside the escalation, carrying private text in its message.
+    world.bot.permissions.has = () => {
+      throw new Database.SqliteError('database is locked near "Secret reason"', 'SQLITE_BUSY');
+    };
+    try {
+      const reply = await warn('Secret reason');
+      expect(reply).toContain(`Case #2: Warned ${userText(targetId)}.`);
+      expect(reply).toContain("I couldn't apply the escalation rule.");
+      expect(reply).toContain('DM sent.');
+      expect(dms()).toHaveLength(1);
+      expect(dms()[0]).toContain('staff warning');
+      expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledOnce();
+      const logged = String(error.mock.calls[0]?.[0]);
+      expect(logged).toContain(guildId);
+      expect(logged).toContain('#2');
+      expect(error.mock.calls[0]).toHaveLength(1);
+      expect(logged).not.toContain('Secret');
+    } finally {
+      container.logger = logger;
+    }
   });
 
   it('never fires twice for a replayed warning', async () => {

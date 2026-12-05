@@ -93,7 +93,9 @@ timed out or kicked, a ban rule leaves a user who is already banned alone, and a
 leaves a member already timed out for longer alone. Otherwise the warning stands, the
 reply says the escalation was skipped and why, and the mod log gets an **Escalation skipped** card
 naming the warning, the rule and what to do. If Discord refuses the action or its answer is lost, the
-case is **failed** or **unconfirmed**, its card says it was automatic, and it is not retried.
+case is **failed** or **unconfirmed**, its card says it was automatic, and it is not retried. If
+the bot hits an internal error (such as a database error) while applying the rule, the warning still
+stands and is DMed, and the reply says the escalation rule couldn't be applied.
 
 The member gets one DM for both: the warning, its reason (unless left out), that their warning count
 led to the timeout, kick or ban, and both case numbers. It follows the warning's `notify` and
