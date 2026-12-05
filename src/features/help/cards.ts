@@ -55,7 +55,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`. Admins: \`/setup\` (private guided setup), \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }
@@ -342,7 +342,7 @@ function moderationPage(): Page {
       '### Channels\n`/mod-channel purge count:50` requires confirmation and deletes recent messages (`author` limits it to one person). Use `slowmode` (e.g. `10s`, `5m` or `off`), `lock`, and `unlock` in a text channel. A lock only denies `@everyone`; the reply says how many roles or members can still post.',
       `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a panel whose **Verify** button gives the role (no moderator permissions, not even Manage Nicknames or Threads, on the role or in a channel overwrite; not an auto-role, always-role or the jackpot role). Hide the other channels from \`@everyone\` and allow the role yourself, and give it to members already here with \`/role add-all\`. \`/settings gate age days:7\` kicks accounts younger than that on join, with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` refuses them at the button instead, and the button refuses them under \`kick\` too; \`days:0\` is off). Kicks are automatic cases; a burst is summarised in the mod log. \`/settings gate clear\` turns it off.`,
       `### Anti-nuke\nOwner: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking \`/mod\`. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` shows current role permissions.`,
-      '### Logs\n`/settings logs set` configures independent **mod**, **config**, and **economy** destinations (`type:all` sets all three to one channel). Case cards carry the reason, never a note. `/settings logs messages` opts in to deleted messages without text, or edits and deletions with text, and says how many channels pass the privacy check.',
+      '### Setup and logs\nWith Manage Server, run `/setup` for private setup and optional settings. `/settings logs set` sets **mod**, **config** and **economy** destinations (`type:all` shares one). Case cards carry reasons, not notes. `/settings logs messages` opts in to message logs and says how many channels pass the privacy check.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],
   };

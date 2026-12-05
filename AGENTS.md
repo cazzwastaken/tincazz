@@ -69,6 +69,8 @@ src/
   commands/       one file per command, grouped in folders by category
     admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
                   user context menu mirrors `/mod history`);
+                  `/setup` (private guided setup for Manage Server: log destinations, message logging,
+                  then optional settings and the commands that configure them);
                   `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
                   the join gate (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt channels; Manage Server);
                   `/role` (Manage Roles; add or remove roles for one member or in bulk); `/antinuke` (server owner only,
@@ -210,6 +212,11 @@ src/
                   builds the view, `cards.ts` holds the section registry (overview with problems
                   first, then Logs, Moderation, Protection, Members and roles, Games and
                   community, each line naming its command) and `st:section` is the menu's ID
+    setup/        the private `/setup` card: `su:1:*` controls bind drafts to the original
+                  command and its caller, and each press rechecks Manage Server. Both setup and
+                  `/settings` use `settings/log-settings.ts` to apply log destinations and
+                  message logging. Optional pages read the same settings view and hand off to
+                  existing commands (including owner-only `/antinuke`); opening and navigation never write.
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers; `card-sync.ts` keeps a card posted in one
                   channel per guild (edit, re-post on delete or purge, startup check), used by the
@@ -218,7 +225,7 @@ src/
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select, the
-                  `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
+                  `/setup` controls, the `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
                   Older/Newer buttons, the join gate Verify button, the ban appeal button and
                   form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and the
                   appeal card's Accept and Deny buttons and Deny form)

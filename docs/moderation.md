@@ -3,10 +3,31 @@
 Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
 moderation commands only work in a server that has installed the bot.
 
+## Guided server setup
+
+Run `/setup` in the server with **Manage Server**. The card is private and only the person who
+opened it can use its controls. Opening it, picking a destination, pressing **Next**, or
+finishing does not change any settings.
+
+1. **Logs:** Choose **All logs** for one staff-only destination or choose each route separately.
+   Pick a text or announcement channel, then press **Set … to this channel**. Tincazz posts a
+   confirmation there before changing the route. It will not use the join gate or honeypot
+   channel for logs. Use `/settings logs clear` to remove an existing destination.
+2. **Message logging:** Choose **Off**, **Deleted messages, without text**, or **Edits and
+   deletions, with text** to apply that mode, or skip the step. These logs only go to the mod log,
+   and the [privacy checks](#message-logging-and-privacy) still apply.
+3. **Optional settings:** Use the Moderation, Protection, Members and roles, or Games and
+   community pages to see what is set, what missing bot permissions block, and which slash command
+   to use. The pages do not turn anything on. You still set channel permissions in Discord
+   yourself, and only the server owner can manage anti-nuke with `/antinuke`.
+
+Run `/setup` again any time. `/settings show` still lists the full settings and any problems.
+
 ## Set up the logs
 
-With **Manage Server**, run `/settings logs set` for each route you want, or
-`/settings logs set type:all` to send all three to one channel (it posts one confirmation there):
+Set your destinations with `/setup`, or with **Manage Server** run `/settings logs set` for
+each route you want. `/settings logs set type:all` sends all three to one channel (it posts
+one confirmation there):
 
 | Kind      | What goes there                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -543,9 +564,9 @@ In a raid or nuke, Discord's own audit log is the complete record.
 
 ## Replacing a moderation bot
 
-1. In a test server, configure the three routes and try a warning, timeout, reversal, purge, and
-   lock/unlock with real staff and bot roles. Check that a lower-ranked moderator cannot affect a
-   peer or superior. Verify a restricted source never produces a public log post.
+1. Use the [live test checklist](moderation-live-test.md) in a private server before switching
+   enforcement over. In particular, verify the staff role hierarchy and check that restricted
+   messages never appear in a wider log channel.
 2. Keep [Discord AutoMod](https://support.discord.com/hc/en-us/articles/4421269296535-AutoMod-FAQ)
    enabled for spam, mention and keyword rules. Set up [raid alerts and Security Actions](https://support.discord.com/hc/en-us/articles/17439993574167-Activity-Alerts-Security-Actions)
    for emergency invite and DM pauses. Tincazz does not manage or duplicate those rules.
@@ -560,13 +581,14 @@ In a raid or nuke, Discord's own audit log is the complete record.
    Appeal button. [Import supported cases](#import-dyno-history) for reference only; this does not
    transfer timers, active warnings, or appeals. Keep the original log available to staff.
    Avoid running two bots that enforce the same rule.
-4. Tincazz now has [anti-nuke](#anti-nuke): it counts bans, kicks, channel deletes and role
-   deletes per person and quarantines whoever passes the limit by removing their moderator roles
-   below the bot. It does not recreate deleted channels or roles, back up the server, lock it down,
-   or act on roles above its own, so compare it with what
-   [Wick or a similar bot](https://docs.wickbot.com/intro/features/) does for you before removing
-   one. Before relying on it: trust your other moderation bots (`/antinuke trust`), or a Dyno or
-   Wick ban wave counts against them; run it in `mode:alert` for a while and check the alerts; make
+4. [Anti-nuke](#anti-nuke) counts bans, kicks, prunes, channel deletes and role deletes per actor.
+   In quarantine mode it removes manageable moderator roles from untrusted actors over the
+   limit. It does not recreate deleted channels or roles, back up the server, lock it down, or
+   act on roles above its own. Compare it with what
+   [Wick or a similar bot](https://docs.wickbot.com/intro/features/) does before removing it.
+   Trust your other moderation bots (`/antinuke trust`) to keep alerts without quarantining
+   them. Run in `mode:alert` for a while and check those alerts. At the default five actions
+   in sixty seconds, a non-owner admin responding to a raid can also trigger quarantine. Make
    sure `/antinuke status` says protection is effective (View Audit Log, Manage Roles, and the bot's
    role above every staff role). Don't let two bots quarantine the same people: turn the other
    bot's anti-nuke off once you switch to `quarantine`.

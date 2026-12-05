@@ -13,12 +13,7 @@ import {
   messageLogsModes,
 } from '../../db/schema.js';
 import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
-import {
-  gateChannelTaken,
-  gateLimits,
-  gateRoleTaken,
-  isGateChannel,
-} from '../../features/gate/index.js';
+import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
 import {
   hallChannelTypes,
@@ -64,7 +59,6 @@ import {
   escalationLimits,
   escalationRemoveCommand,
   memberLimits,
-  messageLogCoverage,
   moderationDmCommand,
 } from '../../features/moderation/index.js';
 import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
@@ -77,10 +71,7 @@ import {
 import {
   botFacts,
   decodeSettingsSection,
-  logChannelAlreadySet,
-  logChannelProblem,
   messageLogsChoiceNames,
-  messageLogsLabels,
   roleFacts,
   settingsCard,
   settingsNeedsManageServer,
@@ -88,26 +79,20 @@ import {
   validateAutoRole,
 } from '../../features/settings/index.js';
 import {
+  type LogDestination,
+  type LogRoute,
+  updateLogDestination,
+  updateMessageLogging,
+} from '../../features/settings/log-settings.js';
+import {
   addAutoRole,
   jackpotRoleId,
-  logChannelId,
-  type MessageLogsMode,
-  messageLogsMode,
   removeAutoRole,
   setJackpotRole,
   setLogChannel,
-  setMessageLogsMode,
 } from '../../features/settings/store.js';
 import { buildSettingsView } from '../../features/settings/view.js';
-import { deleteSyncedCard } from '../../features/ui/card-sync.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
-
-/** `mod`, `mod and config`, `mod, config and economy`. */
-function listText(items: string[]): string {
-  return items.length <= 1
-    ? (items[0] ?? '')
-    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
 
 const targetLabel: Record<AutoRoleTarget, string> = { member: 'members', bot: 'bots' };
 
@@ -564,95 +549,23 @@ export class SettingsCommand extends Command {
   }
 
   private async logsSet(interaction: ChatInputCommandInteraction) {
-    const type = interaction.options.getString('type', true) as LogKind | 'all';
-    const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
-      typeof logChannelProblem
-    >[0] & { send(options: unknown): Promise<{ id: string }> };
-    const guildId = interaction.guildId as string;
-    const db = this.container.db;
-    const me = interaction.guild?.members.me as GuildMember;
-
-    if (isHoneypotChannel(db, guildId, channel.id)) {
-      return interaction.reply(errorReply(honeypotTaken(channel.id, 'a log channel')));
-    }
-    if (isGateChannel(db, guildId, channel.id)) {
-      return interaction.reply(errorReply(gateChannelTaken(channel.id, 'a log channel')));
-    }
-    const asked = type === 'all' ? [...logKinds] : [type];
-    const kinds = asked.filter((kind) => logChannelId(db, guildId, kind) !== channel.id);
-    if (kinds.length === 0) {
-      return interaction.reply(
-        errorReply(
-          type === 'all'
-            ? `<#${channel.id}> already receives every log.`
-            : logChannelAlreadySet(type, channel.id),
-        ),
-      );
-    }
-    const problem = logChannelProblem(channel, me);
-    if (problem) return interaction.reply(errorReply(problem));
-
-    const names = listText(kinds);
-    let sent: { id: string };
-    try {
-      sent = await channel.send(
-        cardReply(
-          card(
-            accents.brand,
-            `This channel now receives ${names} logs. Set by <@${interaction.user.id}>.`,
-          ),
-        ),
-      );
-    } catch (error) {
-      this.container.logger.warn(`Could not confirm log channel ${channel.id}`, error);
-      return interaction.reply(
-        errorReply(`I couldn't post in <#${channel.id}>, so nothing changed.`),
-      );
-    }
-
-    const conflict = isGateChannel(db, guildId, channel.id)
-      ? gateChannelTaken(channel.id, 'a log channel')
-      : isHoneypotChannel(db, guildId, channel.id)
-        ? honeypotTaken(channel.id, 'a log channel')
-        : undefined;
-    if (conflict) {
-      void deleteSyncedCard(channel.id, sent.id, 'Log channel confirmation');
-      return interaction.reply(errorReply(conflict));
-    }
-
-    const now = Date.now();
-    const previousConfig = logChannelId(db, guildId, 'config');
-    const events = kinds.map((kind): ConfigEvent => {
-      const previous = setLogChannel(db, guildId, kind, channel.id, now);
-      return {
-        type: 'log_channel_set',
+    const route = interaction.options.getString('type', true) as LogRoute;
+    const channel = interaction.options.getChannel('channel', true) as unknown as LogDestination;
+    const result = await updateLogDestination(
+      {
+        db: this.container.db,
+        guildId: interaction.guildId as string,
+        guild: interaction.guild,
         actorId: interaction.user.id,
-        kind,
-        fromChannelId: previous,
-        toChannelId: channel.id,
-      };
-    });
-    // The destination's confirmation is already the notice if the config log is there now, and a
-    // moved config log tells its old channel.
-    const audit = kinds.includes('config') ? previousConfig : logChannelId(db, guildId, 'config');
-    if (audit && audit !== channel.id) {
-      for (const event of events) void sendLog(audit, configLogCard(event, now));
-    }
-    // Message text starts flowing to a new destination: say so rather than do it silently.
-    const copying = kinds.includes('mod') ? messageLogsMode(db, guildId) : 'off';
-    const warning =
-      copying === 'off'
-        ? ''
-        : ` Message logging is on (**${messageLogsLabels[copying]}**) and now posts there: check who can read it.`;
-    const already = asked.length > kinds.length ? ` The others were already there.` : '';
+      },
+      route,
+      () => channel,
+      (message, error) => this.container.logger.warn(message, error),
+    );
     return interaction.reply(
-      cardReply(
-        card(
-          accents.brand,
-          `Set the ${names} log${kinds.length > 1 ? 's' : ''} to <#${channel.id}>.${already}${warning}`,
-        ),
-        { ephemeral: true },
-      ),
+      result.ok
+        ? cardReply(card(accents.brand, result.text), { ephemeral: true })
+        : errorReply(result.text),
     );
   }
 
@@ -683,45 +596,19 @@ export class SettingsCommand extends Command {
   }
 
   private async logsMessages(interaction: ChatInputCommandInteraction) {
-    const mode = interaction.options.getString('mode', true) as MessageLogsMode;
-    const guildId = interaction.guildId as string;
-    const db = this.container.db;
-    const now = Date.now();
-    const from = setMessageLogsMode(db, guildId, mode, now);
-    if (from === mode) {
-      return interaction.reply(
-        errorReply(`Message logging is already **${messageLogsLabels[mode]}**.`),
-      );
-    }
-    void logConfig(
-      guildId,
-      { type: 'message_logs_mode_changed', actorId: interaction.user.id, from, to: mode },
-      now,
+    const result = updateMessageLogging(
+      {
+        db: this.container.db,
+        guildId: interaction.guildId as string,
+        guild: interaction.guild,
+        actorId: interaction.user.id,
+      },
+      interaction.options.getString('mode', true),
     );
-    const description =
-      mode === 'off'
-        ? ''
-        : mode === 'metadata'
-          ? ' Deleted messages are logged without their text when their author is known; edits are not logged.'
-          : ' Edits and deletions are logged with message text when available. Keep the mod log private.';
-    let coverage = '';
-    if (mode !== 'off' && !logChannelId(db, guildId, 'mod')) {
-      coverage = ' Set a mod log with `/settings logs set` to receive these logs.';
-    } else if (mode !== 'off' && interaction.guild) {
-      const { checked, passing, whyNone } = messageLogCoverage(db, interaction.guild);
-      if (checked > 0) {
-        coverage = `\n**${passing} of ${checked}** text channels pass the privacy check and are logged.`;
-      }
-      if (whyNone) coverage += `\n⚠️ ${whyNone}`;
-    }
     return interaction.reply(
-      cardReply(
-        card(
-          accents.brand,
-          `Message logging is now **${messageLogsLabels[mode]}**.${description}${coverage}`,
-        ),
-        { ephemeral: true },
-      ),
+      result.ok
+        ? cardReply(card(accents.brand, result.text), { ephemeral: true })
+        : errorReply(result.text),
     );
   }
 

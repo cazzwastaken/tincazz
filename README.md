@@ -61,6 +61,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
+- `/setup`: a private guided setup for staff with Manage Server. Set log channels and message
+  logging, then review optional features and the bot permissions they need. See [server setup](docs/moderation.md#guided-server-setup).
 - `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate, ban appeals and the Hall of Fame (`/settings show` also lists anti-nuke)
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
@@ -131,12 +133,10 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    moderation permissions it is missing.
    Keep its highest role above the jackpot, auto-roles, always-roles, the verification role and roles managed with `/role`. The `bot` scope is required for every
    server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
-4. As someone with Manage Server, run `/settings show`: it lists what needs attention first, one
-   line per feature with the command that changes it, and a menu (or `section:`) for the details.
-   Start with `/settings logs set type:all` and a staff-only channel, then `/settings logs set` and
-   `/settings autorole add` to taste, `/settings jackpot set` to choose the gamba jackpot role and
-   `/settings halloffame set` to pick the Hall of Fame channel (the bot needs View Channel, Send
-   Messages, Attach Files and Read Message History there).
+4. With Manage Server, run `/setup`. Start by setting log destinations (one staff-only channel
+   for all logs, or a separate channel for each), then choose whether to log message edits or
+   deletions. The optional pages show what is already set and which commands and bot permissions
+   you need. Run `/settings show` any time for more detail.
 5. Optional: upload the gamba reel emojis, once per application, on the Developer Portal's
    **Emojis** tab, named `gamba4head`, `gambaCry`, `gambaGrr`, `gambaNails`, `gambaRaa`,
    `gambaSpooked`, `python` and `cpp` (case is ignored). Restart the bot afterwards. Any that are

@@ -54,7 +54,12 @@ function appealsView(
  * from the database and the guild cache; kept out of `index.ts` because it imports the features
  * whose settings it shows.
  */
-export function buildSettingsView(db: Db, guild: Guild | null, guildId: string): SettingsView {
+export function buildSettingsView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  { includeCoverage = true } = {},
+): SettingsView {
   const me = guild?.members.me as GuildMember;
   const logs = {} as SettingsView['logs'];
   for (const kind of logKinds) {
@@ -143,7 +148,8 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
     },
     moderation: {
       dm: moderationDmDefaults(db, guildId),
-      coverage: mode !== 'off' && guild ? messageLogCoverage(db, guild) : undefined,
+      coverage:
+        includeCoverage && mode !== 'off' && guild ? messageLogCoverage(db, guild) : undefined,
       missingPermissions: me?.permissions
         ? missingModerationPermissions(me.permissions)
         : undefined,
