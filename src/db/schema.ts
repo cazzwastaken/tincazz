@@ -192,6 +192,10 @@ export const pots = sqliteTable('pots', {
 export const gateAgeActions = ['kick', 'block'] as const;
 export type GateAgeAction = (typeof gateAgeActions)[number];
 
+/** What anti-nuke does when someone passes its threshold. */
+export const antinukeModes = ['quarantine', 'alert'] as const;
+export type AntinukeMode = (typeof antinukeModes)[number];
+
 export const guildSettings = sqliteTable('guild_settings', {
   guildId: text('guild_id').primaryKey(),
   economyLogChannelId: text('economy_log_channel_id'),
@@ -222,6 +226,12 @@ export const guildSettings = sqliteTable('guild_settings', {
   /** Accounts younger than this many days are kicked or refused; 0 is off. */
   gateMinAgeDays: integer('gate_min_age_days').notNull().default(0),
   gateAgeAction: text('gate_age_action', { enum: gateAgeActions }).notNull().default('kick'),
+  /** Anti-nuke: off until the owner runs `/antinuke enable`. */
+  antinukeEnabled: integer('antinuke_enabled', { mode: 'boolean' }).notNull().default(false),
+  /** Destructive actions by one person within the window that trigger a response. */
+  antinukeThreshold: integer('antinuke_threshold').notNull().default(5),
+  antinukeWindowSeconds: integer('antinuke_window_seconds').notNull().default(60),
+  antinukeMode: text('antinuke_mode', { enum: antinukeModes }).notNull().default('quarantine'),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -526,4 +536,49 @@ export const moderationChannelLocks = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);
+
+/** Users and bots anti-nuke never counts, set by the server owner. */
+export const antinukeTrusted = sqliteTable(
+  'antinuke_trusted',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
+);
+
+/**
+ * Someone anti-nuke quarantined: their staff actions through the bot are refused until the owner
+ * runs `/antinuke restore`, even when none of their roles could be removed.
+ */
+export const antinukeQuarantines = sqliteTable(
+  'antinuke_quarantines',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
+);
+
+/**
+ * How a quarantine role removal ended. `pending` is saved before the request and stays only when
+ * the bot stopped mid-way; like `unknown`, it may have been removed and is never retried.
+ */
+export const antinukeRoleStatuses = ['pending', 'removed', 'refused', 'unknown'] as const;
+export type AntinukeRoleStatus = (typeof antinukeRoleStatuses)[number];
+
+/** The roles a quarantine took (or tried to take) from someone, for `/antinuke restore`. */
+export const antinukeQuarantineRoles = sqliteTable(
+  'antinuke_quarantine_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    roleId: text('role_id').notNull(),
+    status: text('status', { enum: antinukeRoleStatuses }).notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId, table.roleId] })],
 );

@@ -55,6 +55,9 @@ describe('database', () => {
       .all();
 
     expect((tables as string[]).sort()).toEqual([
+      'antinuke_quarantine_roles',
+      'antinuke_quarantines',
+      'antinuke_trusted',
       'departed_guilds',
       'flips',
       'giveaways',

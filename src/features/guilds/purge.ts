@@ -1,6 +1,9 @@
 import { eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
+  antinukeQuarantineRoles,
+  antinukeQuarantines,
+  antinukeTrusted,
   departedGuilds,
   flips,
   giveaways,
@@ -53,6 +56,9 @@ export const guildTables = [
   moderationChannelLocks,
   moderationTempBans,
   moderationEscalationRules,
+  antinukeTrusted,
+  antinukeQuarantines,
+  antinukeQuarantineRoles,
   pendingScreenings,
   departedGuilds,
 ] as const;

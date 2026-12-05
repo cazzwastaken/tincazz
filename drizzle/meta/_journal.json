@@ -204,6 +204,13 @@
       "when": 1796436011912,
       "tag": "0028_join_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1796438032099,
+      "tag": "0029_antinuke",
+      "breakpoints": true
     }
   ]
 }
