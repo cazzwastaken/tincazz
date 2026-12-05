@@ -179,28 +179,34 @@ async function applyDiscordCase(
   write: DiscordWrite,
   extras: CaseExtras,
   silent = false,
+  skipped?: string,
 ): Promise<DiscordCaseResult> {
   const logCase: typeof logCaseCard = (...args) =>
     silent ? Promise.resolve() : logCaseCard(...args);
   let status: DiscordCaseResult['status'] = 'applied';
   let refusal = 'Discord rejected the action.';
-  try {
-    await write(entry);
-  } catch (error) {
-    if (classifyDiscordError(error) === 'refused' && error instanceof DiscordAPIError) {
-      status = 'failed';
-      if (error.code === RESTJSONErrorCodes.UnknownBan) {
-        refusal = 'Discord says this user is not banned.';
+  if (skipped) {
+    status = 'failed';
+    refusal = skipped;
+  } else {
+    try {
+      await write(entry);
+    } catch (error) {
+      if (classifyDiscordError(error) === 'refused' && error instanceof DiscordAPIError) {
+        status = 'failed';
+        if (error.code === RESTJSONErrorCodes.UnknownBan) {
+          refusal = 'Discord says this user is not banned.';
+        }
+        if (error.code === RESTJSONErrorCodes.UnknownMember) refusal = notMember;
+        if (
+          error.code === RESTJSONErrorCodes.MissingPermissions ||
+          error.code === RESTJSONErrorCodes.MissingAccess
+        ) {
+          refusal = 'Discord denied the action. Check my permissions and role position.';
+        }
+      } else {
+        status = 'unknown';
       }
-      if (error.code === RESTJSONErrorCodes.UnknownMember) refusal = notMember;
-      if (
-        error.code === RESTJSONErrorCodes.MissingPermissions ||
-        error.code === RESTJSONErrorCodes.MissingAccess
-      ) {
-        refusal = 'Discord denied the action. Check my permissions and role position.';
-      }
-    } else {
-      status = 'unknown';
     }
   }
 
@@ -225,7 +231,12 @@ async function applyDiscordCase(
   if (status === 'failed') {
     // Optional automatic or appeal enforcement must also leave a trace in the mod log.
     if (extras.automatic || extras.detail?.kind === 'appeal') {
-      void logCase(saved, { ...extras, outcome: { kind: 'refused', why: 'denied' } });
+      void logCase(saved, {
+        ...extras,
+        outcome: skipped
+          ? { kind: 'skipped', reason: skipped }
+          : { kind: 'refused', why: 'denied' },
+      });
     }
     return { status, saved, text: `${refusal} Case #${entry.id} (**failed**).` };
   }
@@ -278,6 +289,8 @@ export interface WriteOptions {
   automatic?: CaseExtras['detail'];
   /** Replaces the action's own DM. */
   notice?: (saved: ModerationCase, dm: DmChoice) => MessageCreateOptions;
+  /** A final precondition after the DM: return a reason to record failure without sending a write. */
+  beforeWrite?: () => Promise<string | undefined>;
   /** Posts no case card at all: the caller logs the result (the join gate summarises bursts). */
   silent?: boolean;
   /** Facts for the card of a staff action taken another way than `/mod` (an accepted appeal). */
@@ -460,12 +473,13 @@ export async function writeCheckedMember(
     }
   }
   if (write) {
+    const skipped = options.beforeWrite ? await options.beforeWrite() : undefined;
     const attemptedAt = Date.now();
     const {
       saved: settled,
       status,
       text,
-    } = await applyDiscordCase(db, entry, write, extras, options.silent);
+    } = await applyDiscordCase(db, entry, write, extras, options.silent, skipped);
     if (
       status !== 'failed' &&
       (action === 'ban' || action === 'kick') &&

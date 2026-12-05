@@ -14,9 +14,14 @@ export class MemberJoinListener extends Listener {
 
   public override async run(member: GuildMember) {
     try {
+      const joinedAt = member.joinedTimestamp;
       // The join gate kicks accounts that are too young before they get any role.
       const gate = await gateJoin(member);
-      if (gate === 'kicked') return;
+      if (gate === 'kicked' || gate === 'stale') return;
+      // A newer membership can supersede this join while the gate is waiting.
+      const current = member.guild.members.cache.get(member.id);
+      if (!current || current.joinedTimestamp !== joinedAt) return;
+      member = current;
       // The member may still be here: the hourly screening job checks and gives their roles then.
       if (gate === 'unconfirmed') {
         rememberScreening(member);

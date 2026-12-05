@@ -1,10 +1,14 @@
 import { container } from '@sapphire/framework';
-import { type GuildMember, PermissionFlagsBits } from 'discord.js';
+import { type Guild, type GuildMember, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/send.js';
-import { logCase, type ModerationCase } from '../moderation/cases.js';
+import {
+  auditReason,
+  caseByInteraction,
+  logCase,
+  type ModerationCase,
+} from '../moderation/cases.js';
 import type { Mutation } from '../moderation/member-actions.js';
-import { memberActions } from '../moderation/member-actions.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { writeCheckedMember } from '../moderation/member-write.js';
 import { isTooYoung, oldEnoughAt } from './age.js';
@@ -13,7 +17,7 @@ import { gateLimits } from './config.js';
 import { joinGate } from './store.js';
 
 /** What happened to one young account. */
-export type GateKickOutcome = 'kicked' | 'unconfirmed' | 'failed' | 'not-kicked';
+export type GateKickOutcome = 'kicked' | 'unconfirmed' | 'failed' | 'not-kicked' | 'stale';
 
 interface Burst {
   /** Case cards posted in this window. */
@@ -31,6 +35,7 @@ interface Burst {
 interface GateKickState {
   /** Per server, the last kick queued: kicks run one at a time per server. */
   queues: Map<string, Promise<unknown>>;
+  joins: Map<string, Promise<GateKickOutcome | undefined>>;
   bursts: Map<string, Burst>;
 }
 
@@ -41,13 +46,40 @@ declare module '@sapphire/pieces' {
 }
 
 const state = (): GateKickState => {
-  container.joinGateKicks ??= { queues: new Map(), bursts: new Map() };
+  container.joinGateKicks ??= { queues: new Map(), joins: new Map(), bursts: new Map() };
   return container.joinGateKicks;
 };
 
 /** The interaction ID of a gate kick, one per join, so a repeated join event can't kick twice. */
 export const gateKickInteractionId = (userId: string, joinedAt: number) =>
   `gate:${userId}:${joinedAt}`;
+
+/** True while this particular membership is waiting for its age-kick decision. */
+export function gateKickPending(member: GuildMember): boolean {
+  const { guild, id, joinedTimestamp } = member;
+  return (
+    joinedTimestamp != null &&
+    (container.joinGateKicks?.joins.has(
+      `${guild.id}:${gateKickInteractionId(id, joinedTimestamp)}`,
+    ) ??
+      false)
+  );
+}
+
+/** A queued role writer can outlive the gate task (or see an update before the leave event). */
+export function gateRoleBlocked(member: GuildMember): boolean {
+  const { guild, id, joinedTimestamp } = member;
+  if (joinedTimestamp == null) return false;
+  const active = guild.members.cache.get(id);
+  if (active && active.joinedTimestamp !== joinedTimestamp) return true;
+  if (gateKickPending(member)) return true;
+  const saved = caseByInteraction(
+    container.db,
+    guild.id,
+    gateKickInteractionId(id, joinedTimestamp),
+  );
+  return saved?.status === 'applied' || saved?.status === 'pending';
+}
 
 function burstFor(guildId: string, minAgeDays: number): Burst {
   const { bursts } = state();
@@ -92,22 +124,43 @@ const caseOutcomes: Partial<Record<ModerationCase['status'], CaseOutcome>> = {
   pending: { kind: 'unsaved', status: 'unknown' },
 };
 
-async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
-  const { guild, user } = member;
-  // Read the gate and the clock again: staff may have changed the gate, and the account may have
-  // come of age, while this join waited in the queue.
+async function currentMember(
+  guild: Guild,
+  userId: string,
+  joinedAt: number,
+): Promise<GuildMember | 'stale' | 'unverified'> {
+  const cached = guild.members.cache.get(userId);
+  try {
+    const member = await guild.members.fetch({ user: userId, force: true, cache: false });
+    const active = guild.members.cache.get(userId);
+    if ((active && active.joinedTimestamp !== joinedAt) || (!active && cached)) return 'stale';
+    if (member.joinedTimestamp === null) return 'unverified';
+    return member.joinedTimestamp === joinedAt ? member : 'stale';
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === RESTJSONErrorCodes.UnknownMember) {
+      return 'stale';
+    }
+    return 'unverified';
+  }
+}
+
+async function kick(
+  event: GuildMember,
+  joinedAt: number,
+  interactionId: string,
+): Promise<GateKickOutcome | undefined> {
+  const { guild, user } = event;
+  const member = await currentMember(guild, user.id, joinedAt);
+  if (member === 'stale') return 'stale';
+  if (member === 'unverified') return 'unconfirmed';
+  // Staff may change the gate, or the account may come of age, while a join waits in the queue.
   const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
   if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, Date.now())) {
     return undefined;
   }
   // DMs count against the window the kick started in.
   const burst = burstFor(guild.id, minAgeDays);
-  // The case ID is built from the join time; without it a repeated event could kick twice.
-  const joinedAt = member.joinedTimestamp;
-  if (joinedAt === null) {
-    burst.notKicked++;
-    return 'not-kicked';
-  }
+  let target = member;
   const bot = guild.members.me;
   // `kickable` covers Kick Members, the owner and both role positions.
   const canKick = bot?.permissions.has(PermissionFlagsBits.KickMembers) && member.kickable;
@@ -132,11 +185,7 @@ async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
       durationMs: 0,
       deleteHours: 0,
     };
-    const write = memberActions.kick.write(guild, request, member);
-    if (typeof write !== 'function') {
-      burst.notKicked++;
-      return 'not-kicked';
-    }
+    let skipped: { why: string; outcome: GateKickOutcome } | undefined;
     const detail = {
       kind: 'join-gate' as const,
       minAgeDays,
@@ -148,13 +197,51 @@ async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
         guild,
         actor: bot,
         botId: bot.id,
-        interactionId: gateKickInteractionId(user.id, joinedAt),
+        interactionId,
       },
       request,
-      { bot, target: member, write },
+      { bot, target, write: (entry) => target.kick(auditReason(entry)) },
       {
         automatic: detail,
         silent: true,
+        ...(dm && {
+          beforeWrite: async () => {
+            const member = await currentMember(guild, user.id, joinedAt);
+            if (member === 'stale') {
+              skipped = {
+                why: 'This member left or rejoined while the kick was waiting.',
+                outcome: 'stale',
+              };
+            } else if (member === 'unverified') {
+              skipped = {
+                why: "I couldn't verify that this was still the same join.",
+                outcome: 'unconfirmed',
+              };
+            } else if (
+              !member.kickable ||
+              !guild.members.me?.permissions.has(PermissionFlagsBits.KickMembers)
+            ) {
+              skipped = {
+                why: 'I no longer have permission to kick this member.',
+                outcome: 'not-kicked',
+              };
+            } else {
+              const latest = joinGate(container.db, guild.id);
+              if (
+                latest.ageAction !== 'kick' ||
+                !isTooYoung(user.createdTimestamp, latest.minAgeDays, Date.now())
+              ) {
+                skipped = {
+                  why: 'The account is no longer subject to the age kick.',
+                  outcome: 'not-kicked',
+                };
+              } else {
+                target = member;
+              }
+            }
+            return skipped?.why;
+          },
+        }),
         notice: (saved) =>
           gateKickDm(
             guild.name,
@@ -164,8 +251,10 @@ async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
           ),
       },
     );
-    // A repeated join event: the first one's case already holds the result.
-    if (result.kind === 'reply') return 'not-kicked';
+    if (result.kind === 'reply') {
+      const saved = caseByInteraction(container.db, guild.id, interactionId);
+      return saved ? outcomes[saved.status] : 'not-kicked';
+    }
     const { entry } = result;
     const outcome = outcomes[entry.status];
     // The first few of a window each get a case card; the rest of a raid share one summary. The
@@ -173,7 +262,9 @@ async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
     const current = burstFor(guild.id, minAgeDays);
     if (current.cards < gateLimits.cardsPerWindow) {
       current.cards++;
-      const caseOutcome = caseOutcomes[entry.status];
+      const caseOutcome: CaseOutcome | undefined = skipped
+        ? { kind: 'skipped', reason: skipped.why }
+        : caseOutcomes[entry.status];
       void logCase(entry, {
         automatic: true,
         detail,
@@ -184,7 +275,7 @@ async function kick(member: GuildMember): Promise<GateKickOutcome | undefined> {
     } else {
       current.failed++;
     }
-    return outcome;
+    return skipped?.outcome ?? outcome;
   } finally {
     unlockMember(guild.id, user.id);
   }
@@ -201,19 +292,35 @@ export async function gateJoin(
   now = Date.now(),
 ): Promise<GateKickOutcome | undefined> {
   try {
-    if (member.user.bot) return undefined;
-    const { minAgeDays, ageAction } = joinGate(container.db, member.guild.id);
+    const { guild, user, joinedTimestamp: joinedAt } = member;
+    if (user.bot) return undefined;
+    const interactionId = joinedAt == null ? undefined : gateKickInteractionId(user.id, joinedAt);
+    if (interactionId) {
+      const saved = caseByInteraction(container.db, guild.id, interactionId);
+      if (saved && saved.status !== 'pending') return outcomes[saved.status];
+      const waiting = container.joinGateKicks?.joins.get(`${guild.id}:${interactionId}`);
+      if (waiting) return await waiting;
+      if (saved) return outcomes[saved.status];
+    }
+    const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
     if (ageAction !== 'kick' || !isTooYoung(member.user.createdTimestamp, minAgeDays, now)) {
       return undefined;
     }
-    const { queues } = state();
-    const guildId = member.guild.id;
+    if (joinedAt == null || !interactionId) {
+      burstFor(guild.id, minAgeDays).notKicked++;
+      return 'not-kicked';
+    }
+    const { joins, queues } = state();
+    const guildId = guild.id;
+    const key = `${guildId}:${interactionId}`;
     const run = (queues.get(guildId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => kick(member));
+      .then(() => kick(member, joinedAt, interactionId));
     queues.set(guildId, run);
+    joins.set(key, run);
     const cleanup = () => {
       if (queues.get(guildId) === run) queues.delete(guildId);
+      if (joins.get(key) === run) joins.delete(key);
     };
     run.then(cleanup, cleanup);
     return await run;
@@ -225,8 +332,9 @@ export async function gateJoin(
 
 /** Clears the queues and pending summaries; for tests. */
 export function resetGateKicks(): void {
-  const { queues, bursts } = state();
+  const { joins, queues, bursts } = state();
   for (const burst of bursts.values()) clearTimeout(burst.timer);
   queues.clear();
+  joins.clear();
   bursts.clear();
 }

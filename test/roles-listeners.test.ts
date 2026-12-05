@@ -47,10 +47,14 @@ function stub(held: string[] = [], partial = false) {
     guild: {
       id: guildId,
       roles: { cache: roles },
-      members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
+      members: {
+        cache: new Map<string, unknown>(),
+        me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } },
+      },
     },
     roles: { cache: new Map(held.map((id) => [id, {}])), add },
   };
+  raw.guild.members.cache.set(raw.id, raw);
   return { member: raw as never, raw, add };
 }
 

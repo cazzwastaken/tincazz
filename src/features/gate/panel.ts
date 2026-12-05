@@ -11,8 +11,16 @@ export const gatePanel = syncedCard({
   label,
   read: (guildId) => joinGate(container.db, guildId),
   render: gatePanelCard,
-  store: (guildId, channelId, messageId, now) =>
-    setGatePanelMessage(container.db, guildId, channelId, messageId, now),
+  store: (guildId, current, messageId, now) => {
+    const latest = joinGate(container.db, guildId);
+    if (
+      latest.channelId !== current.channelId ||
+      latest.roleId !== current.roleId ||
+      latest.messageId !== current.messageId
+    )
+      return false;
+    return setGatePanelMessage(container.db, guildId, current.channelId, messageId, now);
+  },
   guilds: () => gatePanelGuilds(container.db),
   debounceMs: gateLimits.panelDebounceMs,
   readyStaggerMs: gateLimits.readyStaggerMs,

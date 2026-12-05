@@ -43,6 +43,7 @@ export function gateKickDm(server: string, minAgeDays: number, oldEnough: number
 
 export const gateReplies = {
   off: 'Verification is off in this server.',
+  oldPanel: "This Verify panel isn't active anymore. Use the current panel to verify.",
   screening:
     "Finish the server's rules screening first (Discord shows it when you join), then press **Verify** again.",
   already: "You're already verified.",

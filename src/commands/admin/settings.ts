@@ -98,6 +98,7 @@ import {
   setMessageLogsMode,
 } from '../../features/settings/store.js';
 import { buildSettingsView } from '../../features/settings/view.js';
+import { deleteSyncedCard } from '../../features/ui/card-sync.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
 /** `mod`, `mod and config`, `mod, config and economy`. */
@@ -542,7 +543,7 @@ export class SettingsCommand extends Command {
     const type = interaction.options.getString('type', true) as LogKind | 'all';
     const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
       typeof logChannelProblem
-    >[0] & { send(options: unknown): Promise<unknown> };
+    >[0] & { send(options: unknown): Promise<{ id: string }> };
     const guildId = interaction.guildId as string;
     const db = this.container.db;
     const me = interaction.guild?.members.me as GuildMember;
@@ -568,8 +569,9 @@ export class SettingsCommand extends Command {
     if (problem) return interaction.reply(errorReply(problem));
 
     const names = listText(kinds);
+    let sent: { id: string };
     try {
-      await channel.send(
+      sent = await channel.send(
         cardReply(
           card(
             accents.brand,
@@ -582,6 +584,16 @@ export class SettingsCommand extends Command {
       return interaction.reply(
         errorReply(`I couldn't post in <#${channel.id}>, so nothing changed.`),
       );
+    }
+
+    const conflict = isGateChannel(db, guildId, channel.id)
+      ? gateChannelTaken(channel.id, 'a log channel')
+      : isHoneypotChannel(db, guildId, channel.id)
+        ? honeypotTaken(channel.id, 'a log channel')
+        : undefined;
+    if (conflict) {
+      void deleteSyncedCard(channel.id, sent.id, 'Log channel confirmation');
+      return interaction.reply(errorReply(conflict));
     }
 
     const now = Date.now();
@@ -890,6 +902,12 @@ export class SettingsCommand extends Command {
     } catch (error) {
       this.container.logger.warn(`Could not post the honeypot card in ${channel.id}`, error);
       return interaction.reply(errorReply(honeypotPostFailed(channel.id)));
+    }
+
+    const finalConflict = honeypotConflict(db, guildId, channel.id);
+    if (finalConflict) {
+      void deleteCard(channel.id, sent.id);
+      return interaction.reply(errorReply(finalConflict));
     }
 
     const now = Date.now();

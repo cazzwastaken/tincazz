@@ -187,6 +187,8 @@ export type CaseOutcome =
   | { kind: 'restarted' }
   /** Discord answered, but the result could not be saved locally. */
   | { kind: 'unsaved'; status: 'applied' | 'failed' | 'unknown' }
+  /** No action was sent after the case was reserved. */
+  | { kind: 'skipped'; reason: string }
   /** Discord refused an automatic action; `not-banned` means there was nothing left to lift. */
   | { kind: 'refused'; why: 'not-banned' | 'denied' };
 

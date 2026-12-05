@@ -12,6 +12,7 @@ import type { Db } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { isHoneypotChannel } from '../honeypot/store.js';
 import { logConfig } from '../logs/send.js';
+import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { hallIntroCard } from './cards.js';
 import { hallOfFame as config } from './config.js';
@@ -55,7 +56,7 @@ interface HallChannelLike {
   permissionsFor(me: GuildMember): Readonly<PermissionsBitField> | null;
 }
 
-type SendableHallChannel = HallChannelLike & { send(options: unknown): Promise<unknown> };
+type SendableHallChannel = HallChannelLike & { send(options: unknown): Promise<{ id: string }> };
 
 const requiredPermissions = [
   ['View Channel', PermissionFlagsBits.ViewChannel],
@@ -156,13 +157,24 @@ export async function hallSetCommand(
   const problem = hallChannelProblem(channel, me);
   if (problem) return interaction.reply(errorReply(problem));
 
+  let sent: { id: string };
   try {
-    await channel.send(cardReply(hallIntroCard(channel.id, threshold, interaction.user.id)));
+    sent = await channel.send(cardReply(hallIntroCard(channel.id, threshold, interaction.user.id)));
   } catch (error) {
     deps.logger.warn(`Could not confirm the Hall of Fame channel ${channel.id}`, error);
     return interaction.reply(
       errorReply(`I couldn't post in <#${channel.id}>, so nothing changed.`),
     );
+  }
+
+  const conflict = isGateChannel(db, guildId, channel.id)
+    ? gateChannelTaken(channel.id, 'the Hall of Fame channel')
+    : isHoneypotChannel(db, guildId, channel.id)
+      ? hallHoneypotTaken(channel.id)
+      : undefined;
+  if (conflict) {
+    void deleteSyncedCard(channel.id, sent.id, 'Hall of Fame intro');
+    return interaction.reply(errorReply(conflict));
   }
 
   const now = Date.now();

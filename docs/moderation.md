@@ -273,24 +273,28 @@ What stays the admin's job:
 - **Auto-roles and always-roles** are still given on join, before anyone verifies. Make sure none of
   them opens the gated channels; `set` and the settings section warn while any are set.
 
-The button checks everything again when it is pressed: a member still in Discord's membership
-screening is asked to finish it first, a member who has the role is told so, and a deleted role, a
-role moved above the bot's or one that gained moderator permissions (on the role or through a
-channel overwrite), or a missing **Manage Roles**
-is answered privately with a request to tell staff. Successful verifications are not logged.
+Only the current panel can verify members. On each press Tincazz rechecks the member, the role,
+the bot's permissions and channel overwrites with Discord. Members still in Discord's screening
+are asked to finish it first. If the role is missing, moved above the bot's or no longer safe to
+give, the reply asks them to tell staff. Successful verifications are not logged. Don't give
+the verification role moderator permissions or use it to grant staff-only access: Discord
+permission changes and assigning a role are separate operations.
 
 Each age kick is an automatic **Kick** case, reserved before the DM and the kick, with an ID built
 from the member and the join time, so a repeated join event can't kick twice; a kick Discord refuses
 or doesn't confirm is never retried. A join Discord reports without a join time is left alone
 (the button still refuses the account). Kicks run one at a time per server, and each checks the
 gate and the account's age again when its turn comes, so turning the age check off, or an account
-coming of age during a raid, stops the kicks still waiting. The first 3 kicks in a minute
+coming of age during a raid, stops the kicks still waiting. It checks that the member is still
+on the same join before reserving a case and again after the DM; a departure or rejoin invalidates
+the old kick. The first 3 kicks in a minute
 get their own case card (automatic, with the account's creation time); the rest of that minute is
 summarised in one **Join gate burst** card with the accounts kicked, the kicks that failed and the
 accounts left alone (no **Kick Members**, a role above the bot's, or a staff action already running
-for them). A kicked member gets no auto-roles or always-roles. When Discord doesn't confirm the
-kick, the member may still be in the server: they get no roles at once, and the hourly membership
-screening check gives their auto-roles if they are still there.
+for them). While an age kick is waiting, auto-roles and always-roles wait too, even if the member
+finishes screening. A kicked member gets neither. When Discord doesn't confirm the kick, the
+member gets no roles at once, and the hourly membership screening check gives their auto-roles
+if they are still there.
 
 The panel is kept posted: deleted or purged, it is posted again, and it is checked at startup. If
 its channel is deleted the panel turns off; if its role is deleted the panel turns off and is

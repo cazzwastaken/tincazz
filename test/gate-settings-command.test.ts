@@ -6,12 +6,20 @@ import {
   OverwriteType,
   PermissionFlagsBits,
   PermissionsBitField,
+  RESTJSONErrorCodes,
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { joinGate, setGateAge, setJoinGate } from '../src/features/gate/index.js';
+import { gatePanel, joinGate, setGateAge, setJoinGate } from '../src/features/gate/index.js';
+import { hallSettings } from '../src/features/halloffame/store.js';
+import { honeypot } from '../src/features/honeypot/store.js';
 import { addAlwaysRole } from '../src/features/roles/index.js';
-import { addAutoRole, setJackpotRole, setLogChannel } from '../src/features/settings/store.js';
+import {
+  addAutoRole,
+  logChannelId,
+  setJackpotRole,
+  setLogChannel,
+} from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
@@ -66,6 +74,35 @@ async function run(sub: string, options: Record<string, unknown> = {}) {
   await settle();
   expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
   return JSON.stringify(interaction.editReply.mock.calls[0]);
+}
+
+function issueSetting(group: string, subcommand: string, options: Record<string, unknown>) {
+  const interaction = makeChatInput(client, {
+    commandName: 'settings',
+    userId: '9',
+    guildId,
+    subcommandGroup: group,
+    subcommand,
+    options,
+    guild: world.guild,
+  });
+  Object.assign(interaction, { member: { roles: { highest: { position: 6 } } } });
+  client.emit(Events.InteractionCreate, interaction as never);
+  return interaction;
+}
+
+function suspendPost(channel: ReturnType<typeof gateChannel>) {
+  let release!: () => void;
+  channel.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ id: 'provisional' });
+      }),
+  );
+  return async () => {
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce());
+    return release;
+  };
 }
 
 const logs = () => JSON.stringify(send.mock.calls);
@@ -198,6 +235,69 @@ describe('/settings gate set', () => {
     expect(joinGate(container.db, guildId).channelId).toBe('73');
     expect(logs()).toContain('Previously <#70>');
   });
+
+  it.each([
+    ['autorole', 'add', 'an auto-role'],
+    ['alwaysrole', 'add', 'an always-role'],
+    ['jackpot', 'set', 'the gamba jackpot role'],
+  ])(
+    'rechecks the role after posting if /settings %s %s commits first',
+    async (group, sub, reason) => {
+      const channel = gateChannel('70');
+      const posted = suspendPost(channel);
+      const role = world.roles.get('10');
+      const gate = issueSetting('gate', 'set', { channel, role });
+      const release = await posted();
+      const other = issueSetting(group, sub, { role });
+      await vi.waitFor(() =>
+        expect(other.reply.mock.calls.length + other.editReply.mock.calls.length).toBe(1),
+      );
+      release();
+      await vi.waitFor(() => expect(gate.editReply).toHaveBeenCalledOnce());
+      expect(JSON.stringify(gate.editReply.mock.calls)).toContain(reason);
+      expect(channel.messages.delete).toHaveBeenCalledWith('provisional');
+      expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+    },
+  );
+
+  it('does not restore a panel that was cleared while its replacement was posting', async () => {
+    const original = gateChannel('70');
+    await set(original);
+    const replacement = gateChannel('71');
+    const posted = suspendPost(replacement);
+    const move = issueSetting('gate', 'set', { channel: replacement, role: world.roles.get('10') });
+    const release = await posted();
+    await run('clear');
+    release();
+    await vi.waitFor(() => expect(move.editReply).toHaveBeenCalledOnce());
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+    expect(replacement.messages.delete).toHaveBeenCalledWith('provisional');
+  });
+
+  it('does not adopt a stale repair after the same channel gets a replacement panel', async () => {
+    const channel = gateChannel('70');
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'old' }, 1);
+    channel.messages.edit.mockRejectedValueOnce({ code: RESTJSONErrorCodes.UnknownMessage });
+    const posted = suspendPost(channel);
+    const repair = gatePanel.ensure(guildId);
+    const release = await posted();
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '12', messageId: 'updated' }, 2);
+    release();
+    expect(await repair).toBe('stale');
+    expect(joinGate(container.db, guildId)).toMatchObject({ roleId: '12', messageId: 'updated' });
+    expect(channel.messages.delete).toHaveBeenCalledWith('provisional');
+  });
+
+  it('keeps a changed age rule when the new panel is posted', async () => {
+    const channel = gateChannel('70');
+    const posted = suspendPost(channel);
+    const gate = issueSetting('gate', 'set', { channel, role: world.roles.get('10') });
+    const release = await posted();
+    await run('age', { days: 17 });
+    release();
+    await vi.waitFor(() => expect(gate.editReply).toHaveBeenCalledOnce());
+    expect(joinGate(container.db, guildId)).toMatchObject({ channelId: '70', minAgeDays: 17 });
+  });
 });
 
 describe('/settings gate age', () => {
@@ -299,5 +399,39 @@ describe('other features refuse the gate channel', () => {
     expect(await settings(group, sub, options)).toContain(
       `<#70> holds the join gate's Verify panel, so it can't be ${as}`,
     );
+  });
+});
+
+describe.each([
+  ['logs', { type: 'mod' }, () => logChannelId(container.db, guildId, 'mod')],
+  ['honeypot', {}, () => honeypot(container.db, guildId).channelId],
+  ['halloffame', {}, () => hallSettings(container.db, guildId).channelId],
+] as const)('racing the join gate with %s', (group, options, assignedChannel) => {
+  it.each([true, false])('commits only the winner (gate finishes first: %s)', async (gateFirst) => {
+    world.guild.members.me.permissions.add(PermissionFlagsBits.BanMembers);
+    const channel = gateChannel('70');
+    const posted = suspendPost(channel);
+    const role = world.roles.get('10');
+    const first = gateFirst
+      ? issueSetting(group, 'set', { channel, ...options })
+      : issueSetting('gate', 'set', { channel, role });
+    const release = await posted();
+    const winner = gateFirst
+      ? issueSetting('gate', 'set', { channel, role })
+      : issueSetting(group, 'set', { channel, ...options });
+    await vi.waitFor(() =>
+      expect(winner.reply.mock.calls.length + winner.editReply.mock.calls.length).toBe(1),
+    );
+    release();
+    await vi.waitFor(() =>
+      expect(first.reply.mock.calls.length + first.editReply.mock.calls.length).toBe(1),
+    );
+    const refused = JSON.stringify([first.reply.mock.calls, first.editReply.mock.calls]);
+    expect(refused).toContain(
+      gateFirst ? 'holds the join gate' : "can't hold the verification panel",
+    );
+    expect(channel.messages.delete).toHaveBeenCalledExactlyOnceWith('provisional');
+    expect(joinGate(container.db, guildId).channelId).toBe(gateFirst ? '70' : undefined);
+    expect(assignedChannel() === '70').toBe(!gateFirst);
   });
 });

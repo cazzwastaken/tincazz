@@ -34,7 +34,8 @@ beforeEach(() => {
 });
 
 function member(pending: boolean) {
-  return {
+  const joined = {
+    id: '7',
     pending,
     joinedTimestamp: 42,
     user: { id: '7', bot: false },
@@ -54,10 +55,15 @@ function member(pending: boolean) {
           ],
         ]),
       },
-      members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
+      members: {
+        cache: new Map<string, unknown>(),
+        me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } },
+      },
     },
     roles: { add },
-  } as never;
+  };
+  joined.guild.members.cache.set(joined.id, joined);
+  return joined as never;
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));

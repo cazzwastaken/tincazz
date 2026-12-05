@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
 import { heldBackRoleIds } from '../antinuke/store.js';
+import { gateRoleBlocked } from '../gate/kick.js';
 import { logConfig } from '../logs/send.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import { autoRoles } from './store.js';
@@ -32,6 +33,7 @@ export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
         failures.push({ roleId, reason: 'role has moderator permissions' });
         continue;
       }
+      if (gateRoleBlocked(member)) return false;
       // An array replaces the member's full role list and can undo concurrent always-role adds.
       try {
         await member.roles.add(roleId, 'auto-role');

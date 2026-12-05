@@ -21,8 +21,13 @@ export interface SyncedCardSpec<State extends CardPlace> {
   label: string;
   read(guildId: string): State;
   render(state: State): ContainerBuilder;
-  /** Stores a re-posted card's ID only while `channelId` is still the card's channel. */
-  store(guildId: string, channelId: string, messageId: string, now: number): boolean;
+  /** Stores a re-posted card's ID only while the card is still current. */
+  store(
+    guildId: string,
+    current: State & { channelId: string },
+    messageId: string,
+    now: number,
+  ): boolean;
   /** Guilds that have a card, for the startup check. */
   guilds(): string[];
   /** How long `scheduleRefresh` waits, so a burst of changes makes one edit. */
@@ -130,7 +135,7 @@ export function syncedCard<State extends CardPlace>(spec: SyncedCardSpec<State>)
         }
       }
       const sent = await channel.send(cardReply(spec.render(current)));
-      if (!spec.store(guildId, channelId, sent.id, Date.now())) {
+      if (!spec.store(guildId, { ...current, channelId }, sent.id, Date.now())) {
         // The feature moved or was turned off while posting: drop the orphan.
         await deleteSyncedCard(channelId, sent.id, label);
         return 'stale';

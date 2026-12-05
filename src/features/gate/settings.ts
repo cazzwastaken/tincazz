@@ -1,10 +1,11 @@
+import { container } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Guild, GuildMember, Role } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import type { GateAgeAction } from '../../db/schema.js';
 import { logConfig } from '../logs/send.js';
 import { fetchCaller, manageRoles, manageServer } from '../roles/commands.js';
 import { alwaysRoleIds } from '../roles/store.js';
-import { botFacts, roleFacts } from '../settings/autorole.js';
+import { botFacts, type InvokerFacts, roleFacts } from '../settings/autorole.js';
 import { autoRoles } from '../settings/store.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { gateAgeText, gatePanelCard } from './cards.js';
@@ -37,6 +38,31 @@ type SendableChannel = Parameters<typeof gateChannelProblem>[0] & {
   send(options: unknown): Promise<{ id: string }>;
 };
 
+declare module '@sapphire/pieces' {
+  interface Container {
+    postingGatePanels?: Map<string, { sends: number }>;
+  }
+}
+
+function panelProblem(
+  db: Db,
+  guild: Guild,
+  channel: SendableChannel,
+  roleId: string,
+  caller: InvokerFacts,
+) {
+  const conflict = gateChannelConflict(db, guild.id, channel.id);
+  if (conflict) return conflict;
+  const channelProblem = gateChannelProblem(channel, guild.members.me as GuildMember);
+  if (channelProblem) return channelProblem;
+  const role = guild.roles.cache.get(roleId);
+  if (!role) return "That role isn't in this server anymore.";
+  return (
+    gateRoleProblem(db, roleFacts(role), botFacts(guild), caller) ??
+    gateOverwriteProblem(roleId, roleOverwrites(guild.channels.cache.values(), roleId))
+  );
+}
+
 /** What staff must still do themselves, said by `set` and repeated in `/settings show`. */
 export function gateSetupNotes(db: Db, guildId: string, roleId: string): string[] {
   const notes = [
@@ -63,17 +89,8 @@ export async function gateSetCommand(
   const caller = await fetchCaller(interaction, guild, manageServer, manageRoles);
   if (!caller) return;
 
-  const conflict = gateChannelConflict(db, guild.id, channel.id);
-  if (conflict) return refuse(interaction, conflict);
-  const me = guild.members.me as GuildMember;
-  const channelProblem = gateChannelProblem(channel, me);
-  if (channelProblem) return refuse(interaction, channelProblem);
-  const fresh = guild.roles.cache.get(role.id);
-  if (!fresh) return refuse(interaction, "That role isn't in this server anymore.");
-  const roleProblem =
-    gateRoleProblem(db, roleFacts(fresh), botFacts(guild), caller) ??
-    gateOverwriteProblem(role.id, roleOverwrites(guild, role.id));
-  if (roleProblem) return refuse(interaction, roleProblem);
+  const problem = panelProblem(db, guild, channel, role.id, caller);
+  if (problem) return refuse(interaction, problem);
 
   const current = joinGate(db, guild.id);
   if (current.channelId === channel.id && current.roleId === role.id) {
@@ -86,6 +103,13 @@ export async function gateSetCommand(
     return refuse(interaction, `The join gate already uses <#${channel.id}> and <@&${role.id}>.`);
   }
 
+  // A successful set or clear invalidates older sends, even if the gate returns to the same state.
+  container.postingGatePanels ??= new Map();
+  const pending = container.postingGatePanels;
+  const batch = pending.get(guild.id) ?? { sends: 0 };
+  batch.sends++;
+  pending.set(guild.id, batch);
+  let superseded: boolean;
   let sent: { id: string };
   try {
     sent = await channel.send(cardReply(gatePanelCard(current)));
@@ -94,6 +118,19 @@ export async function gateSetCommand(
       interaction,
       `I couldn't post the panel in <#${channel.id}>, so nothing changed.`,
     );
+  } finally {
+    superseded = pending.get(guild.id) !== batch;
+    if (--batch.sends === 0 && !superseded) pending.delete(guild.id);
+  }
+  const latest = joinGate(db, guild.id);
+  const finalProblem =
+    panelProblem(db, guild, channel, role.id, caller) ??
+    (superseded || latest.channelId !== current.channelId || latest.roleId !== current.roleId
+      ? 'The join gate changed while I was posting the panel. Run `/settings gate set` again if needed.'
+      : undefined);
+  if (finalProblem) {
+    void deleteGatePanel(channel.id, sent.id);
+    return refuse(interaction, finalProblem);
   }
   const now = Date.now();
   const previous = setJoinGate(
@@ -102,6 +139,10 @@ export async function gateSetCommand(
     { channelId: channel.id, roleId: role.id, messageId: sent.id },
     now,
   );
+  pending.delete(guild.id);
+  if (latest.minAgeDays !== current.minAgeDays || latest.ageAction !== current.ageAction) {
+    gatePanel.scheduleRefresh(guild.id);
+  }
   // After the write, so the delete listener sees a panel that is no longer stored.
   if (previous.channelId && previous.messageId) {
     void deleteGatePanel(previous.channelId, previous.messageId);
@@ -182,7 +223,9 @@ export async function gateClearCommand(
   const guild = interaction.guild as Guild;
   if (!(await fetchCaller(interaction, guild, manageServer, manageRoles))) return;
   const current = joinGate(db, guild.id);
+  const cancelled = container.postingGatePanels?.delete(guild.id);
   if (!current.channelId && current.minAgeDays === 0) {
+    if (cancelled) return done(interaction, 'Cancelled the pending join gate panel.');
     return refuse(interaction, "The join gate isn't set.");
   }
   const now = Date.now();

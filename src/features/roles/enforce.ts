@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember } from 'discord.js';
 import { heldBackRoleIds } from '../antinuke/store.js';
+import { gateKickPending, gateRoleBlocked } from '../gate/kick.js';
 import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
@@ -60,7 +61,7 @@ function reportFailures(member: GuildMember, failures: RoleFailure[]) {
 }
 
 async function enforce(member: GuildMember, options: EnforceOptions): Promise<EnforceResult> {
-  if (!isEligible(member)) return { added: [], failures: [] };
+  if (!isEligible(member) || gateKickPending(member)) return { added: [], failures: [] };
   const guild = member.guild;
   const guildId = guild.id;
   const userId = member.user.id;
@@ -81,6 +82,7 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
       failures.push({ roleId, reason });
       continue;
     }
+    if (gateRoleBlocked(member)) break;
     const key = `${guildId}:${userId}:${roleId}`;
     const restoring = options.removed?.has(roleId) ?? false;
     if (restoring) {
@@ -119,6 +121,7 @@ export async function enforceAlwaysRoles(
   member: GuildMember,
   options: EnforceOptions = {},
 ): Promise<EnforceResult> {
+  if (gateKickPending(member)) return { added: [], failures: [] };
   const key = `${member.guild.id}:${member.user.id}`;
   const run = (queues.get(key) ?? Promise.resolve())
     .then(() => enforce(member, options))

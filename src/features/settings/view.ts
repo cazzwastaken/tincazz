@@ -112,7 +112,7 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
       : (gateChannelProblem(channel as never, me) ??
         (role && guild
           ? (gateRoleAssignProblem(roleFacts(role), bot) ??
-            gateOverwriteProblem(role.id, roleOverwrites(guild, role.id)))
+            gateOverwriteProblem(role.id, roleOverwrites(guild.channels.cache.values(), role.id)))
           : 'role no longer exists'));
   }
   const kickProblem =

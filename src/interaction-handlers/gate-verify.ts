@@ -23,13 +23,11 @@ export class GateVerifyHandler extends ServerInteractionHandler {
     const guild = interaction.guild;
     if (!guild) return;
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    // Fresh, so the roles and screening state are current.
-    const member = await guild.members
-      .fetch({ user: interaction.user.id, force: true })
-      .catch(() => undefined);
-    const text = member
-      ? await verifyMember(this.container.db, guild, member)
-      : gateReplies.noMember;
+    const text = await verifyMember(this.container.db, guild, {
+      userId: interaction.user.id,
+      channelId: interaction.channelId,
+      messageId: interaction.message.id,
+    });
     const accent =
       text === gateReplies.verified
         ? accents.win

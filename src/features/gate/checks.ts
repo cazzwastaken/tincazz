@@ -1,6 +1,6 @@
 import {
   ChannelType,
-  type Guild,
+  type GuildBasedChannel,
   type GuildMember,
   OverwriteType,
   PermissionsBitField,
@@ -43,10 +43,13 @@ export interface RoleOverwriteFacts {
 }
 
 /** Every channel overwrite of the server for this role (threads have none of their own). */
-export function roleOverwrites(guild: Guild, roleId: string): RoleOverwriteFacts[] {
+export function roleOverwrites(
+  channels: Iterable<GuildBasedChannel | null>,
+  roleId: string,
+): RoleOverwriteFacts[] {
   const found: RoleOverwriteFacts[] = [];
-  for (const channel of guild.channels.cache.values()) {
-    if (!('permissionOverwrites' in channel)) continue;
+  for (const channel of channels) {
+    if (!channel || !('permissionOverwrites' in channel)) continue;
     const overwrite = channel.permissionOverwrites.cache.get(roleId);
     if (overwrite?.type === OverwriteType.Role) {
       found.push({ channelId: channel.id, allow: overwrite.allow.bitfield });

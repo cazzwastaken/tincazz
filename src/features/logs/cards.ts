@@ -188,6 +188,8 @@ function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
       return [
         `⚠️ **Refused:** Discord refused this automatic unban, and it won't be retried. Check that I have Ban Members, then lift it with ${lift} if the ban should end.`,
       ];
+    case 'skipped':
+      return [`**Not attempted:** ${outcome.reason}`];
     case 'restarted':
       return [
         "⚠️ **Unconfirmed:** cut off by a restart or a failed save. Check Discord's audit log.",

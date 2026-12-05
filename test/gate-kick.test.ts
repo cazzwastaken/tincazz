@@ -21,8 +21,14 @@ import {
 } from '../src/features/gate/index.js';
 import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
-import { caseByInteraction, listCases } from '../src/features/moderation/cases.js';
+import {
+  caseByInteraction,
+  finishCase,
+  listCases,
+  reserveCase,
+} from '../src/features/moderation/cases.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
+import { addAlwaysRole } from '../src/features/roles/index.js';
 import { addAutoRole } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 
@@ -37,12 +43,19 @@ const guildId = '100000000000000001';
 const botId = '100000000000000004';
 const now = 1_800_000_000_000;
 let seq = 0;
+const members = new Map<string, unknown>();
 
 const guild = {
   id: guildId,
   name: 'Test Server',
   ownerId: '1',
   members: {
+    cache: members,
+    fetch: vi.fn(async ({ user }: { user: string }) => {
+      const member = members.get(user);
+      if (member) return member;
+      throw Object.assign(new Error('Unknown Member'), { code: RESTJSONErrorCodes.UnknownMember });
+    }),
     me: {
       id: botId,
       permissions: new PermissionsBitField(PermissionFlagsBits.KickMembers),
@@ -61,6 +74,16 @@ const guild = {
           permissions: { bitfield: 0n },
         },
       ],
+      [
+        '11',
+        {
+          id: '11',
+          guild: { id: guildId },
+          position: 3,
+          managed: false,
+          permissions: { bitfield: 0n },
+        },
+      ],
     ]),
   },
 };
@@ -68,7 +91,7 @@ const guild = {
 /** A member who just joined, with an account `ageDays` old. */
 function joined(ageDays: number, options: { bot?: boolean; kickable?: boolean; id?: string } = {}) {
   const id = options.id ?? `2000000000000000${String(seq++).padStart(2, '0')}`;
-  return {
+  const member = {
     id,
     guild,
     pending: false,
@@ -80,6 +103,8 @@ function joined(ageDays: number, options: { bot?: boolean; kickable?: boolean; i
     kick: vi.fn(async (_reason: string) => ({})),
     send: vi.fn(async (_message: unknown) => ({})),
   };
+  guild.members.cache.set(id, member);
+  return member;
 }
 
 const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as ModEvent);
@@ -93,6 +118,8 @@ beforeEach(() => {
   container.moderationMemberLocks = undefined;
   vi.mocked(logMod).mockClear();
   resetGateKicks();
+  guild.members.cache.clear();
+  guild.members.fetch.mockClear();
   guild.members.me.permissions = new PermissionsBitField(PermissionFlagsBits.KickMembers);
   setGateAge(container.db, guildId, 7, 'kick', 1);
 });
@@ -144,12 +171,41 @@ describe('the join gate age kick', () => {
     expect(listCases(container.db, guildId, '0')).toEqual([]);
   });
 
-  it('kicks a join only once, even if Discord repeats the event', async () => {
+  it('returns a saved kick before checking the new settings or contacting Discord', async () => {
     const m = joined(1);
     expect(await join(m)).toBe('kicked');
-    expect(await join(m)).toBe('not-kicked');
+    setGateAge(container.db, guildId, 0, 'kick', 2);
+    guild.members.cache.delete(m.id);
+    guild.members.fetch.mockClear();
+    expect(await join(m)).toBe('kicked');
+    expect(guild.members.fetch).not.toHaveBeenCalled();
+    expect(m.send).toHaveBeenCalledOnce();
+    expect(modEvents()).toHaveLength(1);
     expect(m.kick).toHaveBeenCalledOnce();
   });
+
+  it.each(['pending', 'unknown', 'failed'] as const)(
+    'returns a %s replay without another action',
+    async (status) => {
+      const m = joined(1);
+      const { entry } = reserveCase(container.db, {
+        guildId,
+        actorId: botId,
+        interactionId: `gate:${m.id}:${m.joinedTimestamp}`,
+        targetId: m.id,
+        action: 'kick',
+        reason: 'Join gate',
+        createdAt: now,
+      });
+      if (status !== 'pending') finishCase(container.db, guildId, entry.id, status);
+      setGateAge(container.db, guildId, 0, 'kick', 2);
+      expect(await join(m)).toBe(status === 'failed' ? 'failed' : 'unconfirmed');
+      expect(guild.members.fetch).not.toHaveBeenCalled();
+      expect(m.send).not.toHaveBeenCalled();
+      expect(m.kick).not.toHaveBeenCalled();
+      expect(modEvents()).toEqual([]);
+    },
+  );
 
   it('records a refused kick and puts it on the card', async () => {
     const m = joined(1);
@@ -201,6 +257,45 @@ describe('the join gate age kick', () => {
     expect(second.send).not.toHaveBeenCalled();
   });
 
+  it('does not reserve a queued kick for a membership that was replaced', async () => {
+    let release!: () => void;
+    const first = joined(1);
+    first.kick.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve({});
+      }),
+    );
+    const old = joined(1);
+    const results = Promise.all([join(first), join(old)]);
+    await vi.waitFor(() => expect(first.kick).toHaveBeenCalled());
+    const replacement = joined(1, { id: old.id });
+    replacement.joinedTimestamp += 100;
+    release();
+    expect(await results).toEqual(['kicked', 'stale']);
+    expect(listCases(container.db, guildId, old.id)).toEqual([]);
+    expect(old.send).not.toHaveBeenCalled();
+    expect(replacement.kick).not.toHaveBeenCalled();
+  });
+
+  it.each(['left', 'rejoined', 'unavailable'] as const)(
+    'does not kick when the target %s while the DM is in flight',
+    async (change) => {
+      const old = joined(1);
+      old.send.mockImplementationOnce(async () => {
+        if (change === 'left') guild.members.cache.delete(old.id);
+        else if (change === 'rejoined') joined(1, { id: old.id }).joinedTimestamp += 100;
+        else guild.members.fetch.mockRejectedValueOnce(new Error('REST unavailable'));
+        return {};
+      });
+      expect(await join(old)).toBe(change === 'unavailable' ? 'unconfirmed' : 'stale');
+      expect(old.kick).not.toHaveBeenCalled();
+      expect(listCases(container.db, guildId, old.id)).toMatchObject([{ status: 'failed' }]);
+      expect(modEvents()).toEqual([
+        expect.objectContaining({ outcome: { kind: 'skipped', reason: expect.any(String) } }),
+      ]);
+    },
+  );
+
   it('checks the age again with the current time before each queued kick', async () => {
     let release = () => {};
     const first = joined(1);
@@ -209,6 +304,7 @@ describe('the join gate age kick', () => {
     const second = { ...joined(0), user: { ...joined(0).user } };
     second.user.createdTimestamp = now - 7 * dayMs + 1000;
     second.user.id = second.id;
+    guild.members.cache.set(second.id, second);
     const results = Promise.all([join(first), join(second as never)]);
     await vi.waitFor(() => expect(first.kick).toHaveBeenCalled());
     // The first kick takes a while: the second account comes of age while it waits.
@@ -321,6 +417,52 @@ describe('the join listener', () => {
     expect(old.kick).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'defers role grants while a young screened member is waiting (kick: %s)',
+    async (kick) => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      client.user = { id: botId } as never;
+      guild.members.me.permissions = new PermissionsBitField(
+        PermissionFlagsBits.KickMembers | PermissionFlagsBits.ManageRoles,
+      );
+      addAutoRole(container.db, guildId, '10', 'member', 1);
+      addAlwaysRole(container.db, guildId, '11', 1);
+      const young = joined(1);
+      young.pending = true;
+      let release!: () => void;
+      young.send.mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve({});
+        }),
+      );
+      client.emit(Events.GuildMemberAdd, young as never);
+      await vi.waitFor(() => expect(young.send).toHaveBeenCalled());
+      const before = { ...young, partial: false };
+      young.pending = false;
+      client.emit(Events.GuildMemberUpdate, before as never, young as never);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(young.roles.add).not.toHaveBeenCalled();
+      if (!kick) young.kickable = false;
+      release();
+      if (kick) {
+        await vi.waitFor(() => expect(young.kick).toHaveBeenCalledOnce());
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(young.roles.add).not.toHaveBeenCalled();
+        // Discord may update the member again before delivering their removal.
+        client.emit(Events.GuildMemberUpdate, before as never, young as never);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(young.roles.add).not.toHaveBeenCalled();
+      } else {
+        await vi.waitFor(() => expect(young.roles.add).toHaveBeenCalledTimes(2));
+        expect(young.roles.add).toHaveBeenCalledWith('10', 'auto-role');
+        expect(young.roles.add).toHaveBeenCalledWith('11', 'always-role');
+        expect(young.kick).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('records screening after an unconfirmed kick, so the hourly job settles the member', async () => {
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -328,6 +470,7 @@ describe('the join listener', () => {
     client.user = { id: botId } as never;
     addAutoRole(container.db, guildId, '10', 'member', 1);
     const young = { ...joined(1), pending: true };
+    guild.members.cache.set(young.id, young);
     // A 5xx: Discord may or may not have kicked them.
     young.kick.mockRejectedValue(
       new DiscordAPIError({ code: 0, message: 'Server Error' }, 0, 500, 'DELETE', '/x', {}),

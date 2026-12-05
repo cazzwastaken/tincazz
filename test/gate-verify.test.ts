@@ -41,9 +41,12 @@ const overwriteChannel = (id: string, roleId: string, allow: bigint) => ({
 
 let guild: {
   id: string;
-  roles: { cache: Collection<string, ReturnType<typeof role>> };
-  channels: { cache: Collection<string, ReturnType<typeof overwriteChannel>> };
-  members: { me: { roles: { highest: { position: number } }; permissions: PermissionsBitField } };
+  roles: { cache: Collection<string, ReturnType<typeof role>>; fetch: ReturnType<typeof vi.fn> };
+  channels: {
+    cache: Collection<string, ReturnType<typeof overwriteChannel>>;
+    fetch: ReturnType<typeof vi.fn>;
+  };
+  members: { fetch: ReturnType<typeof vi.fn>; fetchMe: ReturnType<typeof vi.fn> };
 };
 
 function member(options: { pending?: boolean; held?: string[]; createdAt?: number } = {}) {
@@ -57,21 +60,36 @@ function member(options: { pending?: boolean; held?: string[]; createdAt?: numbe
   };
 }
 
-const verify = (m: ReturnType<typeof member>) =>
-  verifyMember(container.db, guild as never, m as never, now);
+const press = { userId: '5', channelId: '70', messageId: 'm' };
+const verify = (m: ReturnType<typeof member>, panel = press) => {
+  guild.members.fetch.mockResolvedValueOnce(m);
+  return verifyMember(container.db, guild as never, panel, now);
+};
 
 beforeEach(() => {
   container.db = openDatabase(':memory:');
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   guild = {
     id: guildId,
-    roles: { cache: new Collection([['10', role('10')]]) },
-    channels: { cache: new Collection() },
+    roles: {
+      cache: new Collection([
+        [guildId, role(guildId, 0n, 0)],
+        ['10', role('10')],
+        ['80', role('80', PermissionFlagsBits.ManageRoles, 8)],
+      ]),
+      fetch: vi.fn(async () => guild.roles.cache),
+    },
+    channels: { cache: new Collection(), fetch: vi.fn(async () => guild.channels.cache) },
     members: {
-      me: {
-        roles: { highest: { position: 8 } },
-        permissions: new PermissionsBitField(PermissionFlagsBits.ManageRoles),
-      },
+      fetch: vi.fn(),
+      fetchMe: vi.fn(async () => ({
+        roles: {
+          cache: new Collection([
+            [guildId, {}],
+            ['80', {}],
+          ]),
+        },
+      })),
     },
   };
   setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'm' }, 1);
@@ -102,7 +120,7 @@ describe('the Verify button', () => {
     [
       'without Manage Roles',
       () => {
-        guild.members.me.permissions = new PermissionsBitField(0n);
+        guild.roles.cache.set('80', role('80', 0n, 8));
       },
       'Manage Roles',
     ],
@@ -187,6 +205,58 @@ describe('the Verify button', () => {
     const m = member();
     m.roles.add.mockRejectedValue(new Error('Missing Permissions'));
     expect(await verify(m)).toBe(gateReplies.failed);
+  });
+
+  it.each([
+    { channelId: '71', messageId: 'm' },
+    { channelId: '70', messageId: 'old' },
+  ])('refuses a button from $channelId/$messageId before reading Discord', async (panel) => {
+    const m = member();
+    expect(await verify(m, { ...press, ...panel })).toBe(gateReplies.oldPanel);
+    expect(guild.roles.fetch).not.toHaveBeenCalled();
+    expect(m.roles.add).not.toHaveBeenCalled();
+  });
+
+  it('checks the current panel and age again after the Discord reads', async () => {
+    const m = member({ createdAt: now - 2 * dayMs });
+    let release!: () => void;
+    const delayed = () =>
+      new Promise((resolve) => {
+        release = () => resolve(guild.channels.cache);
+      });
+    guild.channels.fetch.mockImplementationOnce(delayed);
+    const ageRace = verify(m);
+    setGateAge(container.db, guildId, 7, 'block', 2);
+    release();
+    expect(await ageRace).toBe(gateReplies.tooYoung(now + 5 * dayMs));
+
+    guild.channels.fetch.mockImplementationOnce(delayed);
+    const panelRace = verify(m);
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'new' }, 3);
+    release();
+    expect(await panelRace).toBe(gateReplies.oldPanel);
+    expect(m.roles.add).not.toHaveBeenCalled();
+  });
+
+  it('refuses fresh unsafe overwrites, deleted roles and stale bot authority', async () => {
+    const m = member();
+    const overwrite = overwriteChannel('71', '10', PermissionFlagsBits.ManageMessages);
+    guild.channels.fetch.mockResolvedValueOnce(new Collection([['71', overwrite]]));
+    expect(await verify(m)).toContain('<#71>');
+
+    const freshRoles = guild.roles.cache.clone();
+    freshRoles.delete('10');
+    guild.roles.fetch.mockResolvedValueOnce(freshRoles);
+    expect(await verify(m)).toBe(gateReplies.roleGone);
+
+    const freshWithoutBotRole = guild.roles.cache.clone();
+    freshWithoutBotRole.delete('80');
+    guild.roles.fetch.mockResolvedValueOnce(freshWithoutBotRole);
+    expect(await verify(m)).toContain('Manage Roles');
+
+    guild.channels.fetch.mockRejectedValueOnce(new Error('REST unavailable'));
+    expect(await verify(m)).toBe(gateReplies.failed);
+    expect(m.roles.add).not.toHaveBeenCalled();
   });
 });
 

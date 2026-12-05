@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import { type GuildMember, RESTJSONErrorCodes } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 import { pendingScreenings as pending } from '../../db/schema.js';
+import { gateKickPending } from '../gate/kick.js';
 import type { Job } from '../scheduler/runner.js';
 import { assignAutoRoles } from './assign.js';
 
@@ -33,7 +34,7 @@ export function rememberScreening(member: GuildMember) {
 const assigning = new Set<string>();
 
 export async function finishScreening(member: GuildMember, observed = false) {
-  if (member.pending !== false || member.joinedTimestamp == null) return;
+  if (member.pending !== false || member.joinedTimestamp == null || gateKickPending(member)) return;
   const match = and(
     identity(member.guild.id, member.user.id),
     eq(pending.joinedAt, member.joinedTimestamp),
