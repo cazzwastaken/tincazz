@@ -1,6 +1,7 @@
-import type { Guild, GuildMember } from 'discord.js';
+import { type Guild, type GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
+import { gateChannelProblem, gateRoleAssignProblem, joinGate } from '../gate/index.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
@@ -74,8 +75,33 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
     const channel = guild?.channels.cache.get(hall.channelId);
     hallProblem = channel ? hallChannelProblem(channel as never, me) : 'channel no longer exists';
   }
+  const gate = joinGate(db, guildId);
+  let gateProblem: string | undefined;
+  if (gate.channelId) {
+    const channel = guild?.channels.cache.get(gate.channelId);
+    const role = gate.roleId ? guild?.roles.cache.get(gate.roleId) : undefined;
+    gateProblem = !channel
+      ? 'channel no longer exists'
+      : (gateChannelProblem(channel as never, me) ??
+        (role ? gateRoleAssignProblem(roleFacts(role), bot) : 'role no longer exists'));
+  }
+  const kickProblem =
+    gate.minAgeDays > 0 &&
+    gate.ageAction === 'kick' &&
+    me?.permissions &&
+    !me.permissions.has(PermissionFlagsBits.KickMembers)
+      ? "I can't kick young accounts without **Kick Members**"
+      : undefined;
   const mode = messageLogsMode(db, guildId);
   return {
+    gate: {
+      channelId: gate.channelId,
+      roleId: gate.roleId,
+      minAgeDays: gate.minAgeDays,
+      ageAction: gate.ageAction,
+      problem: gateProblem,
+      kickProblem,
+    },
     moderation: {
       dm: moderationDmDefaults(db, guildId),
       coverage: mode !== 'off' && guild ? messageLogCoverage(db, guild) : undefined,

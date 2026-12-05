@@ -53,6 +53,14 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       problem: honeypotChannelProblem(channel, me),
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
+    gate: {
+      channelId: id(1),
+      roleId: id(2),
+      minAgeDays: 365,
+      ageAction: 'kick',
+      problem: roleProblems[0],
+      kickProblem: "I can't kick young accounts without **Kick Members**",
+    },
     hallOfFame: {
       channelId: id(1),
       threshold: 50,
@@ -86,6 +94,7 @@ function emptyView(): SettingsView {
     messageLogsMode: 'off',
     gameChannels: undefined,
     honeypot: { kicks: 0 },
+    gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
     hallOfFame: { threshold: 5, exempt: [] },
     moderation: {
@@ -229,6 +238,41 @@ describe('settings overview', () => {
     );
     view.moderation.timedBans = 0;
     expect(settingsOverviewText(view)).not.toContain('timed ban');
+  });
+
+  it('shows the join gate on the overview and explains it in Protection', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toContain('⚪ **Join gate:** off');
+    expect(settingsSectionText(view, 'protection')).toContain('**Join gate:** not set');
+    view.gate = { channelId: '70', roleId: '10', minAgeDays: 7, ageAction: 'kick' };
+    expect(settingsOverviewText(view)).toContain(
+      '🟢 **Join gate:** <#70> · 7 days minimum age (kick)',
+    );
+    const section = settingsSectionText(view, 'protection');
+    expect(section).toContain('the panel in <#70> gives <@&10>');
+    expect(section).toContain('accounts younger than 7 days are kicked on join');
+    expect(section).toContain('Channel permissions are yours');
+    expect(section).toContain('/role add-all');
+    expect(section).not.toContain('Auto-roles and always-roles are still given');
+    view.alwaysRoles = [{ roleId: '11' }];
+    expect(settingsSectionText(view, 'protection')).toContain(
+      'Auto-roles and always-roles are still given on join',
+    );
+  });
+
+  it('raises a join gate that cannot work on the overview', () => {
+    const view = emptyView();
+    view.gate = {
+      channelId: '70',
+      roleId: '10',
+      minAgeDays: 3,
+      ageAction: 'kick',
+      problem: 'role no longer exists',
+      kickProblem: "I can't kick young accounts without **Kick Members**",
+    };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain("Join gate <#70>: members can't verify: role no longer exists");
+    expect(overview).toContain("Join gate: I can't kick young accounts without **Kick Members**");
   });
 
   it('raises timed bans without a mod log, where their automatic cards would go', () => {

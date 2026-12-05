@@ -1159,6 +1159,14 @@ describe('/settings show names only real commands', () => {
       messageLogsMode: 'content',
       gameChannels: [],
       honeypot: { channelId: '5', kicks: 1, problem: 'x' },
+      gate: {
+        channelId: '9',
+        roleId: '10',
+        minAgeDays: 3,
+        ageAction: 'kick',
+        problem: 'x',
+        kickProblem: 'x',
+      },
       jackpotRole: { roleId: '6', problem: 'x' },
       hallOfFame: { channelId: '7', threshold: 3, exempt: ['8'], problem: 'x' },
       moderation: {

@@ -4,7 +4,8 @@ import {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
-import type { AutoRoleTarget } from '../../db/schema.js';
+import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
 import { accents, card } from '../ui/index.js';
@@ -25,6 +26,16 @@ export interface SettingsView {
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
   honeypot: { channelId?: string; kicks: number; problem?: string };
+  gate: {
+    channelId?: string;
+    roleId?: string;
+    minAgeDays: number;
+    ageAction: GateAgeAction;
+    /** Why the panel's channel or role can't work. */
+    problem?: string;
+    /** Why young accounts can't be kicked on join. */
+    kickProblem?: string;
+  };
   jackpotRole: { roleId?: string; problem?: string };
   hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
   moderation: {
@@ -147,6 +158,15 @@ function escalationBlocked(view: SettingsView): string[] {
     view.moderation.escalation.map(({ action }) => escalationPermissions[action]),
   );
   return [...needed].filter((name) => missing.has(name));
+}
+
+function gateState(gate: SettingsView['gate']): string {
+  const parts: string[] = [];
+  if (gate.channelId) parts.push(`<#${gate.channelId}>`);
+  if (gate.minAgeDays > 0) {
+    parts.push(`${count(gate.minAgeDays, 'day')} minimum age (${gate.ageAction})`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'off';
 }
 
 function hallPeople(threshold: number) {
@@ -323,7 +343,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'protection',
     label: 'Protection',
-    description: 'The honeypot that softbans spam bots',
+    description: 'The honeypot that softbans spam bots, and the join gate',
     features: (view) => [
       {
         on: Boolean(view.honeypot.channelId),
@@ -331,15 +351,49 @@ export const settingsSections: readonly SectionSpec[] = [
         state: view.honeypot.channelId ? `<#${view.honeypot.channelId}>` : 'off',
         command: '/settings honeypot set',
       },
+      {
+        on: Boolean(view.gate.channelId) || view.gate.minAgeDays > 0,
+        name: 'Join gate',
+        state: gateState(view.gate),
+        command: '/settings gate set',
+      },
     ],
-    problems: ({ honeypot }) =>
-      honeypot.channelId && honeypot.problem
-        ? [`Honeypot <#${honeypot.channelId}>: ${honeypot.problem}${cmd('/settings honeypot set')}`]
-        : [],
-    lines: ({ honeypot }) => [
-      `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
-      '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
-    ],
+    problems: ({ honeypot, gate }) => {
+      const problems: string[] = [];
+      if (honeypot.channelId && honeypot.problem) {
+        problems.push(
+          `Honeypot <#${honeypot.channelId}>: ${honeypot.problem}${cmd('/settings honeypot set')}`,
+        );
+      }
+      if (gate.channelId && gate.problem) {
+        problems.push(
+          `Join gate <#${gate.channelId}>: members can't verify: ${gate.problem}${cmd('/settings gate set')}`,
+        );
+      }
+      if (gate.kickProblem)
+        problems.push(`Join gate: ${gate.kickProblem}${cmd('/settings gate age')}`);
+      return problems;
+    },
+    lines: (view) => {
+      const { honeypot, gate } = view;
+      const lines = [
+        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
+        '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
+        `**Join gate:** ${gate.channelId && gate.roleId ? `the panel in <#${gate.channelId}> gives <@&${gate.roleId}>${warn(gate.problem)}` : 'not set'}${cmd('/settings gate set')}`,
+        `**Account age:** ${gateAgeText(gate)}${warn(gate.kickProblem)}${cmd('/settings gate age')}`,
+      ];
+      if (gate.channelId && gate.roleId) {
+        lines.push(
+          `-# Channel permissions are yours: hide the gated channels from \`@everyone\` and allow <@&${gate.roleId}>. Members who joined earlier need the role too (\`/role add-all\` or \`/role add\`). Turn it off with \`/settings gate clear\`.`,
+        );
+        if (view.autoRoles.member.length + view.alwaysRoles.length > 0) {
+          lines.push(
+            '⚠️ Auto-roles and always-roles are still given on join, before anyone verifies: make sure none of them opens the gated channels.',
+          );
+        }
+      }
+      return lines;
+    },
   },
   {
     id: 'members',
@@ -496,6 +550,8 @@ function unconfigured(view: SettingsView): boolean {
   return (
     logOrder.every((kind) => !view.logs[kind].channelId) &&
     !view.honeypot.channelId &&
+    !view.gate.channelId &&
+    view.gate.minAgeDays === 0 &&
     !view.hallOfFame.channelId &&
     view.autoRoles.member.length + view.autoRoles.bot.length + view.alwaysRoles.length === 0
   );
