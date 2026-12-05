@@ -180,6 +180,62 @@ Tincazz case. Delete events don't reliably say who deleted a message; they are n
 Case records remain in the server's database until the server's data is purged. Discord log posts
 are ordinary channel messages; decide how long to keep them and who should be able to read them.
 
+## Join gate
+
+The join gate is off until an admin sets it up. It has two parts, usable together or apart:
+
+- **A Verify panel.** `/settings gate set channel:#verify role:@Member` posts a card with a
+  **Verify** button in the channel. Pressing it gives the member the role, with a private reply.
+  The role must be one the bot can give (below its highest role, not managed by an integration),
+  below your own highest role, without moderator permissions, and not an auto-role, an always-role
+  or the gamba jackpot role, since those would hand it out without verifying. Those features refuse
+  the verification role in turn. Running `set` again with the same channel and role posts the panel
+  again if it is missing; another channel moves it and deletes the old panel.
+- **An account age check.** `/settings gate age days:7` kicks accounts younger than 7 days as they
+  join (up to 365 days; `days:0` turns it off). They get a DM first saying when they can join again,
+  except past the first 10 in a minute, so a raid doesn't make the bot message hundreds of strangers.
+  `action:block` instead lets them stay and refuses them at the Verify button until they are old
+  enough (it needs the panel). Bots are never checked.
+
+`/settings gate clear` turns both off and deletes the panel. Members keep the role. All three need
+**Manage Server** and **Manage Roles**, and each change goes to the config log.
+
+What stays the admin's job:
+
+- **Channel permissions.** Tincazz only gives the role. Deny View Channel to `@everyone` on the
+  channels (or categories) behind the gate and allow it for the role; keep the panel's channel
+  visible to `@everyone`. `set` and `/settings show section:Protection` say this too.
+- **Members already in the server** don't have the role. Give it with `/role add-all` (or `/role
+  add` for one member) before you close the channels.
+- **Auto-roles and always-roles** are still given on join, before anyone verifies. Make sure none of
+  them opens the gated channels; `set` and the settings section warn while any are set.
+
+The button checks everything again when it is pressed: a member still in Discord's membership
+screening is asked to finish it first, a member who has the role is told so, and a deleted role, a
+role moved above the bot's or one that gained moderator permissions, or a missing **Manage Roles**
+is answered privately with a request to tell staff. Successful verifications are not logged.
+
+Each age kick is an automatic **Kick** case, reserved before the DM and the kick, with an ID built
+from the member and the join time, so a repeated join event can't kick twice; a kick Discord refuses
+or doesn't confirm is never retried. Kicks run one at a time per server. The first 3 kicks in a minute
+get their own case card (automatic, with the account's creation time); the rest of that minute is
+summarised in one **Join gate burst** card with the accounts kicked, the kicks that failed and the
+accounts left alone (no **Kick Members**, a role above the bot's, or a staff action already running
+for them). A kicked member gets no auto-roles or always-roles.
+
+The panel is kept posted: deleted or purged, it is posted again, and it is checked at startup. If
+its channel is deleted the panel turns off; if its role is deleted the panel turns off and is
+removed. A `kick` age check keeps working without the panel, a `block` one is turned off with it.
+Either way the config log says so. `/settings show` lists the gate under **Protection** and raises a
+panel that can't work, or an age kick without **Kick Members**, on the overview.
+
+**Message logging on a gated server.** Gated channels deny `@everyone` and let the verification role
+in, so a staff role that only sees them through the verification role isn't proven to see them,
+and [message logging](#message-logging-and-privacy) skips those channels. Give staff roles their own
+allow overwrite for View Channel and Read Message History on the gated channels (or their synced
+category); `/settings logs messages` and `/settings show` say how many channels pass. Never let the
+verification role see the mod log.
+
 ## Permissions
 
 | Action                                 | Staff permission                                                   | Bot permission                                                     |
@@ -199,6 +255,9 @@ are ordinary channel messages; decide how long to keep them and who should be ab
 | Configure warning escalation           | Manage Server                                                      | None                                                               |
 | Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                     |
 | Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                            |
+| Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel              |
+| Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role               |
+| Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                          |
 
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.
@@ -307,6 +366,12 @@ In a raid or nuke, Discord's own audit log is the complete record.
    count toward its rules. This release does not import cases or appeals.
    Avoid running two bots that enforce the same rule. Keep access to existing records.
 4. Keep Wick or equivalent protections if you rely on
-   [join gating, verification, anti-nuke quarantine, or server restoration](https://docs.wickbot.com/intro/features/).
+   [anti-nuke quarantine or server restoration](https://docs.wickbot.com/intro/features/).
    A manual moderation suite, a honeypot, and native raid controls do not replace those features.
+   Tincazz now has a [join gate](#join-gate): a Verify button that gives a role and an account age
+   check that kicks or refuses young accounts. It has no captcha, no per-member verification
+   timeout and no raid lockdown, so compare it with what your gate does. Move one server at a time:
+   turn the other bot's verification off as you run `/settings gate set`, reuse its verified role
+   (or give the new one to everyone with `/role add-all` before closing the channels), and don't
+   let two bots kick on account age at once.
    Test any future handover in alert-only mode before replacing security enforcement.
