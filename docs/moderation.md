@@ -189,7 +189,8 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
   The role must be one the bot can give (below its highest role, not managed by an integration),
   below your own highest role, without moderator permissions, and not an auto-role, an always-role
   or the gamba jackpot role, since those would hand it out without verifying. Those features refuse
-  the verification role in turn. Running `set` again with the same channel and role posts the panel
+  the verification role in turn. The panel's channel can't be a log, honeypot or Hall of Fame
+  channel, and those settings refuse it in turn. Running `set` again with the same channel and role posts the panel
   again if it is missing; another channel moves it and deletes the old panel.
 - **An account age check.** `/settings gate age days:7` kicks accounts younger than 7 days as they
   join (up to 365 days; `days:0` turns it off). They get a DM first saying when they can join again,
@@ -217,7 +218,8 @@ is answered privately with a request to tell staff. Successful verifications are
 
 Each age kick is an automatic **Kick** case, reserved before the DM and the kick, with an ID built
 from the member and the join time, so a repeated join event can't kick twice; a kick Discord refuses
-or doesn't confirm is never retried. Kicks run one at a time per server. The first 3 kicks in a minute
+or doesn't confirm is never retried. Kicks run one at a time per server, and each checks the gate again when its turn comes, so turning
+the age check off stops the kicks still waiting. The first 3 kicks in a minute
 get their own case card (automatic, with the account's creation time); the rest of that minute is
 summarised in one **Join gate burst** card with the accounts kicked, the kicks that failed and the
 accounts left alone (no **Kick Members**, a role above the bot's, or a staff action already running
