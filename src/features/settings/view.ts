@@ -1,6 +1,8 @@
 import { type Guild, type GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
+import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
+import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
 import { gateChannelProblem, gateRoleAssignProblem, joinGate } from '../gate/index.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
@@ -93,7 +95,16 @@ export function buildSettingsView(db: Db, guild: Guild | null, guildId: string):
       ? "I can't kick young accounts without **Kick Members**"
       : undefined;
   const mode = messageLogsMode(db, guildId);
+  const antinuke = antinukeSettings(db, guildId);
   return {
+    antinuke: {
+      settings: antinuke,
+      // Nothing to fix while it is off.
+      problems:
+        antinuke.enabled && guild ? antinukeProblems(antinuke, antinukeHealth(guild, me)) : [],
+      trusted: trustedIds(db, guildId).length,
+      quarantined: quarantinedUsers(db, guildId).length,
+    },
     gate: {
       channelId: gate.channelId,
       roleId: gate.roleId,

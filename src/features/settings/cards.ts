@@ -5,6 +5,8 @@ import {
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
 import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import { antinukeSettingsText } from '../antinuke/report.js';
+import type { AntinukeSettings } from '../antinuke/store.js';
 import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
@@ -35,6 +37,13 @@ export interface SettingsView {
     problem?: string;
     /** Why young accounts can't be kicked on join. */
     kickProblem?: string;
+  };
+  antinuke: {
+    settings: AntinukeSettings;
+    /** What stops it working, from `antinukeProblems`; empty while it is off. */
+    problems: string[];
+    trusted: number;
+    quarantined: number;
   };
   jackpotRole: { roleId?: string; problem?: string };
   hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
@@ -343,7 +352,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'protection',
     label: 'Protection',
-    description: 'The honeypot that softbans spam bots, and the join gate',
+    description: 'The honeypot, the join gate and anti-nuke',
     features: (view) => [
       {
         on: Boolean(view.honeypot.channelId),
@@ -357,8 +366,16 @@ export const settingsSections: readonly SectionSpec[] = [
         state: gateState(view.gate),
         command: '/settings gate set',
       },
+      {
+        on: view.antinuke.settings.enabled,
+        name: 'Anti-nuke',
+        state: view.antinuke.settings.enabled
+          ? antinukeSettingsText(view.antinuke.settings)
+          : 'off',
+        command: '/antinuke enable',
+      },
     ],
-    problems: ({ honeypot, gate }) => {
+    problems: ({ honeypot, gate, antinuke }) => {
       const problems: string[] = [];
       if (honeypot.channelId && honeypot.problem) {
         problems.push(
@@ -372,10 +389,18 @@ export const settingsSections: readonly SectionSpec[] = [
       }
       if (gate.kickProblem)
         problems.push(`Join gate: ${gate.kickProblem}${cmd('/settings gate age')}`);
+      for (const problem of antinuke.problems) {
+        problems.push(`Anti-nuke: ${problem}${cmd('/antinuke status')}`);
+      }
+      if (antinuke.quarantined > 0) {
+        problems.push(
+          `Anti-nuke: ${count(antinuke.quarantined, 'member')} quarantined; the owner can lift it${cmd('/antinuke restore')}`,
+        );
+      }
       return problems;
     },
     lines: (view) => {
-      const { honeypot, gate } = view;
+      const { honeypot, gate, antinuke } = view;
       const lines = [
         `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
         '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
@@ -392,6 +417,11 @@ export const settingsSections: readonly SectionSpec[] = [
           );
         }
       }
+      lines.push(
+        `**Anti-nuke:** ${antinuke.settings.enabled ? `on: ${antinukeSettingsText(antinuke.settings)}` : 'off'} · ${count(antinuke.trusted, 'trusted ID')} · ${count(antinuke.quarantined, 'quarantine')}${cmd('/antinuke status')}`,
+        ...antinuke.problems.map((problem) => `⚠️ ${problem}`),
+        '-# Only the server owner changes anti-nuke, with `/antinuke`: past the limit, someone who bans, kicks or deletes channels or roles loses their moderator roles below mine.',
+      );
       return lines;
     },
   },

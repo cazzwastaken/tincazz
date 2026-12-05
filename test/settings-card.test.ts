@@ -1,6 +1,11 @@
 import { ChannelType } from 'discord.js';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import {
+  antinukePermissions,
+  antinukeProblems,
+  permissionNames,
+} from '../src/features/antinuke/index.js';
 import { hallChannelProblem } from '../src/features/halloffame/index.js';
 import { honeypotChannelProblem } from '../src/features/honeypot/index.js';
 import { missingModerationPermissions } from '../src/features/moderation/permissions.js';
@@ -53,6 +58,22 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       problem: honeypotChannelProblem(channel, me),
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
+    antinuke: {
+      settings: { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
+      problems: antinukeProblems(
+        { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
+        {
+          known: true,
+          viewAuditLog: false,
+          manageRoles: false,
+          above: [],
+          managed: [],
+          everyone: permissionNames(antinukePermissions),
+        },
+      ).concat(Array.from({ length: 2 }, () => 'x'.repeat(10))),
+      trusted: 25,
+      quarantined: Number.MAX_SAFE_INTEGER,
+    },
     gate: {
       channelId: id(1),
       roleId: id(2),
@@ -96,6 +117,12 @@ function emptyView(): SettingsView {
     honeypot: { kicks: 0 },
     gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
+    antinuke: {
+      settings: { enabled: false, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+      problems: [],
+      trusted: 0,
+      quarantined: 0,
+    },
     hallOfFame: { threshold: 5, exempt: [] },
     moderation: {
       dm: { notify: true, includeReason: true },
@@ -180,7 +207,8 @@ describe('settings overview', () => {
     expect(text).not.toContain('Start here');
     const features = text.slice(text.indexOf('### Features')).split('\n').slice(1, -1);
     expect(features.length).toBeGreaterThanOrEqual(9);
-    for (const line of features) expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/settings /u);
+    for (const line of features)
+      expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke) /u);
   });
 
   it('sums up what the Hall of Fame skips in one line that links its guide', () => {
@@ -258,6 +286,27 @@ describe('settings overview', () => {
     expect(settingsSectionText(view, 'protection')).toContain(
       'Auto-roles and always-roles are still given on join',
     );
+  });
+
+  it('shows anti-nuke on the overview and in Protection, with what stops it working', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toContain('⚪ **Anti-nuke:** off');
+    expect(settingsSectionText(view, 'protection')).toContain('**Anti-nuke:** off');
+    view.antinuke = {
+      settings: { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+      problems: ['I need **View Audit Log** to see bans'],
+      trusted: 1,
+      quarantined: 2,
+    };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain('🟢 **Anti-nuke:** quarantine at 5 actions in 60 seconds');
+    expect(overview).toContain(
+      'Anti-nuke: I need **View Audit Log** to see bans · `/antinuke status`',
+    );
+    expect(overview).toContain('Anti-nuke: 2 members quarantined');
+    const section = settingsSectionText(view, 'protection');
+    expect(section).toContain('1 trusted ID · 2 quarantines');
+    expect(section).toContain('Only the server owner');
   });
 
   it('raises a join gate that cannot work on the overview', () => {

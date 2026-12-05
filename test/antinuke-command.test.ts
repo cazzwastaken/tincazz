@@ -23,6 +23,8 @@ import {
   trust,
 } from '../src/features/antinuke/index.js';
 import { logConfig, logMod } from '../src/features/logs/send.js';
+import { settingsOverviewText } from '../src/features/settings/cards.js';
+import { buildSettingsView } from '../src/features/settings/view.js';
 import {
   apiError,
   makeNukeWorld,
@@ -202,6 +204,25 @@ describe('/antinuke status', () => {
     expect(broken).toContain('not effective');
     expect(broken).toContain('View Audit Log');
     expect(broken).toContain('Ban Members');
+  });
+});
+
+describe('/settings show', () => {
+  it('raises what stops anti-nuke working, and counts trusted IDs and quarantines', () => {
+    setAntinukeSettings(
+      container.db,
+      guildId,
+      { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+      1,
+    );
+    trust(container.db, guildId, otherId, 1);
+    world.bot.permissions.remove(PermissionFlagsBits.ViewAuditLog);
+    const view = buildSettingsView(container.db, world.guild as never, guildId);
+    expect(view.antinuke.trusted).toBe(1);
+    expect(view.antinuke.problems.join(' ')).toContain('View Audit Log');
+    expect(view.antinuke.problems.join(' ')).toContain('at or above mine');
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain('Anti-nuke: I need **View Audit Log**');
   });
 });
 

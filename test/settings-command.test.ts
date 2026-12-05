@@ -1168,6 +1168,12 @@ describe('/settings show names only real commands', () => {
         kickProblem: 'x',
       },
       jackpotRole: { roleId: '6', problem: 'x' },
+      antinuke: {
+        settings: { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+        problems: ['x'],
+        trusted: 1,
+        quarantined: 1,
+      },
       hallOfFame: { channelId: '7', threshold: 3, exempt: ['8'], problem: 'x' },
       moderation: {
         dm: { notify: true, includeReason: true },
