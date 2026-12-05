@@ -64,10 +64,13 @@ describe('fuzz: hall of fame eligibility', () => {
             expect(hall?.overwrites?.allowedMembers).toContain(who);
             expect(source.overwrites?.denied).not.toContain(who);
           }
-          // Whoever the source hides itself from (a View deny) is hidden from the hall too.
+          // Whoever the source hides itself from (a View deny) is hidden from the hall too. Not
+          // `@everyone`: its overwrite applies before every role's, so its effect is already in
+          // each role's audience entry, which the loop above holds to the source's.
           expect(source.overwrites).toBeDefined();
           expect(hall?.overwrites).toBeDefined();
           for (const who of source.overwrites?.denied ?? []) {
+            if (who === source.everyoneId) continue;
             expect(hall?.overwrites?.denied).toContain(who);
           }
           // A role allow overwrite on the hall must also exist on the source when it denies a role.
