@@ -130,7 +130,7 @@ function caseDetailLines(detail: CaseDetail): string[] {
     case 'escalation':
       return [
         detail.warnings === undefined
-          ? '**Escalation:** applied by a warning escalation rule'
+          ? '**Escalation:** triggered by a warning escalation rule'
           : `**Escalation:** ${plural(detail.warnings, 'active warning')} reached a warning escalation rule`,
       ];
     case 'join-gate':

@@ -114,6 +114,7 @@ describe('warning escalation', () => {
     const reply = await warn('three', {}, { interactionId: 'third' });
     expect(reply).toContain(`Case #3: Warned ${userText(targetId)}.`);
     expect(reply).toContain('3 active warnings');
+    expect(reply).toContain('the escalation rule applied');
     expect(reply).toContain(`Case #4: Timed out ${userText(targetId)}.`);
     expect(reply).toContain('DM sent.');
     expect(world.target.disableCommunicationUntil).toHaveBeenCalledOnce();
@@ -130,7 +131,7 @@ describe('warning escalation', () => {
     expect(await run('case', { id: 3 })).toContain('**Escalated to:** case #4 (applied)');
     const shown = await run('case', { id: 4 });
     expect(shown).toContain('**Related case:** #3');
-    expect(shown).toContain('**Automatic:** applied by a warning escalation rule');
+    expect(shown).toContain('**Automatic:** triggered by a warning escalation rule');
 
     // A fourth warning passes the count: nothing more happens.
     await warn('four', { notify: false });
@@ -345,6 +346,8 @@ describe('warning escalation', () => {
     );
     const reply = await warn('second');
     expect(reply).toContain('Case #3 (**failed**)');
+    expect(reply).toContain('the escalation rule was triggered');
+    expect(reply).not.toContain('the escalation rule applied');
     expect(dms()).toHaveLength(1);
     expect(dms()[0]).toContain('staff warning');
     expect(dms()[0]).not.toContain('timed out');
@@ -356,6 +359,42 @@ describe('warning escalation', () => {
     expect(card).not.toContain('unban');
     // The warning does not claim an escalation that Discord refused.
     expect(await run('case', { id: 2 })).toContain('**Escalated to:** case #3 (failed)');
+    const linked = await run('case', { id: 3 });
+    expect(linked).toContain('**Status:** failed');
+    expect(linked).toContain('triggered by a warning escalation rule');
+    expect(linked).not.toContain('applied by');
+  });
+
+  it('reports an unconfirmed escalation without claiming the timeout was applied', async () => {
+    rule(2, 'timeout', day);
+    await warn('first', { notify: false });
+    world.target.disableCommunicationUntil.mockRejectedValueOnce(new Error('Connection reset'));
+    const reply = await warn('second', { notify: false });
+    expect(reply).toContain('the escalation rule was triggered');
+    expect(reply).toContain('Case #3 (**unconfirmed**)');
+    expect(reply).not.toContain('the escalation rule applied');
+    const linked = await run('case', { id: 3 });
+    expect(linked).toContain('**Status:** unconfirmed');
+    expect(linked).toContain('triggered by a warning escalation rule');
+    expect(linked).toContain('Check its audit log');
+    await modCards(3);
+  });
+
+  it('does not claim an escalation applied if its case could not be reserved', async () => {
+    rule(2, 'timeout', day);
+    await warn('first', { notify: false });
+    container.db.$client.exec(`
+      CREATE TRIGGER refuse_escalation BEFORE INSERT ON moderation_cases
+      WHEN NEW.action = 'timeout'
+      BEGIN SELECT RAISE(ABORT, 'test rejects escalation'); END;
+    `);
+    const reply = await warn('second', { notify: false });
+    expect(reply).toContain('Case #2: Warned');
+    expect(reply).toContain("I couldn't record the case");
+    expect(reply).not.toContain('the escalation rule applied');
+    expect(cases().map((c) => c.action)).toEqual(['warn', 'warn']);
+    expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+    await modCards(2);
   });
 
   it('keeps the warning reply and DM when the escalation throws, and logs IDs only', async () => {
@@ -448,6 +487,7 @@ describe('warning escalation', () => {
     const card = (await modCards(4))[3] ?? '';
     expect(card).toContain('Case #3 · Kick');
     expect(card).toContain('**Moderator:** automatic, after a warning by');
-    expect(card).toContain('applied by a warning escalation rule');
+    expect(card).toContain('triggered by a warning escalation rule');
+    expect(card).toContain('Unconfirmed');
   });
 });

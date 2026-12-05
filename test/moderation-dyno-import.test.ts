@@ -38,7 +38,7 @@ const timestamp = '2018-05-23T18:34:00.000Z';
 const reason = 'Private <@1234> [masked](https://example.com/) **bold**';
 const messageId = (n: number) => String(200_000_000_000_000_000n + BigInt(n));
 
-function legacy(kind = 'Ban', n = 1, raw = reason): DynoMessage {
+function legacy(kind = 'Ban', n = 1, raw = reason, at = timestamp): DynoMessage {
   return {
     id: messageId(n),
     channel_id: channelId,
@@ -58,7 +58,7 @@ function legacy(kind = 'Ban', n = 1, raw = reason): DynoMessage {
         type: EmbedType.Rich,
         author: { name: `Case ${n} | ${kind} | member#1234` },
         footer: { text: `ID: ${targetId}` },
-        timestamp,
+        timestamp: at,
         fields: [
           { name: 'User', value: `<@!${targetId}>`, inline: true },
           { name: 'Moderator', value: `<@${actorId}>`, inline: true },
@@ -123,6 +123,11 @@ beforeEach(() => {
 });
 afterEach(() => closeDatabase(db));
 
+interface HistoryReply {
+  content: string;
+  components?: unknown[];
+}
+
 async function slash(
   guild: ReturnType<typeof world>['guild'],
   commandName: 'settings' | 'mod',
@@ -143,14 +148,14 @@ async function slash(
   await command.chatInputRun(interaction as never, {} as never);
   expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
   expect(interaction.reply).not.toHaveBeenCalled();
-  return interaction.editReply.mock.lastCall?.[0] as { content: string; components?: unknown[] };
+  return interaction.editReply.mock.lastCall?.[0] as HistoryReply;
 }
 
 const run = (w: ReturnType<typeof world>, options: Record<string, unknown> = {}) =>
   slash(w.guild, 'settings', 'dyno', { channel: { id: channelId }, ...options });
 const saved = (n: number) => caseByInteraction(db, guildId, `import:dyno:${messageId(n)}`);
 
-function native(action: 'warn' | 'ban', id: string) {
+function native(action: 'warn' | 'ban', id: string, createdAt = Date.parse(timestamp)) {
   return reserveCase(db, {
     guildId,
     actorId,
@@ -158,9 +163,27 @@ function native(action: 'warn' | 'ban', id: string) {
     interactionId: id,
     action,
     reason: `Native ${id}`,
-    createdAt: Date.parse(timestamp),
+    createdAt,
     status: 'applied',
   }).entry;
+}
+
+async function turnHistoryPage(
+  w: ReturnType<typeof world>,
+  view: HistoryReply,
+  label: 'Older' | 'Newer',
+): Promise<HistoryReply> {
+  const buttons = JSON.parse(JSON.stringify(view.components))[0].components;
+  const button = buttons.find((entry: { label: string }) => entry.label === label);
+  const cursor = decodeHistoryId(button.custom_id);
+  if (!cursor || button.disabled) throw new Error(`No active ${label} button`);
+  const editReply = vi.fn();
+  await historyButton(
+    { guild: w.guild, user: makeUser(actorId), deferUpdate: vi.fn(), editReply } as never,
+    db,
+    cursor,
+  );
+  return editReply.mock.lastCall?.[0] as HistoryReply;
 }
 
 const spoof = (message: DynoMessage): DynoMessage[] => [
@@ -286,6 +309,35 @@ describe('/settings import dyno', () => {
     expect(saved(1)).toBeUndefined();
   });
 
+  it('pages by case time and ID across native cases and separately saved imports', async () => {
+    const start = Date.parse(timestamp);
+    const recent = native('warn', 'recent', start + 60_000);
+    const batch = (last: number) =>
+      Array.from({ length: 11 }, (_, i) => {
+        const n = last - i;
+        // Cases 13, 14 and 15 tie across the first page boundary.
+        const at = start + (n >= 13 && n <= 15 ? 14 : n) * 1_000;
+        return legacy('Warn', n, reason, new Date(at).toISOString());
+      });
+    const w = world(batch(22));
+    await run(w, { 'dry-run': false });
+    w.get.mockResolvedValueOnce(batch(11));
+    await run(w, { 'dry-run': false, before: messageId(12) });
+    const expected = [recent.id, ...Array.from({ length: 22 }, (_, i) => saved(22 - i)?.id)];
+    const numbers = (view: { content: string }) =>
+      Array.from(view.content.matchAll(/^#(\d+) ·/gm), (match) => Number(match[1]));
+
+    const first = await slash(w.guild, 'mod', 'history', { 'user-id': targetId });
+    expect(numbers(first)).toEqual(expected.slice(0, 10));
+    const second = await turnHistoryPage(w, first, 'Older');
+    expect(numbers(second)).toEqual(expected.slice(10, 20));
+    const third = await turnHistoryPage(w, second, 'Older');
+    expect(numbers(third)).toEqual(expected.slice(20));
+    const back = await turnHistoryPage(w, third, 'Newer');
+    expect(numbers(back)).toEqual(expected.slice(10, 20));
+    expect(numbers(await turnHistoryPage(w, back, 'Newer'))).toEqual(expected.slice(0, 10));
+  });
+
   it('filters inaccessible rows before paging, and rechecks on direct, menu and button views', async () => {
     const older = native('warn', 'old');
     const w = world(Array.from({ length: 11 }, (_, i) => legacy('Warn', 11 - i)));
@@ -296,11 +348,6 @@ describe('/settings import dyno', () => {
     const visible = await history();
     expect(visible.content).toContain('Dyno import');
     expect(visible.content).not.toContain('Native old');
-    const button = JSON.parse(JSON.stringify(visible.components))[0].components.find(
-      (entry: { label: string }) => entry.label === 'Older',
-    );
-    const cursor = decodeHistoryId(button.custom_id);
-    if (!cursor) throw new Error('Missing Older cursor');
     expect((await detail()).content).toContain('‹@1234>');
     expect((await detail()).content).not.toContain('<@1234>');
     w.perms.actor = P.ViewChannel;
@@ -309,17 +356,12 @@ describe('/settings import dyno', () => {
       content: expect.stringContaining('Native old'),
       components: [],
     });
-    const update = vi.fn();
-    await historyButton(
-      { guild: w.guild, user: makeUser(actorId), deferUpdate: vi.fn(), editReply: update } as never,
-      db,
-      cursor,
-    );
-    expect(update.mock.lastCall?.[0]).toMatchObject({
+    const next = await turnHistoryPage(w, visible, 'Older');
+    expect(next).toMatchObject({
       content: expect.stringContaining(`#${older.id} ·`),
       components: [],
     });
-    expect(update.mock.lastCall?.[0].content).not.toContain('Dyno import');
+    expect(next.content).not.toContain('Dyno import');
     w.perms.actor = historyRead;
     w.deleteChannel();
     expect((await detail()).content).toBe(noCase);

@@ -138,11 +138,13 @@ export async function escalateWarning(
         }),
     },
   );
-  const text = `${warned.text} That makes ${activeWarningsText(warnings)}, so the escalation rule applied: ${result.text}`;
+  const applied = result.kind === 'recorded' && result.entry.status === 'applied';
+  const outcome = applied ? 'the escalation rule applied' : 'the escalation rule was triggered';
+  const text = `${warned.text} That makes ${activeWarningsText(warnings)}, so ${outcome}: ${result.text}`;
   if (result.kind === 'reply') return { ...warned, text };
   // A kick or ban DM already went out, covering the warning too.
   if (result.notifiedEarly) return { ...warned, text, notice: undefined, notifiedEarly: true };
   // Applied: its DM covers the warning. Refused or unconfirmed: the warning's own DM still goes.
-  if (result.entry.status === 'applied') return { ...warned, text, notice: result.notice };
+  if (applied) return { ...warned, text, notice: result.notice };
   return { ...warned, text };
 }

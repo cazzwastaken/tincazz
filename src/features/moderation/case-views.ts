@@ -77,7 +77,7 @@ export function showCase(db: Db, entry: ModerationCase): string {
     lines.push(`**Expires:** <t:${Math.floor(entry.expiresAt / 1000)}:f>`);
   if (entry.relatedCaseId !== null) lines.push(`**Related case:** #${entry.relatedCaseId}`);
   if (isEscalationCase(entry)) {
-    lines.push('**Automatic:** applied by a warning escalation rule after the related warning');
+    lines.push('**Automatic:** triggered by a warning escalation rule after the related warning');
   }
   if (entry.action === 'warn' && entry.importChannelId === null) {
     const reversal = warningReversal(db, entry.guildId, entry.id);

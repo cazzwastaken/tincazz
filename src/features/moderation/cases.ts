@@ -4,11 +4,9 @@ import {
   count,
   desc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
-  lt,
   notExists,
   or,
   type SQL,
@@ -157,7 +155,7 @@ export function hasImportedCases(db: DbOrTx, guildId: string, targetId: string):
 /** Cases per `/mod history` page; Older and Newer move by one page. */
 export const historyPageSize = 10;
 
-/** Where a history page starts: just older or just newer than a case number. */
+/** A case number anchors the page in recorded-time order, with IDs breaking ties. */
 export interface HistoryCursor {
   direction: 'older' | 'newer';
   id: number;
@@ -206,6 +204,12 @@ function historyFilter(
   );
 }
 
+function historyBound({ createdAt, id }: Pick<ModerationCase, 'createdAt' | 'id'>, newer: boolean) {
+  const position = sql`(${moderationCases.createdAt}, ${moderationCases.id})`;
+  const bound = sql`(${createdAt}, ${id})`;
+  return newer ? sql`${position} > ${bound}` : sql`${position} < ${bound}`;
+}
+
 /** One page of a user's cases in this server, and whether there are more either side. */
 export function historyPage(
   db: DbOrTx,
@@ -219,24 +223,31 @@ export function historyPage(
 ): HistoryPage {
   const filter = historyFilter(db, guildId, targetId, activeWarnings, readableImports);
   const newer = cursor?.direction === 'newer';
+  const anchor = cursor
+    ? db
+        .select({ createdAt: moderationCases.createdAt, id: moderationCases.id })
+        .from(moderationCases)
+        .where(
+          and(
+            eq(moderationCases.guildId, guildId),
+            eq(moderationCases.targetId, targetId),
+            eq(moderationCases.id, cursor.id),
+          ),
+        )
+        .get()
+    : undefined;
+  if (cursor && !anchor) return { entries: [], older: false, newer: false };
+  // An anchor may have become hidden since the last page; only results use the current filter.
+  const order = newer ? asc : desc;
   const rows = db
     .select()
     .from(moderationCases)
-    .where(
-      and(
-        filter,
-        cursor === undefined
-          ? undefined
-          : newer
-            ? gt(moderationCases.id, cursor.id)
-            : lt(moderationCases.id, cursor.id),
-      ),
-    )
-    .orderBy(newer ? asc(moderationCases.id) : desc(moderationCases.id))
+    .where(and(filter, anchor && historyBound(anchor, newer)))
+    .orderBy(order(moderationCases.createdAt), order(moderationCases.id))
     .limit(historyPageSize)
     .all();
   const entries = newer ? rows.reverse() : rows;
-  const exists = (condition: SQL | undefined) =>
+  const exists = (condition: SQL) =>
     db
       .select({ id: moderationCases.id })
       .from(moderationCases)
@@ -247,8 +258,8 @@ export function historyPage(
   const last = entries.at(-1);
   return {
     entries,
-    older: last ? exists(lt(moderationCases.id, last.id)) : false,
-    newer: first ? exists(gt(moderationCases.id, first.id)) : false,
+    older: last ? exists(historyBound(last, false)) : false,
+    newer: first ? exists(historyBound(first, true)) : false,
   };
 }
 
