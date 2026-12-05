@@ -10,7 +10,7 @@ import { joinGate } from './store.js';
 /**
  * Gives the pressing member the verification role, checking everything again at the press: the
  * gate is on, the member passed screening and has no role yet, the role still exists and is safe
- * to give, and the account is old enough when the gate blocks young ones. Returns the private
+ * to give, and the account is old enough whenever the age check is on (`block` or `kick`). Returns the private
  * reply. Successful verifications are not logged. Never throws.
  */
 export async function verifyMember(
@@ -31,10 +31,9 @@ export async function verifyMember(
     // The role can gain moderator permissions, or move above the bot, after it was set.
     const problem = gateRoleAssignProblem(roleFacts(role), botFacts(guild));
     if (problem) return gateReplies.cannotGive(problem);
-    if (
-      gate.ageAction === 'block' &&
-      isTooYoung(member.user.createdTimestamp, gate.minAgeDays, now)
-    ) {
+    // Under either age action: with `kick` the join kick may have failed or been skipped (the
+    // bot was offline, lacked Kick Members), and the button must not let the account in anyway.
+    if (isTooYoung(member.user.createdTimestamp, gate.minAgeDays, now)) {
       return gateReplies.tooYoung(oldEnoughAt(member.user.createdTimestamp, gate.minAgeDays));
     }
     try {

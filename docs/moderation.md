@@ -196,7 +196,9 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
   join (up to 365 days; `days:0` turns it off). They get a DM first saying when they can join again,
   except past the first 10 in a minute, so a raid doesn't make the bot message hundreds of strangers.
   `action:block` instead lets them stay and refuses them at the Verify button until they are old
-  enough (it needs the panel). Bots are never checked.
+  enough (it needs the panel). The button also refuses young accounts under `kick`, so one the kick
+  missed (the bot was offline, or lacked **Kick Members**) can't verify early. Bots are never
+  checked.
 
 `/settings gate clear` turns both off and deletes the panel. Members keep the role. All three need
 **Manage Server** and **Manage Roles**, and each change goes to the config log.

@@ -122,9 +122,15 @@ describe('the Verify button', () => {
     expect(await verify(young)).toBe(gateReplies.tooYoung(createdAt + 7 * dayMs));
     expect(young.roles.add).not.toHaveBeenCalled();
     expect(await verify(member({ createdAt: now - 7 * dayMs }))).toBe(gateReplies.verified);
-    // A kick age check is applied on join, not at the button.
+  });
+
+  it('refuses a young account under a kick age check too, in case the kick never happened', async () => {
     setGateAge(container.db, guildId, 7, 'kick', 1);
-    expect(await verify(member({ createdAt }))).toBe(gateReplies.verified);
+    const createdAt = now - 6 * dayMs;
+    const young = member({ createdAt });
+    expect(await verify(young)).toBe(gateReplies.tooYoung(createdAt + 7 * dayMs));
+    expect(young.roles.add).not.toHaveBeenCalled();
+    expect(await verify(member({ createdAt: now - 7 * dayMs }))).toBe(gateReplies.verified);
   });
 
   it('answers when Discord refuses the role', async () => {
