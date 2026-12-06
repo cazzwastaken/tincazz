@@ -59,7 +59,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 type BanAudit = { ownAt: number | null; otherAt: number | null; complete: boolean };
 
-/** Checks the newest matching ban audit entries, bounded by age and page count. */
+/** Finds the newest ban and, for a written ban, the exact bot audit entry if still available. */
 async function readBanAudit(
   guild: Guild,
   row: TempBan,
@@ -67,14 +67,15 @@ async function readBanAudit(
   botId: string,
 ): Promise<BanAudit> {
   const result: BanAudit = { ownAt: null, otherAt: null, complete: false };
-  if (
-    since === null ||
-    Date.now() - since > tempBanTimerLimits.auditRetentionMs ||
-    !guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)
-  )
+  if (since === null || !guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) {
     return result;
+  }
+  const withinRetention = Date.now() - since <= tempBanTimerLimits.auditRetentionMs;
+  const written = row.provenance === 'written';
   let before: string | undefined;
-  let latest = since;
+  // For our writes only an exact Discord audit match can bound the search: comparing audit
+  // snowflakes to the local send time can miss both the original ban and newer replacements.
+  let floor = written ? row.banAuditAt : since;
   try {
     for (let page = 0; page < tempBanTimerLimits.auditPages; page++) {
       const { entries } = await guild.fetchAuditLogs({
@@ -85,25 +86,22 @@ async function readBanAudit(
       for (const entry of entries.values()) {
         before = entry.id;
         const at = entry.createdTimestamp;
-        if (at < latest) {
-          result.complete = true;
+        if (floor !== null && at < floor) {
+          result.complete = withinRetention;
           return result;
         }
         if (entry.targetId !== row.userId) continue;
-        // Different events in the same millisecond need not be in causal order.
-        latest = at;
-        if (
-          row.provenance === 'written' &&
-          entry.executorId === botId &&
-          entry.reason === row.banReason
-        ) {
-          result.ownAt = at;
+        if (written && entry.executorId === botId && entry.reason === row.banReason) {
+          result.ownAt ??= at;
+          // Same-millisecond entries may not be in causal order, so read those too.
+          floor = at;
         } else {
-          result.otherAt = at;
+          result.otherAt ??= at;
+          if (!written) return result;
         }
       }
       if (entries.size < 100) {
-        result.complete = true;
+        result.complete = withinRetention;
         break;
       }
     }
@@ -124,7 +122,6 @@ function checkBanAudit(row: TempBan, audit: BanAudit): 'replaced' | 'unverifiabl
   if (otherAt > 0) {
     if (ownAt > otherAt) return undefined;
     if (ownAt > 0 && otherAt > ownAt) return 'replaced';
-    if (ownAt === 0 && row.confirmedAt !== null && otherAt > row.confirmedAt) return 'replaced';
     return 'unverifiable';
   }
   return ownAt > 0 || row.confirmedAt !== null ? undefined : 'unverifiable';

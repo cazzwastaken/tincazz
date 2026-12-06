@@ -57,7 +57,7 @@ let stop: (() => void) | undefined;
 let bans: Map<string, string | null>;
 
 /** A staff ban case with its expiry, as `/mod ban duration` saves them. */
-function timedBan(target: string, expiresAt: number) {
+function timedBan(target: string, expiresAt: number, createdAt = t0 - 2 * hour) {
   const { entry } = reserveCase(container.db, {
     guildId,
     interactionId: `ban-${target}-${expiresAt}`,
@@ -65,7 +65,7 @@ function timedBan(target: string, expiresAt: number) {
     targetId: target,
     action: 'ban',
     reason: 'Raid',
-    createdAt: t0 - 2 * hour,
+    createdAt,
     expiresAt,
     status: 'applied',
   });
@@ -512,13 +512,40 @@ describe('timed ban expiry', () => {
     });
   });
 
-  it('leaves an unseen replacement that copied a written ban’s exact reason when audit proves it', async () => {
+  it.each([0, 2_000])(
+    'leaves an unseen replacement with a copied reason when audit proves it (clock skew: %d ms)',
+    async (skew) => {
+      canReadAudit();
+      const ban = timedBan(userId, t0);
+      const reason = auditReason(ban);
+      const discordWriteAt = ban.createdAt + 1 - skew;
+      auditBans([
+        { id: '2', targetId: userId, executorId: staffId, at: discordWriteAt + 1_000, reason },
+        { id: '1', targetId: userId, executorId: botId, at: discordWriteAt, reason },
+      ]);
+      start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(guild.bans.remove).not.toHaveBeenCalled();
+      expect(modEvents()).toContainEqual({
+        type: 'temp_ban_kept',
+        userId,
+        caseId: ban.id,
+        why: 'replaced',
+      });
+    },
+  );
+
+  it('checks for recent replacement of a written ban even after its own audit entry aged out', async () => {
     canReadAudit();
-    const ban = timedBan(userId, t0);
-    const reason = auditReason(ban);
+    const ban = timedBan(userId, t0, t0 - 90 * 24 * hour);
     auditBans([
-      { id: '2', targetId: userId, executorId: staffId, at: t0 - hour, reason },
-      { id: '1', targetId: userId, executorId: botId, at: ban.createdAt + 1, reason },
+      {
+        id: '1',
+        targetId: userId,
+        executorId: staffId,
+        at: t0 - 24 * hour,
+        reason: auditReason(ban),
+      },
     ]);
     start();
     await vi.advanceTimersByTimeAsync(0);
@@ -527,7 +554,7 @@ describe('timed ban expiry', () => {
       type: 'temp_ban_kept',
       userId,
       caseId: ban.id,
-      why: 'replaced',
+      why: 'unverifiable',
     });
   });
 

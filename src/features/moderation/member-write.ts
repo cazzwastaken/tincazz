@@ -42,6 +42,7 @@ import {
   removeTempBan,
   setTempBan,
   startTempBanWrite,
+  type TempBanKey,
   tempBanAuditSince,
 } from './temp-bans.js';
 
@@ -196,6 +197,7 @@ type DiscordCaseResult = {
   status: 'applied' | 'failed' | 'unknown';
   saved: ModerationCase | undefined;
   text?: string;
+  expiryCanceled?: boolean;
 };
 
 async function applyDiscordCase(
@@ -205,6 +207,7 @@ async function applyDiscordCase(
   extras: CaseExtras,
   silent = false,
   skipped?: string,
+  tempBanKey?: TempBanKey,
 ): Promise<DiscordCaseResult> {
   const logCase: typeof logCaseCard = (...args) =>
     silent ? Promise.resolve() : logCaseCard(...args);
@@ -236,8 +239,22 @@ async function applyDiscordCase(
   }
 
   let saved: ModerationCase | undefined;
+  let expiryCanceled = false;
   try {
-    saved = finishCase(db, entry.guildId, entry.id, status);
+    if (tempBanKey && status === 'applied') {
+      const confirmedAt = Date.now();
+      const result = db.transaction((tx) => {
+        const updated = finishCase(tx, entry.guildId, entry.id, 'applied');
+        return {
+          saved: updated,
+          expiryCanceled: updated !== undefined && confirmTempBanWrite(tx, tempBanKey, confirmedAt),
+        };
+      });
+      saved = result.saved;
+      expiryCanceled = result.expiryCanceled;
+    } else {
+      saved = finishCase(db, entry.guildId, entry.id, status);
+    }
   } catch {
     // The Discord action cannot be rolled back merely because the local write failed.
     container.logger.error(
@@ -274,7 +291,7 @@ async function applyDiscordCase(
       text: `Case #${entry.id} (**unconfirmed**): I couldn't confirm the result. Check Discord’s audit log before trying again.`,
     };
   }
-  return { status, saved };
+  return { status, saved, expiryCanceled };
 }
 
 /** A DM to send once the case is durable and the per-user guard is released. */
@@ -484,6 +501,7 @@ export async function writeCheckedMember(
       : base;
   };
   let early = '';
+  let expiryCanceled: boolean | undefined;
   const recorded = (text: string, notice?: PendingNotice): WriteResult => ({
     kind: 'recorded',
     entry,
@@ -518,17 +536,17 @@ export async function writeCheckedMember(
         skipped = "I couldn't record the timed ban write, so no ban was sent.";
       }
     }
-    const {
-      saved: settled,
-      status,
-      text,
-    } = await applyDiscordCase(db, entry, write, extras, options.silent, skipped);
-    if (tempBanKey && status === 'applied') {
-      const confirmedAt = Date.now();
-      bestEffort('confirm the timed ban write', () =>
-        confirmTempBanWrite(db, tempBanKey, confirmedAt),
-      );
-    }
+    const result = await applyDiscordCase(
+      db,
+      entry,
+      write,
+      extras,
+      options.silent,
+      skipped,
+      tempBanKey,
+    );
+    const { saved: settled, status, text } = result;
+    expiryCanceled = result.expiryCanceled;
     if (
       status !== 'failed' &&
       (action === 'ban' || action === 'kick') &&
@@ -560,7 +578,10 @@ export async function writeCheckedMember(
     }
   }
   void logCase(entry, extras);
-  const text = `Case #${entry.id}: ${spec.applied(userText(targetId), entry)}`;
+  const who = userText(targetId);
+  const text = expiryCanceled
+    ? `Case #${entry.id}: Discord accepted the ban on ${who}, but the ban changed during the request. No automatic unban is scheduled.`
+    : `Case #${entry.id}: ${spec.applied(who, entry)}`;
   if (early) return recorded(`${text}${early}`);
   const finalMessage = recipient && message(entry);
   if (recipient && finalMessage) return recorded(text, { recipient, message: finalMessage });

@@ -27,6 +27,7 @@ import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
 import { historyButton } from '../src/features/moderation/member-command.js';
 import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
+import { recoverPendingCases } from '../src/features/moderation/recovery.js';
 import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
 import {
   countTempBans,
@@ -523,13 +524,15 @@ describe('/mod timed bans', () => {
   it('keeps a pending expiry through a third-party ban and unban during the pre-ban DM', async () => {
     const dm = holdBanAt('dm');
     const ban = run('ban', { user, duration: '1d' });
+    // Discord's clock is ahead of the bot's.
+    const discordNow = now + 2_000;
     await dm.started;
     try {
       expect(records()).toMatchObject([{ action: 'ban', status: 'pending' }]);
       expect(row()?.expiresAt).toBe(now + day);
       vi.mocked(Date.now).mockReturnValue(now + 3);
-      audit(AuditLogEvent.MemberBanAdd, now + 1);
-      audit(AuditLogEvent.MemberBanRemove, now + 2);
+      audit(AuditLogEvent.MemberBanAdd, discordNow + 1);
+      audit(AuditLogEvent.MemberBanRemove, discordNow + 2);
       expect(world.target.ban).not.toHaveBeenCalled();
       expect(row()?.expiresAt).toBe(now + day);
     } finally {
@@ -539,32 +542,66 @@ describe('/mod timed bans', () => {
     expect(world.target.ban).toHaveBeenCalledOnce();
     expect(row()).toMatchObject({ caseId: 1, expiresAt: now + day, confirmedAt: now + 3 });
     // The old reports may also get to the gateway late.
-    audit(AuditLogEvent.MemberBanRemove, now + 2);
+    audit(AuditLogEvent.MemberBanRemove, discordNow + 2);
     expect(row()?.expiresAt).toBe(now + day);
-    audit(AuditLogEvent.MemberBanRemove, now + 4);
+    audit(
+      AuditLogEvent.MemberBanAdd,
+      discordNow + 3,
+      botId,
+      world.target.ban.mock.calls[0]?.[0].reason,
+    );
+    audit(AuditLogEvent.MemberBanRemove, discordNow + 4);
     expect(row()).toBeUndefined();
   });
 
-  it.each([true, false])(
-    'reconciles an out-of-order audit change during Discord’s ban write (later: %s)',
-    async (later) => {
+  it.each([
+    { later: false, skew: 0 },
+    { later: true, skew: 0 },
+    { later: true, skew: 2_000 },
+  ])(
+    'reconciles out-of-order audit changes during the ban write (later: $later, skew: $skew)',
+    async ({ later, skew }) => {
       const write = holdBanAt('write');
       const ban = run('ban', { user, duration: '1d' });
       await write.started;
       try {
         const reason = world.target.ban.mock.calls[0]?.[0].reason ?? null;
         vi.mocked(Date.now).mockReturnValue(now + 5);
-        audit(AuditLogEvent.MemberBanAdd, now + (later ? 4 : 1), actorId, reason);
-        audit(AuditLogEvent.MemberBanAdd, now + 3, botId, reason);
+        audit(AuditLogEvent.MemberBanAdd, now - skew + (later ? 4 : 1), actorId, reason);
+        audit(AuditLogEvent.MemberBanAdd, now - skew + 3, botId, reason);
         expect(row()?.expiresAt).toBe(now + day);
       } finally {
         write.release();
       }
-      await ban;
+      const receipt = await ban;
+      if (later) {
+        expect(receipt).toContain(
+          'the ban changed during the request. No automatic unban is scheduled.',
+        );
+        expect(receipt).not.toContain(`until ${at(now + day)}`);
+      } else {
+        expect(receipt).toContain(`until ${at(now + day)}`);
+      }
       expect(records()).toMatchObject([{ action: 'ban', status: 'applied' }]);
       expect(row()?.expiresAt).toBe(later ? undefined : now + day);
     },
   );
+
+  it('leaves the case unconfirmed after recovery if saving its expiry confirmation failed', async () => {
+    container.db.$client.exec(`
+      CREATE TRIGGER fail_timed_ban_confirmation
+      BEFORE UPDATE OF confirmed_at ON moderation_temp_bans
+      BEGIN SELECT RAISE(ABORT, 'simulated confirmation failure'); END;
+    `);
+    const options = { user, duration: '1d' };
+    const replay = { interactionId: 'timed-ban' };
+    expect(await run('ban', options, replay)).toContain("couldn't save the result of case #1");
+    expect(row()).toMatchObject({ caseId: 1, confirmedAt: null });
+    recoverPendingCases(container.db);
+    expect(await run('ban', options, replay)).toContain('already has case #1 (**unconfirmed**)');
+    expect(world.target.ban).toHaveBeenCalledOnce();
+    expect(world.target.send).toHaveBeenCalledOnce();
+  });
 
   it('forgets the expiry of a refused ban and keeps it for an unconfirmed one', async () => {
     world.banById.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));

@@ -150,9 +150,9 @@ instead.
 
 ### Timed bans
 
-`/mod ban duration:7d` bans as usual and saves when the ban ends. The reply, the DM, the case card,
-`/mod case` and `/mod history` show the end, and `/settings show section:Moderation` counts the timed
-bans still waiting. When the time comes, Tincazz checks that the ban still exists, records an
+`/mod ban duration:7d` bans as usual and saves when the ban is due to end. The DM, case card,
+`/mod case` and `/mod history` show the requested end, and `/settings show section:Moderation`
+counts the timed bans still waiting. When the time comes, Tincazz checks that the ban still exists, records an
 **Unban** case whose moderator is the bot (the card says **automatic** and names the ban's case) and
 lifts the ban once. It keeps its own timer, so a ban ends within moments of its time, and it catches
 up on bans that ended while the bot was offline.
@@ -166,9 +166,9 @@ permanent. `delete-hours` is refused for a user who is already banned: nothing w
 A timed ban stops being Tincazz's to lift when:
 
 - Staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
-  with another bot). Tincazz can see outside changes with **View Audit Log**. A late audit entry
-  from before the ban doesn't cancel its end, nor does a change while the bot is still sending the
-  pre-ban DM.
+  with another bot). Tincazz can see outside changes with **View Audit Log**. Changes it sees
+  while sending the pre-ban DM don't cancel the new ban's end. If the audit log confirms a change
+  after Tincazz's ban but before Discord answers, the reply tells staff no automatic unban is scheduled.
 - Discord holds a ban with a different reason from the one Tincazz recorded, or the audit log
   shows it was replaced. Tincazz leaves it in place and posts a **Timed ban not lifted** card.
 - Staff gave an existing ban an end with `/mod ban duration`, but Tincazz can't check whether it
@@ -177,10 +177,11 @@ A timed ban stops being Tincazz's to lift when:
   Without a clear audit check (for example, **View Audit Log** is missing, the read fails, or the
   original end was set more than 45 days ago), Tincazz leaves the ban in place and tells staff.
 
-For bans Tincazz sent, it checks the full reason and looks for a replacement in the audit log when
-available. If another moderator copies the exact reason and Tincazz can't see the replacement in
-the audit log, it may not detect the change. Discord also can't make the final check and unban
-one operation: a manual change can still race the unban.
+For bans Tincazz sent, it checks the full reason and looks for a replacement in the retained
+audit log, even if the original entry is older than 45 days. If it sees a possible replacement
+but can't tell which ban is newer, it leaves the ban in place for staff. If another moderator
+copies the exact reason and Tincazz can't see the replacement, it may not detect the change.
+Discord also can't make the final check and unban one operation: a manual change can still race the unban.
 
 If Discord can't say whether the user is still banned, or the server is unavailable, Tincazz tries
 again every 5 minutes; a server that removed the bot keeps its timed bans until its data is purged.

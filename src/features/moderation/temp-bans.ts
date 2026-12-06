@@ -7,7 +7,7 @@ import { getCase } from './cases.js';
 
 export type TempBan = typeof moderationTempBans.$inferSelect;
 
-type TempBanKey = Pick<TempBan, 'guildId' | 'userId' | 'caseId'>;
+export type TempBanKey = Pick<TempBan, 'guildId' | 'userId' | 'caseId'>;
 type BanIdentity = Pick<
   TempBan,
   'provenance' | 'auditSince' | 'confirmedAt' | 'banAuditAt' | 'externalAuditAt'
@@ -100,25 +100,28 @@ function updateIdentity(db: DbOrTx, row: TempBanKey, values: Partial<BanIdentity
     .run();
 }
 
-/** The reservation has no cutoff until the write is about to go out, after the DM. */
+/** Marks the write as attempted, after the DM. This uses the host clock, not Discord's. */
 export function startTempBanWrite(db: DbOrTx, key: TempBanKey, at: number): void {
   updateIdentity(db, key, { auditSince: at });
 }
 
-function forgetWrittenReplacement(db: DbOrTx, row: TempBan, confirmedAt: number): boolean {
-  // Discord's audit time can order changes inside the same REST request; otherwise only an
-  // external action strictly after the response is known to be later than our write.
-  return row.externalAuditAt !== null && row.externalAuditAt > (row.banAuditAt ?? confirmedAt)
-    ? removeTempBan(db, row.guildId, row.userId, row.caseId)
-    : false;
+function forgetWrittenReplacement(db: DbOrTx, row: TempBan): boolean {
+  // Only order Discord events against each other. The host clock can be ahead or behind.
+  return (
+    row.banAuditAt !== null &&
+    row.externalAuditAt !== null &&
+    row.externalAuditAt > row.banAuditAt &&
+    removeTempBan(db, row.guildId, row.userId, row.caseId)
+  );
 }
 
-export function confirmTempBanWrite(db: DbOrTx, key: TempBanKey, at: number): void {
+/** Records Discord's successful response; returns true if a proven replacement canceled expiry. */
+export function confirmTempBanWrite(db: DbOrTx, key: TempBanKey, at: number): boolean {
   const row = getTempBan(db, key.guildId, key.userId);
-  if (row?.caseId !== key.caseId) return;
-  // A change delivered before the response can only be ordered by the audit trail.
-  if (row.banAuditAt !== null && forgetWrittenReplacement(db, row, at)) return;
+  if (row?.caseId !== key.caseId) return false;
+  if (forgetWrittenReplacement(db, row)) return true;
   updateIdentity(db, key, { confirmedAt: at });
+  return false;
 }
 
 /** Tries a row again later, unless another case has replaced it meanwhile. */
@@ -237,7 +240,6 @@ export function onBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undef
     if (executorId !== botId && at > since) removeTempBan(db, guildId, targetId, row.caseId);
     return;
   }
-  if (at < since) return;
   if (executorId === botId) {
     if (
       action !== AuditLogEvent.MemberBanAdd ||
@@ -246,11 +248,11 @@ export function onBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undef
     )
       return;
     row.banAuditAt = at;
-    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row, row.confirmedAt)) return;
+    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row)) return;
     updateIdentity(db, row, { banAuditAt: at });
   } else if (row.externalAuditAt === null || at > row.externalAuditAt) {
     row.externalAuditAt = at;
-    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row, row.confirmedAt)) return;
+    if (row.confirmedAt !== null && forgetWrittenReplacement(db, row)) return;
     updateIdentity(db, row, { externalAuditAt: at });
   }
 }
