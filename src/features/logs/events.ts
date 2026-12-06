@@ -272,6 +272,7 @@ export type ModEvent =
     }
   | {
       type: 'message_deleted';
+      guildId: string;
       channelId: string;
       messageId: string;
       /** Undefined when the message was not cached. */

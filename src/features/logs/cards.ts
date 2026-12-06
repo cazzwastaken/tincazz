@@ -1,4 +1,12 @@
-import type { ContainerBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  type ContainerBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+} from 'discord.js';
 import { antinukeLimits } from '../antinuke/config.js';
 import { antinukeSettingsText, nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
 import { durationText } from '../duration/index.js';
@@ -12,6 +20,7 @@ import {
 } from '../moderation/escalation-rules.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
+import { encodeMessageUserId } from './custom-ids.js';
 import type {
   AuditAction,
   AutoModActionFacts,
@@ -687,6 +696,63 @@ function restoreRoleMentions(ids: string[]): string {
   return extra > 0 ? `${shown} and ${extra} more` : shown;
 }
 
+interface MessageCardInput {
+  accent: number;
+  title: string;
+  authorId?: string;
+  guildId: string;
+  channelId: string;
+  messageId: string;
+  body?: string;
+  jumpLabel: string;
+}
+
+/** Keep each text display within Discord's 2,000-character component limit. */
+function clipMessageBody(text: string): string {
+  if (text.length <= 2000) return text;
+  const cutoff = 1999;
+  const last = text.charCodeAt(cutoff - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? cutoff - 1 : cutoff;
+  return `${text.slice(0, end)}…`;
+}
+
+/** A staff evidence card: attribution first, content second, durable IDs and links last. */
+function messageCard(input: MessageCardInput, now: number): ContainerBuilder {
+  const from = input.authorId ? mention(input.authorId) : 'unknown (not cached)';
+  const header = `### ${input.title}\n**From:** ${from}    **In:** <#${input.channelId}>`;
+  const footer = `-# ${input.authorId ? `Author: \`${input.authorId}\` | ` : ''}Message ID: \`${input.messageId}\`\n-# ${time(now)}`;
+  const result = card(input.accent, header);
+  if (input.body !== undefined) {
+    result
+      .addSeparatorComponents(
+        new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(true),
+      )
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(clipMessageBody(input.body)));
+  }
+  result.addTextDisplayComponents(new TextDisplayBuilder().setContent(footer));
+
+  const buttons: ButtonBuilder[] = [];
+  if (input.authorId) {
+    buttons.push(
+      new ButtonBuilder()
+        .setLabel('Get User ID')
+        .setCustomId(encodeMessageUserId(input.authorId))
+        .setStyle(ButtonStyle.Secondary),
+    );
+  }
+  buttons.push(
+    new ButtonBuilder()
+      .setLabel(input.jumpLabel)
+      .setStyle(ButtonStyle.Link)
+      .setURL(
+        `https://discord.com/channels/${input.guildId}/${input.channelId}/${input.messageId}`,
+      ),
+  );
+  return result.addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(buttons),
+  );
+}
+
 export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
@@ -843,29 +909,31 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         now,
       );
     case 'message_deleted':
-      return build(
-        accents.loss,
-        'Message deleted',
-        [
-          event.authorId
-            ? `**Author:** ${who(event.authorId)}`
-            : '**Author:** unknown (not cached)',
-          `**Channel:** <#${event.channelId}>`,
-          ...(event.text === undefined ? [] : [`**Text:** ${event.text}`]),
-          `-# Message \`${event.messageId}\``,
-        ],
+      return messageCard(
+        {
+          accent: accents.error,
+          title: 'Message Deleted',
+          authorId: event.authorId,
+          guildId: event.guildId,
+          channelId: event.channelId,
+          messageId: event.messageId,
+          body: event.text,
+          jumpLabel: 'Jump to Context',
+        },
         now,
       );
     case 'message_edited':
-      return build(
-        accents.loss,
-        'Message edited',
-        [
-          `**Author:** ${who(event.authorId)}`,
-          `**Channel:** <#${event.channelId}> · [Jump to message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId})`,
-          ...(event.before === undefined ? [] : [`**Before:** ${event.before}`]),
-          ...(event.after === undefined ? [] : [`**After:** ${event.after}`]),
-        ],
+      return messageCard(
+        {
+          accent: accents.brand,
+          title: 'Message Edited',
+          authorId: event.authorId,
+          guildId: event.guildId,
+          channelId: event.channelId,
+          messageId: event.messageId,
+          body: `**Before**\n${event.before ?? '(unavailable)'}\n\n**After**\n${event.after ?? '(unavailable)'}`,
+          jumpLabel: 'Jump to Message',
+        },
         now,
       );
     case 'messages_bulk_deleted':

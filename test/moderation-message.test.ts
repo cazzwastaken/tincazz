@@ -158,10 +158,11 @@ it('defaults to off and metadata does not reveal text or guess the deleter', asy
 
   mode('metadata');
   await deleted();
-  expect(card()).toContain('Message deleted');
-  expect(card()).toContain('**Channel:** <#20>');
-  expect(card()).toContain('Message `40`');
-  expect(card()).toContain('**Author:** <@30> · `30`');
+  expect(card()).toContain('Message Deleted');
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).toContain('**In:** <#20>');
+  expect(card()).toContain('Message ID: `40`');
+  expect(card()).toContain('Author: `30`');
   expect(card()).not.toMatch(/cached message text|Text:|Deleted by/);
 });
 
@@ -182,8 +183,8 @@ it('does not fetch uncached deletes or infer edits from partial snapshots', asyn
   // A known author still gets a card, even for a message without text (an attachment).
   await deleted(message({ content: '' }));
   expect(send).toHaveBeenCalledOnce();
-  expect(card()).toContain('**Author:** <@30> · `30`');
-  expect(card()).not.toContain('Text:');
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).not.toContain('cached message text');
 });
 
 it('logs only real text changes, with bounded inert snippets in content mode', async () => {
@@ -195,10 +196,10 @@ it('logs only real text changes, with bounded inert snippets in content mode', a
   expect(send).not.toHaveBeenCalled();
 
   await edited(before, message({ content: '' }));
-  expect(card()).toContain('Message edited');
-  expect(card()).toContain('**Before:** `old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
+  expect(card()).toContain('Message Edited');
+  expect(card()).toContain('**Before**\\n`old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
   expect(card()).toContain('…`');
-  expect(card()).toContain('**After:** (no text)');
+  expect(card()).toContain('**After**\\n(no text)');
   expect(card()).toContain('https://discord.com/channels/10/20/40');
   expect(card()).not.toMatch(/example\.test|<@123|@everyone|z{240}/);
 });
@@ -206,7 +207,7 @@ it('logs only real text changes, with bounded inert snippets in content mode', a
 it('logs stored delete snippets only when content mode is enabled', async () => {
   mode('content');
   await deleted();
-  expect(card()).toContain('**Text:** `cached message text`');
+  expect(card()).toContain('`cached message text`');
 });
 
 it('skips log channels and their threads and known non-user messages', async () => {
@@ -428,7 +429,7 @@ it('drops a noisy burst without queuing old events into the next window', async 
   vi.setSystemTime(1_230_000);
   await deleted(message({ id: '90' }));
   expect(send).toHaveBeenCalledTimes(11);
-  expect(card()).toContain('Message `90`');
+  expect(card()).toContain('Message ID: `90`');
 });
 
 it('shares only native AutoMod metadata from a known public source, even if message logs are off', async () => {
@@ -559,7 +560,7 @@ it('does not report or count the messages a ban by the bot deletes', async () =>
   );
   expect(card()).toContain('**Messages:** 1');
   await deleted(message({ id: '42' }));
-  expect(card()).toContain('Message `42`');
+  expect(card()).toContain('Message ID: `42`');
 });
 
 it('forgets a ban purge marker after a while and keeps servers apart', () => {

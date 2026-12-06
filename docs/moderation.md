@@ -522,9 +522,10 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
 - **Deleted messages, without text** (`metadata`): log deletions whose author is known (the message was cached), without message text.
   Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
   are still summarized.
-- **Edits and deletions, with text** (`content`): also log edits, with a link to the message and the
+- **Edits and deletions, with text** (`content`): also log edits, with the
   text before and after, and include bounded text excerpts of deleted messages when already
-  available. A deletion with neither a known author nor text (an uncached message) is not logged,
+  available. Edit and delete cards include a message/context link; when the author is known,
+  **Get User ID** privately shows their ID to the staff member who presses it. A deletion with neither a known author nor text (an uncached message) is not logged,
   since it would only show IDs. Tincazz does not keep a separate message archive, recover deleted
   files or text, or replay missed events.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
