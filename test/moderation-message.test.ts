@@ -26,6 +26,7 @@ import {
   onModAuditEntry,
   onModAutoModExecution,
 } from '../src/features/moderation/audit.js';
+import { rememberMessageSnapshot } from '../src/features/moderation/message-snapshots.js';
 import {
   onModMessageBulkDelete,
   onModMessageDelete,
@@ -77,6 +78,7 @@ beforeEach(() => {
   container.moderationAutoModRuleNames = undefined;
   container.moderationLogQueues = undefined;
   container.moderationOwnDeletes = undefined;
+  container.moderationMessageSnapshots = undefined;
   autoModLimits.collectMs = 5;
   send.mockClear();
   fetchDeletedText.mockClear();
@@ -187,6 +189,49 @@ it('does not fetch uncached deletes or infer edits from partial snapshots', asyn
   expect(card()).not.toContain('cached message text');
 });
 
+it('uses a recent raw-event snapshot when Discord sends an uncached delete', async () => {
+  mode('content');
+  rememberMessageSnapshot({
+    id: '40',
+    guild_id: guildId,
+    channel_id: sourceId,
+    author: { id: authorId },
+    content: 'text retained before deletion',
+  });
+  await deleted(uncached());
+  expect(send).toHaveBeenCalledOnce();
+  expect(card()).toContain('`text retained before deletion`');
+  expect(card()).toContain('**From:** <@30>');
+  expect(fetchDeletedText).not.toHaveBeenCalled();
+});
+
+it('does not turn a retained bot card into an ordinary user-message deletion log', async () => {
+  mode('content');
+  rememberMessageSnapshot({
+    id: '40',
+    guild_id: guildId,
+    channel_id: sourceId,
+    author: { id: '99', bot: true },
+    content: 'bot card text',
+  });
+  await deleted(uncached());
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('does not turn a retained system message into an ordinary deletion log', async () => {
+  mode('content');
+  rememberMessageSnapshot({
+    id: '40',
+    guild_id: guildId,
+    channel_id: sourceId,
+    author: { id: authorId },
+    content: 'system text',
+    type: MessageType.ChannelPinnedMessage,
+  });
+  await deleted(uncached());
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('logs only real text changes, with bounded inert snippets in content mode', async () => {
   mode('content');
   const before = message({
@@ -197,11 +242,18 @@ it('logs only real text changes, with bounded inert snippets in content mode', a
 
   await edited(before, message({ content: '' }));
   expect(card()).toContain('Message Edited');
-  expect(card()).toContain('**Before**\\n`old text ＠everyone ‹＠123› ˋ**spoof**ˋ [link removed]');
-  expect(card()).toContain('…`');
+  expect(card()).toContain('**Before**\\n~~old~~ ~~text~~');
+  expect(card()).toContain('…');
   expect(card()).toContain('**After**\\n(no text)');
   expect(card()).toContain('https://discord.com/channels/10/20/40');
   expect(card()).not.toMatch(/example\.test|<@123|@everyone|z{240}/);
+});
+
+it('highlights changed words inline in edit cards', async () => {
+  mode('content');
+  await edited(message({ content: 'tet' }), message({ content: 'test' }));
+  expect(card()).toContain('**Before**\\n~~tet~~');
+  expect(card()).toContain('**After**\\n__test__');
 });
 
 it('logs stored delete snippets only when content mode is enabled', async () => {
