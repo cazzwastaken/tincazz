@@ -9,7 +9,7 @@ export class MemberScreeningListener extends Listener {
 
   public override async run(oldMember: GuildMember, member: GuildMember) {
     try {
-      await finishScreening(member, oldMember.pending === true);
+      await finishScreening(member, { observed: oldMember.pending === true });
     } catch (error) {
       this.container.logger.error(`member screening handling failed for ${member.id}`, error);
     }

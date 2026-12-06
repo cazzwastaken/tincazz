@@ -339,9 +339,11 @@ get their own case card (automatic, with the account's creation time); the rest 
 summarised in one **Join gate burst** card with the accounts kicked, the kicks that failed and the
 accounts left alone (no **Kick Members**, a role above the bot's, or a staff action already running
 for them). While an age kick is waiting, auto-roles and always-roles wait too, even if the member
-finishes screening. A kicked member gets neither. When Discord doesn't confirm the kick, the
-member gets no roles at once, and the hourly membership screening check gives their auto-roles
-if they are still there.
+finishes screening. If Discord can't confirm the membership before any case is opened, the hourly
+screening check tries the age decision again for that same join, even if screening isn't complete.
+If the gate lets them stay, normal join and screening rules resume. A kicked member gets neither
+role. If a kick was attempted but Discord didn't confirm it, Tincazz never repeats it; a later
+screening check can give the member their auto-roles if they are still there.
 
 The panel is kept posted: deleted or purged, it is posted again, and it is checked at startup. If
 its channel is deleted the panel turns off; if its role is deleted the panel turns off and is

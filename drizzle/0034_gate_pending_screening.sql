@@ -1,0 +1,1 @@
+ALTER TABLE `pending_screenings` ADD `gate_pending` integer DEFAULT false NOT NULL;

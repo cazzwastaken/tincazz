@@ -11,13 +11,20 @@ import {
 import type { Mutation } from '../moderation/member-actions.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { writeCheckedMember } from '../moderation/member-write.js';
+import { pendingScreening, rememberScreening } from '../settings/screening-store.js';
 import { isTooYoung, oldEnoughAt } from './age.js';
 import { gateKickDm } from './cards.js';
 import { gateLimits } from './config.js';
 import { joinGate } from './store.js';
 
 /** What happened to one young account. */
-export type GateKickOutcome = 'kicked' | 'unconfirmed' | 'failed' | 'not-kicked' | 'stale';
+export type GateKickOutcome =
+  | 'kicked'
+  | 'unconfirmed'
+  | 'failed'
+  | 'not-kicked'
+  | 'stale'
+  | 'retry-check';
 
 interface Burst {
   /** Case cards posted in this window. */
@@ -73,6 +80,7 @@ export function gateRoleBlocked(member: GuildMember): boolean {
   const active = guild.members.cache.get(id);
   if (active && active.joinedTimestamp !== joinedTimestamp) return true;
   if (gateKickPending(member)) return true;
+  if (pendingScreening(guild.id, id, joinedTimestamp)?.gatePending) return true;
   const saved = caseByInteraction(
     container.db,
     guild.id,
@@ -130,29 +138,42 @@ async function currentMember(
   joinedAt: number,
 ): Promise<GuildMember | 'stale' | 'unverified'> {
   const cached = guild.members.cache.get(userId);
+  if (cached && cached.joinedTimestamp !== joinedAt) return 'stale';
+  let member: GuildMember | undefined;
   try {
-    const member = await guild.members.fetch({ user: userId, force: true, cache: false });
-    const active = guild.members.cache.get(userId);
-    if ((active && active.joinedTimestamp !== joinedAt) || (!active && cached)) return 'stale';
-    if (member.joinedTimestamp === null) return 'unverified';
-    return member.joinedTimestamp === joinedAt ? member : 'stale';
+    member = await guild.members.fetch({ user: userId, force: true, cache: false });
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === RESTJSONErrorCodes.UnknownMember) {
       return 'stale';
     }
-    return 'unverified';
   }
+  const active = guild.members.cache.get(userId);
+  if ((active && active.joinedTimestamp !== joinedAt) || (!active && cached)) return 'stale';
+  if (member?.joinedTimestamp == null) return 'unverified';
+  return member.joinedTimestamp === joinedAt ? member : 'stale';
 }
 
 async function kick(
   event: GuildMember,
   joinedAt: number,
   interactionId: string,
+  retry: boolean,
 ): Promise<GateKickOutcome | undefined> {
   const { guild, user } = event;
+  // A leave can consume the retry row while this attempt is queued or waiting for Discord.
+  const retryStillPending = () => pendingScreening(guild.id, user.id, joinedAt)?.gatePending;
+  if (retry && !retryStillPending()) return 'stale';
   const member = await currentMember(guild, user.id, joinedAt);
-  if (member === 'stale') return 'stale';
-  if (member === 'unverified') return 'unconfirmed';
+  if (member === 'stale' || (retry && !retryStillPending())) return 'stale';
+  if (member === 'unverified') {
+    if (!retry) {
+      const active = guild.members.cache.get(user.id);
+      if (active?.joinedTimestamp !== joinedAt) return 'stale';
+      // Save before the queue drops its in-memory guard. Recovery never recreates a removed row.
+      rememberScreening(active, true);
+    }
+    return 'retry-check';
+  }
   // Staff may change the gate, or the account may come of age, while a join waits in the queue.
   const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
   if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, Date.now())) {
@@ -207,7 +228,7 @@ async function kick(
         ...(dm && {
           beforeWrite: async () => {
             const member = await currentMember(guild, user.id, joinedAt);
-            if (member === 'stale') {
+            if (member === 'stale' || (retry && !retryStillPending())) {
               skipped = {
                 why: 'This member left or rejoined while the kick was waiting.',
                 outcome: 'stale',
@@ -289,13 +310,16 @@ async function kick(
  */
 export async function gateJoin(
   member: GuildMember,
-  now = Date.now(),
+  { now = Date.now(), retry = false }: { now?: number; retry?: boolean } = {},
 ): Promise<GateKickOutcome | undefined> {
   try {
     const { guild, user, joinedTimestamp: joinedAt } = member;
     if (user.bot) return undefined;
     const interactionId = joinedAt == null ? undefined : gateKickInteractionId(user.id, joinedAt);
-    if (interactionId) {
+    if (joinedAt != null && interactionId) {
+      if (!retry && pendingScreening(guild.id, user.id, joinedAt)?.gatePending) {
+        return 'retry-check';
+      }
       const saved = caseByInteraction(container.db, guild.id, interactionId);
       if (saved && saved.status !== 'pending') return outcomes[saved.status];
       const waiting = container.joinGateKicks?.joins.get(`${guild.id}:${interactionId}`);
@@ -315,7 +339,7 @@ export async function gateJoin(
     const key = `${guildId}:${interactionId}`;
     const run = (queues.get(guildId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => kick(member, joinedAt, interactionId));
+      .then(() => kick(member, joinedAt, interactionId, retry));
     queues.set(guildId, run);
     joins.set(key, run);
     const cleanup = () => {

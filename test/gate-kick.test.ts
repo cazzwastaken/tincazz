@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
-import { pendingScreenings } from '../src/db/schema.js';
+import { pendingScreenings, wallets } from '../src/db/schema.js';
 import { nukeTracker, setAntinukeSettings } from '../src/features/antinuke/index.js';
 import {
   dayMs,
@@ -28,7 +28,9 @@ import {
   reserveCase,
 } from '../src/features/moderation/cases.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
-import { addAlwaysRole } from '../src/features/roles/index.js';
+import { addAlwaysRole, enforceAlwaysRoles } from '../src/features/roles/index.js';
+import { assignAutoRoles } from '../src/features/settings/assign.js';
+import { screeningJob } from '../src/features/settings/screening.js';
 import { addAutoRole } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 
@@ -108,7 +110,13 @@ function joined(ageDays: number, options: { bot?: boolean; kickable?: boolean; i
 }
 
 const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as ModEvent);
-const join = (member: ReturnType<typeof joined>) => gateJoin(member as never, now);
+const join = (member: ReturnType<typeof joined>) => gateJoin(member as never, { now });
+
+const pendingJoin = (userId: string) =>
+  container.db.select().from(pendingScreenings).where(eq(pendingScreenings.userId, userId)).get();
+
+const recoverScreenings = () =>
+  screeningJob.run({ guilds: { cache: new Map([[guildId, guild]]) } } as never, now);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -181,6 +189,7 @@ describe('the join gate age kick', () => {
     expect(guild.members.fetch).not.toHaveBeenCalled();
     expect(m.send).toHaveBeenCalledOnce();
     expect(modEvents()).toHaveLength(1);
+    expect(pendingJoin(m.id)).toBeUndefined();
     expect(m.kick).toHaveBeenCalledOnce();
   });
 
@@ -290,6 +299,7 @@ describe('the join gate age kick', () => {
       expect(await join(old)).toBe(change === 'unavailable' ? 'unconfirmed' : 'stale');
       expect(old.kick).not.toHaveBeenCalled();
       expect(listCases(container.db, guildId, old.id)).toMatchObject([{ status: 'failed' }]);
+      expect(pendingJoin(old.id)).toBeUndefined();
       expect(modEvents()).toEqual([
         expect.objectContaining({ outcome: { kind: 'skipped', reason: expect.any(String) } }),
       ]);
@@ -396,6 +406,165 @@ describe('the join listener', () => {
     await client.stores.load();
   });
 
+  function setJoinRoles() {
+    guild.members.me.permissions = new PermissionsBitField(
+      PermissionFlagsBits.KickMembers | PermissionFlagsBits.ManageRoles,
+    );
+    addAutoRole(container.db, guildId, '10', 'member', 1);
+    addAlwaysRole(container.db, guildId, '11', 1);
+  }
+
+  it('defers both role paths through a transient preflight and the held hourly retry', async () => {
+    setJoinRoles();
+    const young = joined(1);
+    young.pending = true;
+    guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+    client.emit(Events.GuildMemberAdd, young as never);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(pendingJoin(young.id)).toMatchObject({
+      joinedAt: young.joinedTimestamp,
+      gatePending: true,
+    });
+    expect(listCases(container.db, guildId, young.id)).toEqual([]);
+    expect(young.send).not.toHaveBeenCalled();
+
+    resetGateKicks(); // The durable flag also works with an empty queue after a restart.
+    const before = { ...young };
+    young.pending = false;
+    client.emit(Events.GuildMemberUpdate, before as never, young as never);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(young.roles.add).not.toHaveBeenCalled();
+    expect(await assignAutoRoles(young as never)).toBe(false);
+    await enforceAlwaysRoles(young as never);
+    expect(young.roles.add).not.toHaveBeenCalled();
+
+    let release!: () => void;
+    let started!: () => void;
+    const inRetry = new Promise<void>((resolve) => (started = resolve));
+    guild.members.fetch.mockResolvedValueOnce(young).mockImplementationOnce(async () => {
+      started();
+      await new Promise<void>((resolve) => (release = resolve));
+      return young;
+    });
+    const recovery = recoverScreenings();
+    await inRetry;
+    await enforceAlwaysRoles(young as never);
+    expect(young.roles.add).not.toHaveBeenCalled();
+    release();
+    await recovery;
+    expect(young.kick).toHaveBeenCalledOnce();
+    expect(young.roles.add).not.toHaveBeenCalled();
+    expect(pendingJoin(young.id)).toBeUndefined();
+  });
+
+  it('keeps the marker across another failed read and retries before screening completes', async () => {
+    setJoinRoles();
+    const young = joined(1);
+    young.pending = true;
+    guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+    expect(await join(young)).toBe('retry-check');
+    guild.members.fetch
+      .mockResolvedValueOnce(young)
+      .mockRejectedValueOnce(new Error('Member API still unavailable'));
+    await recoverScreenings();
+    expect(pendingJoin(young.id)).toMatchObject({ gatePending: true });
+    expect(young.kick).not.toHaveBeenCalled();
+    await recoverScreenings();
+    expect(young.kick).toHaveBeenCalledOnce();
+    expect(young.roles.add).not.toHaveBeenCalled();
+    expect(pendingJoin(young.id)).toBeUndefined();
+  });
+
+  it.each([true, false])('resumes an allowed join (still in screening: %s)', async (pending) => {
+    setJoinRoles();
+    const young = joined(1);
+    young.pending = pending;
+    container.db
+      .insert(wallets)
+      .values({ guildId, userId: young.id, balance: 10, createdAt: 0, departedAt: 1 })
+      .run();
+    guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+    expect(await join(young)).toBe('retry-check');
+    if (pending) setGateAge(container.db, guildId, 1, 'kick', now);
+    else young.kickable = false;
+    await recoverScreenings();
+    expect(young.kick).not.toHaveBeenCalled();
+    expect(container.db.select().from(wallets).get()?.departedAt).toBeNull();
+    if (pending) {
+      expect(young.roles.add).not.toHaveBeenCalled();
+      expect(pendingJoin(young.id)).toMatchObject({ gatePending: false });
+    } else {
+      expect(young.roles.add.mock.calls).toEqual([
+        ['10', 'auto-role'],
+        ['11', 'always-role'],
+      ]);
+      expect(pendingJoin(young.id)).toBeUndefined();
+    }
+  });
+
+  it('does not recreate a retry marker when a member leaves during the preflight', async () => {
+    const young = joined(1);
+    guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+    expect(await join(young)).toBe('retry-check');
+    guild.members.fetch.mockResolvedValueOnce(young).mockImplementationOnce(async () => {
+      guild.members.cache.delete(young.id);
+      client.emit(Events.GuildMemberRemove, young as never);
+      throw new Error('Member API unavailable again');
+    });
+    await recoverScreenings();
+    expect(young.kick).not.toHaveBeenCalled();
+    expect(pendingJoin(young.id)).toBeUndefined();
+  });
+
+  it('does not kick the replacement join or delete its marker when retrying a stale row', async () => {
+    const old = joined(1);
+    guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+    expect(await join(old)).toBe('retry-check');
+    const replacement = joined(1, { id: old.id });
+    replacement.joinedTimestamp += 100;
+    guild.members.fetch.mockImplementationOnce(async () => {
+      guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+      expect(await join(replacement)).toBe('retry-check');
+      return old;
+    });
+    await recoverScreenings();
+    expect(old.kick).not.toHaveBeenCalled();
+    expect(replacement.kick).not.toHaveBeenCalled();
+    expect(pendingJoin(old.id)).toMatchObject({
+      joinedAt: replacement.joinedTimestamp,
+      gatePending: true,
+    });
+  });
+
+  it.each(['write', 'post-DM read'] as const)(
+    'never reruns a case whose %s was unconfirmed during recovery',
+    async (step) => {
+      setJoinRoles();
+      const young = joined(1);
+      guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+      expect(await join(young)).toBe('retry-check');
+      if (step === 'post-DM read') {
+        young.send.mockImplementationOnce(async () => {
+          guild.members.fetch.mockRejectedValueOnce(new Error('Member API unavailable'));
+          return {};
+        });
+      } else {
+        young.kick.mockRejectedValueOnce(new Error('Discord did not confirm the kick'));
+      }
+      await recoverScreenings();
+      expect(young.roles.add).not.toHaveBeenCalled();
+      expect(pendingJoin(young.id)).toMatchObject({ gatePending: false });
+      await recoverScreenings();
+      expect(young.roles.add).toHaveBeenCalledWith('10', 'auto-role');
+      expect(young.send).toHaveBeenCalledOnce();
+      expect(young.kick).toHaveBeenCalledTimes(step === 'write' ? 1 : 0);
+      expect(listCases(container.db, guildId, young.id)).toMatchObject([
+        { status: step === 'write' ? 'unknown' : 'failed' },
+      ]);
+      expect(pendingJoin(young.id)).toBeUndefined();
+    },
+  );
+
   it('gives a kicked account no auto-role, and an old one its auto-roles', async () => {
     // Real timers for the listener, with the clock still at `now`.
     vi.useRealTimers();
@@ -477,17 +646,20 @@ describe('the join listener', () => {
     );
     client.emit(Events.GuildMemberAdd, young as never);
     await vi.waitFor(() =>
-      expect(
-        container.db
-          .select()
-          .from(pendingScreenings)
-          .where(eq(pendingScreenings.userId, young.id))
-          .get(),
-      ).toMatchObject({ guildId, joinedAt: young.joinedTimestamp }),
+      expect(pendingJoin(young.id)).toMatchObject({
+        guildId,
+        joinedAt: young.joinedTimestamp,
+        gatePending: false,
+      }),
     );
     expect(
       caseByInteraction(container.db, guildId, `gate:${young.id}:${now - 1000}`),
     ).toMatchObject({ status: 'unknown' });
     expect(young.roles.add).not.toHaveBeenCalled();
+    young.pending = false;
+    guild.members.me.permissions.add(PermissionFlagsBits.ManageRoles);
+    await recoverScreenings();
+    expect(young.roles.add).toHaveBeenCalledWith('10', 'auto-role');
+    expect(young.kick).toHaveBeenCalledOnce();
   });
 });

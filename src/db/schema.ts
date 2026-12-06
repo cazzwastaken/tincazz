@@ -428,6 +428,7 @@ export const pendingScreenings = sqliteTable(
     guildId: text('guild_id').notNull(),
     userId: text('user_id').notNull(),
     joinedAt: integer('joined_at').notNull(),
+    gatePending: integer('gate_pending', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
 );
