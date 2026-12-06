@@ -523,12 +523,25 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
   are still summarized.
 - **Edits and deletions, with text** (`content`): also log edits, with the
-  text before and after, and include bounded text excerpts of deleted messages when already
-  available. Edit and delete cards include a message/context link; when the author is known,
+  text before and after. Removed words are struck through and added words underlined. Deletion cards
+  include bounded text excerpts when already available. Edit and delete cards include a
+  message/context link; when the author is known,
   **Get User ID** privately shows their ID to the staff member who presses it. A deletion with neither a known author nor text (an uncached message) is not logged,
-  since it would only show IDs. Tincazz does not keep a separate message archive, recover deleted
-  files or text, or replay missed events.
+  since it would only show IDs. Tincazz keeps a bounded in-memory snapshot of recent messages for
+  up to 24 hours so raw events can supply their author and text even when Discord.js no longer has
+  them cached. A restart or an older message can still make content unavailable. Tincazz does not
+  keep a permanent message archive, recover deleted files or text that was never observed, or replay
+  missed events.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
+
+Separately, deleting one or more messages from any configured log channel sends a DM to every
+current human administrator and the server owner, even when message logging is off. The alert
+includes the deleted content and original author when cached, the message ID and channel context,
+and the deleter when a matching Discord audit entry identifies them. Audit entries do not contain
+a message ID, so Tincazz matches conservatively by action, channel, author and time; ambiguous or
+unavailable evidence is reported as **Unknown**, never guessed. Bulk deletions produce one alert
+per recipient. The bot needs **View Audit Log** to identify the deleter, and recipients must allow
+direct messages. These alerts are a tamper warning, not a complete evidence archive.
 
 Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
 the mod log channel could already see the source channel and read its history, judged from the

@@ -3,10 +3,11 @@ import { type ClientEvents, type Guild, MessageType } from 'discord.js';
 import { messageLogsMode } from '../settings/store.js';
 import { bindSignalRoute } from './message-audience.js';
 import { logNoisyModEvent } from './message-budget.js';
+import { highlightMessageEdit, safeMessageExcerpt } from './message-diff.js';
+import { type MessageSnapshot, messageSnapshot } from './message-snapshots.js';
 import { isOwnBanPurge, isOwnDelete } from './own-deletes.js';
 
 type DeletedMessage = ClientEvents['messageDelete'][0];
-const snippetLimit = 240;
 
 function messageRoute(guild: Guild, channelId: string) {
   const { db } = container;
@@ -38,35 +39,37 @@ function loggable(message: DeletedMessage, botId: string | undefined): boolean {
 
 function snippet(text: string): string {
   // Inline code renders Markdown as text. Remove links and neutralize its delimiter and mentions.
-  const safe = text
-    .replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]+/gu, ' ')
-    .replace(/\b(?:(?:https?|ftp|discord):\/\/|www\.)\S+/giu, '[link removed]')
-    .replaceAll('\\', '∖')
-    .replaceAll('`', 'ˋ')
-    .replaceAll('@', '＠')
-    .replaceAll('<', '‹')
-    .replaceAll('>', '›')
-    .trim();
-  if (!safe) return '(no text)';
-  const clipped =
-    safe.length > snippetLimit
-      ? `${safe.slice(0, snippetLimit).replace(/\p{Surrogate}$/u, '')}…`
-      : safe;
-  return `\`${clipped}\``;
+  const safe = safeMessageExcerpt(text);
+  return safe === '(no text)' ? safe : `\`${safe}\``;
 }
 
-export function onModMessageDelete(message: DeletedMessage) {
-  const { guild, channelId, author } = message;
+export function onModMessageDelete(
+  message: DeletedMessage,
+  snapshot: MessageSnapshot | undefined = message.guild
+    ? messageSnapshot(message.guild.id, message.channelId, message.id)
+    : undefined,
+) {
+  const { guild, channelId } = message;
   if (!guild || !loggable(message, container.client.user?.id)) return;
+  if (
+    snapshot &&
+    (snapshot.bot ||
+      snapshot.system ||
+      snapshot.webhook ||
+      (snapshot.type !== undefined &&
+        snapshot.type !== MessageType.Default &&
+        snapshot.type !== MessageType.Reply))
+  )
+    return;
+  const author = message.author ?? (snapshot?.authorId ? { id: snapshot.authorId } : null);
+  if (!author) return;
   if (isOwnDelete(channelId, message.id)) return;
   if (author && isOwnBanPurge(guild.id, author.id)) return;
   const destination = messageRoute(guild, channelId);
   if (!destination) return;
   const { mode, route } = destination;
-  const text =
-    mode === 'content' && !message.partial && message.content
-      ? snippet(message.content)
-      : undefined;
+  const rawContent = message.partial ? snapshot?.content : message.content;
+  const text = mode === 'content' && rawContent ? snippet(rawContent) : undefined;
   // Stay quiet about deletes with neither an author nor text: IDs alone tell staff nothing.
   if (!author && !text) return;
   return logNoisyModEvent(
@@ -114,15 +117,18 @@ export function onModMessageUpdate(...[previous, current]: ClientEvents['message
   if (destination?.mode !== 'content') return;
   return logNoisyModEvent(
     guild.id,
-    () => ({
-      type: 'message_edited',
-      guildId: guild.id,
-      channelId,
-      messageId: current.id,
-      authorId: current.author.id,
-      before: snippet(previous.content),
-      after: snippet(current.content),
-    }),
+    () => {
+      const { before, after } = highlightMessageEdit(previous.content, current.content);
+      return {
+        type: 'message_edited',
+        guildId: guild.id,
+        channelId,
+        messageId: current.id,
+        authorId: current.author.id,
+        before,
+        after,
+      };
+    },
     { route: destination.route },
   );
 }

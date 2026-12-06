@@ -20,6 +20,20 @@ export {
   escalationRuleText,
 } from './escalation-rules.js';
 export { escalationAddCommand, escalationRemoveCommand } from './escalation-settings.js';
+export {
+  type DeletedText,
+  type DeleterFact,
+  deletedText,
+  type LogTamperAuditEntry,
+  type LogTamperAuditRead,
+  type LogTamperDestination,
+  type LogTamperMember,
+  type LogTamperPorts,
+  logTamperLimits,
+  onLogMessageBulkDelete,
+  onLogMessageDelete,
+  resolveDeleter,
+} from './log-tamper.js';
 export { historyButton, historyMenu, memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
 export {
@@ -27,6 +41,11 @@ export {
   type MessageLogCoverage,
   messageLogCoverage,
 } from './message-audience.js';
+export { highlightMessageEdit, safeMessageExcerpt } from './message-diff.js';
+export {
+  messageSnapshot,
+  rememberMessageSnapshot,
+} from './message-snapshots.js';
 export { onModMessageBulkDelete, onModMessageDelete, onModMessageUpdate } from './messages.js';
 export { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from './own-deletes.js';
 export { type MissingPermission, missingModerationPermissions } from './permissions.js';
