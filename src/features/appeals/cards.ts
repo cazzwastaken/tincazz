@@ -132,7 +132,7 @@ function decisionLines(appeal: Appeal, unban: ModerationCase | undefined): strin
 
 /**
  * The appeal as staff see it in the appeals channel: who, which ban, its reason and what they
- * wrote. Accept and Deny while it is open; the decision and who made it once decided.
+ * wrote. Keep the controls while the unban is pending so staff can refresh a stale card.
  */
 export function appealCard(
   appeal: Appeal,
@@ -160,7 +160,8 @@ export function appealCard(
         ? accents.win
         : accents.error;
   const container = card(accent, `${head}\n${clip(quoted, room)}`);
-  if (decision) return container.addTextDisplayComponents((t) => t.setContent(decision));
+  if (decision) container.addTextDisplayComponents((t) => t.setContent(decision));
+  if (appeal.status !== 'open' && unban?.status !== 'pending') return container;
   const cardId = {
     guildId: appeal.guildId,
     caseId: ban.id,

@@ -9,6 +9,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
 import { appealsChannelId, claimAppeal, setAppealsChannel } from '../src/features/appeals/index.js';
+import { setJoinGate } from '../src/features/gate/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
@@ -88,6 +89,17 @@ describe('/settings appeals set', () => {
       'View Channel and Send Messages and Read Message History',
     );
     expect(appealsChannelId(container.db, guildId)).toBeUndefined();
+    expect(logs()).not.toContain('Appeals on');
+  });
+
+  it('refuses to move appeals to the active Verify panel channel', async () => {
+    setAppealsChannel(container.db, guildId, '71', 1);
+    setJoinGate(container.db, guildId, { channelId: '70', roleId: '10', messageId: 'panel' }, 1);
+
+    expect(await run('set', { channel: appealsChannel('70') })).toContain(
+      "holds the join gate's Verify panel",
+    );
+    expect(appealsChannelId(container.db, guildId)).toBe('71');
     expect(logs()).not.toContain('Appeals on');
   });
 

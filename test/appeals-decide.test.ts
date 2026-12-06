@@ -4,7 +4,9 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
+  REST,
   RESTJSONErrorCodes,
+  Routes,
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -32,10 +34,12 @@ import {
   listCases,
   reserveCase,
 } from '../src/features/moderation/cases.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import { makeUser } from './support/interaction.js';
-import { apiError, makeModWorld, modIds } from './support/moderation.js';
+import { apiError, makeModWorld, member, modIds } from './support/moderation.js';
 
 vi.mock('../src/features/logs/send.js', () => ({
   logMod: vi.fn(async () => undefined),
@@ -53,6 +57,7 @@ let world: ReturnType<typeof makeModWorld>;
 let userSend: ReturnType<typeof vi.fn>;
 let cardEdit: ReturnType<typeof vi.fn>;
 let anyoneCanRead: boolean;
+let appealedReason: string;
 
 beforeAll(async () => {
   client = createClient(testEnv);
@@ -108,7 +113,8 @@ beforeEach(() => {
     createdAt: 1,
   });
   finishCase(container.db, guildId, entry.id, 'applied');
-  world.fetchBan.mockImplementation(async () => ({ reason: auditReason(entry) }));
+  appealedReason = auditReason(entry);
+  world.fetchBan.mockImplementation(async () => ({ reason: appealedReason }));
   const pending = claimAppeal(container.db, {
     guildId,
     caseId: 1,
@@ -310,6 +316,20 @@ describe('Accept', () => {
     ]);
   });
 
+  it('accepts an externally lifted ban after the user rejoins without needing an unban write', async () => {
+    world.members.set(targetId, member(targetId, 12));
+    world.bot.permissions = new PermissionsBitField(0n);
+    world.fetchBan.mockRejectedValue(apiError(RESTJSONErrorCodes.UnknownBan, 404));
+
+    expect(staffReply(await accept())).toContain('already lifted');
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      status: 'accepted',
+      unbanCaseId: null,
+      userNotified: true,
+    });
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
   it('accepts a confirmed old lift without inspecting or removing a newer ban', async () => {
     for (const [action, id] of [
       ['unban', 'u'],
@@ -365,6 +385,57 @@ describe('Accept', () => {
     expect(userSend).not.toHaveBeenCalled();
   });
 
+  it('leaves a replacement ban in place when it arrives during the unban checks', async () => {
+    world.fetchBan
+      .mockResolvedValueOnce({ reason: appealedReason })
+      .mockResolvedValueOnce({ reason: 'Ban replaced during member checks' });
+    expect(staffReply(await accept())).toContain("doesn't match the original ban");
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'rechecks that staff are still in the guild after the last ban lookup (already lifted: %s)',
+    async (lifted) => {
+      const leaveDuringRead = async () => {
+        world.members.delete(actorId);
+        if (lifted) throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
+        return { reason: appealedReason };
+      };
+      if (!lifted) world.fetchBan.mockResolvedValueOnce({ reason: appealedReason });
+      world.fetchBan.mockImplementationOnce(leaveDuringRead);
+
+      expect(staffReply(await accept())).toContain("couldn't check your server permissions");
+      expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+      expect(caseByInteraction(container.db, guildId, 'appeal:1')).toBeUndefined();
+      expect(world.unban).not.toHaveBeenCalled();
+      expect(userSend).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['actor left', 'ban changed', 'rate limited'] as const)(
+    'records no unban when the queued request is unsafe (%s)',
+    async (change) => {
+      const bans = new Map([[targetId, { reason: appealedReason }]]);
+      Object.assign(world.guild, { available: true });
+      Object.assign(world.guild.bans, { cache: bans });
+      Object.assign(world.guild.members, { cache: world.members });
+      const transport = vi.fn(async () => new Response(null, { status: 429 }));
+      const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+      world.unban.mockImplementationOnce(async (id, reason) => {
+        if (change === 'actor left') world.members.delete(actorId);
+        if (change === 'ban changed') bans.set(targetId, { reason: 'A replacement ban' });
+        await rest.delete(Routes.guildBan(guildId, id), { reason });
+      });
+
+      const pressed = await accept();
+      expect(transport).toHaveBeenCalledTimes(change === 'rate limited' ? 1 : 0);
+      expect(caseByInteraction(container.db, guildId, 'appeal:1')?.status).toBe('failed');
+      expect(staffReply(pressed)).not.toContain('Unbanned');
+      expect(userSend).not.toHaveBeenCalled();
+    },
+  );
+
   it('refuses if anti-nuke quarantines the moderator while Discord checks the ban', async () => {
     world.fetchBan.mockImplementationOnce(async () => {
       beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
@@ -372,6 +443,24 @@ describe('Accept', () => {
     });
     expect(staffReply(await accept())).toContain('quarantine');
     expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
+    expect(world.unban).not.toHaveBeenCalled();
+  });
+
+  it('cannot decide the replacement card from a press on the original during the ban lookup', async () => {
+    const old = getAppeal(container.db, guildId, 1);
+    if (!old) throw new Error('Missing test appeal');
+    world.fetchBan.mockResolvedValueOnce({ reason: appealedReason });
+    world.fetchBan.mockImplementationOnce(async () => {
+      const pending = retryAppealCard(container.db, old, appealsId, 3);
+      if (!pending || !attachAppealCard(container.db, pending, 'replacement'))
+        throw new Error('Could not replace appeal card');
+      return { reason: appealedReason };
+    });
+    expect(staffReply(await accept())).toContain("doesn't exist anymore");
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      messageId: 'replacement',
+      status: 'open',
+    });
     expect(world.unban).not.toHaveBeenCalled();
   });
 
@@ -461,12 +550,37 @@ describe('pressing a stale appeal card', () => {
     const card = json(cardEdit.mock.calls.at(-1));
     expect(card).toContain('Accepted by');
     expect(card).toContain(outcome);
-    expect(card).not.toContain('ap:a:');
-    expect(card).not.toContain('ap:d:');
+    for (const kind of ['a', 'd']) {
+      if (status === 'pending') expect(card).toContain(`ap:${kind}:`);
+      else expect(card).not.toContain(`ap:${kind}:`);
+    }
     expect(world.fetchBan).not.toHaveBeenCalled();
     expect(world.unban).not.toHaveBeenCalled();
     expect(userSend).not.toHaveBeenCalled();
     expect(logMod).not.toHaveBeenCalled();
+  });
+
+  it('leaves controls usable if the final edit fails after a pending refresh', async () => {
+    const post = deferred<undefined>();
+    world.unban.mockReturnValueOnce(post.promise);
+    const accepted = accept();
+    await vi.waitFor(() => expect(world.unban).toHaveBeenCalledOnce());
+
+    const pending = await accept(otherStaffId);
+    expect(staffReply(pending)).toContain('No result is recorded for the unban');
+    expect(json(cardEdit.mock.calls.at(-1))).toContain('ap:a:');
+    expect(userSend).not.toHaveBeenCalled();
+
+    cardEdit.mockRejectedValueOnce(new Error('Could not edit final card'));
+    post.resolve(undefined);
+    await accepted;
+    expect(caseByInteraction(container.db, guildId, 'appeal:1')?.status).toBe('applied');
+
+    expect(staffReply(await accept(otherStaffId))).toContain('Unbanned in case #2');
+    const recovered = json(cardEdit.mock.calls.at(-1));
+    expect(recovered).toContain('Unbanned in case #2');
+    expect(recovered).not.toContain('ap:a:');
+    expect(world.unban).toHaveBeenCalledOnce();
   });
 
   it('does not show the decision or edit the card for staff who lost Ban Members', async () => {

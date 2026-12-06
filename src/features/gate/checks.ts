@@ -6,6 +6,7 @@ import {
   PermissionsBitField,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
+import { isAppealsChannel } from '../appeals/store.js';
 import { hallSettings } from '../halloffame/store.js';
 import { honeypot } from '../honeypot/store.js';
 import { logKinds } from '../logs/config.js';
@@ -130,7 +131,7 @@ export function gateChannelProblem(channel: GateChannelLike, me: GuildMember): s
   return undefined;
 }
 
-/** Why this channel can't hold the panel (a log, honeypot or Hall of Fame channel), or undefined. */
+/** Why this channel can't hold the panel, or undefined if no other feature conflicts. */
 export function gateChannelConflict(
   db: DbOrTx,
   guildId: string,
@@ -144,6 +145,9 @@ export function gateChannelConflict(
   }
   if (hallSettings(db, guildId).channelId === channelId) {
     return `<#${channelId}> is the Hall of Fame channel, so it can't hold the verification panel.`;
+  }
+  if (isAppealsChannel(db, guildId, channelId)) {
+    return `<#${channelId}> is used for ban appeals, so it can't hold the verification panel.`;
   }
   return undefined;
 }

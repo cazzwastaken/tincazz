@@ -59,6 +59,21 @@ export function getAppeal(db: DbOrTx, guildId: string, caseId: number): Appeal |
   return db.select().from(moderationAppeals).where(key(guildId, caseId)).get();
 }
 
+/** A current destination or one that may still hold a posted or unresolved appeal card. */
+export function isAppealsChannel(db: DbOrTx, guildId: string, channelId: string): boolean {
+  return (
+    appealsChannelId(db, guildId) === channelId ||
+    db
+      .select({ id: moderationAppeals.caseId })
+      .from(moderationAppeals)
+      .where(
+        and(eq(moderationAppeals.guildId, guildId), eq(moderationAppeals.channelId, channelId)),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 /** Open appeals in a server, for `/settings show`. */
 export function countOpenAppeals(db: DbOrTx, guildId: string): number {
   const row = db

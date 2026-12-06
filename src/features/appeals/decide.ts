@@ -8,15 +8,22 @@ import {
   MessageFlags,
   type ModalSubmitInteraction,
   PermissionFlagsBits,
+  Routes,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { logMod } from '../logs/send.js';
 import { getCase } from '../moderation/cases.js';
 import type { Mutation } from '../moderation/member-actions.js';
-import { authorizeModerator, targetHierarchyProblem } from '../moderation/member-authority.js';
+import { authorizeModerator, moderatorProblem } from '../moderation/member-authority.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
-import { banState, checkMemberWrite, writeCheckedMember } from '../moderation/member-write.js';
+import {
+  banState,
+  type CheckedWrite,
+  checkMemberWrite,
+  writeCheckedMember,
+} from '../moderation/member-write.js';
+import { withModerationDispatch } from '../moderation/rest.js';
 import { plainText } from '../moderation/staff-text.js';
 import { cardReply } from '../ui/index.js';
 import { fetchCardChannel, freshCardPermissions } from './card-history.js';
@@ -263,44 +270,61 @@ export async function acceptAppeal(
       interactionId: appealInteractionId(appeal.caseId),
       botId: interaction.client.user.id,
     };
-    const checked = await checkMemberWrite(context, request);
-    if (typeof checked === 'string') return tellStaff(interaction, checked);
-    if ('banned' in checked) return tellStaff(interaction, decisionReplies.banUnknown);
+    // A confirmed lift needs no write checks, even if the banned user has rejoined.
+    let state = await banState(guild, userId);
+    const checked =
+      state !== 'unknown' && state.banned && matchesAppealedBan(ban, state.reason)
+        ? await checkMemberWrite(context, request)
+        : undefined;
+    // The ban can change during the write checks. Refresh staff authority after the last ban read.
+    if (checked !== undefined) state = await banState(guild, userId);
     const freshActor = await authorize(db, guild, actor.id);
     if (typeof freshActor === 'string') return tellStaff(interaction, freshActor);
-    if (checked.target) {
-      const problem = targetHierarchyProblem(
-        freshActor,
-        checked.bot,
-        checked.target,
-        'unban',
-        guild.ownerId,
-      );
-      if (problem) return tellStaff(interaction, problem);
-    }
-    const state = await banState(guild, userId);
-    if (state === 'unknown') return tellStaff(interaction, decisionReplies.banUnknown);
-    if (
-      !freshActor.permissions.has(PermissionFlagsBits.BanMembers) ||
-      (freshActor.communicationDisabledUntilTimestamp ?? 0) > Date.now()
-    ) {
-      return tellStaff(interaction, decisionReplies.noPermission);
-    }
-    if (isQuarantined(db, guild.id, actor.id)) return tellStaff(interaction, quarantinedStaffText);
     const current = staffCard(db, interaction, id);
     if (typeof current === 'string') return tellStaff(interaction, current);
     if (current.status !== 'open') {
       return await reportDecision(db, guild, current, (text) => tellStaff(interaction, text));
     }
-    if (!state.banned || banLiftedSince(db, guild.id, userId, appeal.caseId)) {
-      return await acceptLifted(interaction, db, guild, appeal, freshActor.id);
+    if (
+      (state !== 'unknown' && !state.banned) ||
+      banLiftedSince(db, guild.id, userId, appeal.caseId)
+    ) {
+      return await acceptLifted(interaction, db, guild, current, freshActor.id);
     }
-    const now = Date.now();
+    if (state === 'unknown') return tellStaff(interaction, decisionReplies.banUnknown);
 
     if (!matchesAppealedBan(ban, state.reason)) {
       return tellStaff(interaction, decisionReplies.banReplaced);
     }
-    const result = await writeCheckedMember({ ...context, actor: freshActor }, request, checked, {
+    if (typeof checked === 'string') return tellStaff(interaction, checked);
+    if (!checked || 'banned' in checked || !checked.write) {
+      return tellStaff(interaction, decisionReplies.banUnknown);
+    }
+    const write = checked.write;
+    const route = Routes.guildBan(guild.id, userId);
+    const guarded: CheckedWrite = {
+      ...checked,
+      write: (entry) =>
+        withModerationDispatch(
+          {
+            retryRateLimit: false,
+            // A queued request can outlive the checks. Stop on changes already seen by the bot;
+            // Discord has no conditional unban that can rule out an unseen replacement.
+            allow: (url, method) =>
+              method === 'DELETE' &&
+              url.endsWith(route) &&
+              guild.available &&
+              !moderatorProblem(guild.members.cache.get(freshActor.id), 'unban') &&
+              !moderatorProblem(guild.members.cache.get(context.botId), 'unban') &&
+              !isQuarantined(db, guild.id, freshActor.id) &&
+              !guild.members.cache.has(userId) &&
+              matchesAppealedBan(ban, guild.bans.cache.get(userId)?.reason ?? null) &&
+              !banLiftedSince(db, guild.id, userId, appeal.caseId),
+          },
+          () => write(entry),
+        ),
+    };
+    const result = await writeCheckedMember({ ...context, actor: freshActor }, request, guarded, {
       relatedCaseId: appeal.caseId,
       detail: { kind: 'appeal', banCaseId: appeal.caseId },
       onReserve(tx, entry) {
@@ -308,7 +332,7 @@ export async function acceptAppeal(
           !decideAppeal(tx, guild.id, appeal.caseId, {
             status: 'accepted',
             actorId: freshActor.id,
-            now,
+            now: Date.now(),
             unbanCaseId: entry.id,
           })
         )

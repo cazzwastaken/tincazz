@@ -10,6 +10,13 @@ import {
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import {
+  appealsChannelId,
+  attachAppealCard,
+  claimAppeal,
+  decideAppeal,
+  setAppealsChannel,
+} from '../src/features/appeals/store.js';
 import { gatePanel, joinGate, setGateAge, setJoinGate } from '../src/features/gate/index.js';
 import { hallSettings } from '../src/features/halloffame/store.js';
 import { honeypot } from '../src/features/honeypot/store.js';
@@ -20,6 +27,7 @@ import {
   setJackpotRole,
   setLogChannel,
 } from '../src/features/settings/store.js';
+import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
@@ -31,6 +39,7 @@ let guildSeq = 700;
 let guildId: string;
 let world: ReturnType<typeof commandGuild>;
 const staff = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
+const everyone = { id: 'everyone' };
 
 function gateChannel(id: string, allowed = true) {
   const edit = vi.fn(async (_message: unknown) => ({}));
@@ -39,7 +48,8 @@ function gateChannel(id: string, allowed = true) {
     guildId,
     type: ChannelType.GuildText,
     isSendable: () => true,
-    permissionsFor: () => new PermissionsBitField(allowed ? PermissionsBitField.All : 0n),
+    permissionsFor: (who?: unknown) =>
+      new PermissionsBitField(allowed && who !== everyone ? PermissionsBitField.All : 0n),
     send: vi.fn(async (_message: unknown) => ({ id: `panel-${id}`, edit })),
     messages: {
       edit,
@@ -60,6 +70,7 @@ beforeEach(() => {
   guildId = String(guildSeq++);
   send = resetRoleWorld(client, guildId);
   world = commandGuild(guildId);
+  Object.assign(world.guild.roles, { everyone });
   world.join('9', { permissions: staff, highest: 6 });
 });
 
@@ -228,6 +239,35 @@ describe('/settings gate set', () => {
     expect(await set(gateChannel('71'))).toContain('is a log channel');
     expect(await set(gateChannel('72', false))).toContain('View Channel and Send Messages');
   });
+
+  it.each(['current', 'closed', 'unresolved'] as const)(
+    'refuses a channel with %s appeals even if the destination was moved or cleared',
+    async (state) => {
+      const db = container.db;
+      const channel = gateChannel('70');
+      setAppealsChannel(db, guildId, channel.id, 1);
+      if (state !== 'current') {
+        const appeal = claimAppeal(db, {
+          guildId,
+          caseId: 1,
+          userId: '5',
+          channelId: channel.id,
+          text: 'An appeal',
+          now: 2,
+        });
+        if (!appeal) throw new Error('Could not claim appeal');
+        if (state === 'closed') {
+          attachAppealCard(db, appeal, 'closed-appeal-card');
+          decideAppeal(db, guildId, appeal.caseId, { status: 'denied', actorId: '9', now: 3 });
+        }
+        setAppealsChannel(db, guildId, state === 'closed' ? '71' : undefined, 4);
+      }
+
+      expect(await set(channel)).toContain('is used for ban appeals');
+      expect(channel.send).not.toHaveBeenCalled();
+      expect(joinGate(db, guildId).channelId).toBeUndefined();
+    },
+  );
 
   it('moves the panel and deletes the old one', async () => {
     const first = gateChannel('70');
@@ -436,5 +476,39 @@ describe.each([
     expect(channel.messages.delete).toHaveBeenCalledExactlyOnceWith('provisional');
     expect(joinGate(container.db, guildId).channelId).toBe(gateFirst ? '70' : undefined);
     expect(assignedChannel() === '70').toBe(!gateFirst);
+  });
+});
+
+describe('racing the join gate with appeals', () => {
+  it('discards a provisional Verify panel if appeals claim the channel during the send', async () => {
+    const channel = gateChannel('70');
+    const posted = suspendPost(channel);
+    const gate = issueSetting('gate', 'set', { channel, role: world.roles.get('10') });
+    const release = await posted();
+    const appeals = issueSetting('appeals', 'set', { channel });
+    await vi.waitFor(() => expect(appeals.editReply).toHaveBeenCalledOnce());
+    release();
+    await vi.waitFor(() => expect(gate.editReply).toHaveBeenCalledOnce());
+
+    expect(JSON.stringify(gate.editReply.mock.calls)).toContain('is used for ban appeals');
+    expect(channel.messages.delete).toHaveBeenCalledExactlyOnceWith('provisional');
+    expect(joinGate(container.db, guildId).channelId).toBeUndefined();
+    expect(appealsChannelId(container.db, guildId)).toBe(channel.id);
+  });
+
+  it('refuses to set appeals if the Verify panel commits during the caller check', async () => {
+    const channel = gateChannel('70');
+    const caller = world.join('9', { permissions: staff, highest: 6 });
+    const fetched = deferred<typeof caller>();
+    world.fetch.mockReturnValueOnce(fetched.promise);
+    const appeals = issueSetting('appeals', 'set', { channel });
+    await vi.waitFor(() => expect(world.fetch).toHaveBeenCalledOnce());
+    await set(channel);
+    fetched.resolve(caller);
+    await vi.waitFor(() => expect(appeals.editReply).toHaveBeenCalledOnce());
+
+    expect(JSON.stringify(appeals.editReply.mock.calls)).toContain('holds the join gate');
+    expect(joinGate(container.db, guildId).channelId).toBe(channel.id);
+    expect(appealsChannelId(container.db, guildId)).toBeUndefined();
   });
 });

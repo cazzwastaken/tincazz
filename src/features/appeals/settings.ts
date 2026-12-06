@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, Guild, GuildMember } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { logConfig } from '../logs/send.js';
 import { fetchCaller, manageServer } from '../roles/commands.js';
 import { accents, card, cardReply } from '../ui/index.js';
@@ -30,6 +31,9 @@ export async function appealsSetCommand(
   const guild = interaction.guild as Guild;
   const picked = interaction.options.getChannel('channel', true);
   if (!(await fetchCaller(interaction, guild, manageServer))) return;
+  if (isGateChannel(db, guild.id, picked.id)) {
+    return refuse(interaction, gateChannelTaken(picked.id, 'the appeals channel'));
+  }
   // The cached channel, with its current overwrites, rather than the option's snapshot.
   const channel = (guild.channels.cache.get(picked.id) ?? picked) as unknown as AppealsChannelLike;
   const problem = appealsChannelProblem(
