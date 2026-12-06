@@ -8,18 +8,22 @@ import {
   StringSelectMenuBuilder,
   TextDisplayBuilder,
 } from 'discord.js';
+import { antinukeLimits } from '../antinuke/config.js';
 import { coinflip, wager as flipWager } from '../coinflip/config.js';
 import { dice, wager as diceWager } from '../dice/config.js';
 import { payoutBps as dicePayoutBps } from '../dice/rules.js';
+import { durationText, moderationDurations } from '../duration/index.js';
 import { bailout, cashback, chatReward, collect, daily } from '../economy/config.js';
 import type { BetLimits } from '../gamba/bet.js';
 import { payoutBps, pot, wager } from '../gamba/config.js';
 import { threeOfAKindOdds } from '../gamba/index.js';
 import { outcomeEmoji } from '../gamba/outcomes.js';
+import { gateLimits } from '../gate/config.js';
 import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
+import { escalationLimits } from '../moderation/escalation-rules.js';
 import { poll, pollDurationHint } from '../poll/config.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
@@ -51,7 +55,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`. Admins: \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`. Admins: \`/setup\` (private guided setup), \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }
@@ -74,6 +78,8 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return `Ask a question, people vote with reactions and a live bar chart tracks the result`;
     case 'halloffame':
       return 'A message enough people react to is kept in the Hall of Fame channel';
+    case 'moderation':
+      return 'Staff actions, case history, channel controls, and logs';
   }
 }
 
@@ -315,9 +321,29 @@ function hallOfFamePage(): Page {
         'With Manage Server:',
         `\`/settings halloffame set channel:#hall threshold:${defaultThreshold}\` picks the channel and posts an intro card there.`,
         '`/settings halloffame threshold count:8` changes the count (not retroactive). `clear` stops new posts and keeps old ones.',
-        `\`exempt\` / \`unexempt\` skip a channel or a whole category (up to ${maxExemptChannels}); leave \`channel\` out to pick several at once. \`/settings show\` lists it all. The mod log says why a channel is blocked.`,
+        `\`exempt\` / \`unexempt\` skip a channel or a whole category (up to ${maxExemptChannels}); leave \`channel\` out to pick several at once. \`/settings show\` (Games and community) lists it all. The config log says why a channel is blocked.`,
         'The bot needs View Channel, Send Messages, Attach Files and Read Message History in the hall, and View Channel and Read Message History in the channels messages come from.',
       ].join('\n'),
+    ],
+  };
+}
+
+function moderationPage(): Page {
+  return {
+    title: '# 🛡️ Moderation',
+    body: [
+      '### Members\n`/mod warn`, `timeout` (e.g. `30m`, `12h` or `2w`, up to 28 days), `untimeout`, `kick`, `ban`, and `unban` check permissions and role hierarchy. Bans keep messages unless you pick a `delete-hours` choice (1, 24 or 168 hours). `ban duration:7d` (up to ' +
+        durationText(moderationDurations.ban.maxMs) +
+        ') sets an automatic end; `ban` again changes or removes it. An existing ban given an end stays in place if Tincazz can’t check Discord’s audit log (**View Audit Log**). Use `notify:false` to skip a member’s DM or `include-reason:false` to omit its reason; `/settings moderation dm` changes the defaults.',
+      '### Cases\n`/mod case` and `history` reply privately to staff; history shows who acted and why, with Older and Newer buttons. Use `note` for an internal record (`warn` and `note` also take a `user-id` for someone who left) or `revoke-warning` to correct a warning without erasing history.',
+      '### Dyno import\n`/settings import dyno channel:#dyno-mod-log` previews supported legacy cases. Use `dry-run:false` to save, and the report’s `before` ID to continue. Imported cases only show to staff who can still read that channel.',
+      `### Warning escalation\nOff until set up. \`/settings escalation add warnings:3 action:timeout duration:1d\` makes a warning that brings someone to exactly 3 active warnings also time them out (\`timeout\` up to 28 days, \`kick\`, or \`ban\` with an optional duration), up to ${escalationLimits.maxRules} rules. It applies only if the moderator who warned and the bot both may take that action; otherwise the warning stands and the reply says why. One DM covers both.`,
+      '### Ban appeals\nOff until set up. `/settings appeals set channel:#appeals` needs a private channel, separate from the Verify panel, and Read Message History. Every ban DM then carries the **Appeal** button and is sent by default (`notify:false` still skips it). Each ban can be appealed once from its DM; retry there to check uncertain delivery. Staff with Ban Members choose **Accept and unban** or **Deny**. The first decision wins; the user is told by DM when reachable.',
+      '### Channels\n`/mod-channel purge count:50` requires confirmation (`author` limits it to one person). A bulk purge reports how many messages were submitted for deletion, not how many Discord deleted. Use `slowmode` (e.g. `10s`, `5m` or `off`), `lock`, and `unlock` in a text channel. A lock only denies `@everyone`; the reply says how many roles or members can still post.',
+      `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a **Verify** button that gives a role. It can't have moderator permissions, even in channel overwrites, or be an auto-role, always-role or jackpot role. Set channel access yourself, and give the role to existing members with \`/role add-all\`. \`/settings gate age days:7\` kicks younger accounts with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` only blocks Verify, which \`kick\` also does; \`days:0\` is off). Auto-roles and always-roles wait for the age decision, retried hourly if Discord couldn't check the join before opening a case. Bursts go to the mod log. \`/settings gate clear\` turns it off.`,
+      `### Anti-nuke\nOwner: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking \`/mod\`. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` shows current role permissions.`,
+      '### Setup and logs\nWith Manage Server, run `/setup` for private setup and optional settings. `/settings logs set` sets **mod**, **config** and **economy** destinations (`type:all` shares one). Case cards carry reasons, not notes. `/settings logs messages` opts in to message logs and says how many channels pass the privacy check.',
+      '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],
   };
 }
@@ -332,6 +358,7 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   giveaways: giveawaysPage,
   polls: pollsPage,
   halloffame: hallOfFamePage,
+  moderation: moderationPage,
 };
 
 /**

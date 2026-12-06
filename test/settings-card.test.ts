@@ -1,11 +1,24 @@
 import { ChannelType } from 'discord.js';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import {
+  antinukePermissions,
+  antinukeProblems,
+  permissionNames,
+} from '../src/features/antinuke/index.js';
 import { hallChannelProblem } from '../src/features/halloffame/index.js';
 import { honeypotChannelProblem } from '../src/features/honeypot/index.js';
+import { missingModerationPermissions } from '../src/features/moderation/permissions.js';
 import {
+  decodeSettingsSection,
+  encodeSettingsSectionId,
+  isSettingsSectionId,
   logChannelProblem,
   type SettingsView,
   settingsCard,
+  settingsOverviewText,
+  settingsSectionIds,
+  settingsSectionText,
 } from '../src/features/settings/index.js';
 
 const id = (n: number) => String(n).padStart(20, '9');
@@ -36,7 +49,8 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
   return {
     autoRoles: { member: roles(100), bot: roles(200) },
     alwaysRoles: roles(300),
-    logs: { economy: log, mod: log },
+    logs: { economy: log, mod: log, config: log },
+    messageLogsMode: 'content',
     gameChannels: ids(25, 400),
     honeypot: {
       channelId: id(1),
@@ -44,50 +58,366 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       problem: honeypotChannelProblem(channel, me),
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
+    antinuke: {
+      settings: { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
+      problems: antinukeProblems(
+        { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
+        {
+          known: true,
+          viewAuditLog: false,
+          manageRoles: false,
+          above: [],
+          managed: [],
+          everyone: permissionNames(antinukePermissions),
+        },
+      ).concat(Array.from({ length: 2 }, () => 'x'.repeat(10))),
+      trusted: 25,
+      quarantined: Number.MAX_SAFE_INTEGER,
+    },
+    gate: {
+      channelId: id(1),
+      roleId: id(2),
+      minAgeDays: 365,
+      ageAction: 'kick',
+      problem: roleProblems[0],
+      kickProblem: "I can't kick young accounts without **Kick Members**",
+    },
     hallOfFame: {
       channelId: id(1),
       threshold: 50,
       exempt: ids(50, 500),
       problem: hallChannelProblem(channel, me),
     },
+    moderation: {
+      dm: { notify: true, includeReason: false },
+      coverage: {
+        checked: 500,
+        passing: 0,
+        whyNone: `<@&${id(3)}> can see the mod log channel but can't read <#${id(4)}> on its own. ${'x'.repeat(300)}`,
+      },
+      missingPermissions: missingModerationPermissions({ has: () => false }),
+      timedBans: Number.MAX_SAFE_INTEGER,
+      appeals: {
+        channelId: id(5),
+        open: Number.MAX_SAFE_INTEGER,
+        problem: `Everyone can read <#${id(5)}>. ${'x'.repeat(200)}`,
+      },
+      escalation: Array.from({ length: 10 }, (_, i) => ({
+        warnings: 2 + i,
+        action: 'ban' as const,
+        durationMs: 365 * 86_400_000,
+      })),
+    },
   };
 }
 
-const content = (view: SettingsView) =>
-  (settingsCard(view).toJSON().components as { content: string }[])
-    .map((component) => component.content)
-    .join('');
+function emptyView(): SettingsView {
+  const unset = {};
+  return {
+    autoRoles: { member: [], bot: [] },
+    alwaysRoles: [],
+    logs: { economy: unset, mod: unset, config: unset },
+    messageLogsMode: 'off',
+    gameChannels: undefined,
+    honeypot: { kicks: 0 },
+    gate: { minAgeDays: 0, ageAction: 'kick' },
+    jackpotRole: {},
+    antinuke: {
+      settings: { enabled: false, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+      problems: [],
+      trusted: 0,
+      quarantined: 0,
+    },
+    hallOfFame: { threshold: 5, exempt: [] },
+    moderation: {
+      dm: { notify: true, includeReason: true },
+      missingPermissions: [],
+      timedBans: 0,
+      appeals: { open: 0 },
+      escalation: [],
+    },
+  };
+}
 
-describe('settingsCard length', () => {
+const sections = settingsSectionIds.filter((section) => section !== 'overview');
+const content = (view: SettingsView) =>
+  sections.map((section) => settingsSectionText(view, section)).join('\n');
+
+describe('settings sections length', () => {
   it.each([
     ['the same longest warning', () => roleProblems[0] as string],
     ['every kind of warning', (i: number) => roleProblems[i % roleProblems.length] as string],
-  ])('fits in a message with every list full and %s', (_name, problemFor) => {
-    const view = worstCase(problemFor);
-    const text = content(view);
-    expect(text.length).toBeLessThanOrEqual(4000);
-    // Every role and every distinct warning is still there.
-    for (const roleId of [...ids(10, 100), ...ids(10, 200), ...ids(10, 300), id(2)]) {
-      expect(text).toContain(`<@&${roleId}>`);
-    }
-    const entries = [...view.alwaysRoles, ...view.autoRoles.member, view.jackpotRole];
-    for (const { problem } of entries) expect(text).toContain(problem);
-    for (const problem of [view.logs.mod.problem, view.honeypot.problem, view.hallOfFame.problem]) {
-      expect(text).toContain(problem);
-    }
-    // Shortened channel lists say how many are left out.
-    for (const [from, total] of [
-      [400, 25],
-      [500, 50],
-    ] as const) {
-      const shown = ids(total, from).filter((c) => text.includes(`<#${c}>`)).length;
-      if (shown < total) expect(text).toContain(`and ${total - shown} more`);
-    }
-  });
+  ])(
+    'fits each section and the overview in a message with every list full and %s',
+    (_name, problemFor) => {
+      const view = worstCase(problemFor);
+      for (const section of sections) {
+        expect(settingsSectionText(view, section).length, section).toBeLessThanOrEqual(4000);
+      }
+      expect(settingsOverviewText(view).length).toBeLessThanOrEqual(4000);
+      const text = content(view);
+      // Every role and every distinct warning is still there.
+      for (const roleId of [...ids(10, 100), ...ids(10, 200), ...ids(10, 300), id(2)]) {
+        expect(text).toContain(`<@&${roleId}>`);
+      }
+      const entries = [...view.alwaysRoles, ...view.autoRoles.member, view.jackpotRole];
+      for (const { problem } of entries) expect(text).toContain(problem);
+      for (const problem of [
+        view.logs.mod.problem,
+        view.honeypot.problem,
+        view.hallOfFame.problem,
+      ]) {
+        expect(text).toContain(problem);
+      }
+      for (const { name } of view.moderation.missingPermissions ?? []) expect(text).toContain(name);
+      // Shortened channel lists say how many are left out.
+      for (const [from, total] of [
+        [400, 25],
+        [500, 50],
+      ] as const) {
+        const shown = ids(total, from).filter((c) => text.includes(`<#${c}>`)).length;
+        if (shown < total) expect(text).toContain(`and ${total - shown} more`);
+      }
+    },
+  );
 
   it('states a repeated warning once when it has to compact', () => {
     const problem = roleProblems[0] as string;
     const view = worstCase(() => problem);
-    expect(content(view).split(problem)).toHaveLength(2);
+    expect(settingsSectionText(view, 'members').split(problem)).toHaveLength(2);
+  });
+
+  it('keeps the whole card, menu included, within the limit', () => {
+    for (const section of settingsSectionIds) {
+      const json = settingsCard(
+        worstCase(() => roleProblems[0] as string),
+        section,
+      ).toJSON();
+      const texts = json.components.flatMap((c) => ('content' in c ? [c.content] : []));
+      expect(texts.join('').length).toBeLessThanOrEqual(4000);
+    }
+  });
+});
+
+describe('settings overview', () => {
+  it('points an unconfigured server at the log channels first', () => {
+    const text = settingsOverviewText(emptyView());
+    expect(text).toContain('**Start here:** run `/settings logs set type:all`');
+    expect(text).not.toContain('Needs attention');
+  });
+
+  it('lists problems first, then one line per feature naming its command', () => {
+    const view = worstCase(() => roleProblems[0] as string);
+    const text = settingsOverviewText(view);
+    expect(text.indexOf('Needs attention')).toBeLessThan(text.indexOf('### Features'));
+    expect(text).not.toContain('Start here');
+    const features = text.slice(text.indexOf('### Features')).split('\n').slice(1, -1);
+    expect(features.length).toBeGreaterThanOrEqual(9);
+    for (const line of features)
+      expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke) /u);
+  });
+
+  it('sums up what the Hall of Fame skips in one line that links its guide', () => {
+    const text = settingsSectionText(emptyView(), 'community');
+    const notes = text.split('\n').filter((line) => line.includes('Hall of Fame skips'));
+    expect(notes).toEqual([
+      '-# What the Hall of Fame skips and why: [the Hall of Fame guide](https://github.com/cazzwastaken/tincazz/blob/main/docs/halloffame.md).',
+    ]);
+    expect(text).not.toContain('private threads');
+  });
+
+  it('flags paused games', () => {
+    const view = emptyView();
+    view.gameChannels = [];
+    expect(settingsOverviewText(view)).toContain('Games are paused');
+  });
+
+  it('names the command next to every value in a section', () => {
+    const view = worstCase(() => roleProblems[0] as string);
+    for (const section of sections) {
+      expect(settingsSectionText(view, section), section).toContain('`/settings ');
+    }
+  });
+
+  it('shows message logging coverage and missing permissions in Moderation', () => {
+    const view = emptyView();
+    view.messageLogsMode = 'metadata';
+    view.logs.mod = { channelId: '1' };
+    view.moderation.coverage = { checked: 12, passing: 9 };
+    view.moderation.missingPermissions = missingModerationPermissions({
+      has: (bit) => bit !== 4n,
+    });
+    const text = settingsSectionText(view, 'moderation');
+    expect(text).toContain('9 of 12 text channels pass the privacy check');
+    expect(text).toContain('**Ban Members** blocks `/mod ban`');
+    expect(text).not.toContain('Kick Members');
+    // A member action permission is listed in Moderation, not raised on the overview.
+    expect(settingsOverviewText(view)).not.toContain('Ban Members');
+  });
+
+  it('shows appeals with their open count, and raises one that cannot work', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toMatch(
+      /⚪ \*\*Ban appeals:\*\* off · `\/settings appeals set`/u,
+    );
+    expect(settingsSectionText(view, 'moderation')).toContain('**Ban appeals:** off');
+    view.moderation.appeals = { channelId: '70', open: 3 };
+    expect(settingsOverviewText(view)).toContain('🟢 **Ban appeals:** <#70>, 3 open');
+    const text = settingsSectionText(view, 'moderation');
+    expect(text).toContain('**Ban appeals:** in <#70>, 3 open');
+    expect(text).toContain('Ban DMs are sent by default');
+    view.moderation.appeals.problem = 'channel no longer exists';
+    expect(settingsOverviewText(view)).toContain('Ban appeals');
+    expect(settingsOverviewText(view)).toContain('channel no longer exists');
+  });
+
+  it('shows how many timed bans are waiting to be lifted, and when Ban Members is missing', () => {
+    const view = emptyView();
+    expect(settingsSectionText(view, 'moderation')).toContain('**Timed bans:** none');
+    view.moderation.timedBans = 3;
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      '**Timed bans:** 3 waiting to be lifted',
+    );
+    view.moderation.missingPermissions = missingModerationPermissions({ has: () => false });
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      "3 waiting to be lifted ⚠️ I can't lift them without **Ban Members**",
+    );
+    // Nothing else says so: a timed ban fails silently, so the overview raises it.
+    expect(settingsOverviewText(view)).toContain(
+      "3 timed bans are waiting, but I can't lift them without **Ban Members**",
+    );
+    view.moderation.timedBans = 0;
+    expect(settingsOverviewText(view)).not.toContain('timed ban');
+  });
+
+  it('shows the join gate on the overview and explains it in Protection', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toContain('⚪ **Join gate:** off');
+    expect(settingsSectionText(view, 'protection')).toContain('**Join gate:** not set');
+    view.gate = { channelId: '70', roleId: '10', minAgeDays: 7, ageAction: 'kick' };
+    expect(settingsOverviewText(view)).toContain(
+      '🟢 **Join gate:** <#70> · 7 days minimum age (kick)',
+    );
+    const section = settingsSectionText(view, 'protection');
+    expect(section).toContain('the panel in <#70> gives <@&10>');
+    expect(section).toContain('accounts younger than 7 days are kicked on join');
+    expect(section).toContain('Channel permissions are yours');
+    expect(section).toContain('/role add-all');
+    expect(section).not.toContain('Auto-roles and always-roles are still given');
+    view.alwaysRoles = [{ roleId: '11' }];
+    expect(settingsSectionText(view, 'protection')).toContain(
+      'Auto-roles and always-roles are still given on join',
+    );
+  });
+
+  it('shows anti-nuke on the overview and in Protection, with what stops it working', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toContain('⚪ **Anti-nuke:** off');
+    expect(settingsSectionText(view, 'protection')).toContain('**Anti-nuke:** off');
+    view.antinuke = {
+      settings: { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
+      problems: ['I need **View Audit Log** to see bans'],
+      trusted: 1,
+      quarantined: 2,
+    };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain('🟢 **Anti-nuke:** quarantine at 5 actions in 60 seconds');
+    expect(overview).toContain(
+      'Anti-nuke: I need **View Audit Log** to see bans · `/antinuke status`',
+    );
+    expect(overview).toContain('Anti-nuke: 2 members quarantined');
+    const section = settingsSectionText(view, 'protection');
+    expect(section).toContain('1 trusted ID · 2 quarantines');
+    expect(section).toContain('Only the server owner');
+  });
+
+  it('raises a join gate that cannot work on the overview', () => {
+    const view = emptyView();
+    view.gate = {
+      channelId: '70',
+      roleId: '10',
+      minAgeDays: 3,
+      ageAction: 'kick',
+      problem: 'role no longer exists',
+      kickProblem: "I can't kick young accounts without **Kick Members**",
+    };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain("Join gate <#70>: members can't verify: role no longer exists");
+    expect(overview).toContain("Join gate: I can't kick young accounts without **Kick Members**");
+  });
+
+  it('raises timed bans without a mod log, where their automatic cards would go', () => {
+    const view = emptyView();
+    view.moderation.timedBans = 2;
+    expect(settingsOverviewText(view)).toContain(
+      '2 timed bans are waiting but there is no mod log, so nobody sees when they are lifted or fail',
+    );
+    view.logs.mod = { channelId: '1' };
+    expect(settingsOverviewText(view)).not.toContain('no mod log');
+  });
+
+  it('raises missing log permissions on the overview only while a mod log is set', () => {
+    const view = emptyView();
+    view.moderation.missingPermissions = missingModerationPermissions({ has: () => false });
+    expect(settingsOverviewText(view)).not.toContain('View Audit Log');
+    expect(settingsOverviewText(view)).not.toContain('Needs attention');
+    view.logs.mod = { channelId: '1' };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain("I'm missing **View Audit Log**, **Manage Server**");
+    expect(overview).not.toMatch(/Ban Members|Kick Members|Moderate Members|Manage Roles/);
+    const section = settingsSectionText(view, 'moderation');
+    for (const { name } of view.moderation.missingPermissions ?? []) {
+      expect(section).toContain(`**${name}**`);
+    }
+  });
+
+  it('points a failed privacy check at channel permissions, not the logging mode', () => {
+    const view = emptyView();
+    view.messageLogsMode = 'content';
+    view.logs.mod = { channelId: '1' };
+    view.moderation.coverage = { checked: 3, passing: 0 };
+    const problem = settingsOverviewText(view)
+      .split('\n')
+      .find((line) => line.includes('privacy check'));
+    expect(problem).toContain('**Moderation**');
+    expect(problem).toContain('channel permissions');
+    expect(problem).not.toContain('/settings logs messages');
+  });
+
+  it.each([
+    ['an auto-role', (view: SettingsView) => view.autoRoles.member.push({ roleId: '5' })],
+    ['a bot auto-role', (view: SettingsView) => view.autoRoles.bot.push({ roleId: '5' })],
+    ['an always-role', (view: SettingsView) => view.alwaysRoles.push({ roleId: '5' })],
+    [
+      'the Hall of Fame',
+      (view: SettingsView) => Object.assign(view.hallOfFame, { channelId: '6' }),
+    ],
+  ])('warns when %s is set but no config log receives its alerts', (_name, configure) => {
+    const view = emptyView();
+    configure(view);
+    const problem = '`/settings logs set type:config`';
+    expect(settingsOverviewText(view)).toContain(problem);
+    expect(settingsOverviewText(view)).toContain('no config log');
+    expect(settingsSectionText(view, 'logs')).toContain('only to the config log');
+    view.logs.config = { channelId: '1' };
+    expect(settingsOverviewText(view)).not.toContain('no config log');
+    expect(settingsOverviewText(emptyView())).not.toContain('no config log');
+  });
+});
+
+describe('settings section custom IDs', () => {
+  it('opens only known sections from its own menu', () => {
+    expect(isSettingsSectionId(encodeSettingsSectionId())).toBe(true);
+    for (const section of settingsSectionIds) {
+      expect(decodeSettingsSection(section)).toBe(section);
+    }
+    fc.assert(
+      fc.property(fc.string(), (text) => {
+        const decoded = decodeSettingsSection(text);
+        if (decoded !== undefined) expect(settingsSectionIds).toContain(decoded);
+        if (text !== encodeSettingsSectionId()) expect(isSettingsSectionId(text)).toBe(false);
+      }),
+    );
+    expect(decodeSettingsSection(undefined)).toBeUndefined();
   });
 });

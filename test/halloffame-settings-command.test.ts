@@ -73,8 +73,8 @@ function guild(channels = new Map<string, unknown>()) {
   };
 }
 
-function modLog() {
-  setLogChannel(container.db, '2', 'mod', '60', 1);
+function configLog() {
+  setLogChannel(container.db, '2', 'config', '60', 1);
   const log = channel('60');
   client.channels.cache.set('60', log as never);
   return log;
@@ -106,7 +106,7 @@ const logged = (log: { send: ReturnType<typeof vi.fn> }) => JSON.stringify(log.s
 
 describe('/settings halloffame set', () => {
   it('posts the intro card, saves, forgets failures, logs and explains', async () => {
-    const log = modLog();
+    const log = configLog();
     const hall = channel('70');
     const result = await run('set', { channel: hall, threshold: 8 });
     expect(result.text).toContain('Set the Hall of Fame to <#70>');
@@ -138,7 +138,7 @@ describe('/settings halloffame set', () => {
   });
 
   it('moves the hall, says the old posts stay and logs where it was', async () => {
-    const log = modLog();
+    const log = configLog();
     setHallChannel(container.db, '2', '69', 1);
     const result = await run('set', { channel: channel('70') });
     expect(result.text).toContain('Posts already in <#69> stay there.');
@@ -171,7 +171,7 @@ describe('/settings halloffame set', () => {
   });
 
   it('only updates the threshold of the channel that is already set', async () => {
-    const log = modLog();
+    const log = configLog();
     setHallChannel(container.db, '2', '70', 1);
     const hall = channel('70');
     const result = await run('set', { channel: hall, threshold: 9 });
@@ -262,7 +262,7 @@ describe('/settings halloffame set', () => {
 
 describe('/settings halloffame threshold', () => {
   it('changes the threshold, logs it and says it is not retroactive', async () => {
-    const log = modLog();
+    const log = configLog();
     setHallChannel(container.db, '2', '70', 1);
     const result = await run('threshold', { count: 10 });
     expect(result.text).toContain('threshold is now 10 people');
@@ -295,7 +295,7 @@ describe('/settings halloffame threshold', () => {
 
 describe('/settings halloffame clear', () => {
   it('stops inducting, keeps the threshold and logs it', async () => {
-    const log = modLog();
+    const log = configLog();
     setHallChannel(container.db, '2', '70', 1);
     setHallThreshold(container.db, '2', 9, 1);
     const result = await run('clear');
@@ -314,7 +314,7 @@ describe('/settings halloffame clear', () => {
 
 describe('/settings halloffame exempt and unexempt', () => {
   it('exempts a channel, lists the exempt channels and logs it', async () => {
-    const log = modLog();
+    const log = configLog();
     await run('exempt', { channel: channel('80') });
     const result = await run('exempt', {
       channel: channel('81', { type: ChannelType.GuildVoice }),
@@ -380,7 +380,7 @@ describe('/settings halloffame exempt and unexempt', () => {
   });
 
   it('unexempts, lists what is left and logs it', async () => {
-    const log = modLog();
+    const log = configLog();
     addHallExempt(container.db, '2', '80', 1);
     addHallExempt(container.db, '2', '81', 2);
     const result = await run('unexempt', { channel: channel('80') });
@@ -444,13 +444,12 @@ describe('hallChannelProblem', () => {
 });
 
 describe('/settings show', () => {
-  it('shows the hall as not set with its threshold and the automatic skips', async () => {
-    const result = await run('show', {}, { group: null, guild: guild() });
+  it('shows the hall as not set with its threshold and a link to what it skips', async () => {
+    const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('**Hall of Fame:** not set (threshold 5 people)');
     expect(result.text).toContain('**Hall of Fame exempt:** none');
-    expect(result.text).toContain('private threads');
-    expect(result.text).toContain('age-restricted channels');
-    expect(result.text).toContain('errs on the side of refusing');
+    expect(result.text).toContain('What the Hall of Fame skips and why');
+    expect(result.text).toContain('docs/halloffame.md');
     expect(result.text).not.toContain('⚠️');
   });
 
@@ -461,7 +460,7 @@ describe('/settings show', () => {
     addHallExempt(container.db, '2', '81', 2);
     const result = await run(
       'show',
-      {},
+      { section: 'community' },
       { group: null, guild: guild(new Map([['70', channel('70')]])) },
     );
     expect(result.text).toContain('**Hall of Fame:** <#70> · 8 people');
@@ -472,15 +471,19 @@ describe('/settings show', () => {
   it('warns about a missing permission and a deleted channel', async () => {
     setHallChannel(container.db, '2', '70', 1);
     const noAttach = channel('70', { bits: fullBits & ~PermissionFlagsBits.AttachFiles });
-    const a = await run('show', {}, { group: null, guild: guild(new Map([['70', noAttach]])) });
+    const a = await run(
+      'show',
+      { section: 'community' },
+      { group: null, guild: guild(new Map([['70', noAttach]])) },
+    );
     expect(a.text).toContain("⚠️ I'm missing Attach Files in <#70>.");
-    const b = await run('show', {}, { group: null, guild: guild() });
+    const b = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(b.text).toContain('⚠️ channel no longer exists');
   });
 
   it('summarises a long exempt list', async () => {
     for (let i = 0; i < 20; i++) addHallExempt(container.db, '2', `${100 + i}`, i);
-    const result = await run('show', {}, { group: null, guild: guild() });
+    const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('and 5 more');
   });
 });

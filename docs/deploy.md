@@ -18,7 +18,7 @@ enabled first: the bot always requests it and cannot log in without it.
 Bot permissions:
 
 - **Manage Roles**: gamba jackpot roles (`/settings jackpot`) and `/settings autorole`.
-- **Ban Members**: honeypot softbans.
+- **Ban Members**: honeypot softbans and `/mod ban` or `unban`.
 - **View Channel**, **Send Messages** and **Manage Messages** in the honeypot channel: to post and
   re-post the warning card and delete what the guard blocks.
 
@@ -27,6 +27,16 @@ Bot permissions:
 
 - **View Channel**, **Send Messages**, **Add Reactions** and **Read Message History** in poll
   channels, plus optional **Manage Messages** to remove a voter's old reaction when they switch.
+
+- **Kick Members**, **Moderate Members**, and channel-specific permissions: grant only the ones
+  needed for the [moderation features](moderation.md#permissions) staff use.
+- **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log, and for
+  anti-nuke to see bans, kicks and deletes. It isn't required to use the slash commands.
+- **Manage Roles** (and a role above your staff roles): for anti-nuke's quarantine.
+
+After enabling anti-nuke, run `/antinuke status` to check its permissions and role hierarchy. Keep a
+mod log configured and allow DMs to reach the server owner. Protection changes are monitored only
+while the bot is online; if the bot leaves or the server is deleted, only the owner DM is attempted.
 
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 
@@ -103,6 +113,18 @@ docker compose pull && docker compose up -d
 the new file too (the same `curl` as in the setup) before running `up -d`.
 
 ## Upgrade notes
+
+### Moderation logging upgrade
+
+The migration preserves existing economy and moderation destinations. Configuration changes now
+have a separate route, and a later migration (`0023_backfill_config_log`) sets it to the mod channel
+in every server that had a mod log and no config log, so settings changes keep reaching the same
+place. To split them, run `/settings logs set` with `type:config` and pick another channel. This is a
+one-time copy: at run time there is no fallback, so a server whose config route is cleared later
+gets no configuration cards.
+Message edit/delete logging starts off; use `/settings logs messages` (it reports how many text
+channels pass the privacy check) only after checking who can
+read the destination. See the [moderation guide](moderation.md) for rollout and privacy limits.
 
 ### Any server and user app
 

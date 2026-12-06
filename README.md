@@ -44,6 +44,16 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 **Server tools**
 
+- Staff can warn, time out, kick or ban members with `/mod` (the member gets a DM with the reason
+  unless staff or the server turn it off), ban for a set time (`/mod ban duration:7d`, lifted by
+  Tincazz when it ends), set warnings to time out, kick or ban automatically at a given count
+  (`/settings escalation add`), review private case history (also from right-click a
+  user > Apps > Mod history), and use
+  `/mod-channel` to purge, slow or lock a channel. Configure separate moderation, configuration,
+  and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
+- `/settings import dyno` previews or imports supported legacy Dyno moderation cases without
+  replaying them. Staff need access to the original channel to see them in case history.
+  See [import Dyno history](docs/moderation.md#import-dyno-history).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
 - `/poll` (or `?poll`): ask a question, members vote with reactions and a live bar chart shows the result. Yes/no or up to 9 options, optional anonymity and a timer up to 7 days. See [polls](docs/polls.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in
@@ -51,7 +61,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
   own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- `/settings`: log channels, join roles, the jackpot role, which channels the games may be played in, and the Hall of Fame
+- `/setup`: a private guided setup for staff with Manage Server. Set log channels and message
+  logging, then review optional features and the bot permissions they need. See [server setup](docs/moderation.md#guided-server-setup).
+- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate, ban appeals and the Hall of Fame (`/settings show` also lists anti-nuke)
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
   with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
@@ -60,6 +72,20 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
   changes and bulk results. Always-roles and bulk changes are limited to roles without moderator permissions.
 - Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
+- Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
+  other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
+  younger than a number of days as they join, with a DM, or refuses them at the button (the button
+  refuses young accounts under either action). Kicks are automatic cases; a raid is summarised in the
+  mod log. See [the join gate](docs/moderation.md#join-gate).
+- Ban appeals: `/settings appeals set` picks a staff-only channel. Every ban DM then carries an
+  **Appeal** button; the banned user appeals each ban once from the DM, and staff with Ban Members
+  accept (a normal unban case) or deny it from the card, first decision wins. The user is told the
+  decision by DM when the bot can still reach them. See [ban appeals](docs/moderation.md#ban-appeals).
+- Anti-nuke: the server owner turns it on with `/antinuke enable`. Bans, kicks, member prunes, and
+  channel and role deletes count. By default, 5 actions in 60 seconds can quarantine even a non-owner
+  admin responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
+  alerts without quarantine. While online, Tincazz also warns if its protection is weakened or
+  someone gives back a held-back role. See [anti-nuke](docs/moderation.md#anti-nuke).
 - Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
 
 ## Server install or user app
@@ -68,7 +94,7 @@ Tincazz can be added to a server or to your own Discord account.
 
 | Install                                                      | What works                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, `/settings`, the image commands and the `?` prefix                                                                                                        |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                             |
 | **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
@@ -90,13 +116,27 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    privileged intents. The bot cannot log in without Server Members.
    For the user app, also enable **User Install** on the **Installation** tab with the
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
-3. Invite it with the `bot` and `applications.commands` scopes and the **Manage Roles**, **Ban Members** and **Manage Messages** permissions.
-   Keep its highest role above the jackpot, auto-roles, always-roles and roles managed with `/role`. The `bot` scope is required for every
-   server feature.
-4. As someone with Manage Server, run `/settings show`, then `/settings logs set` and
-   `/settings autorole add` to taste, `/settings jackpot set` to choose the gamba jackpot role and
-   `/settings halloffame set` to pick the Hall of Fame channel (the bot needs View Channel, Send
-   Messages, Attach Files and Read Message History there).
+3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
+   - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
+     History** for its cards, polls, the Hall of Fame and the log channels;
+   - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
+     role, `/role`, `/mod-channel lock` and anti-nuke's quarantine;
+   - for the moderation suite: **Ban Members** (`/mod ban` and `unban`, lifting timed bans, ban
+     escalation, accepted ban appeals, the honeypot), **Kick Members** (`/mod kick`, kick escalation, the join gate's age kick), **Moderate
+     Members** (`/mod timeout` and `untimeout`, timeout escalation), **Manage
+     Messages** (`/mod-channel purge`, the honeypot), **Manage Channels** (`/mod-channel slowmode`),
+     **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, noticing a
+     timed ban lifted or replaced by hand, and anti-nuke) and **Manage
+     Server** (only to receive AutoMod events for the mod log).
+
+   Leave out the ones for features you won't use; `/settings show` lists the server-level
+   moderation permissions it is missing.
+   Keep its highest role above the jackpot, auto-roles, always-roles, the verification role and roles managed with `/role`. The `bot` scope is required for every
+   server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
+4. With Manage Server, run `/setup`. Start by setting log destinations (one staff-only channel
+   for all logs, or a separate channel for each), then choose whether to log message edits or
+   deletions. The optional pages show what is already set and which commands and bot permissions
+   you need. Run `/settings show` any time for more detail.
 5. Optional: upload the gamba reel emojis, once per application, on the Developer Portal's
    **Emojis** tab, named `gamba4head`, `gambaCry`, `gambaGrr`, `gambaNails`, `gambaRaa`,
    `gambaSpooked`, `python` and `cpp` (case is ignored). Restart the bot afterwards. Any that are

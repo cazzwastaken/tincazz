@@ -1,4 +1,4 @@
-import { Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { Collection, type Guild, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { vi } from 'vitest';
 
 export interface CommandMemberOptions {
@@ -29,6 +29,11 @@ export function commandGuild(guildId: string) {
 
   function makeMember(id: string, options: CommandMemberOptions) {
     return {
+      id,
+      joinedTimestamp: null,
+      get guild(): Guild {
+        return guild as unknown as Guild;
+      },
       pending: false,
       user: { id, bot: options.bot ?? false },
       permissions: new PermissionsBitField(options.permissions ?? PermissionFlagsBits.ManageRoles),
@@ -56,10 +61,15 @@ export function commandGuild(guildId: string) {
 
   const guild = {
     id: guildId,
+    available: true,
+    async fetch() {
+      return this;
+    },
     ownerId: '0',
     channels: { cache: new Map() },
     roles: { cache: roles },
     members: {
+      cache: members,
       fetch,
       me: {
         id: 'me',

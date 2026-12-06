@@ -1,10 +1,13 @@
 import { container } from '@sapphire/framework';
-import { PermissionFlagsBits } from 'discord.js';
+import { PermissionFlagsBits, REST, Routes } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { beginQuarantine, setQuarantineRoleStatus } from '../src/features/antinuke/store.js';
+import { setGateAge, setJoinGate } from '../src/features/gate/store.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 import { assignAutoRoles } from '../src/features/settings/assign.js';
-import { addAutoRole, setLogChannel } from '../src/features/settings/store.js';
+import { addAutoRole, removeAutoRole, setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 
 let client: ReturnType<typeof createClient>;
@@ -20,6 +23,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
   setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
 });
 
 function stubMember(isBot: boolean, add = vi.fn(async () => ({}))) {
@@ -64,6 +68,61 @@ it('gives humans the member list', async () => {
   await assignAutoRoles(member);
   expect(add).toHaveBeenCalledWith('10', 'auto-role');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('does not give back a role anti-nuke took from a member who rejoins', async () => {
+  addAutoRole(container.db, '2', '10', 'member', 1);
+  addAutoRole(container.db, '2', '12', 'member', 1);
+  beginQuarantine(container.db, { guildId: '2', userId: '7', roleIds: ['10'], now: 1 });
+  setQuarantineRoleStatus(container.db, { guildId: '2', userId: '7', roleId: '10' }, 'removed');
+  const { member, add } = stubMember(false);
+  expect(await assignAutoRoles(member)).toBe(true);
+  expect(add.mock.calls).toEqual([['12', 'auto-role']]);
+});
+
+it.each(['removed', 'moved to Verify', 'quarantined'])(
+  'skips a role %s while the preceding grant was in flight',
+  async (change) => {
+    const { member, add } = stubMember(false);
+    addAutoRole(container.db, '2', '10', 'member', 1);
+    addAutoRole(container.db, '2', '12', 'member', 2);
+    add.mockImplementationOnce(async () => {
+      if (change !== 'quarantined') {
+        removeAutoRole(container.db, '2', '12', 'member');
+        if (change === 'moved to Verify') {
+          setJoinGate(container.db, '2', { channelId: '5', roleId: '12', messageId: '6' }, 3);
+          setGateAge(container.db, '2', 7, 'block', 3);
+        }
+      } else {
+        beginQuarantine(container.db, { guildId: '2', userId: '7', roleIds: ['12'], now: 3 });
+        setQuarantineRoleStatus(
+          container.db,
+          { guildId: '2', userId: '7', roleId: '12' },
+          'removed',
+        );
+      }
+      return {};
+    });
+    expect(await assignAutoRoles(member)).toBe(true);
+    expect(add.mock.calls).toEqual([['10', 'auto-role']]);
+  },
+);
+
+it('rechecks an already queued grant at REST dispatch', async () => {
+  addAutoRole(container.db, '2', '10', 'member', 1);
+  const transport = vi.fn(async () => new Response(null, { status: 204 }));
+  const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+  const { member, add } = stubMember(
+    false,
+    vi.fn(async () => {
+      removeAutoRole(container.db, '2', '10', 'member');
+      await rest.put(Routes.guildMemberRole('2', '7', '10'));
+      return {};
+    }),
+  );
+  expect(await assignAutoRoles(member)).toBe(true);
+  expect(add).toHaveBeenCalledOnce();
+  expect(transport).not.toHaveBeenCalled();
 });
 
 it('gives bots the bot list', async () => {

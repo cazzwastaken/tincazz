@@ -1,0 +1,1 @@
+ALTER TABLE `moderation_cases` ADD `import_channel_id` text;

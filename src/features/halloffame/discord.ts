@@ -13,6 +13,7 @@ import {
   MessageType,
   OverwriteType,
   PermissionFlagsBits,
+  PermissionsBitField,
   type RESTGetAPIChannelMessageReactionUsersResult,
   type RESTGetAPIChannelMessagesResult,
   RESTJSONErrorCodes,
@@ -154,11 +155,17 @@ function mapReaction(reaction: APIReaction, guild: Guild | undefined): HallReact
  * is listed, for the guard to require the same deny on the hall. Roles with Administrator and the
  * bot's own role and member overwrite are left out. Members with an explicit allow overwrite are
  * listed in the audience by id.
+ *
+ * `required` widens "view" to every bit in it (the message logs ask for View Channel and Read
+ * Message History in a source), always toward fewer readers: a role or member is in the audience
+ * only with all the bits, an overwrite denies when it denies any of them and allows only when it
+ * allows all of them. With View Channel alone, as the Hall of Fame uses it, nothing changes.
  */
-function viewAccess(
+export function channelAccess(
   guild: Guild,
   base: Channel | null,
   botId: string,
+  required: bigint = PermissionFlagsBits.ViewChannel,
 ): Pick<ChannelFacts, 'audience' | 'overwrites' | 'everyoneId'> {
   const unknown = { audience: undefined, overwrites: undefined, everyoneId: undefined };
   if (base === null || base.isDMBased() || !('permissionsFor' in base)) return unknown;
@@ -171,15 +178,16 @@ function viewAccess(
     if (hidden(role)) continue;
     const perms = base.permissionsFor(role, false);
     if (perms === null) return unknown;
-    if (perms.has(PermissionFlagsBits.ViewChannel)) audience.push(role.id);
+    if (perms.has(required, false)) audience.push(role.id);
   }
+  const bits = new PermissionsBitField(required).toArray().map((name) => PermissionFlagsBits[name]);
   const denied: string[] = [];
   const deniedRoles: string[] = [];
   const allowedRoles: string[] = [];
   const allowedMembers: string[] = [];
   for (const overwrite of base.permissionOverwrites.cache.values()) {
-    const allows = overwrite.allow.has(PermissionFlagsBits.ViewChannel);
-    const denies = overwrite.deny.has(PermissionFlagsBits.ViewChannel);
+    const allows = overwrite.allow.has(required, false);
+    const denies = bits.some((bit) => overwrite.deny.has(bit, false));
     if (overwrite.type === OverwriteType.Member) {
       if (overwrite.id === botId) continue;
       if (allows) {
@@ -222,7 +230,7 @@ function channelFacts(
     isPrivateThread: channel.type === ChannelType.PrivateThread,
     nsfw,
     // An unresolved parent cannot be proven safe, so its audience stays unknown.
-    ...viewAccess(guild, base, botId),
+    ...channelAccess(guild, base, botId),
   };
 }
 

@@ -29,12 +29,13 @@ beforeEach(() => {
   add = vi.fn(async () => ({}));
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
-  setLogChannel(container.db, '2', 'mod', '50', 1);
+  setLogChannel(container.db, '2', 'config', '50', 1);
   addAutoRole(container.db, '2', '10', 'member', 1);
 });
 
 function member(pending: boolean) {
-  return {
+  const joined = {
+    id: '7',
     pending,
     joinedTimestamp: 42,
     user: { id: '7', bot: false },
@@ -54,10 +55,15 @@ function member(pending: boolean) {
           ],
         ]),
       },
-      members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
+      members: {
+        cache: new Map<string, unknown>(),
+        me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } },
+      },
     },
     roles: { add },
-  } as never;
+  };
+  joined.guild.members.cache.set(joined.id, joined);
+  return joined as never;
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));

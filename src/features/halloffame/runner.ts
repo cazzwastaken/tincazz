@@ -2,8 +2,8 @@ import { container } from '@sapphire/framework';
 import { type Client, MessageType } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { honeypot } from '../honeypot/store.js';
-import type { ModEvent } from '../logs/events.js';
-import { logMod } from '../logs/send.js';
+import type { ConfigEvent } from '../logs/events.js';
+import { logConfig } from '../logs/send.js';
 import { blockedReasons, missingPermissions, noticedReasons } from './blocked.js';
 import {
   type HallCardInput,
@@ -87,8 +87,8 @@ export interface HallRunnerDeps {
   discord: HallDiscord;
   logger: HallLogger;
   now?: () => number;
-  /** Where blocked notices go: the mod log channel by default. */
-  report?: (guildId: string, event: ModEvent, now: number) => void;
+  /** Where blocked notices go: the config log channel by default. */
+  report?: (guildId: string, event: ConfigEvent, now: number) => void;
 }
 
 export interface HallRunner {
@@ -159,8 +159,8 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   const failures = new Map<string, number>();
   const report =
     deps.report ??
-    ((guildId: string, event: ModEvent, at: number) => void logMod(guildId, event, at));
-  /** Source channels staff were just told about, so a busy channel does not flood the mod log. */
+    ((guildId: string, event: ConfigEvent, at: number) => void logConfig(guildId, event, at));
+  /** Source channels staff were just told about, so a busy channel does not flood the config log. */
   const noticed = new TtlLru<true>(1000, config.blockedNoticeMs, now);
   type ChannelPair = [HallChannelInfo | undefined, HallChannelInfo | undefined];
   /** Share a pending permission recheck and limit repeat REST lookups on a persistent mismatch. */

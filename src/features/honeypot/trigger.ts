@@ -2,6 +2,14 @@ import { container } from '@sapphire/framework';
 import { type APIEmbed, PermissionFlagsBits } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
+import { classifyDiscordError } from '../moderation/discord-errors.js';
+import { lockMember, unlockMember } from '../moderation/member-locks.js';
+import {
+  clearOwnBanPurge,
+  forgetOwnDelete,
+  markOwnBanPurge,
+  markOwnDelete,
+} from '../moderation/own-deletes.js';
 import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -30,6 +38,7 @@ export interface HoneypotGuild {
 }
 
 export interface HoneypotMessage {
+  id: string;
   guildId: string | null;
   channelId: string;
   webhookId: string | null;
@@ -59,15 +68,17 @@ export interface TriggerDeps {
 export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 
 export const banRequestFailed = 'the ban request failed';
+export const memberBusy = 'a moderation action for them was already running';
 
-function deleteMessage(message: HoneypotMessage): Promise<boolean> {
+async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
+  markOwnDelete(message.channelId, message.id);
   try {
-    return message.delete().then(
-      () => true,
-      () => false,
-    );
-  } catch {
-    return Promise.resolve(false);
+    await message.delete();
+    return true;
+  } catch (error) {
+    // A refused delete removed nothing; don't hide a subsequent delete by someone else.
+    if (classifyDiscordError(error) === 'refused') forgetOwnDelete(message.channelId, message.id);
+    return false;
   }
 }
 
@@ -170,43 +181,58 @@ export async function handleHoneypotMessage(
         return await failed(problem);
       }
 
-      const dmSent = await sendDm(message, honeypotDm(guild.name), dmTimeoutMs);
-
-      const banned = await Promise.resolve()
-        .then(() =>
-          guild.bans.create(author.id, {
-            deleteMessageSeconds: honeypotConfig.deleteMessageSeconds,
-            reason: honeypotConfig.banReason,
-          }),
-        )
-        .then(
-          () => true,
-          () => false,
-        );
-      if (!banned) {
-        return await failed(banRequestFailed);
+      // The same guard as /mod and the timed ban timer: the softban's unban must never undo a ban
+      // staff are placing on this member right now.
+      if (!lockMember(guildId, author.id)) {
+        return await failed(memberBusy);
       }
+      try {
+        const dmSent = await sendDm(message, honeypotDm(guild.name), dmTimeoutMs);
 
-      const unbanFailed = await Promise.resolve()
-        .then(() => guild.bans.remove(author.id, honeypotConfig.unbanReason))
-        .then(
-          () => false,
-          () => true,
-        );
+        // The one hour wipe is the bot's own deletion: keep it out of the message logs.
+        markOwnBanPurge(guildId, author.id);
+        const banned = await Promise.resolve()
+          .then(() =>
+            guild.bans.create(author.id, {
+              deleteMessageSeconds: honeypotConfig.deleteMessageSeconds,
+              reason: honeypotConfig.banReason,
+            }),
+          )
+          .then(
+            () => true,
+            (error: unknown) => {
+              // A refused ban wipes nothing. An unconfirmed one may have, so its marker stays.
+              if (classifyDiscordError(error) === 'refused') clearOwnBanPurge(guildId, author.id);
+              return false;
+            },
+          );
+        if (!banned) {
+          return await failed(banRequestFailed);
+        }
 
-      incrementKicks(deps.db, guildId, deps.now());
-      outcome = 'softbanned';
-      deps.refreshCard(guildId);
-      deps.log(guildId, {
-        type: 'honeypot_kick',
-        userId: author.id,
-        channelId: message.channelId,
-        createdAt: author.createdTimestamp,
-        joinedAt: member?.joinedTimestamp ?? undefined,
-        dmSent,
-        unbanFailed,
-      });
-      return 'softbanned';
+        const unbanFailed = await Promise.resolve()
+          .then(() => guild.bans.remove(author.id, honeypotConfig.unbanReason))
+          .then(
+            () => false,
+            () => true,
+          );
+
+        incrementKicks(deps.db, guildId, deps.now());
+        outcome = 'softbanned';
+        deps.refreshCard(guildId);
+        deps.log(guildId, {
+          type: 'honeypot_kick',
+          userId: author.id,
+          channelId: message.channelId,
+          createdAt: author.createdTimestamp,
+          joinedAt: member?.joinedTimestamp ?? undefined,
+          dmSent,
+          unbanFailed,
+        });
+        return 'softbanned';
+      } finally {
+        unlockMember(guildId, author.id);
+      }
     } finally {
       finish(key, deps.now(), outcome);
     }

@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Guild } from 'discord.js';
+import { onAntinukeGuildDelete } from '../features/antinuke/index.js';
 import { guildCleanup, markGuildDeparted } from '../features/guilds/index.js';
 
 /**
@@ -22,5 +23,6 @@ export class GuildLeaveListener extends Listener {
     } catch (error) {
       this.container.logger.error(`marking server ${guild.id} as left failed`, error);
     }
+    onAntinukeGuildDelete(guild);
   }
 }

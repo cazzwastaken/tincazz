@@ -3,20 +3,26 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
+  MessageFlags,
   PermissionFlagsBits,
   type Role,
 } from 'discord.js';
-import type { AutoRoleTarget } from '../../db/schema.js';
 import {
-  hallChannelProblem,
+  type AutoRoleTarget,
+  escalationActions,
+  gateAgeActions,
+  messageLogsModes,
+} from '../../db/schema.js';
+import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
+import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
+import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
+import {
   hallChannelTypes,
   hallClearCommand,
-  hallExemptChannels,
   hallExemptChannelTypes,
   hallExemptCommand,
   hallOfFame,
   hallSetCommand,
-  hallSettings,
   hallThresholdCommand,
   hallUnexemptCommand,
 } from '../../features/halloffame/index.js';
@@ -40,42 +46,52 @@ import {
   setHoneypot,
 } from '../../features/honeypot/index.js';
 import { serverOnly } from '../../features/install/index.js';
-import type { ModEvent } from '../../features/logs/events.js';
-import { type LogKind, logKinds, logMod, modLogCard, sendLog } from '../../features/logs/index.js';
 import {
-  alwaysRoleAddCommand,
-  alwaysRoleIds,
-  alwaysRoleRemoveCommand,
-  assignProblem,
-} from '../../features/roles/index.js';
+  type ConfigEvent,
+  configLogCard,
+  type LogKind,
+  logConfig,
+  logKinds,
+  sendLog,
+} from '../../features/logs/index.js';
+import {
+  dynoImportCommand,
+  escalationAddCommand,
+  escalationLimits,
+  escalationRemoveCommand,
+  memberLimits,
+  moderationDmCommand,
+} from '../../features/moderation/index.js';
+import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
 import {
   addGameChannel,
-  areGameChannelsRestricted,
   clearGameChannels,
   gameChannels,
   removeGameChannel,
 } from '../../features/settings/game-channels.js';
 import {
-  botCannotAssign,
   botFacts,
-  logChannelAlreadySet,
-  logChannelProblem,
-  moderatorPermissionProblem,
+  decodeSettingsSection,
+  messageLogsChoiceNames,
   roleFacts,
-  type SettingsView,
   settingsCard,
   settingsNeedsManageServer,
+  settingsSections,
   validateAutoRole,
 } from '../../features/settings/index.js';
 import {
+  type LogRoute,
+  updateLogDestination,
+  updateMessageLogging,
+} from '../../features/settings/log-settings.js';
+import {
   addAutoRole,
-  autoRoles,
   jackpotRoleId,
-  logChannelId,
   removeAutoRole,
   setJackpotRole,
   setLogChannel,
 } from '../../features/settings/store.js';
+import { buildSettingsView } from '../../features/settings/view.js';
 import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
 const targetLabel: Record<AutoRoleTarget, string> = { member: 'members', bot: 'bots' };
@@ -86,12 +102,23 @@ export class SettingsCommand extends Command {
   }
 
   public override registerApplicationCommands(registry: Command.Registry) {
+    const warningsOption = (o: import('discord.js').SlashCommandIntegerOption) =>
+      o
+        .setName('warnings')
+        .setDescription('The number of active warnings')
+        .setRequired(true)
+        .setMinValue(escalationLimits.minWarnings)
+        .setMaxValue(escalationLimits.maxWarnings);
     const typeOption = (o: import('discord.js').SlashCommandStringOption) =>
       o
         .setName('type')
         .setDescription('Which log')
         .setRequired(true)
         .addChoices(...logKinds.map((k) => ({ name: k, value: k })));
+    const setTypeOption = (o: import('discord.js').SlashCommandStringOption) =>
+      typeOption(o)
+        .setDescription('Which log (all: every log in this channel)')
+        .addChoices({ name: 'all', value: 'all' });
 
     const gameChannelOption = (o: import('discord.js').SlashCommandChannelOption) =>
       o
@@ -121,7 +148,38 @@ export class SettingsCommand extends Command {
         .setIntegrationTypes(...serverOnly.integrationTypes)
         .setContexts(...serverOnly.contexts)
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-        .addSubcommand((sub) => sub.setName('show').setDescription('Show the current settings'))
+        .addSubcommand((sub) =>
+          sub
+            .setName('show')
+            .setDescription('Show the current settings: an overview, or one section')
+            .addStringOption((o) =>
+              o
+                .setName('section')
+                .setDescription('Open one section instead of the overview')
+                .addChoices(settingsSections.map(({ id, label }) => ({ name: label, value: id }))),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('import')
+            .setDescription('Bring moderation history into Tincazz')
+            .addSubcommand((sub) =>
+              sub
+                .setName('dyno')
+                .setDescription('Preview or import legacy Dyno moderation cases')
+                .addChannelOption(gameChannelOption)
+                .addBooleanOption((o) =>
+                  o.setName('dry-run').setDescription('Preview without saving (default: true)'),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('before')
+                    .setDescription('Continue before this message ID from the previous report')
+                    .setMinLength(memberLimits.minIdLength)
+                    .setMaxLength(memberLimits.maxIdLength),
+                ),
+            ),
+        )
         .addSubcommandGroup((group) =>
           group
             .setName('logs')
@@ -129,8 +187,8 @@ export class SettingsCommand extends Command {
             .addSubcommand((sub) =>
               sub
                 .setName('set')
-                .setDescription('Send a log to a channel')
-                .addStringOption(typeOption)
+                .setDescription('Send a log, or all of them, to a channel')
+                .addStringOption(setTypeOption)
                 .addChannelOption((o) =>
                   o
                     .setName('channel')
@@ -141,6 +199,99 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub.setName('clear').setDescription('Stop sending a log').addStringOption(typeOption),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('messages')
+                .setDescription('Choose what the mod log records about message edits and deletions')
+                .addStringOption((o) =>
+                  o
+                    .setName('mode')
+                    .setDescription(
+                      'Off, deleted messages without text, or edits and deletions with text',
+                    )
+                    .setRequired(true)
+                    .addChoices(
+                      ...messageLogsModes.map((mode) => ({
+                        name: messageLogsChoiceNames[mode],
+                        value: mode,
+                      })),
+                    ),
+                ),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('moderation')
+            .setDescription('How /mod treats members')
+            .addSubcommand((sub) =>
+              sub
+                .setName('dm')
+                .setDescription(
+                  'Whether /mod DMs punished members, and with the reason (default: on)',
+                )
+                .addBooleanOption((o) =>
+                  o
+                    .setName('notify')
+                    .setDescription('DM warned, timed out, kicked or banned members'),
+                )
+                .addBooleanOption((o) =>
+                  o.setName('include-reason').setDescription('Put the case reason in the DM'),
+                ),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('escalation')
+            .setDescription('What staff warnings lead to')
+            .addSubcommand((sub) =>
+              sub
+                .setName('add')
+                .setDescription('At a number of active warnings, also time out, kick or ban')
+                .addIntegerOption(warningsOption)
+                .addStringOption((o) =>
+                  o
+                    .setName('action')
+                    .setDescription('What a warning reaching that count also does')
+                    .setRequired(true)
+                    .addChoices(...escalationActions.map((value) => ({ name: value, value }))),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('duration')
+                    .setDescription(
+                      'Timeout length (required, up to 28d) or ban length (optional: permanent)',
+                    )
+                    .setMaxLength(memberLimits.durationLength),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('remove')
+                .setDescription('Remove the rule at a number of active warnings')
+                .addIntegerOption(warningsOption),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('appeals')
+            .setDescription('Ban appeals from the ban DM')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Post ban appeals in a staff-only channel (turns appeals on)')
+                .addChannelOption((o) =>
+                  o
+                    .setName('channel')
+                    .setDescription('A channel @everyone cannot read')
+                    .setRequired(true)
+                    .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('clear')
+                .setDescription('Turn ban appeals off (open ones can still be decided)'),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -199,7 +350,7 @@ export class SettingsCommand extends Command {
             .setDescription('Where gamba, coinflip and dice can be played (default: everywhere)')
             .addSubcommand((sub) =>
               sub
-                .setName('allow')
+                .setName('add')
                 .setDescription('Allow the games in a channel (limits them to the listed channels)')
                 .addChannelOption(gameChannelOption),
             )
@@ -225,6 +376,55 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub.setName('clear').setDescription('Stop using a honeypot channel'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('gate')
+            .setDescription('The join gate: a Verify button that gives a role, and an age check')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Post a Verify panel in a channel that gives a role')
+                .addChannelOption((o) =>
+                  o
+                    .setName('channel')
+                    .setDescription(
+                      'Where new members find the panel (they must be able to see it)',
+                    )
+                    .setRequired(true)
+                    .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+                )
+                .addRoleOption((o) =>
+                  o
+                    .setName('role')
+                    .setDescription('The role Verify gives (no moderator permissions)')
+                    .setRequired(true),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('age')
+                .setDescription('Kick or refuse accounts younger than a number of days (0: off)')
+                .addIntegerOption((o) =>
+                  o
+                    .setName('days')
+                    .setDescription(
+                      `Minimum account age in days (0-${gateLimits.maxAgeDays}, 0 is off)`,
+                    )
+                    .setRequired(true)
+                    .setMinValue(0)
+                    .setMaxValue(gateLimits.maxAgeDays),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('action')
+                    .setDescription('kick: on join (default); block: refuse at the Verify button')
+                    .addChoices(...gateAgeActions.map((value) => ({ name: value, value }))),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub.setName('clear').setDescription('Turn the join gate off (members keep the role)'),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -291,14 +491,31 @@ export class SettingsCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
+    const group = interaction.options.getSubcommandGroup(false);
+    const sub = interaction.options.getSubcommand();
+    if (group === 'import' && sub === 'dyno')
+      return dynoImportCommand(interaction, this.container.db);
     // The default member permission can be widened in Server Settings -> Integrations.
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(settingsNeedsManageServer));
     }
-    const group = interaction.options.getSubcommandGroup(false);
-    const sub = interaction.options.getSubcommand();
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
+    if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
+    if (group === 'moderation' && sub === 'dm') {
+      return moderationDmCommand(interaction, this.container.db);
+    }
+    if (group === 'escalation' && sub === 'add') {
+      return escalationAddCommand(interaction, this.container.db);
+    }
+    if (group === 'escalation' && sub === 'remove') {
+      return escalationRemoveCommand(interaction, this.container.db);
+    }
+    if (group === 'appeals') {
+      const deps = { db: this.container.db };
+      if (sub === 'set') return appealsSetCommand(interaction, deps);
+      if (sub === 'clear') return appealsClearCommand(interaction, deps);
+    }
     if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
     if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
     if (group === 'alwaysrole') {
@@ -308,11 +525,17 @@ export class SettingsCommand extends Command {
     }
     if (group === 'jackpot' && sub === 'set') return this.jackpotSet(interaction);
     if (group === 'jackpot' && sub === 'clear') return this.jackpotClear(interaction);
-    if (group === 'games' && sub === 'allow') return this.gamesAllow(interaction);
+    if (group === 'games' && sub === 'add') return this.gamesAllow(interaction);
     if (group === 'games' && sub === 'remove') return this.gamesRemove(interaction);
     if (group === 'games' && sub === 'reset') return this.gamesReset(interaction);
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);
+    if (group === 'gate') {
+      const deps = { db: this.container.db };
+      if (sub === 'set') return gateSetCommand(interaction, deps);
+      if (sub === 'age') return gateAgeCommand(interaction, deps);
+      if (sub === 'clear') return gateClearCommand(interaction, deps);
+    }
     if (group === 'halloffame') {
       const deps = { db: this.container.db, logger: this.container.logger };
       if (sub === 'set') return hallSetCommand(interaction, deps);
@@ -326,83 +549,65 @@ export class SettingsCommand extends Command {
   }
 
   private async logsSet(interaction: ChatInputCommandInteraction) {
-    const kind = interaction.options.getString('type', true) as LogKind;
-    const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
-      typeof logChannelProblem
-    >[0] & { send(options: unknown): Promise<unknown> };
-    const guildId = interaction.guildId as string;
-    const me = interaction.guild?.members.me as GuildMember;
-
-    if (isHoneypotChannel(this.container.db, guildId, channel.id)) {
-      return interaction.reply(errorReply(honeypotTaken(channel.id, 'a log channel')));
-    }
-    if (logChannelId(this.container.db, guildId, kind) === channel.id) {
-      return interaction.reply(errorReply(logChannelAlreadySet(kind, channel.id)));
-    }
-    const problem = logChannelProblem(channel, me);
-    if (problem) return interaction.reply(errorReply(problem));
-
-    try {
-      await channel.send(
-        cardReply(
-          card(
-            accents.brand,
-            `This channel now receives ${kind} logs. Set by <@${interaction.user.id}>.`,
-          ),
-        ),
-      );
-    } catch (error) {
-      this.container.logger.warn(`Could not confirm log channel ${channel.id}`, error);
-      return interaction.reply(
-        errorReply(`I couldn't post in <#${channel.id}>, so nothing changed.`),
-      );
-    }
-
-    const now = Date.now();
-    const previous = setLogChannel(this.container.db, guildId, kind, channel.id, now);
-    await interaction.reply(
-      cardReply(card(accents.brand, `Set the ${kind} log to <#${channel.id}>.`), {
-        ephemeral: true,
-      }),
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const route = interaction.options.getString('type', true) as LogRoute;
+    const channel = interaction.options.getChannel('channel', true);
+    const result = await updateLogDestination(
+      {
+        db: this.container.db,
+        getGuild: () => interaction.guild,
+        manageServerText: settingsNeedsManageServer,
+        actorId: interaction.user.id,
+      },
+      route,
+      channel.id,
+      (message) => this.container.logger.warn(message),
     );
-
-    const event: ModEvent = {
-      type: 'log_channel_set',
-      actorId: interaction.user.id,
-      kind,
-      fromChannelId: previous,
-      toChannelId: channel.id,
-    };
-    void logMod(guildId, event, now);
-    if (kind === 'mod' && previous) {
-      void sendLog(previous, modLogCard(event, now));
-    }
+    return interaction.editReply(
+      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
+    );
   }
 
   private async logsClear(interaction: ChatInputCommandInteraction) {
     const kind = interaction.options.getString('type', true) as LogKind;
     const guildId = interaction.guildId as string;
     const now = Date.now();
-    if (!logChannelId(this.container.db, guildId, kind)) {
+    const previous = setLogChannel(this.container.db, guildId, kind, null, now);
+    if (!previous) {
       return interaction.reply(errorReply(`The ${kind} log isn't set.`));
     }
-    const previous = setLogChannel(this.container.db, guildId, kind, null, now) as string;
-    await interaction.reply(
-      cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
-    );
 
-    const event: ModEvent = {
+    const event: ConfigEvent = {
       type: 'log_channel_cleared',
       actorId: interaction.user.id,
       kind,
       fromChannelId: previous,
     };
-    if (kind === 'economy') {
-      void logMod(guildId, event, now);
+    if (kind === 'config') {
+      // The old config destination is the only one that should receive its own clear notice.
+      void sendLog(previous, configLogCard(event, now));
     } else {
-      // The mod log is now unset, so logMod would find nothing: tell the old channel directly.
-      void sendLog(previous, modLogCard(event, now));
+      void logConfig(guildId, event, now);
     }
+    return interaction.reply(
+      cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
+    );
+  }
+
+  private async logsMessages(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await updateMessageLogging(
+      {
+        db: this.container.db,
+        getGuild: () => interaction.guild,
+        manageServerText: settingsNeedsManageServer,
+        actorId: interaction.user.id,
+      },
+      interaction.options.getString('mode', true),
+    );
+    return interaction.editReply(
+      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
+    );
   }
 
   private autoroleArgs(interaction: ChatInputCommandInteraction) {
@@ -415,10 +620,11 @@ export class SettingsCommand extends Command {
     const { role, target, label, guildId } = this.autoroleArgs(interaction);
     const guild = interaction.guild as NonNullable<typeof interaction.guild>;
     const invoker = interaction.member as GuildMember;
-    const problem = validateAutoRole(roleFacts(role), botFacts(guild), {
-      highest: invoker.roles.highest.position,
-      isOwner: guild.ownerId === interaction.user.id,
-    });
+    const problem =
+      validateAutoRole(roleFacts(role), botFacts(guild), {
+        highest: invoker.roles.highest.position,
+        isOwner: guild.ownerId === interaction.user.id,
+      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'an auto-role');
     if (problem) return interaction.reply(errorReply(problem));
 
     const now = Date.now();
@@ -429,13 +635,13 @@ export class SettingsCommand extends Command {
     if (result === 'full') {
       return interaction.reply(errorReply(`You can have at most 10 auto-roles for ${label}.`));
     }
-    await interaction.reply(
-      cardReply(card(accents.brand, `New ${label} will get <@&${role.id}>.`), { ephemeral: true }),
-    );
-    void logMod(
+    void logConfig(
       guildId,
       { type: 'autorole_added', actorId: interaction.user.id, roleId: role.id, target },
       now,
+    );
+    return interaction.reply(
+      cardReply(card(accents.brand, `New ${label} will get <@&${role.id}>.`), { ephemeral: true }),
     );
   }
 
@@ -444,15 +650,16 @@ export class SettingsCommand extends Command {
     if (!removeAutoRole(this.container.db, guildId, role.id, target)) {
       return interaction.reply(errorReply(`<@&${role.id}> isn't an auto-role for ${label}.`));
     }
-    await interaction.reply(
+    void logConfig(guildId, {
+      type: 'autorole_removed',
+      actorId: interaction.user.id,
+      roleId: role.id,
+      target,
+    });
+    return interaction.reply(
       cardReply(card(accents.brand, `<@&${role.id}> is no longer given to new ${label}.`), {
         ephemeral: true,
       }),
-    );
-    void logMod(
-      guildId,
-      { type: 'autorole_removed', actorId: interaction.user.id, roleId: role.id, target },
-      Date.now(),
     );
   }
 
@@ -461,15 +668,23 @@ export class SettingsCommand extends Command {
     const guildId = interaction.guildId as string;
     const guild = interaction.guild as NonNullable<typeof interaction.guild>;
     const invoker = interaction.member as GuildMember;
-    const problem = validateAutoRole(roleFacts(role), botFacts(guild), {
-      highest: invoker.roles.highest.position,
-      isOwner: guild.ownerId === interaction.user.id,
-    });
+    const problem =
+      validateAutoRole(roleFacts(role), botFacts(guild), {
+        highest: invoker.roles.highest.position,
+        isOwner: guild.ownerId === interaction.user.id,
+      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'the jackpot role');
     if (problem) return interaction.reply(errorReply(problem));
-    if (jackpotRoleId(this.container.db, guildId) === role.id) {
+    const previousRoleId = jackpotRoleId(this.container.db, guildId);
+    if (previousRoleId === role.id) {
       return interaction.reply(errorReply(`<@&${role.id}> is already the jackpot role.`));
     }
-    setJackpotRole(this.container.db, guildId, role.id, Date.now());
+    const now = Date.now();
+    setJackpotRole(this.container.db, guildId, role.id, now);
+    void logConfig(
+      guildId,
+      { type: 'jackpot_role_set', actorId: interaction.user.id, roleId: role.id, previousRoleId },
+      now,
+    );
     return interaction.reply(
       cardReply(card(accents.brand, `Gamba jackpot winners will get <@&${role.id}>.`), {
         ephemeral: true,
@@ -478,15 +693,17 @@ export class SettingsCommand extends Command {
   }
 
   private async jackpotClear(interaction: ChatInputCommandInteraction) {
-    const previous = setJackpotRole(
-      this.container.db,
-      interaction.guildId as string,
-      null,
-      Date.now(),
-    );
+    const guildId = interaction.guildId as string;
+    const now = Date.now();
+    const previous = setJackpotRole(this.container.db, guildId, null, now);
     if (previous === undefined) {
       return interaction.reply(errorReply("The jackpot role isn't set."));
     }
+    void logConfig(
+      guildId,
+      { type: 'jackpot_role_cleared', actorId: interaction.user.id, roleId: previous },
+      now,
+    );
     return interaction.reply(
       cardReply(card(accents.brand, 'Gamba jackpots no longer give a role.'), { ephemeral: true }),
     );
@@ -498,13 +715,19 @@ export class SettingsCommand extends Command {
     if (isHoneypotChannel(this.container.db, guildId, channel.id)) {
       return interaction.reply(errorReply(honeypotTaken(channel.id, 'a game channel')));
     }
-    const result = addGameChannel(this.container.db, guildId, channel.id, Date.now());
+    const now = Date.now();
+    const result = addGameChannel(this.container.db, guildId, channel.id, now);
     if (result === 'exists') {
       return interaction.reply(errorReply(`<#${channel.id}> is already a game channel.`));
     }
     if (result === 'full') {
       return interaction.reply(errorReply('You can list at most 25 game channels.'));
     }
+    void logConfig(
+      guildId,
+      { type: 'game_channel_allowed', actorId: interaction.user.id, channelId: channel.id },
+      now,
+    );
     return interaction.reply(
       cardReply(
         card(
@@ -524,18 +747,26 @@ export class SettingsCommand extends Command {
     if (!removeGameChannel(this.container.db, guildId, channel.id)) {
       return interaction.reply(errorReply(`<#${channel.id}> isn't a game channel.`));
     }
+    void logConfig(guildId, {
+      type: 'game_channel_removed',
+      actorId: interaction.user.id,
+      channelId: channel.id,
+    });
     const left = gameChannels(this.container.db, guildId);
     const text =
       left.length === 0
-        ? `Removed <#${channel.id}>. Games are paused until you allow a channel or use \`/settings games reset\`.`
+        ? `Removed <#${channel.id}>. Games are paused until you add a channel with \`/settings games add\` or use \`/settings games reset\`.`
         : `Removed <#${channel.id}>. Games are limited to ${left.map((id) => `<#${id}>`).join(', ')}.`;
     return interaction.reply(cardReply(card(accents.brand, text), { ephemeral: true }));
   }
 
   private async gamesReset(interaction: ChatInputCommandInteraction) {
-    if (!clearGameChannels(this.container.db, interaction.guildId as string, Date.now())) {
+    const guildId = interaction.guildId as string;
+    const now = Date.now();
+    if (!clearGameChannels(this.container.db, guildId, now)) {
       return interaction.reply(errorReply('Games are already allowed in every channel.'));
     }
+    void logConfig(guildId, { type: 'game_channels_reset', actorId: interaction.user.id }, now);
     return interaction.reply(
       cardReply(card(accents.brand, 'Games can be played in every channel again.'), {
         ephemeral: true,
@@ -582,6 +813,12 @@ export class SettingsCommand extends Command {
       return interaction.reply(errorReply(honeypotPostFailed(channel.id)));
     }
 
+    const finalConflict = honeypotConflict(db, guildId, channel.id);
+    if (finalConflict) {
+      void deleteCard(channel.id, sent.id);
+      return interaction.reply(errorReply(finalConflict));
+    }
+
     const now = Date.now();
     const previous = setHoneypot(db, guildId, channel.id, sent.id, now);
     // After the write, so the message delete listener sees a card that is no longer stored.
@@ -589,7 +826,7 @@ export class SettingsCommand extends Command {
     if (previous.channelId && previous.messageId) {
       void deleteCard(previous.channelId, previous.messageId);
     }
-    void logMod(
+    void logConfig(
       guildId,
       {
         type: 'honeypot_set',
@@ -616,7 +853,7 @@ export class SettingsCommand extends Command {
       void deleteCard(previous.channelId, previous.messageId);
     }
     if (previous.channelId) {
-      void logMod(
+      void logConfig(
         guildId,
         {
           type: 'honeypot_cleared',
@@ -632,88 +869,12 @@ export class SettingsCommand extends Command {
   }
 
   private async show(interaction: ChatInputCommandInteraction) {
-    const guild = interaction.guild;
-    const guildId = interaction.guildId as string;
-    const logs = {} as SettingsView['logs'];
-    for (const kind of logKinds) {
-      const channelId = logChannelId(this.container.db, guildId, kind);
-      let problem: string | undefined;
-      if (channelId) {
-        const channel = guild?.channels.cache.get(channelId);
-        problem = channel
-          ? logChannelProblem(channel as never, guild?.members.me as GuildMember)
-          : 'channel no longer exists';
-      }
-      logs[kind] = { channelId, problem };
-    }
-    const bot = guild ? botFacts(guild) : { highest: -1, canManageRoles: false };
-    const roleView = (target: AutoRoleTarget) =>
-      autoRoles(this.container.db, guildId, target).map((roleId) => {
-        const role = guild?.roles.cache.get(roleId);
-        return {
-          roleId,
-          problem: role
-            ? (botCannotAssign(roleFacts(role), bot) ?? moderatorPermissionProblem(roleFacts(role)))
-            : 'role no longer exists',
-        };
-      });
-    const alwaysRoleView = alwaysRoleIds(this.container.db, guildId).map((roleId) => {
-      const role = guild?.roles.cache.get(roleId);
-      if (!role) return { roleId, problem: 'role no longer exists' };
-      const facts = roleFacts(role);
-      const dangerous = moderatorPermissionProblem(facts)
-        ? 'That role has moderator permissions'
-        : undefined;
-      return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
-    });
-    const jackpotRole = jackpotRoleId(this.container.db, guildId);
-    const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
-    const pot = honeypot(this.container.db, guildId);
-    let potProblem: string | undefined;
-    if (pot.channelId) {
-      const channel = guild?.channels.cache.get(pot.channelId);
-      potProblem = channel
-        ? honeypotChannelProblem(channel as never, guild?.members.me as GuildMember)
-        : 'channel no longer exists';
-    }
-    const hall = hallSettings(this.container.db, guildId);
-    let hallProblem: string | undefined;
-    if (hall.channelId) {
-      const channel = guild?.channels.cache.get(hall.channelId);
-      hallProblem = channel
-        ? hallChannelProblem(channel as never, guild?.members.me as GuildMember)
-        : 'channel no longer exists';
-    }
-    return interaction.reply(
-      cardReply(
-        settingsCard({
-          hallOfFame: {
-            channelId: hall.channelId,
-            threshold: hall.threshold,
-            exempt: hallExemptChannels(this.container.db, guildId),
-            problem: hallProblem,
-          },
-          jackpotRole: {
-            roleId: jackpotRole,
-            problem: jackpotRole
-              ? jackpotRoleObject
-                ? (botCannotAssign(roleFacts(jackpotRoleObject), bot) ??
-                  moderatorPermissionProblem(roleFacts(jackpotRoleObject)))
-                : 'role no longer exists'
-              : undefined,
-          },
-          honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
-          autoRoles: { member: roleView('member'), bot: roleView('bot') },
-          logs,
-          alwaysRoles: alwaysRoleView,
-          gameChannels: areGameChannelsRestricted(this.container.db, guildId)
-            ? gameChannels(this.container.db, guildId)
-            : undefined,
-        }),
-        {
-          ephemeral: true,
-        },
-      ),
+    const view = buildSettingsView(
+      this.container.db,
+      interaction.guild,
+      interaction.guildId as string,
     );
+    const section = decodeSettingsSection(interaction.options.getString('section') ?? 'overview');
+    return interaction.reply(cardReply(settingsCard(view, section), { ephemeral: true }));
   }
 }

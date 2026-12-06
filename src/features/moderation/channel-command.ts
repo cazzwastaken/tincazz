@@ -1,0 +1,275 @@
+import {
+  ActionRowBuilder,
+  type BaseChannel,
+  ButtonBuilder,
+  type ButtonInteraction,
+  ButtonStyle,
+  ChannelType,
+  type ChatInputCommandInteraction,
+  type Guild,
+  MessageFlags,
+  PermissionFlagsBits,
+} from 'discord.js';
+import type { Db } from '../../db/index.js';
+import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
+import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
+import { addBotText } from '../install/index.js';
+import { caseByInteraction } from './cases.js';
+import {
+  type AuthorizedChannel,
+  alreadyRecorded,
+  applyChannelAction,
+  type ChannelAction,
+  channelLimits,
+  type ModerationChannel,
+} from './channel-actions.js';
+import { encodePurgeId, type PurgeButtonId } from './custom-ids.js';
+import { holdPurge, type PendingPurge, peekPurge, takePurge } from './purge-requests.js';
+
+const busyChannels = new Set<string>();
+
+function isModerationChannel(channel: BaseChannel | null): channel is ModerationChannel {
+  return channel?.type === ChannelType.GuildText || channel?.type === ChannelType.GuildAnnouncement;
+}
+
+const authority = {
+  purge: [PermissionFlagsBits.ManageMessages, 'Manage Messages'],
+  slowmode: [PermissionFlagsBits.ManageChannels, 'Manage Channels'],
+  lock: [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
+  unlock: [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
+} as const;
+
+function parseAction(options: ChatInputCommandInteraction['options']): ChannelAction | string {
+  const type = options.getSubcommand();
+  switch (type) {
+    case 'purge': {
+      const count = options.getInteger('count', true);
+      if (!Number.isInteger(count) || count < 1 || count > channelLimits.maxPurge) {
+        return `Choose a count between 1 and ${channelLimits.maxPurge}.`;
+      }
+      return { type, count, authorId: options.getUser('author')?.id };
+    }
+    case 'slowmode': {
+      const ms = parseModerationDuration(options.getString('duration', true), 'slowmode');
+      if (ms === null) return moderationDurationHints.slowmode;
+      return { type, seconds: ms / 1000 };
+    }
+    case 'lock':
+    case 'unlock':
+      return { type };
+    default:
+      return 'Choose purge, slowmode, lock or unlock.';
+  }
+}
+
+function refreshChannelContext(guild: Guild, actorId: string, originId: string, targetId: string) {
+  const origin = guild.channels.fetch(originId, { force: true });
+  return Promise.all([
+    guild.members.fetch({ user: actorId, force: true }),
+    guild.members.fetchMe({ force: true }),
+    origin,
+    targetId === originId ? origin : guild.channels.fetch(targetId, { force: true }),
+    // Permission math uses the cached owner and role data.
+    guild.fetch(),
+  ]);
+}
+
+/** Uses the current cache after the REST refresh, including later gateway updates. */
+function checkChannelAction(
+  db: Db,
+  guild: Guild,
+  actorId: string,
+  originId: string,
+  targetId: string,
+  type: ChannelAction['type'],
+): ModerationChannel | string {
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
+  const actor = guild.members.cache.get(actorId);
+  const bot = guild.members.me;
+  if (!guild.available || !actor || !bot) return 'I could not verify the channel and permissions.';
+  const origin = guild.channels.cache.get(originId) ?? null;
+  const target = guild.channels.cache.get(targetId) ?? null;
+  if (!isModerationChannel(origin) || !isModerationChannel(target)) {
+    return 'Pick a text or announcement channel in this server.';
+  }
+  if (type === 'slowmode' && target.type !== ChannelType.GuildText) {
+    return 'Slowmode is only available in text channels.';
+  }
+
+  const [permission, label] = authority[type];
+  if (actor.isCommunicationDisabled()) {
+    return 'You cannot use moderation actions while timed out.';
+  }
+  const visibleAndManage = PermissionFlagsBits.ViewChannel | permission;
+  if (originId !== targetId && !origin.permissionsFor(actor)?.has(visibleAndManage)) {
+    return `You need View Channel and ${label} where you run the command.`;
+  }
+  const required =
+    type === 'purge' ? visibleAndManage | PermissionFlagsBits.ReadMessageHistory : visibleAndManage;
+  const names =
+    type === 'purge'
+      ? `View Channel, Read Message History and ${label}`
+      : `View Channel and ${label}`;
+  if (!target.permissionsFor(actor)?.has(required)) {
+    return `You need ${names} in the target channel.`;
+  }
+  if (!target.permissionsFor(bot)?.has(required) || bot.isCommunicationDisabled()) {
+    return `I need ${names} in the target channel.`;
+  }
+  return target;
+}
+
+async function authorizeChannelAction(
+  db: Db,
+  guild: Guild,
+  actorId: string,
+  originId: string,
+  targetId: string,
+  type: ChannelAction['type'],
+): Promise<AuthorizedChannel | string> {
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
+  try {
+    await refreshChannelContext(guild, actorId, originId, targetId);
+  } catch {
+    return 'I could not verify the channel and permissions.';
+  }
+  const channel = checkChannelAction(db, guild, actorId, originId, targetId, type);
+  if (typeof channel === 'string') return channel;
+  return {
+    channel,
+    problem() {
+      const result = checkChannelAction(db, guild, actorId, originId, targetId, type);
+      return typeof result === 'string' ? result : undefined;
+    },
+  };
+}
+
+const reasonOf = (interaction: ChatInputCommandInteraction) =>
+  interaction.options.getString('reason')?.trim() || 'No reason provided.';
+
+function purgePrompt(token: string, request: PendingPurge) {
+  const from = request.authorId ? ` from <@${request.authorId}>` : '';
+  const content = [
+    `**Purge <#${request.targetId}>?**`,
+    `I'll check the newest ${request.count} ${request.count === 1 ? 'message' : 'messages'}${from} and delete the ones that are not pinned and are under 14 days old, in one request.`,
+    `Confirm <t:${Math.ceil(request.expiresAt / 1000)}:R> or nothing is deleted.`,
+  ].join('\n');
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(encodePurgeId('confirm', token))
+      .setLabel('Delete messages')
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId(encodePurgeId('cancel', token))
+      .setLabel('Cancel')
+      .setStyle(ButtonStyle.Secondary),
+  );
+  return { content, components: [row], allowedMentions: { parse: [] } };
+}
+
+export async function modChannelCommand(interaction: ChatInputCommandInteraction, db: Db) {
+  if (!interaction.inCachedGuild() || !isModerationChannel(interaction.channel)) {
+    return interaction.reply({
+      content: 'Run this command in a server text or announcement channel.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  const action = parseAction(interaction.options);
+  if (typeof action === 'string') {
+    return interaction.reply({ content: action, flags: MessageFlags.Ephemeral });
+  }
+
+  const { channelId: originId, guild } = interaction;
+  const targetId = interaction.options.getChannel('channel')?.id ?? originId;
+  const actorId = interaction.user.id;
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  if (action.type === 'purge') {
+    // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
+    const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
+    if (typeof target === 'string') return interaction.editReply(target);
+    const request = {
+      guildId: interaction.guildId,
+      actorId,
+      originId,
+      targetId,
+      count: action.count,
+      authorId: action.authorId,
+      reason: reasonOf(interaction),
+    };
+    const expiresAt = holdPurge(interaction.id, request, Date.now());
+    return interaction.editReply(purgePrompt(interaction.id, { ...request, expiresAt }));
+  }
+
+  if (busyChannels.has(targetId)) {
+    return interaction.editReply('Another moderation action is in progress in that channel.');
+  }
+  busyChannels.add(targetId);
+  try {
+    return interaction.editReply(
+      await applyChannelAction(
+        db,
+        action,
+        { actorId, interactionId: interaction.id, reason: reasonOf(interaction) },
+        () => authorizeChannelAction(db, guild, actorId, originId, targetId, action.type),
+      ),
+    );
+  } finally {
+    busyChannels.delete(targetId);
+  }
+}
+
+export const purgeExpired = 'This purge request expired or was already used. Nothing was deleted.';
+export const notYourPurge = 'Only the moderator who ran this purge can confirm or cancel it.';
+
+/**
+ * A Confirm or Cancel press on a purge prompt. Only the moderator who ran the command can press
+ * it, once, before it expires; their permissions are checked again before anything is deleted.
+ * The case is keyed on the command's interaction ID, so a repeated press never deletes twice.
+ */
+export async function purgeButton(interaction: ButtonInteraction, db: Db, id: PurgeButtonId) {
+  const finish = (content: string) => ({ content, components: [], allowedMentions: { parse: [] } });
+  if (!interaction.inCachedGuild()) {
+    return interaction.reply({ content: addBotText, flags: MessageFlags.Ephemeral });
+  }
+  const request = peekPurge(id.token);
+  if (!request || request.guildId !== interaction.guildId) {
+    const recorded = caseByInteraction(db, interaction.guildId, id.token);
+    return interaction.update(finish(recorded ? alreadyRecorded(recorded) : purgeExpired));
+  }
+  if (interaction.user.id !== request.actorId) {
+    return interaction.reply({ content: notYourPurge, flags: MessageFlags.Ephemeral });
+  }
+  if (id.choice === 'cancel') {
+    takePurge(id.token);
+    return interaction.update(finish('Purge cancelled. Nothing was deleted.'));
+  }
+  const { targetId } = request;
+  const { guild } = interaction;
+  if (busyChannels.has(targetId)) {
+    return interaction.reply({
+      content: 'Another moderation action is in progress in that channel. Try again in a moment.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  busyChannels.add(targetId);
+  try {
+    takePurge(id.token);
+    await interaction.deferUpdate();
+    const authorize = () =>
+      authorizeChannelAction(db, guild, request.actorId, request.originId, targetId, 'purge');
+    const action = { type: 'purge', count: request.count, authorId: request.authorId } as const;
+    return interaction.editReply(
+      finish(
+        await applyChannelAction(
+          db,
+          action,
+          { actorId: request.actorId, interactionId: id.token, reason: request.reason },
+          authorize,
+        ),
+      ),
+    );
+  } finally {
+    busyChannels.delete(targetId);
+  }
+}

@@ -1,6 +1,12 @@
-import type { AutoRoleTarget } from '../../db/schema.js';
+import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import type { NukeReport } from '../antinuke/report.js';
+import type { RestoreResult } from '../antinuke/restore.js';
+import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
+import type { ModerationCase } from '../moderation/cases.js';
+import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
 import type { RoleTarget } from '../roles/config.js';
+import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { LogKind } from './config.js';
 
 export type EconomyEvent =
@@ -31,7 +37,16 @@ export type EconomyEvent =
       coinsRemoved: number;
     };
 
-export type ModEvent =
+export type ConfigEvent =
+  | {
+      type: 'antinuke_enabled';
+      actorId: string;
+      settings: AntinukeSettings;
+      /** The settings before, when it was already on. */
+      previous?: AntinukeSettings;
+    }
+  | { type: 'antinuke_disabled'; actorId: string }
+  | { type: 'antinuke_trusted' | 'antinuke_untrusted'; actorId: string; userId: string }
   | {
       type: 'autorole_added' | 'autorole_removed';
       actorId: string;
@@ -47,6 +62,16 @@ export type ModEvent =
     }
   | { type: 'log_channel_cleared'; actorId: string; kind: LogKind; fromChannelId: string }
   | {
+      type: 'message_logs_mode_changed';
+      actorId: string;
+      from: MessageLogsMode;
+      to: MessageLogsMode;
+    }
+  | { type: 'jackpot_role_set'; actorId: string; roleId: string; previousRoleId?: string }
+  | { type: 'jackpot_role_cleared'; actorId: string; roleId: string }
+  | { type: 'game_channel_allowed' | 'game_channel_removed'; actorId: string; channelId: string }
+  | { type: 'game_channels_reset'; actorId: string }
+  | {
       type: 'setting_auto_cleared';
       setting:
         | 'autorole'
@@ -56,11 +81,215 @@ export type ModEvent =
         | 'honeypot'
         | 'game_channel'
         | 'hall_of_fame'
-        | 'hall_exempt';
+        | 'hall_exempt'
+        | 'join_gate'
+        | 'appeals';
       id: string;
       detail: string;
     }
+  | {
+      type: 'gate_set';
+      actorId: string;
+      channelId: string;
+      roleId: string;
+      previous?: { channelId: string; roleId?: string };
+    }
+  | {
+      type: 'gate_age';
+      actorId: string;
+      from: { minAgeDays: number; ageAction: GateAgeAction };
+      to: { minAgeDays: number; ageAction: GateAgeAction };
+    }
+  | {
+      type: 'gate_cleared';
+      actorId: string;
+      channelId?: string;
+      roleId?: string;
+      minAgeDays: number;
+    }
+  | { type: 'appeals_set'; actorId: string; channelId: string; previousChannelId?: string }
+  /** `open` appeals stay where they are and can still be decided. */
+  | { type: 'appeals_cleared'; actorId: string; channelId: string; open: number }
+  | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
+  | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
+  | {
+      type: 'hall_set';
+      actorId: string;
+      fromChannelId?: string;
+      toChannelId: string;
+      threshold: number;
+    }
+  | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
+  | { type: 'hall_threshold'; actorId: string; from: number; to: number }
+  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
+  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
+  | {
+      type: 'moderation_dm_changed';
+      actorId: string;
+      from: ModerationDmDefaults;
+      to: ModerationDmDefaults;
+    }
+  | {
+      type: 'escalation_rule_set';
+      actorId: string;
+      rule: EscalationRule;
+      /** The rule it replaced at the same warning count. */
+      previous?: EscalationRule;
+    }
+  | { type: 'escalation_rule_removed'; actorId: string; rule: EscalationRule }
+  // Alerts about a setting the bot can't carry out, for an admin to fix.
   | { type: 'autorole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
+  | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
+  | { type: 'alwaysrole_restore_stopped'; userId: string; roleId: string }
+  | {
+      type: 'hall_blocked';
+      guildId: string;
+      channelId: string;
+      messageId: string;
+      reasons: string[];
+    };
+
+/** Extra facts a case card shows for some actions. */
+export type CaseDetail =
+  | { kind: 'ban-deletion'; hours: number }
+  /** A ban case for a user already banned: only the expiry changed, and no ban was sent. */
+  | { kind: 'ban-expiry'; change: 'set' }
+  | { kind: 'ban-expiry'; change: 'replaced' | 'removed'; from: number }
+  | {
+      kind: 'purge';
+      /** How many of the newest messages were looked at. */
+      checked: number;
+      /** Single deletes have a known count; bulk or unconfirmed writes only have submitted IDs. */
+      counted: 'submitted' | 'deleted';
+      count: number;
+      authorId?: string;
+    }
+  | { kind: 'slowmode'; seconds: number }
+  | {
+      kind: 'lock';
+      /** Roles and members whose own allow overwrite still lets them post. */
+      bypassRoles: number;
+      bypassMembers: number;
+      inCategory: boolean;
+    }
+  | { kind: 'unlock'; alreadyRestored: boolean; inCategory: boolean }
+  /** Applied by a warning escalation rule; `warnings` is unknown for a case recovered at startup. */
+  | { kind: 'escalation'; warnings?: number }
+  /** A kick by the join gate of an account younger than its minimum age. */
+  | { kind: 'join-gate'; minAgeDays: number; accountCreatedAt: number }
+  /** An unban from an accepted appeal of a ban case. */
+  | { kind: 'appeal'; banCaseId: number };
+
+/** Why a case card is not a plain record of a confirmed action. */
+export type CaseOutcome =
+  /** Discord did not confirm the result. */
+  | { kind: 'unconfirmed' }
+  /** Still pending at startup: a restart (or a failed save) cut it off. */
+  | { kind: 'restarted' }
+  /** Discord answered, but the result could not be saved locally. */
+  | { kind: 'unsaved'; status: 'applied' | 'failed' | 'unknown' }
+  /** No action was sent after the case was reserved. */
+  | { kind: 'skipped'; reason: string }
+  /** Discord refused an automatic action; `not-banned` means there was nothing left to lift. */
+  | { kind: 'refused'; why: 'not-banned' | 'denied' };
+
+export type AutoModActionFacts =
+  | { kind: 'block-message' }
+  | { kind: 'alert' }
+  | { kind: 'timeout'; seconds: number | null }
+  | { kind: 'block-interaction' };
+
+export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
+
+export type ModEvent =
+  | { type: 'antinuke'; report: NukeReport }
+  | { type: 'antinuke_protection'; title: string; lines: string[] }
+  | ({ type: 'antinuke_restored'; actorId: string; userId: string } & RestoreResult)
+  | {
+      type: 'case';
+      entry: ModerationCase;
+      /** Taken by the bot itself, not on a moderator's command. */
+      automatic?: boolean;
+      detail?: CaseDetail;
+      outcome?: CaseOutcome;
+    }
+  | { type: 'cases_unconfirmed'; ids: number[]; count: number }
+  /** Join gate kicks past the per-window case cards, summarised at the end of the burst. */
+  | {
+      type: 'gate_kicks';
+      kicked: number;
+      /** The first few kicked, to name on the card. */
+      userIds: string[];
+      failed: number;
+      notKicked: number;
+      minAgeDays: number;
+    }
+  /**
+   * A decision on a ban appeal that made no case: a denial, or an acceptance when the ban was
+   * already lifted. An accepted appeal that unbans shows on the unban's case card instead.
+   */
+  | {
+      type: 'appeal_decided';
+      decision: 'accepted' | 'denied';
+      userId: string;
+      actorId: string;
+      banCaseId: number;
+      /** Whether the user got the DM with the decision. */
+      notified: boolean;
+    }
+  /** A warning reached an escalation rule, but the rule could not apply. The warning stands. */
+  | ({
+      type: 'escalation_skipped';
+      userId: string;
+      actorId: string;
+      warningCaseId: number;
+      warnings: number;
+      rule: EscalationRule;
+    } & EscalationSkip)
+  /**
+   * A timed ban left in place: Discord now holds a different ban for the user (`replaced`), or
+   * there wasn't enough evidence to tell whether it was replaced (`unverifiable`).
+   */
+  | { type: 'temp_ban_kept'; userId: string; caseId: number; why: 'replaced' | 'unverifiable' }
+  /** Discord refused to show bans (Ban Members is missing), so timed bans wait. Once per episode. */
+  | { type: 'temp_ban_blocked'; waiting: number; retryAt: number }
+  | {
+      type: 'audit_action';
+      action: AuditAction;
+      actorId: string;
+      targetId: string;
+      auditId: string;
+      until?: number;
+    }
+  | {
+      type: 'automod';
+      ruleId: string;
+      /** Undefined when the rule could not be fetched. */
+      ruleName?: string;
+      userId: string;
+      channelId: string;
+      actions: AutoModActionFacts[];
+    }
+  | {
+      type: 'message_deleted';
+      channelId: string;
+      messageId: string;
+      /** Undefined when the message was not cached. */
+      authorId?: string;
+      /** A safe, clipped excerpt, only in content mode. */
+      text?: string;
+    }
+  | {
+      type: 'message_edited';
+      guildId: string;
+      channelId: string;
+      messageId: string;
+      authorId: string;
+      /** Safe, clipped excerpts, only in content mode. */
+      before?: string;
+      after?: string;
+    }
+  | { type: 'messages_bulk_deleted'; channelId: string; count: number }
   | {
       type: 'honeypot_kick';
       userId: string;
@@ -76,34 +305,6 @@ export type ModEvent =
       channelId: string;
       reason: string;
       messageDeleted: boolean;
-    }
-  | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
-  | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
-  | {
-      type: 'hall_set';
-      actorId: string;
-      fromChannelId?: string;
-      toChannelId: string;
-      threshold: number;
-    }
-  | {
-      type: 'hall_blocked';
-      guildId: string;
-      channelId: string;
-      messageId: string;
-      reasons: string[];
-    }
-  | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
-  | { type: 'hall_threshold'; actorId: string; from: number; to: number }
-  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
-  | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
-  | {
-      type: 'role_run_started';
-      actorId?: string;
-      action: 'add' | 'remove';
-      roleId: string;
-      target: RoleTarget;
-      retro: boolean;
     }
   | {
       type: 'role_run_finished';
@@ -125,6 +326,4 @@ export type ModEvent =
       roleId: string;
     }
   | { type: 'alwaysrole_restored'; userId: string; roleIds: string[] }
-  | { type: 'alwaysrole_restore_stopped'; userId: string; roleId: string }
-  | { type: 'alwaysrole_failed'; userId: string; failures: { roleId: string; reason: string }[] }
   | { type: 'alwaysrole_swept'; changed: number; failed: number };

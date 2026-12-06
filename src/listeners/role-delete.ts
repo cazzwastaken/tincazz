@@ -1,6 +1,12 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
-import { logMod } from '../features/logs/send.js';
+import { observeAntinukeProtection } from '../features/antinuke/index.js';
+import {
+  clearGatePanelsUsing,
+  deleteGatePanel,
+  gateClearedDetail,
+} from '../features/gate/index.js';
+import { logConfig } from '../features/logs/send.js';
 import { removeAlwaysRole } from '../features/roles/index.js';
 import { clearJackpotRoleIf, removeRoleEverywhere } from '../features/settings/store.js';
 
@@ -16,10 +22,11 @@ export class RoleDeleteListener extends Listener {
   }
 
   public override run(role: Role) {
+    observeAntinukeProtection(role.guild);
     try {
       const { db } = this.container;
       if (clearJackpotRoleIf(db, role.guild.id, role.id, Date.now())) {
-        void logMod(role.guild.id, {
+        void logConfig(role.guild.id, {
           type: 'setting_auto_cleared',
           setting: 'jackpot_role',
           id: role.id,
@@ -27,17 +34,33 @@ export class RoleDeleteListener extends Listener {
         });
       }
       if (removeAlwaysRole(db, role.guild.id, role.id)) {
-        void logMod(role.guild.id, {
+        void logConfig(role.guild.id, {
           type: 'setting_auto_cleared',
           setting: 'always_role',
           id: role.id,
           detail: 'role was deleted (no longer an always-role)',
         });
       }
+      for (const { previous } of clearGatePanelsUsing(
+        db,
+        { guildId: role.guild.id, roleId: role.id },
+        Date.now(),
+      )) {
+        // The panel's button would only refuse now.
+        if (previous.channelId && previous.messageId) {
+          void deleteGatePanel(previous.channelId, previous.messageId);
+        }
+        void logConfig(role.guild.id, {
+          type: 'setting_auto_cleared',
+          setting: 'join_gate',
+          id: role.id,
+          detail: gateClearedDetail('role', previous),
+        });
+      }
       const removed = removeRoleEverywhere(db, role.guild.id, role.id);
       if (removed.length === 0) return;
       const label = removed.length > 1 ? labels.both : labels[removed[0] as 'member' | 'bot'];
-      void logMod(role.guild.id, {
+      void logConfig(role.guild.id, {
         type: 'setting_auto_cleared',
         setting: 'autorole',
         id: role.id,

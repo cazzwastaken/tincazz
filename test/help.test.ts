@@ -111,6 +111,55 @@ describe('help pages', () => {
     expect(text).toContain('`/role` (Manage Roles)');
   });
 
+  it('guides staff to moderation actions, case history, and opt-in logging', () => {
+    const text = page('moderation');
+    expect(text).toContain('/mod warn');
+    expect(text).toContain('/mod case');
+    expect(text).toContain('/mod-channel purge');
+    expect(text).toContain('/settings logs messages');
+    expect(text).toContain('how many channels pass the privacy check');
+  });
+
+  it('points admins to the private setup and keeps anti-nuke owner-only', () => {
+    expect(page('home')).toContain('`/setup` (private guided setup)');
+    const text = page('moderation');
+    expect(text).toContain('With Manage Server, run `/setup`');
+    expect(text).toContain('Owner: `/antinuke enable`');
+  });
+
+  it('explains timed bans from the duration bounds', () => {
+    const text = page('moderation');
+    expect(text).toContain('`ban duration:7d`');
+    expect(text).toContain('365 days');
+    expect(text).toContain('sets an automatic end');
+    expect(text).toContain('**View Audit Log**');
+  });
+
+  it('explains the join gate and what staff still set up', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings gate set channel:#verify role:@Member');
+    expect(text).toContain('/role add-all');
+    expect(text).toContain('up to 365 days');
+    expect(text).toContain('`action:block`');
+    expect(text).toContain('/settings gate clear');
+  });
+
+  it('explains ban appeals', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings appeals set channel:#appeals');
+    expect(text).toContain('**Appeal** button');
+    expect(text).toContain('**Accept and unban**');
+    expect(text).toContain('first decision wins');
+  });
+
+  it('explains warning escalation from its limits', () => {
+    const text = page('moderation');
+    expect(text).toContain('/settings escalation add warnings:3 action:timeout duration:1d');
+    expect(text).toContain('`timeout` up to 28 days');
+    expect(text).toContain('up to 10 rules');
+    expect(text).toContain('the warning stands');
+  });
+
   it('documents polls from the poll config', () => {
     const text = page('polls', '!');
     expect(text).toContain('!poll');
@@ -267,6 +316,15 @@ describe('parseTopic', () => {
       ['Hall', 'halloffame'],
       ['/hof', 'halloffame'],
       ['?gamba', 'gamba'],
+      ['warn', 'moderation'],
+      ['ban', 'moderation'],
+      ['purge', 'moderation'],
+      ['cases', 'moderation'],
+      ['logs', 'moderation'],
+      ['gate', 'moderation'],
+      ['appeals', 'moderation'],
+      ['/appeal', 'moderation'],
+      ['?verify', 'moderation'],
       ['nope', 'home'],
       ['constructor', 'home'],
       ['__proto__', 'home'],

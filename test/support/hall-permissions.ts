@@ -21,6 +21,8 @@ export const botId = '900';
 export interface RoleSpec {
   /** Whether the role itself grants View Channel at guild level. */
   view: boolean;
+  /** Whether the role itself grants Read Message History at guild level. */
+  history?: boolean;
   admin?: boolean;
 }
 
@@ -41,7 +43,10 @@ export function realGuild(roleSpecs: Record<string, RoleSpec>) {
   });
   const roles = new Collection<string, ReturnType<typeof makeRole>>();
   for (const [id, spec] of Object.entries(roleSpecs)) {
-    const bits = (spec.view ? view : 0n) | (spec.admin ? PermissionFlagsBits.Administrator : 0n);
+    const bits =
+      (spec.view ? view : 0n) |
+      (spec.history ? PermissionFlagsBits.ReadMessageHistory : 0n) |
+      (spec.admin ? PermissionFlagsBits.Administrator : 0n);
     roles.set(id, makeRole(id, bits));
   }
   if (!roles.has(guildId)) roles.set(guildId, makeRole(guildId, 0n));
@@ -121,19 +126,26 @@ export function realChannel(
 
 /** What discord.js says: can a member holding these roles (and @everyone) open the channel? */
 export function canView(
-  { member }: RealGuild,
+  setup: RealGuild,
   channel: GuildChannel,
   memberId: string,
   roleIds: string[],
 ): boolean {
+  return hasIn(setup, channel, memberId, roleIds, PermissionFlagsBits.ViewChannel);
+}
+
+/** What discord.js says: does a member holding these roles have every one of `bits` here? */
+export function hasIn(
+  { member }: RealGuild,
+  channel: GuildChannel,
+  memberId: string,
+  roleIds: string[],
+  bits: bigint,
+): boolean {
   const internal = channel as unknown as {
     memberPermissions(who: unknown, checkAdmin: boolean): PermissionsBitField | null;
   };
-  return (
-    internal
-      .memberPermissions(member(memberId, roleIds), true)
-      ?.has(PermissionFlagsBits.ViewChannel) ?? false
-  );
+  return internal.memberPermissions(member(memberId, roleIds), true)?.has(bits) ?? false;
 }
 
 /** The facts the bot builds for each channel, through the real `createHallDiscord`. */

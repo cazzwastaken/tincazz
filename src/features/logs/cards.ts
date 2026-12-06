@@ -1,20 +1,289 @@
 import type { ContainerBuilder } from 'discord.js';
+import { antinukeLimits } from '../antinuke/config.js';
+import { antinukeSettingsText, nukeReportLines, nukeReportTitle } from '../antinuke/report.js';
+import { durationText } from '../duration/index.js';
+import { gateAgeText } from '../gate/cards.js';
 import { members } from '../members/config.js';
+import type { ModerationCase } from '../moderation/cases.js';
+import {
+  escalationActionText,
+  escalationRuleText,
+  escalationSkipText,
+} from '../moderation/escalation-rules.js';
+import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
-import type { EconomyEvent, ModEvent } from './events.js';
+import type {
+  AuditAction,
+  AutoModActionFacts,
+  CaseDetail,
+  CaseOutcome,
+  ConfigEvent,
+  EconomyEvent,
+  ModEvent,
+} from './events.js';
 
-function build(accent: number, title: string, lines: string[], now: number): ContainerBuilder {
-  return card(accent, [`### ${title}`, ...lines, `-# <t:${Math.floor(now / 1000)}:f>`].join('\n'));
+function build(
+  accent: number,
+  title: string,
+  lines: readonly string[],
+  now: number,
+): ContainerBuilder {
+  const time = `-# <t:${Math.floor(now / 1000)}:f>`;
+  const text = [`### ${title}`, ...lines, time].join('\n');
+  const maxLength = 4000;
+  if (text.length <= maxLength) return card(accent, text);
+  const cutoff = maxLength - time.length - 2;
+  const last = text.charCodeAt(cutoff - 1);
+  // Don't cut a surrogate pair in half.
+  const end = last >= 0xd800 && last <= 0xdbff ? cutoff - 1 : cutoff;
+  return card(accent, `${text.slice(0, end)}…\n${time}`);
 }
 
 const mention = (id: string) => `<@${id}>`;
+/** A user both ways: the mention reads well, the ID survives a departed or uncached user. */
+const who = (id: string) => `<@${id}> · \`${id}\``;
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+const time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
+
+type CaseAction = ModerationCase['action'];
+
+const caseLabels: Record<CaseAction, string> = {
+  warn: 'Warning',
+  'revoke-warning': 'Warning revoked',
+  note: 'Staff note',
+  kick: 'Kick',
+  ban: 'Ban',
+  unban: 'Unban',
+  timeout: 'Timeout',
+  untimeout: 'Timeout removed',
+  purge: 'Purge',
+  slowmode: 'Slowmode',
+  lock: 'Lock',
+  unlock: 'Unlock',
+};
+
+/** Red removes someone, gold restricts, green undoes, blue only records. */
+const caseAccents: Record<CaseAction, number> = {
+  ban: accents.error,
+  kick: accents.error,
+  timeout: accents.gold,
+  warn: accents.gold,
+  purge: accents.gold,
+  lock: accents.gold,
+  slowmode: accents.gold,
+  unban: accents.win,
+  untimeout: accents.win,
+  'revoke-warning': accents.win,
+  unlock: accents.win,
+  note: accents.brand,
+};
+
+const channelActions: ReadonlySet<CaseAction> = new Set(['purge', 'slowmode', 'lock', 'unlock']);
+const noReason = 'No reason provided.';
+
+function caseDetailLines(detail: CaseDetail): string[] {
+  switch (detail.kind) {
+    case 'ban-deletion':
+      return [`**Messages deleted:** the last ${plural(detail.hours, 'hour')}`];
+    case 'ban-expiry':
+      switch (detail.change) {
+        case 'set':
+          return ['**Changed:** the ban was permanent and now ends. No new ban was sent.'];
+        case 'replaced':
+          return [`**Changed:** the ban was to end ${time(detail.from)}. No new ban was sent.`];
+        case 'removed':
+          return [
+            `**Changed:** the ban no longer ends ${time(detail.from)}; it is permanent. No new ban was sent.`,
+          ];
+      }
+      break;
+    case 'purge': {
+      const lines = [
+        `**Checked:** ${plural(detail.checked, 'message')}`,
+        `**${detail.counted === 'submitted' ? 'Submitted for deletion' : 'Deleted'}:** ${plural(detail.count, 'message')}`,
+      ];
+      if (detail.authorId) lines.push(`**From:** ${who(detail.authorId)}`);
+      return lines;
+    }
+    case 'slowmode':
+      return [`**Slowmode:** ${durationText(detail.seconds * 1000)}`];
+    case 'lock': {
+      const lines: string[] = [];
+      const bypass = [
+        detail.bypassRoles > 0 ? plural(detail.bypassRoles, 'role') : '',
+        detail.bypassMembers > 0 ? plural(detail.bypassMembers, 'member') : '',
+      ].filter(Boolean);
+      if (bypass.length > 0) {
+        lines.push(
+          `**Can still post:** ${bypass.join(' and ')}, allowed by this channel’s own permissions`,
+        );
+      }
+      if (detail.inCategory) lines.push('-# The channel may no longer sync with its category.');
+      return lines;
+    }
+    case 'unlock':
+      return [
+        ...(detail.alreadyRestored ? ['**Note:** the permissions were already restored'] : []),
+        ...(detail.inCategory ? ['-# Check that it syncs with its category again.'] : []),
+      ];
+    case 'escalation':
+      return [
+        detail.warnings === undefined
+          ? '**Escalation:** triggered by a warning escalation rule'
+          : `**Escalation:** ${plural(detail.warnings, 'active warning')} reached a warning escalation rule`,
+      ];
+    case 'join-gate':
+      return [
+        `**Join gate:** the account was created ${time(detail.accountCreatedAt)}, less than ${plural(detail.minAgeDays, 'day')} ago`,
+      ];
+    case 'appeal':
+      return [`**Appeal:** accepted their appeal of ban case #${detail.banCaseId}`];
+  }
+}
+
+const unsavedLabels = {
+  applied: 'Discord applied it',
+  failed: 'Discord refused it',
+  unknown: 'Discord did not confirm it',
+} as const;
+
+function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
+  const { entry } = event;
+  // An automatic action is never retried, so staff take over: the end of a timed ban, or a
+  // warning escalation.
+  const escalation = event.detail?.kind === 'escalation';
+  const gate = event.detail?.kind === 'join-gate';
+  const label = caseLabels[entry.action].toLowerCase();
+  const lift = `\`/mod unban user-id:${entry.targetId}\``;
+  if (gate && (outcome.kind === 'unconfirmed' || outcome.kind === 'refused')) {
+    return [
+      outcome.kind === 'unconfirmed'
+        ? "⚠️ **Unconfirmed:** Discord did not confirm this automatic kick, and it won't be retried. Check Discord's audit log."
+        : "⚠️ **Refused:** Discord refused this automatic kick, and it won't be retried. Check that I have Kick Members and that my role is above theirs.",
+    ];
+  }
+  switch (outcome.kind) {
+    case 'unconfirmed':
+      if (event.automatic && escalation) {
+        return [
+          `⚠️ **Unconfirmed:** Discord did not confirm this automatic ${label}, and it won't be retried. Check Discord's audit log; the warning stands either way.`,
+        ];
+      }
+      if (event.automatic) {
+        return [
+          `⚠️ **Unconfirmed:** Discord did not confirm this automatic unban, and it won't be retried. Check the server's ban list: if they are still banned, lift it with ${lift}.`,
+        ];
+      }
+      return ["⚠️ **Unconfirmed:** check Discord's audit log before trying again."];
+    case 'refused':
+      if (escalation) {
+        return [
+          `⚠️ **Refused:** Discord refused this automatic ${label}, and it won't be retried. The warning stands. Check my permissions and role position, then apply it by hand if it should still happen.`,
+        ];
+      }
+      if (outcome.why === 'not-banned') {
+        return ['**Result:** they were no longer banned, so there was nothing to lift.'];
+      }
+      return [
+        `⚠️ **Refused:** Discord refused this automatic unban, and it won't be retried. Check that I have Ban Members, then lift it with ${lift} if the ban should end.`,
+      ];
+    case 'skipped':
+      return [`**Not attempted:** ${outcome.reason}`];
+    case 'restarted':
+      return [
+        "⚠️ **Unconfirmed:** cut off by a restart or a failed save. Check Discord's audit log.",
+      ];
+    case 'unsaved':
+      return [
+        `⚠️ **Not saved:** ${unsavedLabels[outcome.status]}, but the case may still show as pending.`,
+      ];
+  }
+}
+
+type CaseEvent = Extract<ModEvent, { type: 'case' }>;
+
+function caseCard(event: CaseEvent, now: number): ContainerBuilder {
+  const { entry } = event;
+  const lines = [
+    channelActions.has(entry.action)
+      ? `**Channel:** <#${entry.targetId}>`
+      : `**Member:** ${who(entry.targetId)}`,
+    event.automatic
+      ? event.detail?.kind === 'escalation'
+        ? `**Moderator:** automatic, after a warning by ${who(entry.actorId)}`
+        : '**Moderator:** automatic'
+      : `**Moderator:** ${who(entry.actorId)}`,
+  ];
+  if (entry.action === 'note') {
+    // Note text stays in the case: staff open it with /mod case.
+    lines.push(`**Note:** private, open it with \`/mod case id:${entry.id}\``);
+  } else if (entry.reason !== noReason) {
+    lines.push(`**Reason:** ${staffText(entry.reason)}`);
+  }
+  if (entry.expiresAt !== null) lines.push(`**Until:** ${time(entry.expiresAt)}`);
+  if (entry.relatedCaseId !== null) {
+    lines.push(
+      entry.action === 'revoke-warning'
+        ? `**Revokes:** case #${entry.relatedCaseId}`
+        : `**Related case:** #${entry.relatedCaseId}`,
+    );
+  }
+  if (event.detail) lines.push(...caseDetailLines(event.detail));
+  if (event.outcome) lines.push(...caseOutcomeLines(event.outcome, event));
+  return build(
+    caseAccents[entry.action],
+    `Case #${entry.id} · ${caseLabels[entry.action]}`,
+    lines,
+    now,
+  );
+}
+
+const auditTitles: Record<AuditAction, string> = {
+  kick: 'Member kicked',
+  ban: 'Member banned',
+  unban: 'Member unbanned',
+  timeout: 'Member timed out',
+  'timeout-changed': 'Timeout changed',
+  untimeout: 'Timeout removed',
+};
+
+const auditAccents: Record<AuditAction, number> = {
+  kick: accents.error,
+  ban: accents.error,
+  timeout: accents.gold,
+  'timeout-changed': accents.gold,
+  unban: accents.win,
+  untimeout: accents.win,
+};
+
+function autoModAction(action: AutoModActionFacts): string {
+  switch (action.kind) {
+    case 'block-message':
+      return 'blocked the message';
+    case 'alert':
+      return 'sent an alert';
+    case 'timeout':
+      return action.seconds
+        ? `timed them out for ${durationText(action.seconds * 1000)}`
+        : 'timed them out';
+    case 'block-interaction':
+      return 'blocked their interaction';
+  }
+}
+
+function sentence(parts: string[]): string {
+  const text =
+    parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
 
 /** Error text has no length limit, and a card does. */
 const short = (text: string) => (text.length > 100 ? `${text.slice(0, 99)}…` : text);
 
 const roleTargetLabels = { humans: 'members', bots: 'bots', both: 'members and bots' } as const;
 
-type RoleRunEvent = Extract<ModEvent, { type: 'role_run_started' | 'role_run_finished' }>;
+type RoleRunEvent = Extract<ModEvent, { type: 'role_run_finished' }>;
 
 function roleRunLine(event: RoleRunEvent): string {
   const adding = event.action === 'add';
@@ -31,6 +300,8 @@ const clearedSettingLabels = {
   game_channel: (id: string) => `Game channel <#${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
+  join_gate: (_id: string) => "The join gate's Verify panel",
+  appeals: (id: string) => `Appeals channel <#${id}>`,
 } as const;
 
 export function economyLogCard(event: EconomyEvent, now: number): ContainerBuilder {
@@ -95,8 +366,69 @@ export function economyLogCard(event: EconomyEvent, now: number): ContainerBuild
   }
 }
 
-export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
+const dmDefaults = ({ notify, includeReason }: { notify: boolean; includeReason: boolean }) =>
+  notify ? `on, ${includeReason ? 'with' : 'without'} the reason` : 'off';
+
+export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
+    case 'antinuke_enabled':
+      return build(
+        accents.brand,
+        event.previous?.enabled ? 'Anti-nuke changed' : 'Anti-nuke on',
+        [
+          `${mention(event.actorId)} turned anti-nuke on: ${antinukeSettingsText(event.settings)}`,
+          ...(event.previous?.enabled
+            ? [`Previously ${antinukeSettingsText(event.previous)}`]
+            : []),
+        ],
+        now,
+      );
+    case 'antinuke_disabled':
+      return build(
+        accents.brand,
+        'Anti-nuke off',
+        [
+          `${mention(event.actorId)} turned anti-nuke off. Existing quarantines stay until \`/antinuke restore\`.`,
+        ],
+        now,
+      );
+    case 'antinuke_trusted':
+    case 'antinuke_untrusted':
+      return build(
+        accents.brand,
+        event.type === 'antinuke_trusted' ? 'Anti-nuke trust added' : 'Anti-nuke trust removed',
+        [
+          event.type === 'antinuke_trusted'
+            ? `${mention(event.actorId)} trusted ${who(event.userId)}: anti-nuke still alerts on their actions but won't quarantine them`
+            : `${mention(event.actorId)} stopped trusting ${who(event.userId)}: anti-nuke can quarantine them again`,
+        ],
+        now,
+      );
+    case 'moderation_dm_changed':
+      return build(
+        accents.brand,
+        'Moderation DMs changed',
+        [
+          `${mention(event.actorId)} changed DMs to punished members from **${dmDefaults(event.from)}** to **${dmDefaults(event.to)}**`,
+        ],
+        now,
+      );
+    case 'escalation_rule_set':
+      return build(
+        accents.brand,
+        'Warning escalation rule set',
+        [
+          `${mention(event.actorId)} set **${escalationRuleText(event.rule)}**${event.previous ? ` instead of **${escalationActionText(event.previous)}**` : ''}`,
+        ],
+        now,
+      );
+    case 'escalation_rule_removed':
+      return build(
+        accents.brand,
+        'Warning escalation rule removed',
+        [`${mention(event.actorId)} removed **${escalationRuleText(event.rule)}**`],
+        now,
+      );
     case 'autorole_added':
     case 'autorole_removed':
       return build(
@@ -124,6 +456,51 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [`${mention(event.actorId)} cleared the ${event.kind} log (was <#${event.fromChannelId}>)`],
         now,
       );
+    case 'message_logs_mode_changed':
+      return build(
+        accents.brand,
+        'Message logging changed',
+        [
+          `${mention(event.actorId)} changed message logging from **${event.from}** to **${event.to}**`,
+        ],
+        now,
+      );
+    case 'jackpot_role_set':
+      return build(
+        accents.brand,
+        'Jackpot role set',
+        [
+          `${mention(event.actorId)} set the jackpot role to <@&${event.roleId}>`,
+          ...(event.previousRoleId ? [`Previously <@&${event.previousRoleId}>`] : []),
+        ],
+        now,
+      );
+    case 'jackpot_role_cleared':
+      return build(
+        accents.brand,
+        'Jackpot role cleared',
+        [`${mention(event.actorId)} cleared the jackpot role (was <@&${event.roleId}>)`],
+        now,
+      );
+    case 'game_channel_allowed':
+    case 'game_channel_removed': {
+      const allowed = event.type === 'game_channel_allowed';
+      return build(
+        accents.brand,
+        allowed ? 'Game channel allowed' : 'Game channel removed',
+        [
+          `${mention(event.actorId)} ${allowed ? 'added' : 'removed'} <#${event.channelId}> ${allowed ? 'to' : 'from'} the game channel list`,
+        ],
+        now,
+      );
+    }
+    case 'game_channels_reset':
+      return build(
+        accents.brand,
+        'Game channels reset',
+        [`${mention(event.actorId)} allowed games in every channel`],
+        now,
+      );
     case 'setting_auto_cleared':
       return build(
         accents.loss,
@@ -131,35 +508,27 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [`${clearedSettingLabels[event.setting](event.id)} was removed`, event.detail],
         now,
       );
-    case 'autorole_failed':
+    case 'appeals_set':
       return build(
-        accents.error,
-        'Auto-role failed',
+        accents.brand,
+        'Appeals on',
         [
-          `Could not give roles to ${mention(event.userId)}`,
-          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
+          `${mention(event.actorId)} turned ban appeals on: appeals in <#${event.channelId}>, decided by members with Ban Members`,
+          ...(event.previousChannelId ? [`Previously <#${event.previousChannelId}>`] : []),
         ],
         now,
       );
-    case 'honeypot_kick':
+    case 'appeals_cleared':
       return build(
-        accents.loss,
-        'Honeypot kick',
+        accents.brand,
+        'Appeals off',
         [
-          `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
-          `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
-          ...(event.dmSent ? [] : ['DM not delivered']),
-          ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
-        ],
-        now,
-      );
-    case 'honeypot_failed':
-      return build(
-        accents.error,
-        'Honeypot failed',
-        [
-          `Could not softban ${mention(event.userId)} after they posted in <#${event.channelId}>: ${event.reason}`,
-          event.messageDeleted ? 'Their message was deleted' : 'Their message could not be deleted',
+          `${mention(event.actorId)} turned ban appeals off (was <#${event.channelId}>)`,
+          ...(event.open > 0
+            ? [
+                `${plural(event.open, 'open appeal')} stay${event.open === 1 ? 's' : ''} where ${event.open === 1 ? 'it is' : 'they are'} and can still be decided.`,
+              ]
+            : []),
         ],
         now,
       );
@@ -170,6 +539,41 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.actorId)} set the honeypot to <#${event.toChannelId}>`,
           ...(event.fromChannelId ? [`Previously <#${event.fromChannelId}>`] : []),
+        ],
+        now,
+      );
+    case 'gate_set':
+      return build(
+        accents.brand,
+        'Join gate set',
+        [
+          `${mention(event.actorId)} set the join gate: the panel in <#${event.channelId}> gives <@&${event.roleId}>`,
+          ...(event.previous
+            ? [
+                `Previously <#${event.previous.channelId}>${event.previous.roleId ? ` with <@&${event.previous.roleId}>` : ''}`,
+              ]
+            : []),
+        ],
+        now,
+      );
+    case 'gate_age':
+      return build(
+        accents.brand,
+        'Join gate age check',
+        [
+          `${mention(event.actorId)} changed the join gate's age check to: ${gateAgeText(event.to)}`,
+          `Previously: ${gateAgeText(event.from)}`,
+        ],
+        now,
+      );
+    case 'gate_cleared':
+      return build(
+        accents.brand,
+        'Join gate cleared',
+        [
+          `${mention(event.actorId)} turned the join gate off${event.channelId ? ` (panel in <#${event.channelId}>${event.roleId ? ` giving <@&${event.roleId}>` : ''})` : ''}`,
+          ...(event.minAgeDays > 0 ? ['The age check is off too.'] : []),
+          'Members keep the verification role. Check the channel permissions that relied on it.',
         ],
         now,
       );
@@ -187,17 +591,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.actorId)} set the Hall of Fame to <#${event.toChannelId}> (${event.threshold} people)`,
           ...(event.fromChannelId ? [`Previously <#${event.fromChannelId}>`] : []),
-        ],
-        now,
-      );
-    case 'hall_blocked':
-      return build(
-        accents.loss,
-        'Hall of Fame blocked',
-        [
-          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
-          ...event.reasons,
-          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
         ],
         now,
       );
@@ -242,11 +635,269 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         ],
         now,
       );
-    case 'role_run_started':
+    case 'autorole_failed':
       return build(
-        accents.brand,
-        event.retro ? 'Always-role pass started' : 'Role run started',
-        [roleRunLine(event)],
+        accents.error,
+        'Auto-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${f.reason}`),
+        ],
+        now,
+      );
+    case 'alwaysrole_restore_stopped':
+      return build(
+        accents.loss,
+        'Always-role restore stopped',
+        [
+          `<@&${event.roleId}> keeps being removed from ${mention(event.userId)}, so I stopped giving it back for now`,
+        ],
+        now,
+      );
+    case 'alwaysrole_failed':
+      return build(
+        accents.error,
+        'Always-role failed',
+        [
+          `Could not give roles to ${mention(event.userId)}`,
+          ...event.failures.map((f) => `<@&${f.roleId}>: ${short(f.reason)}`),
+        ],
+        now,
+      );
+    case 'hall_blocked':
+      return build(
+        accents.loss,
+        'Hall of Fame blocked',
+        [
+          `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
+          ...event.reasons,
+          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
+        ],
+        now,
+      );
+  }
+}
+
+function restoreRoleMentions(ids: string[]): string {
+  const shown = ids
+    .slice(0, antinukeLimits.rolesShown)
+    .map((id) => `<@&${id}>`)
+    .join(', ');
+  const extra = ids.length - antinukeLimits.rolesShown;
+  return extra > 0 ? `${shown} and ${extra} more` : shown;
+}
+
+export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
+  switch (event.type) {
+    case 'case':
+      return caseCard(event, now);
+    case 'antinuke':
+      return build(
+        accents.error,
+        nukeReportTitle(event.report),
+        nukeReportLines(event.report, 'log'),
+        now,
+      );
+    case 'antinuke_protection':
+      return build(accents.error, event.title, event.lines, now);
+    case 'antinuke_restored':
+      return build(
+        accents.win,
+        'Anti-nuke: restored',
+        [
+          `${mention(event.actorId)} lifted the quarantine of ${who(event.userId)}`,
+          ...(!event.inServer
+            ? ['They are no longer in the server, so no roles were given back.']
+            : []),
+          ...(event.added.length ? [`**Given back:** ${restoreRoleMentions(event.added)}`] : []),
+          ...(event.held.length ? [`**Already held:** ${restoreRoleMentions(event.held)}`] : []),
+          ...event.skipped
+            .slice(0, antinukeLimits.rolesShown)
+            .map(({ id, why }) => `**Not given back:** <@&${id}>: ${why}`),
+          ...(event.skipped.length > antinukeLimits.rolesShown
+            ? [`${event.skipped.length - antinukeLimits.rolesShown} more not given back.`]
+            : []),
+          ...(event.inServer && !event.added.length && !event.held.length && !event.skipped.length
+            ? ['No roles needed giving back.']
+            : []),
+        ],
+        now,
+      );
+    case 'appeal_decided':
+      return build(
+        event.decision === 'accepted' ? accents.win : accents.loss,
+        event.decision === 'accepted' ? 'Appeal accepted' : 'Appeal denied',
+        [
+          `${who(event.actorId)} ${event.decision} the appeal of ${who(event.userId)} against ban case #${event.banCaseId}${event.decision === 'accepted' ? '; the ban was already lifted, so nothing was undone' : ''}.`,
+          event.notified
+            ? '-# The user was told by DM.'
+            : "-# I couldn't DM the user the decision.",
+        ],
+        now,
+      );
+    case 'escalation_skipped':
+      return build(
+        accents.gold,
+        'Escalation skipped',
+        [
+          `**Member:** ${who(event.userId)}`,
+          `**Moderator:** ${who(event.actorId)}`,
+          `**Warning:** case #${event.warningCaseId}, making ${plural(event.warnings, 'active warning')}`,
+          `**Rule:** ${escalationActionText(event.rule)}`,
+          `**Why:** ${escalationSkipText(event, 'log')}`,
+          `The warning stands. If the rule should still apply, use \`/mod ${event.rule.action}\` by hand.`,
+        ],
+        now,
+      );
+    case 'temp_ban_kept':
+      return build(
+        accents.gold,
+        'Timed ban not lifted',
+        [
+          `**Member:** ${who(event.userId)}`,
+          '**Moderator:** automatic',
+          event.why === 'replaced'
+            ? `The ban from case #${event.caseId} was due to end, but Discord now holds a different ban for this user, so I left it in place.`
+            : `The ban from case #${event.caseId} was due to end, but I can't tell it from a newer ban. Discord's audit log needs **View Audit Log** and keeps 45 days. To be safe I left it in place.`,
+          `If the ban should end, lift it with \`/mod unban user-id:${event.userId}\`.`,
+        ],
+        now,
+      );
+    case 'temp_ban_blocked':
+      return build(
+        accents.error,
+        "Timed bans can't be lifted",
+        [
+          '**Moderator:** automatic',
+          `${plural(event.waiting, 'timed ban')} ${event.waiting === 1 ? 'is' : 'are'} due or waiting, but I can't read the ban list: I need **Ban Members**.`,
+          `Grant it to my role in Server Settings > Roles; I try again ${time(event.retryAt)} and every hour after that. Until then nothing is lifted.`,
+          'Or lift a ban by hand with `/mod unban`. This card is posted once until the bans can be read again.',
+        ],
+        now,
+      );
+    case 'gate_kicks': {
+      const named = event.userIds.map(mention).join(' ');
+      const more = event.kicked - event.userIds.length;
+      return build(
+        event.failed > 0 || event.notKicked > 0 ? accents.loss : accents.gold,
+        'Join gate burst',
+        [
+          '**Moderator:** automatic',
+          `Many accounts younger than ${plural(event.minAgeDays, 'day')} joined in a short time. The first ones have their own case cards; this covers the rest.`,
+          ...(event.kicked > 0
+            ? [
+                `**Kicked:** ${plural(event.kicked, 'account')}: ${named}${more > 0 ? ` and ${more} more` : ''}`,
+              ]
+            : []),
+          ...(event.failed > 0
+            ? [
+                `**Failed or unconfirmed:** ${plural(event.failed, 'kick')}. Find them with \`/mod history\` and Discord's audit log.`,
+              ]
+            : []),
+          ...(event.notKicked > 0
+            ? [
+                `**Not kicked:** ${plural(event.notKicked, 'account')}: I lack Kick Members, their role is above mine, or staff were acting on them.`,
+              ]
+            : []),
+          '-# Only the first few kicked in a burst get a DM.',
+        ],
+        now,
+      );
+    }
+    case 'cases_unconfirmed': {
+      const listed = event.ids.map((id) => `#${id}`);
+      if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);
+      return build(
+        accents.loss,
+        `${plural(event.count, 'more unconfirmed case', 'more unconfirmed cases')}`,
+        [
+          'These were still pending when the bot restarted and are now marked unknown.',
+          `**Cases:** ${listed.join(', ')}`,
+          "Check Discord's audit log and `/mod case` for each.",
+        ],
+        now,
+      );
+    }
+    case 'audit_action':
+      return build(
+        auditAccents[event.action],
+        auditTitles[event.action],
+        [
+          `**Member:** ${who(event.targetId)}`,
+          `**Moderator:** ${who(event.actorId)}`,
+          ...(event.until === undefined ? [] : [`**Until:** ${time(event.until)}`]),
+          `-# From Discord's audit log, not a Tincazz case · entry \`${event.auditId}\``,
+        ],
+        now,
+      );
+    case 'automod':
+      return build(
+        event.actions.some((action) => action.kind === 'timeout') ? accents.gold : accents.loss,
+        `AutoMod · ${event.ruleName === undefined ? 'a rule' : staffText(event.ruleName)}`,
+        [
+          `**Member:** ${who(event.userId)}`,
+          `**Channel:** <#${event.channelId}>`,
+          `**Action:** ${sentence(event.actions.map(autoModAction))}`,
+          ...(event.ruleName === undefined ? [`-# Rule \`${event.ruleId}\``] : []),
+        ],
+        now,
+      );
+    case 'message_deleted':
+      return build(
+        accents.loss,
+        'Message deleted',
+        [
+          event.authorId
+            ? `**Author:** ${who(event.authorId)}`
+            : '**Author:** unknown (not cached)',
+          `**Channel:** <#${event.channelId}>`,
+          ...(event.text === undefined ? [] : [`**Text:** ${event.text}`]),
+          `-# Message \`${event.messageId}\``,
+        ],
+        now,
+      );
+    case 'message_edited':
+      return build(
+        accents.loss,
+        'Message edited',
+        [
+          `**Author:** ${who(event.authorId)}`,
+          `**Channel:** <#${event.channelId}> · [Jump to message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId})`,
+          ...(event.before === undefined ? [] : [`**Before:** ${event.before}`]),
+          ...(event.after === undefined ? [] : [`**After:** ${event.after}`]),
+        ],
+        now,
+      );
+    case 'messages_bulk_deleted':
+      return build(
+        accents.loss,
+        'Messages bulk deleted',
+        [
+          `**Channel:** <#${event.channelId}>`,
+          `**Messages:** ${event.count.toLocaleString('en-US')}`,
+        ],
+        now,
+      );
+    case 'honeypot_kick':
+      return build(
+        accents.loss,
+        'Honeypot kick',
+        [
+          `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
+          `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
+          ...(event.dmSent ? [] : ['DM not delivered']),
+          ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
+        ],
+        now,
+      );
+    case 'honeypot_failed':
+      return build(
+        accents.error,
+        'Honeypot failed',
+        [
+          `Could not softban ${mention(event.userId)} after they posted in <#${event.channelId}>: ${event.reason}`,
+          event.messageDeleted ? 'Their message was deleted' : 'Their message could not be deleted',
+        ],
         now,
       );
     case 'role_run_finished':
@@ -275,25 +926,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         'Always-role restored',
         [
           `Gave ${event.roleIds.map((id) => `<@&${id}>`).join(' ')} back to ${mention(event.userId)}`,
-        ],
-        now,
-      );
-    case 'alwaysrole_restore_stopped':
-      return build(
-        accents.loss,
-        'Always-role restore stopped',
-        [
-          `<@&${event.roleId}> keeps being removed from ${mention(event.userId)}, so I stopped giving it back for now`,
-        ],
-        now,
-      );
-    case 'alwaysrole_failed':
-      return build(
-        accents.error,
-        'Always-role failed',
-        [
-          `Could not give roles to ${mention(event.userId)}`,
-          ...event.failures.map((f) => `<@&${f.roleId}>: ${short(f.reason)}`),
         ],
         now,
       );

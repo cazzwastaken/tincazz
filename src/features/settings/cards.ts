@@ -1,7 +1,18 @@
-import type { ContainerBuilder } from 'discord.js';
-import type { AutoRoleTarget } from '../../db/schema.js';
+import {
+  ActionRowBuilder,
+  type ContainerBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
+} from 'discord.js';
+import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import { antinukeSettingsText } from '../antinuke/report.js';
+import type { AntinukeSettings } from '../antinuke/store.js';
+import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
+import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
 import { accents, card } from '../ui/index.js';
+import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
+import type { MessageLogsMode, ModerationDmDefaults } from './store.js';
 
 export const settingsNeedsManageServer =
   'You need the Manage Server permission to use `/settings`.';
@@ -13,23 +24,72 @@ export interface SettingsView {
   autoRoles: Record<AutoRoleTarget, { roleId: string; problem?: string }[]>;
   alwaysRoles: { roleId: string; problem?: string }[];
   logs: Record<LogKind, { channelId?: string; problem?: string }>;
+  messageLogsMode: MessageLogsMode;
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
   honeypot: { channelId?: string; kicks: number; problem?: string };
+  gate: {
+    channelId?: string;
+    roleId?: string;
+    minAgeDays: number;
+    ageAction: GateAgeAction;
+    /** Why the panel's channel or role can't work. */
+    problem?: string;
+    /** Why young accounts can't be kicked on join. */
+    kickProblem?: string;
+  };
+  antinuke: {
+    settings: AntinukeSettings;
+    /** What stops it working, from `antinukeProblems`; empty while it is off. */
+    problems: string[];
+    trusted: number;
+    quarantined: number;
+  };
   jackpotRole: { roleId?: string; problem?: string };
   hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
+  moderation: {
+    dm: ModerationDmDefaults;
+    /** How many text channels pass the message log privacy check; undefined while it is off. */
+    coverage?: { checked: number; passing: number; whyNone?: string };
+    /** Server-level bot permissions moderation lacks; undefined when they could not be read. */
+    missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
+    /** Timed bans waiting for Tincazz to lift them. */
+    timedBans: number;
+    /** Ban appeals: the channel (off without one), the open count and why it can't work. */
+    appeals: { channelId?: string; open: number; problem?: string };
+    /** Warning escalation rules, fewest warnings first. */
+    escalation: EscalationRule[];
+  };
 }
 
 /** Discord's limit for the text of one message. */
 const maxLength = 4000;
 
-/** Exempt channels listed on the card before it says how many more there are. */
+/** Exempt channels listed before saying how many more there are. */
 const exemptShown = 15;
 
-const footnotes = [
-  '-# The Hall of Fame always skips private threads, age-restricted channels (unless the hall is too), channels that someone who can see the hall cannot see, that hide from someone with a View Channel deny that the hall lacks, or that deny a role while the hall allows another role by overwrite (the check compares channel permissions and errs on the side of refusing, exempt a channel to be sure), bots, webhooks and system messages.',
-  '-# It only looks at who can open a channel (View Channel): exempt channels that limit who can read old messages (a Read Message History deny) and the text chats of voice and stage channels.',
-];
+/** Problems listed on the overview before pointing at the sections for the rest. */
+const problemsShown = 8;
+
+/** The Hall of Fame's guards are explained in its guide; the settings card only links it. */
+const hallGuide =
+  '-# What the Hall of Fame skips and why: [the Hall of Fame guide](https://github.com/cazzwastaken/tincazz/blob/main/docs/halloffame.md).';
+
+export const messageLogsLabels: Record<MessageLogsMode, string> = {
+  off: 'off',
+  metadata: 'deleted messages, without text',
+  content: 'edits and deletions, with text',
+};
+
+/** The `/settings logs messages` choices as Discord shows them. */
+export const messageLogsChoiceNames: Record<MessageLogsMode, string> = {
+  off: 'Off',
+  metadata: 'Deleted messages, without text',
+  content: 'Edits and deletions, with text',
+};
+
+const dmText = ({ notify, includeReason }: ModerationDmDefaults) =>
+  notify ? `on, ${includeReason ? 'with' : 'without'} the reason` : 'off';
 
 interface Layout {
   compact: boolean;
@@ -37,6 +97,9 @@ interface Layout {
 }
 
 const warn = (problem?: string) => (problem ? ` ⚠️ ${problem}` : '');
+const cmd = (text: string) => ` · \`${text}\``;
+const count = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 function channelList(ids: string[], shown: number): string {
   const listed = ids
@@ -48,65 +111,570 @@ function channelList(ids: string[], shown: number): string {
   return listed ? `${listed} and ${more} more` : `${more} channels`;
 }
 
-function settingsText(view: SettingsView, { compact, channelsShown }: Layout): string {
-  // Compact: role warnings are numbered, and each distinct one is written out once below.
-  const legend: string[] = [];
-  const roleWarn = (problem?: string) => {
-    if (!compact || !problem) return warn(problem);
-    if (!legend.includes(problem)) legend.push(problem);
-    return ` ⚠️${legend.indexOf(problem) + 1}`;
-  };
-  const roleList = (entries: SettingsView['alwaysRoles']) =>
-    entries.length === 0
-      ? 'none'
-      : entries.map((r) => `<@&${r.roleId}>${roleWarn(r.problem)}`).join(', ');
-  const roles = (target: AutoRoleTarget) => roleList(view.autoRoles[target]);
-  const log = (kind: LogKind) => {
-    const { channelId, problem } = view.logs[kind];
-    return channelId ? `<#${channelId}>${warn(problem)}` : 'not set';
-  };
-  const { channelId: pot, kicks, problem: potProblem } = view.honeypot;
-  const { roleId: jackpotRole, problem: jackpotProblem } = view.jackpotRole;
-  const allowed = view.gameChannels;
-  let games = 'all channels';
-  if (allowed) {
-    games =
-      allowed.length === 0
-        ? 'none (games are paused; allow a channel or use `/settings games reset`)'
-        : channelList(allowed, channelsShown);
-  }
-  const hall = view.hallOfFame;
-  const people = `${hall.threshold.toLocaleString('en-US')} ${hall.threshold === 1 ? 'person' : 'people'}`;
-  const exempt =
-    hall.exempt.length === 0
-      ? 'none'
-      : channelList(hall.exempt, Math.min(exemptShown, channelsShown));
-  const lines = [
-    '## Settings',
-    `**Auto-roles (members):** ${roles('member')}`,
-    `**Auto-roles (bots):** ${roles('bot')}`,
-    `**Always-roles:** ${roleList(view.alwaysRoles)}`,
-    `**Economy log:** ${log('economy')}`,
-    `**Mod log:** ${log('mod')}`,
-    `**Jackpot role:** ${jackpotRole ? `<@&${jackpotRole}>${roleWarn(jackpotProblem)}` : 'not set (jackpots give no role)'}`,
-    `**Game channels:** ${games}`,
-    `**Honeypot:** ${pot ? `<#${pot}> · ${kicks.toLocaleString('en-US')} ${kicks === 1 ? 'kick' : 'kicks'}${warn(potProblem)}` : 'not set'}`,
-    `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${people}${warn(hall.problem)}` : `not set (threshold ${people})`}`,
-    `**Hall of Fame exempt:** ${exempt}`,
-  ];
-  // After the lines above, which fill the legend.
-  if (legend.length > 0) {
-    lines.push(`**Role warnings:** ${legend.map((text, i) => `⚠️${i + 1} ${text}`).join(' · ')}`);
-  }
-  return [...lines, ...footnotes].join('\n');
+const logLabels: Record<LogKind, string> = {
+  mod: 'Mod log',
+  config: 'Config log',
+  economy: 'Economy log',
+};
+const logOrder: LogKind[] = ['mod', 'config', 'economy'];
+
+/** One overview line: whether a feature is on, a short state and the command that changes it. */
+interface FeatureLine {
+  on: boolean;
+  name: string;
+  state: string;
+  command: string;
 }
 
-export function settingsCard(view: SettingsView): ContainerBuilder {
-  // The fullest layout that fits. The last one fits any configuration within the list limits.
-  let text = settingsText(view, { compact: false, channelsShown: Number.POSITIVE_INFINITY });
-  for (const channelsShown of [Number.POSITIVE_INFINITY, 10, 5, 0]) {
-    if (text.length <= maxLength) break;
-    text = settingsText(view, { compact: true, channelsShown });
+interface SectionSpec {
+  id: Exclude<SettingsSection, 'overview'>;
+  label: string;
+  description: string;
+  features(view: SettingsView): FeatureLine[];
+  /** Short problems for the overview, each naming the command that fixes it. */
+  problems(view: SettingsView): string[];
+  lines(view: SettingsView, layout: Layout): string[];
+}
+
+function gamesState(view: SettingsView, shown: number) {
+  const allowed = view.gameChannels;
+  if (!allowed) return 'every channel';
+  if (allowed.length === 0) return 'none: games are paused';
+  return channelList(allowed, shown);
+}
+
+const listText = (parts: string[]) =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+
+/** Set features whose failures are only reported to the config log. */
+function configAlertFeatures(view: SettingsView): string[] {
+  const features: string[] = [];
+  if (view.autoRoles.member.length + view.autoRoles.bot.length > 0) features.push('Auto-roles');
+  if (view.alwaysRoles.length > 0) features.push(features.length ? 'always-roles' : 'Always-roles');
+  if (view.hallOfFame.channelId)
+    features.push(features.length ? 'the Hall of Fame' : 'The Hall of Fame');
+  return features;
+}
+
+const escalationPermissions = {
+  timeout: 'Moderate Members',
+  kick: 'Kick Members',
+  ban: 'Ban Members',
+} as const;
+
+/** The bot permissions the escalation rules need but the bot lacks. */
+function escalationBlocked(view: SettingsView): string[] {
+  const missing = new Set((view.moderation.missingPermissions ?? []).map(({ name }) => name));
+  const needed = new Set(
+    view.moderation.escalation.map(({ action }) => escalationPermissions[action]),
+  );
+  return [...needed].filter((name) => missing.has(name));
+}
+
+function gateState(gate: SettingsView['gate']): string {
+  const parts: string[] = [];
+  if (gate.channelId) parts.push(`<#${gate.channelId}>`);
+  if (gate.minAgeDays > 0) {
+    parts.push(`${count(gate.minAgeDays, 'day')} minimum age (${gate.ageAction})`);
   }
-  return card(accents.brand, text);
+  return parts.length > 0 ? parts.join(' · ') : 'off';
+}
+
+function hallPeople(threshold: number) {
+  return count(threshold, 'person', 'people');
+}
+
+/** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
+export const settingsSections: readonly SectionSpec[] = [
+  {
+    id: 'logs',
+    label: 'Logs',
+    description: 'Where the mod, config and economy logs go',
+    features: (view) => {
+      const set = logOrder.filter((kind) => view.logs[kind].channelId);
+      return [
+        {
+          on: set.length > 0,
+          name: 'Logs',
+          state:
+            set.length === 0
+              ? 'off'
+              : set.length === logOrder.length
+                ? 'all three routes set'
+                : `${set.join(' and ')} set`,
+          command: '/settings logs set',
+        },
+      ];
+    },
+    problems: (view) => {
+      const problems = logOrder.flatMap((kind) => {
+        const { channelId, problem } = view.logs[kind];
+        return channelId && problem
+          ? [`${logLabels[kind]} <#${channelId}>: ${problem}${cmd('/settings logs set')}`]
+          : [];
+      });
+      const alerting = configAlertFeatures(view);
+      if (alerting.length > 0 && !view.logs.config.channelId) {
+        problems.push(
+          `${listText(alerting)} ${alerting.length === 1 ? 'is' : 'are'} set but there is no config log, so nobody sees when ${alerting.length === 1 ? 'it fails' : 'they fail'}${cmd('/settings logs set type:config')}`,
+        );
+      }
+      return problems;
+    },
+    lines: (view) => [
+      ...logOrder.map((kind) => {
+        const { channelId, problem } = view.logs[kind];
+        return `**${logLabels[kind]}:** ${channelId ? `<#${channelId}>${warn(problem)}` : 'not set'}`;
+      }),
+      ...(view.logs.config.channelId || configAlertFeatures(view).length === 0
+        ? []
+        : [
+            `⚠️ ${listText(configAlertFeatures(view))} report their failures only to the config log.`,
+          ]),
+      '-# Change with `/settings logs set` (type `all` puts every log in one channel) or `/settings logs clear`. Keep the mod log staff-only: case cards carry reasons.',
+    ],
+  },
+  {
+    id: 'moderation',
+    label: 'Moderation',
+    description: 'Message logging, DMs, warning escalation and bot permissions',
+    features: (view) => [
+      {
+        on: view.messageLogsMode !== 'off',
+        name: 'Message logging',
+        state: messageLogsLabels[view.messageLogsMode],
+        command: '/settings logs messages',
+      },
+      {
+        on: view.moderation.dm.notify,
+        name: 'Moderation DMs',
+        state: dmText(view.moderation.dm),
+        command: '/settings moderation dm',
+      },
+      {
+        on: Boolean(view.moderation.appeals.channelId),
+        name: 'Ban appeals',
+        state: view.moderation.appeals.channelId
+          ? `<#${view.moderation.appeals.channelId}>, ${view.moderation.appeals.open.toLocaleString('en-US')} open`
+          : 'off',
+        command: '/settings appeals set',
+      },
+      {
+        on: view.moderation.escalation.length > 0,
+        name: 'Warning escalation',
+        state:
+          view.moderation.escalation.length > 0
+            ? count(view.moderation.escalation.length, 'rule')
+            : 'off',
+        command: '/settings escalation add',
+      },
+    ],
+    problems: (view) => {
+      const problems: string[] = [];
+      const { coverage, missingPermissions } = view.moderation;
+      const blocked = escalationBlocked(view);
+      if (blocked.length > 0) {
+        problems.push(
+          `Warning escalation is skipped while I'm missing ${listText(blocked.map((name) => `**${name}**`))}: open **Moderation**`,
+        );
+      }
+      const { appeals } = view.moderation;
+      if (appeals.channelId && appeals.problem) {
+        problems.push(
+          `Ban appeals can't be posted in <#${appeals.channelId}>: ${appeals.problem}${cmd('/settings appeals set')}`,
+        );
+      }
+      const { timedBans } = view.moderation;
+      if (timedBans > 0 && missingPermissions?.some(({ name }) => name === 'Ban Members')) {
+        problems.push(
+          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting, but I can't lift them without **Ban Members**: grant it to my role, or lift them with \`/mod unban\``,
+        );
+      }
+      if (timedBans > 0 && !view.logs.mod.channelId) {
+        problems.push(
+          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting but there is no mod log, so nobody sees when they are lifted or fail${cmd('/settings logs set type:mod')}`,
+        );
+      }
+      if (view.messageLogsMode !== 'off' && !view.logs.mod.channelId) {
+        problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
+      } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {
+        problems.push(
+          'Message logging is on but no text channel passes the privacy check: open **Moderation** to see which channel permissions block it',
+        );
+      }
+      // Staff commands say what they lack when used. Missing log permissions only show here.
+      const silent = view.logs.mod.channelId
+        ? (missingPermissions ?? []).filter(({ kind }) => kind === 'log')
+        : [];
+      if (silent.length > 0) {
+        problems.push(
+          `I'm missing ${silent.map(({ name }) => `**${name}**`).join(', ')}, so some mod log cards are never posted: open **Moderation**`,
+        );
+      }
+      return problems;
+    },
+    lines: (view) => {
+      const { coverage, missingPermissions, dm } = view.moderation;
+      const lines = [
+        `**Message logging:** ${messageLogsLabels[view.messageLogsMode]}${cmd('/settings logs messages')}`,
+      ];
+      if (view.messageLogsMode !== 'off') {
+        if (!view.logs.mod.channelId) {
+          lines.push('⚠️ No mod log is set, so nothing is posted. Use `/settings logs set`.');
+        } else if (coverage) {
+          lines.push(
+            `**Channels logged:** ${coverage.passing} of ${count(coverage.checked, 'text channel')} pass the privacy check`,
+          );
+          if (coverage.whyNone) lines.push(`⚠️ ${coverage.whyNone}`);
+        }
+      }
+      const { timedBans } = view.moderation;
+      const cannotLift = missingPermissions?.some(({ name }) => name === 'Ban Members');
+      lines.push(
+        `**Timed bans:** ${timedBans === 0 ? 'none' : `${timedBans.toLocaleString('en-US')} waiting to be lifted`}${timedBans > 0 && cannotLift ? " ⚠️ I can't lift them without **Ban Members**" : ''}`,
+        '-# `/mod ban duration` bans until a set time; `/mod ban` again changes or removes it.',
+        `**DMs to punished members:** ${dmText(dm)}${cmd('/settings moderation dm')}`,
+        '-# Staff can still choose per action with `notify` and `include-reason`. Notes never DM.',
+      );
+      const { appeals } = view.moderation;
+      lines.push(
+        `**Ban appeals:** ${appeals.channelId ? `in <#${appeals.channelId}>, ${appeals.open.toLocaleString('en-US')} open${warn(appeals.problem)}` : 'off'}${cmd('/settings appeals set` or `clear')}`,
+        appeals.channelId
+          ? '-# Ban DMs are sent by default and carry an Appeal button; members with Ban Members accept or deny each appeal once.'
+          : '-# Once on, ban DMs carry an Appeal button and appeals are posted in a staff-only channel.',
+      );
+      const { escalation } = view.moderation;
+      lines.push(
+        `**Warning escalation:** ${escalation.length === 0 ? 'off' : escalation.map(escalationRuleText).join(', ')}${cmd('/settings escalation add` or `remove')}`,
+      );
+      const blocked = escalationBlocked(view);
+      if (blocked.length > 0) {
+        lines.push(
+          `⚠️ Rules that need ${listText(blocked.map((name) => `**${name}**`))} are skipped until I have it.`,
+        );
+      }
+      if (escalation.length > 0) {
+        lines.push(
+          '-# A warning that brings a member to exactly that many active warnings also applies the action, if the warning moderator and I both may. One DM covers both.',
+        );
+      }
+      if (!missingPermissions) {
+        lines.push("**Bot permissions:** I couldn't read my permissions in this server.");
+      } else if (missingPermissions.length === 0) {
+        lines.push('**Bot permissions:** everything moderation needs at server level.');
+      } else {
+        lines.push(
+          '**Bot permissions:** missing at server level',
+          ...missingPermissions.map(({ name, blocks }) => `⚠️ **${name}** blocks ${blocks}`),
+          '-# Grant them to my role in Server Settings > Roles.',
+        );
+      }
+      return lines;
+    },
+  },
+  {
+    id: 'protection',
+    label: 'Protection',
+    description: 'The honeypot, the join gate and anti-nuke',
+    features: (view) => [
+      {
+        on: Boolean(view.honeypot.channelId),
+        name: 'Honeypot',
+        state: view.honeypot.channelId ? `<#${view.honeypot.channelId}>` : 'off',
+        command: '/settings honeypot set',
+      },
+      {
+        on: Boolean(view.gate.channelId) || view.gate.minAgeDays > 0,
+        name: 'Join gate',
+        state: gateState(view.gate),
+        command: '/settings gate set',
+      },
+      {
+        on: view.antinuke.settings.enabled,
+        name: 'Anti-nuke',
+        state: view.antinuke.settings.enabled
+          ? antinukeSettingsText(view.antinuke.settings)
+          : 'off',
+        command: '/antinuke enable',
+      },
+    ],
+    problems: ({ honeypot, gate, antinuke }) => {
+      const problems: string[] = [];
+      if (honeypot.channelId && honeypot.problem) {
+        problems.push(
+          `Honeypot <#${honeypot.channelId}>: ${honeypot.problem}${cmd('/settings honeypot set')}`,
+        );
+      }
+      if (gate.channelId && gate.problem) {
+        problems.push(
+          `Join gate <#${gate.channelId}>: members can't verify: ${gate.problem}${cmd('/settings gate set')}`,
+        );
+      }
+      if (gate.kickProblem)
+        problems.push(`Join gate: ${gate.kickProblem}${cmd('/settings gate age')}`);
+      for (const problem of antinuke.problems) {
+        problems.push(`Anti-nuke: ${problem}${cmd('/antinuke status')}`);
+      }
+      if (antinuke.quarantined > 0) {
+        problems.push(
+          `Anti-nuke: ${count(antinuke.quarantined, 'member')} quarantined; the owner can lift it${cmd('/antinuke restore')}`,
+        );
+      }
+      return problems;
+    },
+    lines: (view) => {
+      const { honeypot, gate, antinuke } = view;
+      const lines = [
+        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
+        '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
+        `**Join gate:** ${gate.channelId && gate.roleId ? `the panel in <#${gate.channelId}> gives <@&${gate.roleId}>${warn(gate.problem)}` : 'not set'}${cmd('/settings gate set')}`,
+        `**Account age:** ${gateAgeText(gate)}${warn(gate.kickProblem)}${cmd('/settings gate age')}`,
+      ];
+      if (gate.channelId && gate.roleId) {
+        lines.push(
+          `-# Channel permissions are yours: hide the gated channels from \`@everyone\` and allow <@&${gate.roleId}>. Members who joined earlier need the role too (\`/role add-all\` or \`/role add\`). Turn it off with \`/settings gate clear\`.`,
+        );
+        if (view.autoRoles.member.length + view.alwaysRoles.length > 0) {
+          lines.push(
+            '⚠️ Auto-roles and always-roles are still given on join, before anyone verifies: make sure none of them opens the gated channels.',
+          );
+        }
+      }
+      lines.push(
+        `**Anti-nuke:** ${antinuke.settings.enabled ? `on: ${antinukeSettingsText(antinuke.settings)}` : 'off'} · ${count(antinuke.trusted, 'trusted ID')} · ${count(antinuke.quarantined, 'quarantine')}${cmd('/antinuke status')}`,
+        ...antinuke.problems.map((problem) => `⚠️ ${problem}`),
+        '-# Only the server owner manages this with `/antinuke`. Bans, kicks, member prunes, and channel and role deletes count. Trusted users and bots still trigger alerts, but are not quarantined.',
+      );
+      return lines;
+    },
+  },
+  {
+    id: 'members',
+    label: 'Members and roles',
+    description: 'Auto-roles for new joiners and always-roles',
+    features: (view) => {
+      const { member, bot } = view.autoRoles;
+      return [
+        {
+          on: member.length + bot.length > 0,
+          name: 'Auto-roles',
+          state:
+            member.length + bot.length === 0
+              ? 'none'
+              : `${count(member.length, 'role')} for members, ${count(bot.length, 'role')} for bots`,
+          command: '/settings autorole add',
+        },
+        {
+          on: view.alwaysRoles.length > 0,
+          name: 'Always-roles',
+          state: view.alwaysRoles.length === 0 ? 'none' : count(view.alwaysRoles.length, 'role'),
+          command: '/settings alwaysrole add',
+        },
+      ];
+    },
+    problems: (view) => {
+      const roles = [...view.autoRoles.member, ...view.autoRoles.bot, ...view.alwaysRoles];
+      const broken = roles.filter(({ problem }) => problem);
+      return broken.length === 0
+        ? []
+        : [
+            `${count(broken.length, 'auto-role or always-role', 'auto-roles or always-roles')} can't be given: open **Members and roles**`,
+          ];
+    },
+    lines: (view, { compact }) => {
+      // Compact: warnings are numbered, and each distinct one is written out once below.
+      const legend: string[] = [];
+      const all = [...view.autoRoles.member, ...view.autoRoles.bot, ...view.alwaysRoles];
+      const problems = all.flatMap(({ problem }) => (problem ? [problem] : []));
+      // A warning repeated on several roles is written once, even when the full text would fit.
+      const numbered = compact || new Set(problems).size < problems.length;
+      const roleWarn = (problem?: string) => {
+        if (!numbered || !problem) return warn(problem);
+        if (!legend.includes(problem)) legend.push(problem);
+        return ` ⚠️${legend.indexOf(problem) + 1}`;
+      };
+      const roleList = (entries: SettingsView['alwaysRoles']) =>
+        entries.length === 0
+          ? 'none'
+          : entries.map((r) => `<@&${r.roleId}>${roleWarn(r.problem)}`).join(', ');
+      const lines = [
+        `**Auto-roles (members):** ${roleList(view.autoRoles.member)}`,
+        `**Auto-roles (bots):** ${roleList(view.autoRoles.bot)}`,
+        '-# `/settings autorole add` or `remove` (`target:bots` for bots).',
+        `**Always-roles:** ${roleList(view.alwaysRoles)}`,
+        '-# `/settings alwaysrole add` or `remove`.',
+      ];
+      if (legend.length > 0) {
+        lines.push(
+          `**Role warnings:** ${legend.map((text, i) => `⚠️${i + 1} ${text}`).join(' · ')}`,
+        );
+      }
+      return lines;
+    },
+  },
+  {
+    id: 'community',
+    label: 'Games and community',
+    description: 'The jackpot role, game channels and the Hall of Fame',
+    features: (view) => [
+      {
+        on: Boolean(view.jackpotRole.roleId),
+        name: 'Jackpot role',
+        state: view.jackpotRole.roleId ? `<@&${view.jackpotRole.roleId}>` : 'off',
+        command: '/settings jackpot set',
+      },
+      {
+        on: view.gameChannels?.length !== 0,
+        name: 'Games',
+        state:
+          view.gameChannels === undefined
+            ? 'every channel'
+            : view.gameChannels.length === 0
+              ? 'paused'
+              : count(view.gameChannels.length, 'channel'),
+        command: '/settings games add',
+      },
+      {
+        on: Boolean(view.hallOfFame.channelId),
+        name: 'Hall of Fame',
+        state: view.hallOfFame.channelId
+          ? `<#${view.hallOfFame.channelId}> at ${hallPeople(view.hallOfFame.threshold)}`
+          : 'off',
+        command: '/settings halloffame set',
+      },
+    ],
+    problems: (view) => {
+      const problems: string[] = [];
+      if (view.jackpotRole.roleId && view.jackpotRole.problem) {
+        problems.push(
+          `Jackpot role <@&${view.jackpotRole.roleId}>: ${view.jackpotRole.problem}${cmd('/settings jackpot set')}`,
+        );
+      }
+      if (view.gameChannels?.length === 0) {
+        problems.push(`Games are paused: no channel is allowed${cmd('/settings games add')}`);
+      }
+      const hall = view.hallOfFame;
+      if (hall.channelId && hall.problem) {
+        problems.push(
+          `Hall of Fame <#${hall.channelId}>: ${hall.problem}${cmd('/settings halloffame set')}`,
+        );
+      }
+      return problems;
+    },
+    lines: (view, { channelsShown }) => {
+      const hall = view.hallOfFame;
+      const exempt =
+        hall.exempt.length === 0
+          ? 'none'
+          : channelList(hall.exempt, Math.min(exemptShown, channelsShown));
+      const { roleId: jackpot, problem: jackpotProblem } = view.jackpotRole;
+      return [
+        `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
+        `**Game channels:** ${gamesState(view, channelsShown)}`,
+        '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
+        `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
+        `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
+        hallGuide,
+      ];
+    },
+  },
+];
+
+const layouts: Layout[] = [
+  { compact: false, channelsShown: Number.POSITIVE_INFINITY },
+  { compact: true, channelsShown: Number.POSITIVE_INFINITY },
+  { compact: true, channelsShown: 10 },
+  { compact: true, channelsShown: 5 },
+  { compact: true, channelsShown: 0 },
+];
+
+/** The fullest layout that fits; the last one fits any configuration within the list limits. */
+function fitLayout(render: (layout: Layout) => string): string {
+  let text = '';
+  for (const layout of layouts) {
+    text = render(layout);
+    if (text.length <= maxLength) return text;
+  }
+  return `${text.slice(0, maxLength - 1).replace(/\p{Surrogate}$/u, '')}…`;
+}
+
+/** Whether nothing that needs a channel or role is set up yet. */
+function unconfigured(view: SettingsView): boolean {
+  return (
+    logOrder.every((kind) => !view.logs[kind].channelId) &&
+    !view.honeypot.channelId &&
+    !view.gate.channelId &&
+    view.gate.minAgeDays === 0 &&
+    !view.hallOfFame.channelId &&
+    view.autoRoles.member.length + view.autoRoles.bot.length + view.alwaysRoles.length === 0
+  );
+}
+
+/** The short overview: problems first, then one on or off line per feature. */
+export function settingsOverviewText(view: SettingsView): string {
+  const lines = ['## Settings'];
+  if (unconfigured(view)) {
+    lines.push(
+      '**Start here:** run `/settings logs set type:all` with a staff-only channel, so you can see what the bot does and what changes.',
+    );
+  }
+  const problems = settingsSections.flatMap((section) => section.problems(view));
+  if (problems.length > 0) {
+    lines.push('### Needs attention');
+    lines.push(...problems.slice(0, problemsShown).map((problem) => `⚠️ ${problem}`));
+    if (problems.length > problemsShown) {
+      lines.push(`-# And ${problems.length - problemsShown} more in the sections below.`);
+    }
+  }
+  lines.push('### Features');
+  for (const section of settingsSections) {
+    for (const { on, name, state, command } of section.features(view)) {
+      lines.push(`${on ? '🟢' : '⚪'} **${name}:** ${state}${cmd(command)}`);
+    }
+  }
+  lines.push('-# Open a section below for the details.');
+  return fitLayout(() => lines.join('\n'));
+}
+
+export function settingsSectionText(
+  view: SettingsView,
+  section: Exclude<SettingsSection, 'overview'>,
+): string {
+  const spec = settingsSections.find(({ id }) => id === section);
+  if (!spec) return settingsOverviewText(view);
+  return fitLayout((layout) =>
+    [`## Settings · ${spec.label}`, ...spec.lines(view, layout)].join('\n'),
+  );
+}
+
+function sectionMenu(current: SettingsSection) {
+  const options = [
+    { id: 'overview' as const, label: 'Overview', description: 'Every feature, problems first' },
+    ...settingsSections,
+  ].map(({ id, label, description }) =>
+    new StringSelectMenuOptionBuilder()
+      .setValue(id)
+      .setLabel(label)
+      .setDescription(description)
+      .setDefault(id === current),
+  );
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(encodeSettingsSectionId())
+      .setPlaceholder('Open a section')
+      .addOptions(options),
+  );
+}
+
+/** The `/settings show` card for a section (or the overview), with the menu to open another. */
+export function settingsCard(
+  view: SettingsView,
+  section: SettingsSection = 'overview',
+): ContainerBuilder {
+  const text =
+    section === 'overview' ? settingsOverviewText(view) : settingsSectionText(view, section);
+  const problems = settingsSections.some((spec) => spec.problems(view).length > 0);
+  return card(problems ? accents.gold : accents.brand, text).addActionRowComponents(
+    sectionMenu(section),
+  );
 }

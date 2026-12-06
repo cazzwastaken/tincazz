@@ -1,0 +1,98 @@
+import { Command } from '@sapphire/framework';
+import {
+  ChannelType,
+  type ChatInputCommandInteraction,
+  PermissionFlagsBits,
+  type SlashCommandSubcommandBuilder,
+} from 'discord.js';
+import { serverOnly } from '../../features/install/index.js';
+import { channelLimits, modChannelCommand } from '../../features/moderation/index.js';
+
+function channelOptions(sub: SlashCommandSubcommandBuilder, textOnly = false) {
+  return sub
+    .addChannelOption((option) => {
+      option
+        .setName('channel')
+        .setDescription('Channel to moderate (default: this channel)')
+        .addChannelTypes(ChannelType.GuildText);
+      if (!textOnly) option.addChannelTypes(ChannelType.GuildAnnouncement);
+      return option;
+    })
+    .addStringOption((option) =>
+      option
+        .setName('reason')
+        .setDescription('Reason to record in the moderation case')
+        .setMaxLength(channelLimits.maxReason),
+    );
+}
+
+export class ModChannelCommand extends Command {
+  public constructor(context: Command.LoaderContext) {
+    super(context, { name: 'mod-channel', description: 'Moderate a server channel' });
+  }
+
+  public override registerApplicationCommands(registry: Command.Registry) {
+    // Discord only supports one command-wide permission mask. Each subcommand checks its own.
+    registry.registerChatInputCommand((builder) =>
+      builder
+        .setName(this.name)
+        .setDescription(this.description)
+        .setIntegrationTypes(...serverOnly.integrationTypes)
+        .setContexts(...serverOnly.contexts)
+        // Hidden from ordinary members by default; admins can change it in Integrations. Each
+        // subcommand still checks its own permission when it runs.
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+        .addSubcommand((sub) =>
+          channelOptions(
+            sub
+              .setName('purge')
+              .setDescription('Check recent messages and delete them after you confirm')
+              .addIntegerOption((option) =>
+                option
+                  .setName('count')
+                  .setDescription(
+                    'How many of the newest messages to check (1-100); pinned and 14+ day old ones stay',
+                  )
+                  .setMinValue(1)
+                  .setMaxValue(channelLimits.maxPurge)
+                  .setRequired(true),
+              )
+              .addUserOption((option) =>
+                option
+                  .setName('author')
+                  .setDescription('Of the messages checked, only delete this person’s'),
+              ),
+          ),
+        )
+        .addSubcommand((sub) =>
+          channelOptions(
+            sub
+              .setName('slowmode')
+              .setDescription('Set slowmode in a text channel')
+              .addStringOption((option) =>
+                option
+                  .setName('duration')
+                  .setDescription('Delay such as 10s, 5m or 1h (up to 6h); off or 0 turns it off')
+                  .setMaxLength(channelLimits.maxDurationLength)
+                  .setRequired(true),
+              ),
+            true,
+          ),
+        )
+        .addSubcommand((sub) =>
+          channelOptions(
+            sub.setName('lock').setDescription('Deny sending and thread permissions for @everyone'),
+          ),
+        )
+        .addSubcommand((sub) =>
+          channelOptions(
+            sub.setName('unlock').setDescription('Restore the saved @everyone permissions'),
+          ),
+        ),
+    );
+  }
+
+  public override chatInputRun(interaction: ChatInputCommandInteraction) {
+    return modChannelCommand(interaction, this.container.db);
+  }
+}

@@ -8,6 +8,7 @@ import {
 } from '@sapphire/framework';
 import { GatewayIntentBits, Partials } from 'discord.js';
 import type { Env } from './config/env.js';
+import { moderationRequest } from './features/moderation/rest.js';
 
 const logLevels: Record<Env['LOG_LEVEL'], LogLevel> = {
   trace: LogLevel.Trace,
@@ -30,10 +31,13 @@ export function createClient(env: Env) {
     logger: { level: logLevels[env.LOG_LEVEL] },
     // Never ping anyone by default; a command that needs to must opt in per message.
     allowedMentions: { parse: [], repliedUser: false },
+    rest: { makeRequest: moderationRequest() },
     intents: [
       GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildModeration,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.GuildMessageReactions,
+      GatewayIntentBits.AutoModerationExecution,
       // Privileged: must also be enabled in the Developer Portal (Bot -> Message Content Intent).
       GatewayIntentBits.MessageContent,
       // Privileged: enable in the Developer Portal (Bot -> Server Members Intent). Needed for joins, leaves and member fetches.

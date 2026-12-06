@@ -1,10 +1,11 @@
 import { container } from '@sapphire/framework';
-import type { Guild, GuildMember } from 'discord.js';
+import { type Guild, type GuildMember, Routes } from 'discord.js';
 import { logMod } from '../logs/send.js';
+import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
 import type { RoleTarget } from './config.js';
-import { isEligible } from './enforce.js';
+import { alwaysRoleGrantBlocked, isEligible } from './enforce.js';
 import { alwaysRoleIds } from './store.js';
 
 export interface BulkRun {
@@ -46,7 +47,6 @@ async function execute(run: BulkRun): Promise<void> {
   const details = { actorId, action, roleId, target, retro };
   const counts = { changed: 0, skipped: 0, failed: 0 };
   let stopped: string | undefined;
-  void logMod(guild.id, { type: 'role_run_started', ...details });
   try {
     stopped = stopReason(run);
     const members = stopped
@@ -61,16 +61,40 @@ async function execute(run: BulkRun): Promise<void> {
       if (!isTargeted(member, run)) continue;
       stopped = stopReason(run);
       if (stopped) break;
-      if (member.roles.cache.has(roleId) === (action === 'add')) {
+      if (
+        member.roles.cache.has(roleId) === (action === 'add') ||
+        (retro && alwaysRoleGrantBlocked(member, roleId))
+      ) {
         counts.skipped++;
         continue;
       }
       // One id at a time: an array would replace all the member's roles with cached ones.
       try {
-        await member.roles[action](roleId, reason);
+        if (retro) {
+          const route = Routes.guildMemberRole(guild.id, member.user.id, roleId);
+          await withModerationDispatch(
+            {
+              allow: (url, method) =>
+                method === 'PUT' &&
+                url.endsWith(route) &&
+                isEligible(member) &&
+                !stopReason(run) &&
+                !alwaysRoleGrantBlocked(member, roleId),
+            },
+            () => member.roles.add(roleId, reason),
+          );
+        } else {
+          await member.roles[action](roleId, reason);
+        }
         counts.changed++;
-      } catch {
-        counts.failed++;
+      } catch (error) {
+        if (retro && error instanceof ModerationDispatchRefused) {
+          stopped = stopReason(run);
+          if (stopped) break;
+          counts.skipped++;
+        } else {
+          counts.failed++;
+        }
       }
     }
   } catch (error) {

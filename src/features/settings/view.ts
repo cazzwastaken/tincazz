@@ -1,0 +1,182 @@
+import { type Guild, type GuildMember, PermissionFlagsBits } from 'discord.js';
+import type { Db } from '../../db/index.js';
+import type { AutoRoleTarget } from '../../db/schema.js';
+import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
+import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
+import { appealsChannelId, appealsChannelProblem, countOpenAppeals } from '../appeals/index.js';
+import {
+  gateChannelProblem,
+  gateOverwriteProblem,
+  gateRoleAssignProblem,
+  joinGate,
+  roleOverwrites,
+} from '../gate/index.js';
+import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
+import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
+import { logKinds } from '../logs/config.js';
+import { escalationRules } from '../moderation/escalation-rules.js';
+import { messageLogCoverage } from '../moderation/message-audience.js';
+import { missingModerationPermissions } from '../moderation/permissions.js';
+import { countTempBans } from '../moderation/temp-bans.js';
+import { alwaysRoleIds, assignProblem } from '../roles/index.js';
+import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
+import type { SettingsView } from './cards.js';
+import { logChannelProblem } from './channels.js';
+import { areGameChannelsRestricted, gameChannels } from './game-channels.js';
+import {
+  autoRoles,
+  jackpotRoleId,
+  logChannelId,
+  messageLogsMode,
+  moderationDmDefaults,
+} from './store.js';
+
+function appealsView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  me: GuildMember | undefined,
+): SettingsView['moderation']['appeals'] {
+  const channelId = appealsChannelId(db, guildId);
+  const open = countOpenAppeals(db, guildId);
+  if (!channelId) return { open };
+  const channel = guild?.channels.cache.get(channelId);
+  const problem = !channel
+    ? 'channel no longer exists'
+    : guild && me
+      ? appealsChannelProblem(channel as never, me, guild.roles.everyone)
+      : undefined;
+  return { channelId, open, ...(problem ? { problem } : {}) };
+}
+
+/**
+ * Everything `/settings show` displays, with a problem next to each value the bot can't use. Read
+ * from the database and the guild cache; kept out of `index.ts` because it imports the features
+ * whose settings it shows.
+ */
+export function buildSettingsView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  { includeCoverage = true } = {},
+): SettingsView {
+  const me = guild?.members.me as GuildMember;
+  const logs = {} as SettingsView['logs'];
+  for (const kind of logKinds) {
+    const channelId = logChannelId(db, guildId, kind);
+    let problem: string | undefined;
+    if (channelId) {
+      const channel = guild?.channels.cache.get(channelId);
+      problem = channel ? logChannelProblem(channel as never, me) : 'channel no longer exists';
+    }
+    logs[kind] = { channelId, problem };
+  }
+  const bot = guild ? botFacts(guild) : { highest: -1, canManageRoles: false };
+  const roleView = (target: AutoRoleTarget) =>
+    autoRoles(db, guildId, target).map((roleId) => {
+      const role = guild?.roles.cache.get(roleId);
+      return {
+        roleId,
+        problem: role
+          ? (botCannotAssign(roleFacts(role), bot) ?? moderatorPermissionProblem(roleFacts(role)))
+          : 'role no longer exists',
+      };
+    });
+  const alwaysRoleView = alwaysRoleIds(db, guildId).map((roleId) => {
+    const role = guild?.roles.cache.get(roleId);
+    if (!role) return { roleId, problem: 'role no longer exists' };
+    const facts = roleFacts(role);
+    const dangerous = moderatorPermissionProblem(facts)
+      ? 'That role has moderator permissions'
+      : undefined;
+    return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
+  });
+  const jackpotRole = jackpotRoleId(db, guildId);
+  const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
+  const pot = honeypot(db, guildId);
+  let potProblem: string | undefined;
+  if (pot.channelId) {
+    const channel = guild?.channels.cache.get(pot.channelId);
+    potProblem = channel
+      ? honeypotChannelProblem(channel as never, me)
+      : 'channel no longer exists';
+  }
+  const hall = hallSettings(db, guildId);
+  let hallProblem: string | undefined;
+  if (hall.channelId) {
+    const channel = guild?.channels.cache.get(hall.channelId);
+    hallProblem = channel ? hallChannelProblem(channel as never, me) : 'channel no longer exists';
+  }
+  const gate = joinGate(db, guildId);
+  let gateProblem: string | undefined;
+  if (gate.channelId) {
+    const channel = guild?.channels.cache.get(gate.channelId);
+    const role = gate.roleId ? guild?.roles.cache.get(gate.roleId) : undefined;
+    gateProblem = !channel
+      ? 'channel no longer exists'
+      : (gateChannelProblem(channel as never, me) ??
+        (role && guild
+          ? (gateRoleAssignProblem(roleFacts(role), bot) ??
+            gateOverwriteProblem(role.id, roleOverwrites(guild.channels.cache.values(), role.id)))
+          : 'role no longer exists'));
+  }
+  const kickProblem =
+    gate.minAgeDays > 0 &&
+    gate.ageAction === 'kick' &&
+    me?.permissions &&
+    !me.permissions.has(PermissionFlagsBits.KickMembers)
+      ? "I can't kick young accounts without **Kick Members**"
+      : undefined;
+  const mode = messageLogsMode(db, guildId);
+  const antinuke = antinukeSettings(db, guildId);
+  return {
+    antinuke: {
+      settings: antinuke,
+      // Nothing to fix while it is off.
+      problems:
+        antinuke.enabled && guild ? antinukeProblems(antinuke, antinukeHealth(guild, me)) : [],
+      trusted: trustedIds(db, guildId).length,
+      quarantined: quarantinedUsers(db, guildId).length,
+    },
+    gate: {
+      channelId: gate.channelId,
+      roleId: gate.roleId,
+      minAgeDays: gate.minAgeDays,
+      ageAction: gate.ageAction,
+      problem: gateProblem,
+      kickProblem,
+    },
+    moderation: {
+      dm: moderationDmDefaults(db, guildId),
+      coverage:
+        includeCoverage && mode !== 'off' && guild ? messageLogCoverage(db, guild) : undefined,
+      missingPermissions: me?.permissions
+        ? missingModerationPermissions(me.permissions)
+        : undefined,
+      timedBans: countTempBans(db, guildId),
+      appeals: appealsView(db, guild, guildId, me),
+      escalation: escalationRules(db, guildId),
+    },
+    hallOfFame: {
+      channelId: hall.channelId,
+      threshold: hall.threshold,
+      exempt: hallExemptChannels(db, guildId),
+      problem: hallProblem,
+    },
+    jackpotRole: {
+      roleId: jackpotRole,
+      problem: jackpotRole
+        ? jackpotRoleObject
+          ? (botCannotAssign(roleFacts(jackpotRoleObject), bot) ??
+            moderatorPermissionProblem(roleFacts(jackpotRoleObject)))
+          : 'role no longer exists'
+        : undefined,
+    },
+    honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
+    autoRoles: { member: roleView('member'), bot: roleView('bot') },
+    logs,
+    messageLogsMode: mode,
+    alwaysRoles: alwaysRoleView,
+    gameChannels: areGameChannelsRestricted(db, guildId) ? gameChannels(db, guildId) : undefined,
+  };
+}

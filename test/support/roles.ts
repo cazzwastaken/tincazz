@@ -5,13 +5,17 @@ import type { createClient } from '../../src/client.js';
 import { openDatabase } from '../../src/db/index.js';
 import { setLogChannel } from '../../src/features/settings/store.js';
 
-/** A fresh database and mod log for `guildId`; returns the log channel's `send`. */
+/**
+ * A fresh database with the mod and config logs of `guildId` in one channel (role changes go to
+ * mod, alerts to config); returns that channel's `send`.
+ */
 export function resetRoleWorld(client: ReturnType<typeof createClient>, guildId: string) {
   container.db = openDatabase(':memory:');
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   const send = vi.fn(async (_message: unknown) => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
   setLogChannel(container.db, guildId, 'mod', '50', 1);
+  setLogChannel(container.db, guildId, 'config', '50', 1);
   return send;
 }
 

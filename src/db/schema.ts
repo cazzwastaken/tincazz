@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+} from 'drizzle-orm/sqlite-core';
 
 export const ledgerReasons = [
   'start',
@@ -27,6 +35,7 @@ export const autoRoleTargets = ['member', 'bot'] as const;
 export const flipSides = ['heads', 'tails'] as const;
 export const spinResults = ['none', 'pair', 'triple', 'jackpot'] as const;
 export const diceCallKinds = ['high', 'low', 'seven', 'doubles', 'exact'] as const;
+export const messageLogsModes = ['off', 'metadata', 'content'] as const;
 
 export type LedgerReason = (typeof ledgerReasons)[number];
 export type SpinMode = (typeof spinModes)[number];
@@ -179,10 +188,20 @@ export const pots = sqliteTable('pots', {
   lastWonAt: integer('last_won_at'),
 });
 
+/** What the join gate does with an account younger than its minimum age. */
+export const gateAgeActions = ['kick', 'block'] as const;
+export type GateAgeAction = (typeof gateAgeActions)[number];
+
+/** What anti-nuke does when someone passes its threshold. */
+export const antinukeModes = ['quarantine', 'alert'] as const;
+export type AntinukeMode = (typeof antinukeModes)[number];
+
 export const guildSettings = sqliteTable('guild_settings', {
   guildId: text('guild_id').primaryKey(),
   economyLogChannelId: text('economy_log_channel_id'),
   modLogChannelId: text('mod_log_channel_id'),
+  configLogChannelId: text('config_log_channel_id'),
+  messageLogsMode: text('message_logs_mode', { enum: messageLogsModes }).notNull().default('off'),
   honeypotChannelId: text('honeypot_channel_id'),
   honeypotMessageId: text('honeypot_message_id'),
   honeypotKicks: integer('honeypot_kicks').notNull().default(0),
@@ -194,6 +213,27 @@ export const guildSettings = sqliteTable('guild_settings', {
   gameChannelsRestricted: integer('game_channels_restricted', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** Whether `/mod` DMs a warned, timed out, kicked or banned member unless told otherwise. */
+  modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
+  /** Whether those DMs carry the case reason unless told otherwise. */
+  modDmReason: integer('mod_dm_reason', { mode: 'boolean' }).notNull().default(true),
+  /** Join gate: where its Verify panel is posted; null means the panel is off. */
+  gateChannelId: text('gate_channel_id'),
+  /** The role the Verify button gives. */
+  gateRoleId: text('gate_role_id'),
+  /** The panel message, re-posted when deleted. */
+  gateMessageId: text('gate_message_id'),
+  /** Accounts younger than this many days are kicked or refused; 0 is off. */
+  gateMinAgeDays: integer('gate_min_age_days').notNull().default(0),
+  gateAgeAction: text('gate_age_action', { enum: gateAgeActions }).notNull().default('kick'),
+  /** Anti-nuke: off until the owner runs `/antinuke enable`. */
+  antinukeEnabled: integer('antinuke_enabled', { mode: 'boolean' }).notNull().default(false),
+  /** Destructive actions by one person within the window that trigger a response. */
+  antinukeThreshold: integer('antinuke_threshold').notNull().default(5),
+  antinukeWindowSeconds: integer('antinuke_window_seconds').notNull().default(60),
+  antinukeMode: text('antinuke_mode', { enum: antinukeModes }).notNull().default('quarantine'),
+  /** Where ban appeals are posted for staff; null means appeals are off. */
+  appealsChannelId: text('appeals_channel_id'),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -388,6 +428,7 @@ export const pendingScreenings = sqliteTable(
     guildId: text('guild_id').notNull(),
     userId: text('user_id').notNull(),
     joinedAt: integer('joined_at').notNull(),
+    gatePending: integer('gate_pending', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
 );
@@ -397,3 +438,210 @@ export const departedGuilds = sqliteTable('departed_guilds', {
   guildId: text('guild_id').primaryKey(),
   departedAt: integer('departed_at').notNull(),
 });
+
+export const moderationActions = [
+  'warn',
+  'revoke-warning',
+  'note',
+  'kick',
+  'ban',
+  'unban',
+  'timeout',
+  'untimeout',
+  'purge',
+  'slowmode',
+  'lock',
+  'unlock',
+] as const;
+
+export const moderationCases = sqliteTable(
+  'moderation_cases',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    interactionId: text('interaction_id').notNull(),
+    actorId: text('actor_id').notNull(),
+    targetId: text('target_id').notNull(),
+    action: text('action', { enum: moderationActions }).notNull(),
+    reason: text('reason').notNull(),
+    status: text('status', { enum: ['pending', 'applied', 'failed', 'unknown'] }).notNull(),
+    relatedCaseId: integer('related_case_id'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at'),
+    /** Dyno history is visible only while its original channel can still be read. */
+    importChannelId: text('import_channel_id'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.id] }),
+    index('moderation_cases_target_idx').on(table.guildId, table.targetId, table.id),
+    unique('moderation_cases_interaction_uq').on(table.guildId, table.interactionId),
+    index('moderation_cases_related_idx').on(table.guildId, table.relatedCaseId),
+  ],
+);
+
+/**
+ * A ban that Tincazz lifts by itself: one row per banned user, removed when the ban ends, is lifted
+ * or replaced by hand. `banReason` is the reason Discord holds for the ban, so a ban replaced while
+ * the bot was not watching is left alone.
+ */
+export const moderationTempBans = sqliteTable(
+  'moderation_temp_bans',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** The case that set the current expiry. */
+    caseId: integer('case_id').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    /** When to try next: the expiry, or later after a failed read. */
+    nextAttemptAt: integer('next_attempt_at').notNull(),
+    banReason: text('ban_reason'),
+    /** How this expiry got its ban. Rows from before provenance was recorded are legacy. */
+    provenance: text('provenance', { enum: ['written', 'adopted', 'legacy'] })
+      .notNull()
+      .default('legacy'),
+    /** Before the ban read for an adoption, or when the timed ban was sent (not reserved). */
+    auditSince: integer('audit_since'),
+    /** When Discord confirmed a ban we sent, if it did. */
+    confirmedAt: integer('confirmed_at'),
+    /** The audit time of this exact ban, when we saw Discord attribute it to this bot. */
+    banAuditAt: integer('ban_audit_at'),
+    /** Latest external change seen during or after our write, which may have raced it. */
+    externalAuditAt: integer('external_audit_at'),
+    /**
+     * When Discord last refused to show the ban (Ban Members is missing). Staff are told once per
+     * server while any row is blocked; cleared once a ban in the server can be read again.
+     */
+    blockedAt: integer('blocked_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.userId] }),
+    index('moderation_temp_bans_next_idx').on(table.nextAttemptAt),
+  ],
+);
+
+export const escalationActions = ['timeout', 'kick', 'ban'] as const;
+export type EscalationAction = (typeof escalationActions)[number];
+
+/**
+ * Warning escalation: when a new warning brings a member's active warnings to exactly `warnings`,
+ * Tincazz applies `action`. One rule per warning count. `durationMs` is the timeout length or how
+ * long a ban lasts; null for a kick or a permanent ban.
+ */
+export const moderationEscalationRules = sqliteTable(
+  'moderation_escalation_rules',
+  {
+    guildId: text('guild_id').notNull(),
+    warnings: integer('warnings').notNull(),
+    action: text('action', { enum: escalationActions }).notNull(),
+    durationMs: integer('duration_ms'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.warnings] })],
+);
+
+/** The prior @everyone permissions of a channel locked by the bot; null means inherit. */
+export const moderationChannelLocks = sqliteTable(
+  'moderation_channel_locks',
+  {
+    guildId: text('guild_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    overwriteExisted: integer('overwrite_existed', { mode: 'boolean' }).notNull(),
+    sendMessages: integer('send_messages', { mode: 'boolean' }),
+    sendMessagesInThreads: integer('send_messages_in_threads', { mode: 'boolean' }),
+    createPublicThreads: integer('create_public_threads', { mode: 'boolean' }),
+    createPrivateThreads: integer('create_private_threads', { mode: 'boolean' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);
+
+/** Users and bots anti-nuke never counts, set by the server owner. */
+export const antinukeTrusted = sqliteTable(
+  'antinuke_trusted',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
+);
+
+/**
+ * Someone anti-nuke quarantined: their staff actions through the bot are refused until the owner
+ * runs `/antinuke restore`, even when none of their roles could be removed.
+ */
+export const antinukeQuarantines = sqliteTable(
+  'antinuke_quarantines',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId] })],
+);
+
+/**
+ * `planned` was never dispatched. `attempted` was recorded at dispatch but has no saved outcome.
+ * Legacy `pending` is ambiguous: older versions reserved all roles as pending before any write.
+ */
+export const antinukeRoleStatuses = [
+  'planned',
+  'attempted',
+  'pending',
+  'removed',
+  'refused',
+  'unknown',
+] as const;
+export type AntinukeRoleStatus = (typeof antinukeRoleStatuses)[number];
+
+/** The roles a quarantine took (or tried to take) from someone, for `/antinuke restore`. */
+export const antinukeQuarantineRoles = sqliteTable(
+  'antinuke_quarantine_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    roleId: text('role_id').notNull(),
+    status: text('status', { enum: antinukeRoleStatuses }).notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.userId, table.roleId] })],
+);
+
+export const appealStatuses = ['open', 'accepted', 'denied'] as const;
+export type AppealStatus = (typeof appealStatuses)[number];
+
+/**
+ * A banned user's appeal of one ban case: at most one per case (the primary key). The row is the
+ * claim, inserted before the card is posted; the first staff decision moves it out of `open`.
+ */
+export const moderationAppeals = sqliteTable(
+  'moderation_appeals',
+  {
+    guildId: text('guild_id').notNull(),
+    /** The ban case appealed. */
+    caseId: integer('case_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** The user's appeal, sanitised and bounded. */
+    text: text('text').notNull(),
+    status: text('status', { enum: appealStatuses }).notNull(),
+    /** The destination of the current card or latest posting attempt. */
+    channelId: text('channel_id'),
+    messageId: text('message_id'),
+    /** Identifies the latest posting attempt across restarts. Null for legacy or refused attempts. */
+    publishToken: text('publish_token'),
+    publishAttemptAt: integer('publish_attempt_at'),
+    createdAt: integer('created_at').notNull(),
+    decidedBy: text('decided_by'),
+    decidedAt: integer('decided_at'),
+    /** The optional reason staff gave for a denial, shown to the user. */
+    decisionReason: text('decision_reason'),
+    /** The unban case an accepted appeal created. */
+    unbanCaseId: integer('unban_case_id'),
+    /** Whether the user was told the decision by DM; null before it was tried. */
+    userNotified: integer('user_notified', { mode: 'boolean' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.caseId] }),
+    index('moderation_appeals_status_idx').on(table.guildId, table.status),
+  ],
+);

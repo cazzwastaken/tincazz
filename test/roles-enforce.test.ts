@@ -4,6 +4,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  beginQuarantine,
+  endQuarantine,
+  setQuarantineRoleStatus,
+} from '../src/features/antinuke/store.js';
+import {
   addAlwaysRole,
   createRestoreGuard,
   enforceAlwaysRoles,
@@ -59,6 +64,7 @@ beforeEach(() => {
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
   setLogChannel(container.db, guildId, 'mod', '50', 1);
+  setLogChannel(container.db, guildId, 'config', '50', 1);
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -127,6 +133,32 @@ describe('enforceAlwaysRoles', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('never gives back a role anti-nuke took, even on a member update that removed it', async () => {
+    always('10', '12');
+    beginQuarantine(container.db, { guildId, userId: '7', roleIds: ['10'], now: 1 });
+    setQuarantineRoleStatus(container.db, { guildId, userId: '7', roleId: '10' }, 'removed');
+    const { member, add } = stub();
+    expect(await enforceAlwaysRoles(member, { removed: new Set(['10']) })).toEqual({
+      added: ['12'],
+      failures: [],
+    });
+    expect(add.mock.calls).toEqual([['12', 'always-role']]);
+    // Once restored, it is an always-role like any other.
+    endQuarantine(container.db, guildId, '7');
+    expect((await enforceAlwaysRoles(member)).added).toEqual(['10']);
+  });
+
+  it('honors a quarantine begun while an earlier role grant was in flight', async () => {
+    always('10', '12');
+    const { member, add } = stub();
+    add.mockImplementationOnce(async () => {
+      beginQuarantine(container.db, { guildId, userId: '7', roleIds: ['12'], now: 1 });
+      setQuarantineRoleStatus(container.db, { guildId, userId: '7', roleId: '12' }, 'removed');
+    });
+    expect((await enforceAlwaysRoles(member)).added).toEqual(['10']);
+    expect(add.mock.calls).toEqual([['10', 'always-role']]);
+  });
+
   it('skips held roles', async () => {
     always('10', '12');
     const { member, add } = stub({ held: ['10'] });
@@ -178,6 +210,15 @@ describe('enforceAlwaysRoles', () => {
     expect(add).not.toHaveBeenCalled();
     expect(cards()).toHaveLength(1);
     expect(cards()[0]).toContain('Always-role failed');
+  });
+
+  it('sends a failure to the config log only, not the mod log', async () => {
+    setLogChannel(container.db, guildId, 'config', null, 2);
+    always('99');
+    const { member } = stub();
+    expect((await enforceAlwaysRoles(member)).failures).toHaveLength(1);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('reports a rejected add without throwing, and logs again after a recovery', async () => {

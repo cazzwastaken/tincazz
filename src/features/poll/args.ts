@@ -1,3 +1,4 @@
+import { durationUnits, parseDuration } from '../duration/index.js';
 import { poll, pollDurationHint } from './config.js';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -49,32 +50,23 @@ export function parseOptionList(text: string): Parsed<string[]> {
   return { ok: true, value: options.map(escapeMentions) };
 }
 
-const units: Record<string, number> = {
-  m: 60_000,
-  min: 60_000,
-  mins: 60_000,
-  minute: 60_000,
-  minutes: 60_000,
-  h: 3_600_000,
-  hr: 3_600_000,
-  hrs: 3_600_000,
-  hour: 3_600_000,
-  hours: 3_600_000,
-  d: 86_400_000,
-  day: 86_400_000,
-  days: 86_400_000,
+const units = {
+  ...durationUnits.minute,
+  ...durationUnits.hour,
+  ...durationUnits.day,
 };
 
 /** Parses `30m`, `2h` or `3d` (1 minute to 7 days). Empty or missing means the default. */
 export function parsePollDuration(text: string | undefined | null): Parsed<number> {
-  const value = (text ?? '').trim().toLowerCase();
+  const value = (text ?? '').trim();
   if (value === '') return { ok: true, value: poll.defaultDurationMs };
-  const match = /^(\d{1,6})\s*([a-z]+)$/.exec(value);
-  const unit = match?.[2] === undefined ? undefined : units[match[2]];
-  if (!match?.[1] || unit === undefined) return fail(pollDurationHint);
-  const ms = Number(match[1]) * unit;
-  if (ms < poll.minDurationMs || ms > poll.maxDurationMs) return fail(pollDurationHint);
-  return { ok: true, value: ms };
+  const ms = parseDuration(value, {
+    units,
+    minMs: poll.minDurationMs,
+    maxMs: poll.maxDurationMs,
+    maxDigits: 6,
+  });
+  return ms === null ? fail(pollDurationHint) : { ok: true, value: ms };
 }
 
 interface SlashInput {

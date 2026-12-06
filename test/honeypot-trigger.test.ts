@@ -1,5 +1,12 @@
 import { container } from '@sapphire/framework';
-import { type APIEmbed, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  type APIEmbed,
+  DiscordAPIError,
+  Events,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -14,6 +21,8 @@ import {
   type TriggerDeps,
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
+import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
+import { isOwnBanPurge, isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { testEnv } from './support/env.js';
 
 const plain = {
@@ -64,6 +73,7 @@ function makeMessage(overrides: MessageOverrides = {}) {
     },
   };
   return {
+    id: '80',
     guildId: '2' as string | null,
     channelId: '70',
     webhookId: null as string | null,
@@ -116,6 +126,11 @@ afterEach(() => {
 describe('handleHoneypotMessage', () => {
   it('softbans with a one hour wipe, unbans, counts and logs', async () => {
     const m = makeMessage();
+    m.guild.bans.create.mockImplementationOnce(async () => {
+      // The ban wipe is the bot's own deletion: message logs must not copy it.
+      expect(isOwnBanPurge('2', '5')).toBe(true);
+      return {};
+    });
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(m.author.send).toHaveBeenCalledExactlyOnceWith({
       embeds: [
@@ -312,6 +327,25 @@ describe('handleHoneypotMessage', () => {
       '2',
       expect.objectContaining({ type: 'honeypot_failed', messageDeleted: false }),
     );
+    expect(isOwnDelete(m.channelId, m.id)).toBe(true);
+  });
+
+  it('does not suppress a later staff delete after Discord definitively refuses the honeypot delete', async () => {
+    const m = makeMessage({ member: { ...plain, roles: { highest: { position: 8 } } } });
+    const code = RESTJSONErrorCodes.MissingPermissions;
+    m.delete.mockImplementationOnce(async () => {
+      expect(isOwnDelete(m.channelId, m.id)).toBe(true);
+      throw new DiscordAPIError(
+        { code, message: 'Missing Permissions' },
+        code,
+        403,
+        'DELETE',
+        '/',
+        {},
+      );
+    });
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(isOwnDelete(m.channelId, m.id)).toBe(false);
   });
 
   it('deletes later messages from an account it could not ban without logging again', async () => {
@@ -395,6 +429,72 @@ describe('handleHoneypotMessage', () => {
       reason: banRequestFailed,
       messageDeleted: true,
     });
+  });
+
+  it('clears the wipe marker only when Discord refused the ban', async () => {
+    container.moderationOwnDeletes = undefined;
+    const refused = makeMessage();
+    refused.guild.bans.create.mockRejectedValue(
+      new DiscordAPIError(
+        { code: RESTJSONErrorCodes.MissingPermissions, message: 'Missing Permissions' },
+        RESTJSONErrorCodes.MissingPermissions,
+        403,
+        'PUT',
+        '/test',
+        {},
+      ),
+    );
+    expect(await handleHoneypotMessage(refused, deps)).toBe('failed');
+    expect(isOwnBanPurge('2', '5')).toBe(false);
+
+    resetGuard();
+    const unsure = makeMessage();
+    unsure.guild.bans.create.mockRejectedValue(new Error('socket hang up'));
+    expect(await handleHoneypotMessage(unsure, deps)).toBe('failed');
+    // The ban may have landed, so its wipe must stay out of the message logs.
+    expect(isOwnBanPurge('2', '5')).toBe(true);
+  });
+
+  it('skips the softban while a moderation write for the member is running', async () => {
+    container.moderationMemberLocks = undefined;
+    // A /mod ban (or a timed ban ending) for this member is in flight.
+    expect(lockMember('2', '5')).toBe(true);
+    const m = makeMessage();
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.guild.bans.remove).not.toHaveBeenCalled();
+    expect(m.delete).toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith(
+      '2',
+      expect.objectContaining({
+        type: 'honeypot_failed',
+        reason: 'a moderation action for them was already running',
+      }),
+    );
+    // The staff action keeps its guard.
+    expect(lockMember('2', '5')).toBe(false);
+    unlockMember('2', '5');
+  });
+
+  it('holds the member guard during the softban and releases it after success or failure', async () => {
+    container.moderationMemberLocks = undefined;
+    const m = makeMessage();
+    m.guild.bans.create.mockImplementationOnce(async () => {
+      expect(lockMember('2', '5')).toBe(false);
+      return {};
+    });
+    expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+    expect(lockMember('2', '5')).toBe(true);
+    unlockMember('2', '5');
+
+    resetGuard();
+    const broken = makeMessage();
+    broken.guild.bans.create.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(await handleHoneypotMessage(broken, deps)).toBe('failed');
+    expect(lockMember('2', '5')).toBe(true);
+    unlockMember('2', '5');
   });
 
   it('flags a failed unban', async () => {

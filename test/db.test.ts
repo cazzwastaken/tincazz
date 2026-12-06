@@ -26,6 +26,7 @@ import {
   spins,
   wallets,
 } from '../src/db/schema.js';
+import { logChannelId, messageLogsMode, setLogChannel } from '../src/features/settings/store.js';
 
 describe('database', () => {
   let dir: string;
@@ -54,6 +55,9 @@ describe('database', () => {
       .all();
 
     expect((tables as string[]).sort()).toEqual([
+      'antinuke_quarantine_roles',
+      'antinuke_quarantines',
+      'antinuke_trusted',
       'departed_guilds',
       'flips',
       'giveaways',
@@ -65,6 +69,11 @@ describe('database', () => {
       'hall_of_fame_entries',
       'job_runs',
       'ledger',
+      'moderation_appeals',
+      'moderation_cases',
+      'moderation_channel_locks',
+      'moderation_escalation_rules',
+      'moderation_temp_bans',
       'pending_coinflip_challenges',
       'pending_screenings',
       'player_stats',
@@ -258,6 +267,43 @@ describe('database', () => {
           expect.objectContaining({ guildId: 'unrestricted', gameChannelsRestricted: false }),
         ]),
       );
+    } finally {
+      closeDatabase(db);
+    }
+  });
+
+  it('preserves legacy routes, copies mod to an unset config route once and keeps message logs off on upgrade', () => {
+    const path = join(dir, 'legacy.db');
+    const sqlite = new Database(path);
+    try {
+      migrate(drizzle(sqlite), { migrationsFolder: copyMigrationsBefore('0022_moderation_suite') });
+      sqlite.exec(`
+        INSERT INTO guild_settings (guild_id, economy_log_channel_id, mod_log_channel_id, updated_at)
+        VALUES ('2', 'economy', 'mod', 10), ('3', 'economy', NULL, 10);
+      `);
+      // A server that set its config route between the two migrations keeps it.
+      migrate(drizzle(sqlite), {
+        migrationsFolder: copyMigrationsBefore('0023_backfill_config_log'),
+      });
+      sqlite.exec(`
+        INSERT INTO guild_settings (guild_id, mod_log_channel_id, config_log_channel_id, updated_at)
+        VALUES ('4', 'mod', 'config', 10);
+      `);
+    } finally {
+      sqlite.close();
+    }
+    const db = openDatabase(path);
+    try {
+      expect(logChannelId(db, '2', 'economy')).toBe('economy');
+      expect(logChannelId(db, '2', 'mod')).toBe('mod');
+      // Deliberate: the upgrade copies the mod route once, so settings changes keep a destination.
+      expect(logChannelId(db, '2', 'config')).toBe('mod');
+      expect(logChannelId(db, '3', 'config')).toBeUndefined();
+      expect(logChannelId(db, '4', 'config')).toBe('config');
+      expect(messageLogsMode(db, '2')).toBe('off');
+      // At run time there is still no fallback: a cleared config route stays cleared.
+      setLogChannel(db, '2', 'config', null, 20);
+      expect(logChannelId(db, '2', 'config')).toBeUndefined();
     } finally {
       closeDatabase(db);
     }

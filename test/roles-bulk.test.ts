@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import { PermissionFlagsBits } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { beginQuarantine, setQuarantineRoleStatus } from '../src/features/antinuke/store.js';
 import {
   addAlwaysRole,
   type BulkRun,
@@ -11,6 +12,7 @@ import {
   startRoleRun,
   whenRunsIdle,
 } from '../src/features/roles/index.js';
+import { rememberScreening } from '../src/features/settings/screening-store.js';
 import { testEnv } from './support/env.js';
 import { resetRoleWorld, roleGuild, settle } from './support/roles.js';
 
@@ -66,7 +68,8 @@ describe('startRoleRun', () => {
     const cards = await finished();
     expect(cards).toHaveLength(1);
     expect(cards[0]).toContain(line);
-    expect(send.mock.calls).toHaveLength(2);
+    // Only the finished card: a run that starts is routine.
+    expect(send.mock.calls).toHaveLength(1);
     const added = all.filter((m) => m.roles.add.mock.calls.length > 0);
     expect(added.map((m) => m.user.id)).toEqual(changed);
     expect(added[0]?.roles.add.mock.calls).toEqual([['10', 'role command by 9']]);
@@ -201,6 +204,32 @@ describe('queueRetroRun', () => {
     expect(bot.roles.add).not.toHaveBeenCalled();
     expect(pending.roles.add).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'rechecks gate and quarantine holds during the pass (retroactive: %s)',
+    async (retro) => {
+      const first = world.join('1');
+      const waiting = Object.assign(world.join('2'), { id: '2', joinedTimestamp: 42 });
+      Object.assign(waiting.guild.members, { cache: new Map([[waiting.id, waiting]]) });
+      const quarantined = world.join('3');
+      const other = world.join('4');
+      first.roles.add.mockImplementationOnce(async () => {
+        rememberScreening(waiting as never, true);
+        beginQuarantine(container.db, { guildId, userId: '3', roleIds: ['10'], now: 2 });
+        setQuarantineRoleStatus(container.db, { guildId, userId: '3', roleId: '10' }, 'removed');
+      });
+      if (retro) {
+        addAlwaysRole(container.db, guildId, '10', 1);
+        queueRetroRun(world.guild, '10', '9');
+      } else {
+        startRoleRun(run());
+      }
+      expect((await finished())[0]).toContain(retro ? counts(2, 2, 0) : counts(4, 0, 0));
+      expect(waiting.roles.add).toHaveBeenCalledTimes(retro ? 0 : 1);
+      expect(quarantined.roles.add).toHaveBeenCalledTimes(retro ? 0 : 1);
+      expect(other.roles.add).toHaveBeenCalledOnce();
+    },
+  );
 
   it('stops when the always-role setting is removed', async () => {
     addAlwaysRole(container.db, guildId, '10', 1);

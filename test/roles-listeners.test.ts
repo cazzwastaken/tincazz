@@ -47,10 +47,14 @@ function stub(held: string[] = [], partial = false) {
     guild: {
       id: guildId,
       roles: { cache: roles },
-      members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } } },
+      members: {
+        cache: new Map<string, unknown>(),
+        me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } },
+      },
     },
     roles: { cache: new Map(held.map((id) => [id, {}])), add },
   };
+  raw.guild.members.cache.set(raw.id, raw);
   return { member: raw as never, raw, add };
 }
 
@@ -129,10 +133,15 @@ it('waits on join for a pending member', async () => {
 });
 
 it('clears a deleted always-role and logs it without any auto-role', async () => {
+  const configSend = vi.fn(async () => ({}));
+  client.channels.cache.set('51', { id: '51', isSendable: () => true, send: configSend } as never);
+  setLogChannel(container.db, guildId, 'config', '51', 1);
   client.emit(Events.GuildRoleDelete, { id: '10', guild: { id: guildId } } as never);
   await settle();
   expect(alwaysRoleIds(container.db, guildId)).toEqual([]);
-  expect(cards()).toHaveLength(1);
-  expect(cards()[0]).toContain('Always-role <@&10>');
-  expect(cards()[0]).toContain('role was deleted (no longer an always-role)');
+  expect(send).not.toHaveBeenCalled();
+  expect(configSend).toHaveBeenCalledTimes(1);
+  const notice = JSON.stringify(configSend.mock.calls[0]);
+  expect(notice).toContain('Always-role <@&10>');
+  expect(notice).toContain('role was deleted (no longer an always-role)');
 });

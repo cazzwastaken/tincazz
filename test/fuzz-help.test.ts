@@ -36,6 +36,16 @@ const known: [string, HelpPage][] = [
   ['fame', 'halloffame'],
   ['starboard', 'halloffame'],
   ['star', 'halloffame'],
+  ['moderation', 'moderation'],
+  ['mod', 'moderation'],
+  ['warn', 'moderation'],
+  ['ban', 'moderation'],
+  ['purge', 'moderation'],
+  ['cases', 'moderation'],
+  ['logs', 'moderation'],
+  ['gate', 'moderation'],
+  ['verify', 'moderation'],
+  ['verification', 'moderation'],
 ];
 
 const whitespace = fc.stringMatching(/^[ \t\n]{0,4}$/);

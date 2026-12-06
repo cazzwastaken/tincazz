@@ -5,6 +5,7 @@ import {
   type PermissionsBitField,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
+import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { hallSettings } from '../halloffame/store.js';
 import { logKinds } from '../logs/config.js';
 import { gameChannels } from '../settings/game-channels.js';
@@ -53,5 +54,6 @@ export function honeypotConflict(
   if (hallSettings(db, guildId).channelId === channelId) {
     return `<#${channelId}> is the Hall of Fame channel, so it can't be the honeypot.`;
   }
+  if (isGateChannel(db, guildId, channelId)) return gateChannelTaken(channelId, 'the honeypot');
   return undefined;
 }

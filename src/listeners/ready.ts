@@ -1,12 +1,20 @@
 import { Listener } from '@sapphire/framework';
 import type { Client } from 'discord.js';
+import { seedAntinukeProtection } from '../features/antinuke/index.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
+import { gatePanel } from '../features/gate/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
 import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
 import { ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
+import {
+  logRecoveredCases,
+  type ModerationCase,
+  recoverPendingCases,
+  startTempBanTimer,
+} from '../features/moderation/index.js';
 import { startPolls } from '../features/poll/index.js';
 import { startPresence } from '../features/presence/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';
@@ -19,6 +27,15 @@ export class ReadyListener extends Listener {
   }
 
   public override run(client: Client<true>) {
+    // First and synchronous: discord.js holds interactions until this event has been emitted, and
+    // only this once-only listener runs it, so no case can be in flight yet. A reconnect never
+    // gets here again, because cases can legitimately be pending then.
+    let recovered: ModerationCase[] = [];
+    try {
+      recovered = recoverPendingCases(this.container.db);
+    } catch {
+      this.container.logger.error('Could not recover pending moderation cases');
+    }
     this.container.logger.info(
       `Logged in as ${client.user.tag} (${client.guilds.cache.size} guilds)`,
     );
@@ -28,6 +45,9 @@ export class ReadyListener extends Listener {
     } catch (error) {
       this.container.logger.error('clearing the marks of present servers failed', error);
     }
+    for (const guild of client.guilds.cache.values()) seedAntinukeProtection(guild);
+    // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
+    startTempBanTimer(client);
     startPresence(client);
     startJobs(client, [
       createMemberReconcileJob(),
@@ -40,6 +60,8 @@ export class ReadyListener extends Listener {
     startPolls(client);
     startHallOfFame(client);
     void ensureAllCards();
+    void gatePanel.ensureAll();
+    void logRecoveredCases(recovered);
     void loadGambaEmojis(async () => (await client.application.emojis.fetch()).values());
   }
 }

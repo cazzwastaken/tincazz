@@ -3,5 +3,6 @@ export * from './autorole.js';
 export * from './cards.js';
 export * from './channels.js';
 export { dangerousPermissions } from './config.js';
+export * from './custom-ids.js';
 export * from './game-channels.js';
 export * from './store.js';
