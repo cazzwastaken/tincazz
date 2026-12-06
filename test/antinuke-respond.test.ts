@@ -210,7 +210,7 @@ describe('quarantine', () => {
     world.removeRole.mockImplementation(async ({ user, role }) => {
       savedFirst.push(
         quarantineRoles(container.db, guildId, user).some(
-          (row) => row.roleId === role && row.status === 'pending',
+          (row) => row.roleId === role && row.status === 'attempted',
         ),
       );
       world.actor.roles.cache.delete(role);
@@ -342,6 +342,108 @@ describe('quarantine', () => {
     },
   );
 
+  it.each([
+    'higher hierarchy',
+    'managed role',
+    'missing Manage Roles',
+    'member left',
+    'role deleted',
+    'role no longer held',
+    'permissions no longer dangerous',
+  ])('revalidates %s after a prior removal', async (change) => {
+    enable();
+    const { staff, mods } = world.roles;
+    world.removeRole.mockImplementationOnce(async ({ user: id }) => {
+      world.actor.roles.cache.delete(staff.id);
+      switch (change) {
+        case 'higher hierarchy':
+          mods.position = world.botRole.position;
+          break;
+        case 'managed role':
+          mods.managed = true;
+          break;
+        case 'missing Manage Roles':
+          world.bot.permissions.remove(PermissionFlagsBits.ManageRoles);
+          break;
+        case 'member left':
+          world.members.delete(actorId);
+          break;
+        case 'role deleted':
+          world.guild.roles.cache.delete(mods.id);
+          break;
+        case 'role no longer held':
+          world.actor.roles.cache.delete(mods.id);
+          break;
+        case 'permissions no longer dangerous':
+          mods.permissions.bitfield = 0n;
+          break;
+      }
+      return id;
+    });
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: staff.id }),
+    );
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+      { roleId: staff.id, status: 'removed' },
+    ]);
+  });
+
+  it('does not record a queued role as attempted or remove it after an ownership transfer', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    world.beforeRoleDispatch.mockImplementationOnce(async () => {
+      expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+        { roleId: staff.id, status: 'planned' },
+        { roleId: mods.id, status: 'planned' },
+      ]);
+      world.guild.ownerId = actorId;
+      world.guild.fetchOwner.mockResolvedValue(world.actor);
+    });
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.actor.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).not.toHaveBeenCalled();
+    expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set());
+    expect(world.actor.send.mock.calls[0]?.[0].content).toContain('became the server owner');
+  });
+
+  it('treats a Discord 429 as refused and does not replay the removal', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    world.removeRole.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 429));
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole.mock.calls.map(([options]) => options.role)).toEqual([
+      staff.id,
+      mods.id,
+    ]);
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+      { roleId: staff.id, status: 'refused' },
+      { roleId: mods.id, status: 'removed' },
+    ]);
+  });
+
+  it('keeps a durable attempt if saving the result fails, but does not send an unsaved attempt', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    container.db.$client.exec(`
+      CREATE TRIGGER fail_quarantine_status BEFORE UPDATE ON antinuke_quarantine_roles
+      WHEN NEW.status = 'removed' OR (NEW.status = 'attempted' AND NEW.role_id = '${mods.id}')
+      BEGIN SELECT RAISE(ABORT, 'simulated save failure'); END;
+    `);
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: staff.id }),
+    );
+    expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+      { roleId: staff.id, status: 'attempted' },
+    ]);
+    expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set([staff.id]));
+  });
+
   it('records refusals and uncertain removals, and never sends a removal twice', async () => {
     enable();
     const { staff, mods } = world.roles;
@@ -359,6 +461,26 @@ describe('quarantine', () => {
     expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set([mods.id]));
     expect(ownerDms()[0]).toContain('Discord refused to remove');
     expect(ownerDms()[0]).toContain("I won't try again");
+  });
+
+  it('preserves a previous uncertain removal rather than replaying it at the next burst', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [staff.id], now: 1 });
+    setQuarantineRoleStatus(
+      container.db,
+      { guildId, userId: actorId, roleId: staff.id },
+      'unknown',
+    );
+    expect(burst(actorId, 5)).toBe(1);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: mods.id }),
+    );
+    expect(quarantineRoles(container.db, guildId, actorId)).toContainEqual({
+      roleId: staff.id,
+      status: 'unknown',
+    });
   });
 
   it('removes nothing when the quarantine cannot be saved', async () => {
@@ -450,7 +572,7 @@ describe('the alert', () => {
       return user;
     });
 
-    const restoring = restoreQuarantine(world.guild as never, actorId, world.bot as never);
+    const restoring = restoreQuarantine(world.guild as never, actorId, ownerId);
     try {
       await sent.promise;
       expect(burst(actorId, 5)).toBe(1);

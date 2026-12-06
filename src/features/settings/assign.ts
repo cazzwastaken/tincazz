@@ -1,45 +1,87 @@
 import { container } from '@sapphire/framework';
-import type { GuildMember } from 'discord.js';
+import { type Guild, type GuildMember, Routes } from 'discord.js';
 import { heldBackRoleIds } from '../antinuke/store.js';
 import { gateRoleBlocked } from '../gate/kick.js';
+import { isGateRole } from '../gate/store.js';
 import { logConfig } from '../logs/send.js';
+import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import { autoRoles } from './store.js';
+
+/** Automatic grants cannot give the Verify role or restore one held by a quarantine. */
+export function automaticRoleHeld(member: GuildMember, roleId: string): boolean {
+  const guildId = member.guild.id;
+  return (
+    isGateRole(container.db, guildId, roleId) ||
+    heldBackRoleIds(container.db, guildId, member.user.id).has(roleId)
+  );
+}
+
+function assignmentProblem(guild: Guild, roleId: string): string | undefined {
+  const role = guild.roles.cache.get(roleId);
+  if (!role) return 'role no longer exists';
+  const facts = roleFacts(role);
+  return (
+    botCannotAssign(facts, botFacts(guild)) ??
+    (moderatorPermissionProblem(facts) ? 'role has moderator permissions' : undefined)
+  );
+}
 
 /** Gives a new (or just-screened) member the configured auto-roles. Never throws. */
 export async function assignAutoRoles(member: GuildMember): Promise<boolean> {
   try {
     const guild = member.guild;
-    const ids = autoRoles(container.db, guild.id, member.user.bot ? 'bot' : 'member');
-    if (ids.length === 0) return true;
-    // A member anti-nuke quarantined who rejoins doesn't get those roles back on join.
-    const heldBack = heldBackRoleIds(container.db, guild.id, member.user.id);
+    const target = member.user.bot ? 'bot' : 'member';
+    const userId = member.user.id;
+    const ids = autoRoles(container.db, guild.id, target);
 
     const failures: { roleId: string; reason: string }[] = [];
+    let wroteRole = false;
     for (const roleId of ids) {
-      if (heldBack.has(roleId)) continue;
-      const role = guild.roles.cache.get(roleId);
-      if (!role) {
-        failures.push({ roleId, reason: 'role no longer exists' });
+      if (gateRoleBlocked(member)) return false;
+      if (
+        (wroteRole && !autoRoles(container.db, guild.id, target).includes(roleId)) ||
+        automaticRoleHeld(member, roleId)
+      ) {
         continue;
       }
-      const facts = roleFacts(role);
-      const reason = botCannotAssign(facts, botFacts(guild));
+      const reason = assignmentProblem(guild, roleId);
       if (reason) {
         failures.push({ roleId, reason });
         continue;
       }
-      if (moderatorPermissionProblem(facts)) {
-        failures.push({ roleId, reason: 'role has moderator permissions' });
-        continue;
-      }
-      if (gateRoleBlocked(member)) return false;
       // An array replaces the member's full role list and can undo concurrent always-role adds.
       try {
-        await member.roles.add(roleId, 'auto-role');
+        wroteRole = true;
+        const route = Routes.guildMemberRole(guild.id, userId, roleId);
+        await withModerationDispatch(
+          {
+            allow: (url, method) =>
+              method === 'PUT' &&
+              url.endsWith(route) &&
+              !gateRoleBlocked(member) &&
+              autoRoles(container.db, guild.id, target).includes(roleId) &&
+              !automaticRoleHeld(member, roleId) &&
+              !assignmentProblem(guild, roleId),
+          },
+          () => member.roles.add(roleId, 'auto-role'),
+        );
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        failures.push({ roleId, reason });
+        if (error instanceof ModerationDispatchRefused) {
+          if (gateRoleBlocked(member)) return false;
+          if (
+            !autoRoles(container.db, guild.id, target).includes(roleId) ||
+            automaticRoleHeld(member, roleId)
+          ) {
+            continue;
+          }
+        }
+        failures.push({
+          roleId,
+          reason:
+            assignmentProblem(guild, roleId) ??
+            (error instanceof Error ? error.message : String(error)),
+        });
       }
     }
 

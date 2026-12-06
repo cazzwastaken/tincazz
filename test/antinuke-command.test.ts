@@ -17,6 +17,7 @@ import {
   beginQuarantine,
   isQuarantined,
   isTrusted,
+  markQuarantineRoleAttempt,
   onAntinukeAuditEntry,
   quarantineRoles,
   respondToNuke,
@@ -130,6 +131,16 @@ describe('/antinuke is for the owner only', () => {
     world.guild.fetch.mockImplementation(async () => ({ ...world.guild, ownerId: actorId }));
     expect(await run('status')).toContain(antinukeOwnerOnly.slice(0, 20));
     expect(await run('status', {}, actorId)).toContain('Anti-nuke');
+  });
+
+  it('refuses the former owner when ownership changes during the bot lookup', async () => {
+    world.fetch.mockImplementationOnce(async () => {
+      world.guild.ownerId = otherId;
+      return world.bot;
+    });
+    expect(await run('enable')).toContain('Only the server owner');
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
+    expect(configEvents()).toEqual([]);
   });
 });
 
@@ -245,14 +256,26 @@ describe('/antinuke status', () => {
     expect(broken).toContain('Ban Members');
   });
 
-  it('reports durable pending removals while disabled, with a bounded list', async () => {
+  it("reports a shared moderator role at the bot's own level but not its bot-only role", async () => {
+    await run('enable');
+    const shared = world.roles.high;
+    world.bot.roles.cache.set(shared.id, shared);
+    const reply = await run('status');
+    expect(reply).toContain('Moderator roles at or above mine');
+    expect(reply).toContain(`<@&${shared.id}>`);
+    expect(reply).not.toContain(`<@&${world.botRole.id}>`);
+  });
+
+  it('reports unfinished removals while disabled, with a bounded list', async () => {
     for (let i = 0; i < 40; i++) {
       const userId = String(400_000_000_000_000_000n + BigInt(i));
       beginQuarantine(container.db, { guildId, userId, roleIds: [world.roles.staff.id], now: i });
     }
     const reply = await run('status');
     expect(reply).toContain('**Off.**');
-    expect(reply).toContain('Pending role removals from an interrupted quarantine or failed save');
+    expect(reply).toContain(
+      'Unfinished role removals from an interrupted quarantine or failed save',
+    );
     expect(reply).toContain('<@400000000000000000>');
     expect(reply).toContain('and 25 more');
     expect(reply).not.toContain('<@400000000000000039>');
@@ -338,6 +361,9 @@ describe('/antinuke restore', () => {
       roleIds: [staff.id, mods.id, high.id, deleted],
       now: 1,
     });
+    for (const roleId of [staff.id, mods.id, high.id, deleted]) {
+      markQuarantineRoleAttempt(container.db, { guildId, userId: actorId, roleId }, 1);
+    }
     world.addRole.mockImplementationOnce(async ({ user: id }) => {
       staff.permissions.bitfield = PermissionFlagsBits.ManageWebhooks;
       world.actor.roles.cache.set(staff.id, staff);
@@ -365,6 +391,60 @@ describe('/antinuke restore', () => {
     expect(world.addRole).toHaveBeenCalledOnce();
     expect(reply).toContain(`**Not given back:** <@&${world.roles.mods.id}> (Manage Messages)`);
     expect(reply).toContain('I need the Manage Roles permission');
+  });
+
+  it('restores an attempted removal but not a plan or an ambiguous legacy pending removal', async () => {
+    const { staff, mods, plain } = world.roles;
+    plain.permissions.add(PermissionFlagsBits.ManageMessages);
+    beginQuarantine(container.db, {
+      guildId,
+      userId: actorId,
+      roleIds: [staff.id, mods.id, plain.id],
+      now: 1,
+    });
+    markQuarantineRoleAttempt(container.db, { guildId, userId: actorId, roleId: staff.id }, 1);
+    container.db.$client
+      .prepare("UPDATE antinuke_quarantine_roles SET status = 'pending' WHERE role_id = ?")
+      .run(plain.id);
+    for (const role of [staff, mods, plain]) world.actor.roles.cache.delete(role.id);
+    const reply = await run('restore', { user: user(actorId) });
+    expect(world.addRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: staff.id }),
+    );
+    expect(reply).toContain("the old quarantine didn't record an attempt");
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+  });
+
+  it('keeps the quarantine when ownership changes while a restore write is queued', async () => {
+    quarantined();
+    world.beforeRoleDispatch.mockImplementationOnce(async () => {
+      world.guild.ownerId = otherId;
+    });
+    expect(await run('restore', { user: user(actorId) })).toContain('The restore stopped');
+    expect(world.addRole).not.toHaveBeenCalled();
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    expect(logMod).not.toHaveBeenCalled();
+  });
+
+  it('stops after a transfer between role writes and lets the current owner finish', async () => {
+    quarantined();
+    const { staff, mods } = world.roles;
+    world.addRole.mockImplementationOnce(async ({ user: id }) => {
+      world.actor.roles.cache.set(staff.id, staff);
+      world.guild.ownerId = otherId;
+      return id;
+    });
+    expect(await run('restore', { user: user(actorId) })).toContain('The restore stopped');
+    expect(world.addRole).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ role: staff.id }),
+    );
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    expect(logMod).not.toHaveBeenCalled();
+
+    expect(await run('restore', { user: user(actorId) }, otherId)).toContain(
+      'no longer quarantined',
+    );
+    expect(world.addRole.mock.calls.map(([options]) => options.role)).toEqual([staff.id, mods.id]);
   });
 
   it('refuses restore during the quarantine member read and shows its pending writes as live', async () => {

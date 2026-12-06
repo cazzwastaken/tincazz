@@ -33,8 +33,9 @@ interface ActorWindow {
 }
 
 interface GuildWindow {
+  latestAt: number;
   actors: Map<string, ActorWindow>;
-  /** Action IDs already counted, with their time, oldest first. */
+  /** Action IDs already counted, in delivery order. */
   seen: Map<string, number>;
 }
 
@@ -69,12 +70,16 @@ export function recordNukeAction(tracker: NukeTracker, input: NukeInput): NukeSu
   const { guildId, actorId, id, at, action, threshold, windowMs } = input;
   let guild = tracker.get(guildId);
   if (!guild) {
-    guild = { actors: new Map(), seen: new Map() };
+    guild = { latestAt: at, actors: new Map(), seen: new Map() };
     tracker.set(guildId, guild);
   }
   if (guild.seen.has(id)) return undefined;
+  guild.latestAt = Math.max(guild.latestAt, at);
+  // Keep enough history for one window of lateness plus the late entry's own window.
+  const horizon = guild.latestAt - 2 * windowMs;
+  if (at < horizon) return undefined;
   guild.seen.set(id, at);
-  pruneGuild(guild, at, windowMs);
+  pruneGuild(guild, guild.latestAt, windowMs);
 
   let actor = guild.actors.get(actorId);
   if (!actor) {
@@ -90,28 +95,34 @@ export function recordNukeAction(tracker: NukeTracker, input: NukeInput): NukeSu
   if (at < actor.quietUntil) return undefined;
 
   // Kept sorted: audit entries can arrive slightly out of order.
-  let index = actor.events.length;
-  while (index > 0 && (actor.events[index - 1]?.at ?? 0) > at) index--;
-  actor.events.splice(index, 0, { at, action });
-  const horizon = actor.lastAt - windowMs;
-  while ((actor.events[0]?.at ?? horizon) < horizon) actor.events.shift();
-
-  // The window ending at or after this action with the most actions in it.
   const { events } = actor;
+  while ((events[0]?.at ?? horizon) < horizon) events.shift();
+  if (events.length === antinukeLimits.maxSeenPerGuild) events.shift();
+  let index = events.length;
+  while (index > 0 && (events[index - 1]?.at ?? at) > at) index--;
+  events.splice(index, 0, { at, action });
+
+  // Find a qualifying window containing this entry. The retention horizon is not the window.
   let start = 0;
-  for (let end = 0; end < events.length; end++) {
-    const endAt = events[end]?.at ?? 0;
+  for (let end = index; end < events.length; end++) {
+    const endAt = events[end]?.at ?? at;
+    if (endAt - at >= windowMs) break;
     while ((events[start]?.at ?? endAt) <= endAt - windowMs) start++;
-    if (end - start + 1 < threshold || endAt < at || (events[start]?.at ?? 0) > at) continue;
-    const counted = events.slice(start, end + 1);
+    if (end - start + 1 < threshold) continue;
     const counts: NukeSummary['counts'] = {};
-    for (const event of counted) counts[event.action] = (counts[event.action] ?? 0) + 1;
-    actor.events = [];
+    for (let i = start; i <= end; i++) {
+      const event = events[i];
+      if (event) counts[event.action] = (counts[event.action] ?? 0) + 1;
+    }
+    const firstAt = events[start]?.at ?? at;
     actor.quietUntil = endAt + windowMs;
+    let next = end + 1;
+    while ((events[next]?.at ?? actor.quietUntil) < actor.quietUntil) next++;
+    events.splice(0, next);
     return {
       counts,
-      total: counted.length,
-      firstAt: counted[0]?.at ?? at,
+      total: end - start + 1,
+      firstAt,
       lastAt: endAt,
     };
   }

@@ -148,6 +148,17 @@ describe('enforceAlwaysRoles', () => {
     expect((await enforceAlwaysRoles(member)).added).toEqual(['10']);
   });
 
+  it('honors a quarantine begun while an earlier role grant was in flight', async () => {
+    always('10', '12');
+    const { member, add } = stub();
+    add.mockImplementationOnce(async () => {
+      beginQuarantine(container.db, { guildId, userId: '7', roleIds: ['12'], now: 1 });
+      setQuarantineRoleStatus(container.db, { guildId, userId: '7', roleId: '12' }, 'removed');
+    });
+    expect((await enforceAlwaysRoles(member)).added).toEqual(['10']);
+    expect(add.mock.calls).toEqual([['10', 'always-role']]);
+  });
+
   it('skips held roles', async () => {
     always('10', '12');
     const { member, add } = stub({ held: ['10'] });

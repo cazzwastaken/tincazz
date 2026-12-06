@@ -96,7 +96,7 @@ function antinukeStatusText(
   }
   if (interrupted.length) {
     lines.push(
-      `⚠️ **Pending role removals from an interrupted quarantine or failed save:** ${userList(interrupted, antinukeLimits.quarantinesShown)}. I won't retry; check their roles before restoring.`,
+      `⚠️ **Unfinished role removals from an interrupted quarantine or failed save:** ${userList(interrupted, antinukeLimits.quarantinesShown)}. I won't retry, and only roles with a recorded attempt can be given back.`,
     );
   }
   lines.push(
@@ -160,6 +160,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
   const context = await ownerAndBot(interaction, interaction.guild, reply);
   if (!context) return;
   const { guild, bot } = context;
+  if (guild.ownerId !== interaction.user.id) return reply(accents.error, antinukeOwnerOnly);
   const { db } = container;
   const actorId = interaction.user.id;
   const now = Date.now();
@@ -281,7 +282,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
     }
     case 'restore': {
       const user = interaction.options.getUser('user', true);
-      const result = await restoreQuarantine(guild, user.id, bot);
+      const result = await restoreQuarantine(guild, user.id, actorId);
       if (result === 'busy') {
         return reply(
           accents.error,
@@ -289,6 +290,12 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
         );
       }
       if (result === 'none') return reply(accents.error, `<@${user.id}> isn't quarantined.`);
+      if (result === 'owner-changed') {
+        return reply(
+          accents.error,
+          'Server ownership changed. The restore stopped and the quarantine remains; earlier role writes may already have gone through.',
+        );
+      }
       if (result === 'unknown') {
         return reply(
           accents.error,

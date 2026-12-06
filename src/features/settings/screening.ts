@@ -32,7 +32,11 @@ const assigning = new Set<string>();
 
 export async function finishScreening(
   member: GuildMember,
-  { observed = false, retryGate = false }: { observed?: boolean; retryGate?: boolean } = {},
+  {
+    observed = false,
+    retryGate = false,
+    applyAlways = retryGate,
+  }: { observed?: boolean; retryGate?: boolean; applyAlways?: boolean } = {},
 ) {
   const { guild, id, joinedTimestamp: joinedAt } = member;
   if (joinedAt == null || gateKickPending(member)) return;
@@ -51,7 +55,7 @@ export async function finishScreening(
     if (row.gatePending) {
       const cachedPending = cached?.pending;
       const gate = await gateJoin(member, { retry: true });
-      if (gate === 'retry-check') return;
+      if (gate === 'retry-check' || gate === 'unconfirmed') return;
       const current = guild.members.cache.get(id);
       if (
         gate === 'kicked' ||
@@ -61,14 +65,16 @@ export async function finishScreening(
         forgetScreening(guild.id, id, joinedAt);
         return;
       }
-      if (!clearGatePending(guild.id, id, joinedAt) || gate === 'unconfirmed') return;
+      if (!pendingScreening(guild.id, id, joinedAt)?.gatePending) return;
       // A screening update may have arrived while the gate was waiting for its decision.
       if (current && (current !== cached || current.pending !== cachedPending)) member = current;
       recordMemberJoin(member);
+      clearGatePending(guild.id, id, joinedAt);
       if (member.pending !== false) return;
     }
-    if (await assignAutoRoles(member)) consumeScreening(guild.id, id, joinedAt);
-    if (row.gatePending) await enforceAlwaysRoles(member);
+    const assigned = await assignAutoRoles(member);
+    if (applyAlways) await enforceAlwaysRoles(member);
+    if (assigned) consumeScreening(guild.id, id, joinedAt);
   } finally {
     assigning.delete(key);
   }

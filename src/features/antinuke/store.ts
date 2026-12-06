@@ -127,7 +127,7 @@ export function quarantinedUsers(db: DbOrTx, guildId: string): string[] {
     .map(({ userId }) => userId);
 }
 
-/** Quarantines with at least one reserved removal whose outcome never reached the database. */
+/** Quarantines with at least one removal plan or attempt without a final outcome. */
 export function pendingQuarantines(db: DbOrTx, guildId: string): string[] {
   return db
     .selectDistinct({ userId: antinukeQuarantineRoles.userId })
@@ -135,7 +135,7 @@ export function pendingQuarantines(db: DbOrTx, guildId: string): string[] {
     .where(
       and(
         eq(antinukeQuarantineRoles.guildId, guildId),
-        eq(antinukeQuarantineRoles.status, 'pending'),
+        inArray(antinukeQuarantineRoles.status, ['planned', 'attempted', 'pending']),
       ),
     )
     .orderBy(asc(antinukeQuarantineRoles.userId))
@@ -171,7 +171,7 @@ export function heldBackRoleIds(db: DbOrTx, guildId: string, userId: string): Se
       and(
         eq(antinukeQuarantineRoles.guildId, guildId),
         eq(antinukeQuarantineRoles.userId, userId),
-        inArray(antinukeQuarantineRoles.status, ['pending', 'removed', 'unknown']),
+        inArray(antinukeQuarantineRoles.status, ['attempted', 'pending', 'removed', 'unknown']),
       ),
     )
     .all();
@@ -179,9 +179,8 @@ export function heldBackRoleIds(db: DbOrTx, guildId: string, userId: string): Se
 }
 
 /**
- * Records the quarantine and the roles about to be removed, as `pending`, in one transaction
- * before any of them is sent to Discord. A role from an earlier quarantine is reset to `pending`:
- * the member holds it again, so removing it is a new write, not a replay.
+ * Records the quarantine and its removal plans in one transaction. An existing role outcome
+ * survives planning: a later response can skip that role, or stop before dispatching the write.
  */
 export function beginQuarantine(
   db: DbOrTx,
@@ -195,60 +194,58 @@ export function beginQuarantine(
       .run();
     for (const roleId of roleIds) {
       tx.insert(antinukeQuarantineRoles)
-        .values({ guildId, userId, roleId, status: 'pending', createdAt: now })
-        .onConflictDoUpdate({
-          target: [
-            antinukeQuarantineRoles.guildId,
-            antinukeQuarantineRoles.userId,
-            antinukeQuarantineRoles.roleId,
-          ],
-          set: { status: 'pending', createdAt: now },
-        })
+        .values({ guildId, userId, roleId, status: 'planned', createdAt: now })
+        .onConflictDoNothing()
         .run();
     }
   });
 }
 
-/** Drops new reservations and restores old ones for requests this response never sent. */
+/** Clears only unsent plans; previous or newly recorded attempts survive. */
 export function discardUnsentQuarantineRoles(
   db: DbOrTx,
-  input: {
-    guildId: string;
-    userId: string;
-    roleIds: readonly string[];
-    now: number;
-    previous: readonly QuarantineRole[];
-  },
+  guildId: string,
+  userId: string,
+  roleIds: string[],
 ): void {
-  const { guildId, userId, roleIds, now, previous } = input;
-  const newRoles = new Set(roleIds);
-  db.transaction((tx) => {
-    const current = and(
-      eq(antinukeQuarantineRoles.guildId, guildId),
-      eq(antinukeQuarantineRoles.userId, userId),
-      eq(antinukeQuarantineRoles.status, 'pending'),
-      eq(antinukeQuarantineRoles.createdAt, now),
-    );
-    for (const { roleId, status } of previous) {
-      if (newRoles.delete(roleId)) {
-        tx.update(antinukeQuarantineRoles)
-          .set({ status })
-          .where(and(current, eq(antinukeQuarantineRoles.roleId, roleId)))
-          .run();
-      }
-    }
-    if (newRoles.size) {
-      tx.delete(antinukeQuarantineRoles)
-        .where(and(current, inArray(antinukeQuarantineRoles.roleId, [...newRoles])))
-        .run();
-    }
-  });
+  db.delete(antinukeQuarantineRoles)
+    .where(
+      and(
+        eq(antinukeQuarantineRoles.guildId, guildId),
+        eq(antinukeQuarantineRoles.userId, userId),
+        eq(antinukeQuarantineRoles.status, 'planned'),
+        inArray(antinukeQuarantineRoles.roleId, roleIds),
+      ),
+    )
+    .run();
+}
+
+/** Commits the attempt at the transport boundary, immediately before sending the request. */
+export function markQuarantineRoleAttempt(
+  db: DbOrTx,
+  key: { guildId: string; userId: string; roleId: string },
+  now: number,
+): boolean {
+  return (
+    db
+      .update(antinukeQuarantineRoles)
+      .set({ status: 'attempted', createdAt: now })
+      .where(
+        and(
+          eq(antinukeQuarantineRoles.guildId, key.guildId),
+          eq(antinukeQuarantineRoles.userId, key.userId),
+          eq(antinukeQuarantineRoles.roleId, key.roleId),
+          inArray(antinukeQuarantineRoles.status, ['planned', 'refused']),
+        ),
+      )
+      .run().changes === 1
+  );
 }
 
 export function setQuarantineRoleStatus(
   db: DbOrTx,
   key: { guildId: string; userId: string; roleId: string },
-  status: Exclude<AntinukeRoleStatus, 'pending'>,
+  status: Extract<AntinukeRoleStatus, 'removed' | 'refused' | 'unknown'>,
 ): void {
   db.update(antinukeQuarantineRoles)
     .set({ status })

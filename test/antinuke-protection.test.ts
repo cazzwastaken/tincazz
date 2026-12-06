@@ -8,6 +8,7 @@ import {
   beginQuarantine,
   clearAntinukeProtection,
   heldBackRoleIds,
+  markQuarantineRoleAttempt,
   restoreQuarantine,
   setAntinukeSettings,
   setQuarantineRoleStatus,
@@ -207,6 +208,7 @@ describe('held-back role audit alerts', () => {
       { guildId, userId: actorId, roleId: plain.id },
       'refused',
     );
+    markQuarantineRoleAttempt(container.db, { guildId, userId: actorId, roleId: high.id }, 1);
     // Disabling detection leaves the quarantine in effect.
     setAntinukeSettings(
       container.db,
@@ -261,7 +263,7 @@ describe('held-back role audit alerts', () => {
       world.actor.roles.cache.set(staff.id, staff);
       return user;
     });
-    await restoreQuarantine(world.guild as never, actorId, world.bot as never);
+    await restoreQuarantine(world.guild as never, actorId, ownerId);
     expect(world.actor.roles.cache.has(staff.id)).toBe(true);
     expect(dms()).toHaveLength(3);
   });

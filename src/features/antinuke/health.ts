@@ -9,7 +9,7 @@ export interface AntinukeHealth {
   known: boolean;
   viewAuditLog: boolean;
   manageRoles: boolean;
-  /** Roles with moderator permissions at or above the bot's highest role (not the bot's own). */
+  /** Roles with moderator permissions at or above the bot's highest role. */
   above: RoleRef[];
   /** Roles with moderator permissions an integration manages (other bots), never removable. */
   managed: RoleRef[];
@@ -33,8 +33,8 @@ export function antinukeHealth(guild: Guild, bot: GuildMember | null | undefined
   const managed: RoleRef[] = [];
   for (const role of guild.roles.cache.values()) {
     if (role.id === guild.id || (role.permissions.bitfield & antinukePermissions) === 0n) continue;
-    // The bot's own roles: it never quarantines itself.
-    if (bot.roles.cache.has(role.id)) continue;
+    // Only the bot's own managed integration role is exclusive to it; ordinary roles are shared.
+    if (role.managed && role.tags?.botId === bot.id) continue;
     const ref = { id: role.id, name: role.name };
     if (role.managed) managed.push(ref);
     else if (role.comparePositionTo(bot.roles.highest) >= 0) above.push(ref);

@@ -3,8 +3,12 @@ import type { GuildMember } from 'discord.js';
 import { gateJoin, gateRoleBlocked } from '../features/gate/kick.js';
 import { enforceAlwaysRoles } from '../features/roles/index.js';
 import { assignAutoRoles } from '../features/settings/assign.js';
-import { recordMemberJoin } from '../features/settings/screening.js';
-import { forgetScreening, rememberScreening } from '../features/settings/screening-store.js';
+import { finishScreening, recordMemberJoin } from '../features/settings/screening.js';
+import {
+  clearGatePending,
+  forgetScreening,
+  rememberScreening,
+} from '../features/settings/screening-store.js';
 
 export class MemberJoinListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
@@ -21,17 +25,25 @@ export class MemberJoinListener extends Listener {
       const current = member.guild.members.cache.get(member.id);
       if (!current || current.joinedTimestamp !== joinedAt) return;
       member = current;
-      // The member may still be here: the hourly screening job checks and gives their roles then.
+      // An uncertain write needs a fresh observation of this same membership.
       if (gate === 'unconfirmed') {
-        rememberScreening(member);
+        rememberScreening(member, true);
         return;
       }
-      if (gateRoleBlocked(member)) return;
+      if (gate === undefined && gateRoleBlocked(member)) return;
       recordMemberJoin(member);
+      if (gate !== undefined && joinedAt != null) {
+        const hadGateHold = clearGatePending(member.guild.id, member.id, joinedAt);
+        if (gateRoleBlocked(member)) return;
+        if (hadGateHold) {
+          await finishScreening(member, { applyAlways: true });
+          return;
+        }
+      }
       // Members still in membership screening get their roles once they pass it.
       if (member.pending) rememberScreening(member);
       else {
-        forgetScreening(member.guild.id, member.user.id);
+        if (joinedAt != null) forgetScreening(member.guild.id, member.id, joinedAt);
         await assignAutoRoles(member);
         await enforceAlwaysRoles(member);
       }

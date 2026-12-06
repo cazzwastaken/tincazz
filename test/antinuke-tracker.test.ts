@@ -87,6 +87,29 @@ describe('the sliding window', () => {
     expect(record(late, 5_000)?.total).toBe(5);
   });
 
+  it('counts a late burst in its own window after a newer unrelated action by the same actor', () => {
+    const tracker: NukeTracker = new Map();
+    for (const at of [0, 10_000, 40_000, 45_000, 80_000]) {
+      expect(record(tracker, at)).toBeUndefined();
+    }
+    expect(record(tracker, 20_000)).toEqual({
+      counts: { ban: 5 },
+      total: 5,
+      firstAt: 0,
+      lastAt: 45_000,
+    });
+  });
+
+  it('does not count across the larger retention horizon or rebuild expired history from late arrivals', () => {
+    const tracker: NukeTracker = new Map();
+    for (const at of [0, 20_000, 40_000, 100_000, 80_000, 60_000]) {
+      expect(record(tracker, at)).toBeUndefined();
+    }
+    expect(record(tracker, 3 * W, { threshold: 2 })).toBeUndefined();
+    expect(record(tracker, 1, { threshold: 2 })).toBeUndefined();
+    expect(record(tracker, 2, { threshold: 2 })).toBeUndefined();
+  });
+
   it('counts each ID once', () => {
     const tracker: NukeTracker = new Map();
     for (let i = 0; i < 10; i++) expect(record(tracker, i, { id: 'same' })).toBeUndefined();

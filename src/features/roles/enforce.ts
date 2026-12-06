@@ -1,8 +1,9 @@
 import { container } from '@sapphire/framework';
-import type { Guild, GuildMember } from 'discord.js';
-import { heldBackRoleIds } from '../antinuke/store.js';
+import { type Guild, type GuildMember, Routes } from 'discord.js';
 import { gateKickPending, gateRoleBlocked } from '../gate/kick.js';
 import { logConfig, logMod } from '../logs/send.js';
+import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
+import { automaticRoleHeld } from '../settings/assign.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
 import { assignProblem } from './checks.js';
 import { createRestoreGuard } from './guard.js';
@@ -34,6 +35,11 @@ export function isEligible(member: GuildMember): boolean {
   return !member.user.bot && member.pending === false;
 }
 
+/** Grants from always-role settings must never bypass the age gate or return a quarantined role. */
+export function alwaysRoleGrantBlocked(member: GuildMember, roleId: string): boolean {
+  return gateRoleBlocked(member) || automaticRoleHeld(member, roleId);
+}
+
 function assignmentProblem(guild: Guild, roleId: string): string | undefined {
   const role = guild.roles.cache.get(roleId);
   if (!role) return 'role no longer exists';
@@ -61,7 +67,7 @@ function reportFailures(member: GuildMember, failures: RoleFailure[]) {
 }
 
 async function enforce(member: GuildMember, options: EnforceOptions): Promise<EnforceResult> {
-  if (!isEligible(member) || gateKickPending(member)) return { added: [], failures: [] };
+  if (!isEligible(member)) return { added: [], failures: [] };
   const guild = member.guild;
   const guildId = guild.id;
   const userId = member.user.id;
@@ -70,11 +76,9 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
   const added: string[] = [];
   const restored: string[] = [];
   const roleIds = alwaysRoleIds(container.db, guildId);
-  // A role anti-nuke took stays off until the owner restores it, whatever it carries now.
-  const heldBack = heldBackRoleIds(container.db, guildId, userId);
   let wroteRole = false;
   for (const roleId of roleIds) {
-    if (member.roles.cache.has(roleId) || heldBack.has(roleId)) continue;
+    if (member.roles.cache.has(roleId) || alwaysRoleGrantBlocked(member, roleId)) continue;
     // A pending REST request gives staff time to change the settings or role permissions.
     if (wroteRole && !alwaysRoleIds(container.db, guildId).includes(roleId)) continue;
     const reason = assignmentProblem(guild, roleId);
@@ -82,7 +86,6 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
       failures.push({ roleId, reason });
       continue;
     }
-    if (gateRoleBlocked(member)) break;
     const key = `${guildId}:${userId}:${roleId}`;
     const restoring = options.removed?.has(roleId) ?? false;
     if (restoring) {
@@ -99,13 +102,38 @@ async function enforce(member: GuildMember, options: EnforceOptions): Promise<En
     // these, which would undo changes the cache hasn't seen yet.
     try {
       wroteRole = true;
-      await member.roles.add(roleId, 'always-role');
+      const route = Routes.guildMemberRole(guildId, userId, roleId);
+      await withModerationDispatch(
+        {
+          allow: (url, method) =>
+            method === 'PUT' &&
+            url.endsWith(route) &&
+            isEligible(member) &&
+            !alwaysRoleGrantBlocked(member, roleId) &&
+            alwaysRoleIds(container.db, guildId).includes(roleId) &&
+            !assignmentProblem(guild, roleId),
+        },
+        () => member.roles.add(roleId, 'always-role'),
+      );
       added.push(roleId);
       if (restoring) restored.push(roleId);
       reported.delete(`${guildId}:${roleId}`);
     } catch (error) {
       if (restoring) guard.refund(key, now);
-      failures.push({ roleId, reason: error instanceof Error ? error.message : String(error) });
+      if (
+        error instanceof ModerationDispatchRefused &&
+        (!isEligible(member) ||
+          alwaysRoleGrantBlocked(member, roleId) ||
+          !alwaysRoleIds(container.db, guildId).includes(roleId))
+      ) {
+        continue;
+      }
+      failures.push({
+        roleId,
+        reason:
+          assignmentProblem(guild, roleId) ??
+          (error instanceof Error ? error.message : String(error)),
+      });
     }
   }
 

@@ -5,9 +5,11 @@ import {
   type GuildMember,
   RESTJSONErrorCodes,
   type Role,
+  Routes,
 } from 'discord.js';
 import { logMod } from '../logs/send.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
+import { withModerationDispatch } from '../moderation/rest.js';
 import { antinukeAuditPrefix, antinukePermissions } from './config.js';
 import {
   type NukeReport,
@@ -22,20 +24,19 @@ import {
   antinukeSettings,
   beginQuarantine,
   discardUnsentQuarantineRoles,
+  heldBackRoleIds,
   isTrusted,
-  quarantineRoles,
+  markQuarantineRoleAttempt,
   setQuarantineRoleStatus,
 } from './store.js';
 import type { NukeSummary } from './tracker.js';
 
 const ref = (role: Role): RoleRef => ({ id: role.id, name: role.name });
 
-async function fetchMember(
-  guild: Guild,
-  userId: string,
-): Promise<GuildMember | 'absent' | 'unknown'> {
+async function fetchMember(guild: Guild, userId: string): Promise<'found' | 'absent' | 'unknown'> {
   try {
-    return await guild.members.fetch({ user: userId, force: true });
+    await guild.members.fetch({ user: userId, force: true });
+    return 'found';
   } catch (error) {
     return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember
       ? 'absent'
@@ -59,6 +60,34 @@ function quarantineInterruption(guild: Guild, actorId: string): QuarantineOutcom
   return undefined;
 }
 
+type RemovalProblem = 'managed' | 'above' | 'noManageRoles' | 'skipped';
+
+function roleProblem(role: Role, bot: GuildMember): Exclude<RemovalProblem, 'skipped'> | undefined {
+  if (role.managed) return 'managed';
+  if (role.comparePositionTo(bot.roles.highest) >= 0) return 'above';
+  if (!bot.permissions.has('ManageRoles')) return 'noManageRoles';
+  return undefined;
+}
+
+function currentRemovalProblem(
+  guild: Guild,
+  actorId: string,
+  roleId: string,
+): RemovalProblem | undefined {
+  const role = guild.roles.cache.get(roleId);
+  const bot = guild.members.me;
+  if (
+    !guild.available ||
+    !bot ||
+    !role ||
+    !guild.members.cache.get(actorId)?.roles.cache.has(roleId) ||
+    (role.permissions.bitfield & antinukePermissions) === 0n
+  ) {
+    return 'skipped';
+  }
+  return roleProblem(role, bot);
+}
+
 /**
  * Takes the actor's roles that carry moderator permissions, where the bot can: the quarantine and
  * every role it is about to remove are saved first, then each is removed once, one request per
@@ -69,7 +98,7 @@ async function quarantine(
   actorId: string,
   now: number,
 ): Promise<QuarantineOutcome | AlertReason> {
-  const [member, bot] = await Promise.all([
+  const [actorRead, botRead] = await Promise.all([
     fetchMember(guild, actorId),
     fetchMember(guild, container.client.user?.id ?? ''),
   ]);
@@ -86,80 +115,108 @@ async function quarantine(
     managed: [],
     above: [],
     noManageRoles: [],
+    skipped: [],
   };
   const save = (roleIds: string[]) => {
     try {
-      const previous = roleIds.length ? quarantineRoles(container.db, guild.id, actorId) : [];
       beginQuarantine(container.db, { guildId: guild.id, userId: actorId, roleIds, now });
-      return previous;
+      return true;
     } catch {
       container.logger.error(
         `Anti-nuke: could not save the quarantine of ${actorId} in ${guild.id}`,
       );
-      return undefined;
+      return false;
     }
   };
-  if (member === 'absent') return { ...outcome, member: 'absent' };
-  if (member === 'unknown' || typeof bot === 'string') {
+  if (actorRead === 'absent') return { ...outcome, member: 'absent' };
+  const member = guild.members.cache.get(actorId);
+  const bot = guild.members.me;
+  if (actorRead === 'unknown' || botRead !== 'found' || !member || !bot) {
     // Still refuse their staff actions through the bot, though no role could be judged.
-    outcome.saved = save([]) !== undefined;
+    outcome.saved = save([]);
     return { ...outcome, member: 'unknown' };
   }
 
-  const canManageRoles = bot.permissions.has('ManageRoles');
   const removable: Role[] = [];
   for (const role of member.roles.cache.values()) {
     if (role.id === guild.id || (role.permissions.bitfield & antinukePermissions) === 0n) continue;
-    if (role.managed) outcome.managed.push(ref(role));
-    else if (role.comparePositionTo(bot.roles.highest) >= 0) outcome.above.push(ref(role));
-    else if (!canManageRoles) outcome.noManageRoles.push(ref(role));
+    const problem = roleProblem(role, bot);
+    if (problem) outcome[problem].push(ref(role));
     else removable.push(role);
   }
   const roleIds = removable.map(({ id }) => id);
-  const previous = save(roleIds);
-  if (!previous) return outcome;
+  if (!save(roleIds)) return outcome;
   outcome.saved = true;
+  const previouslyHeld = heldBackRoleIds(container.db, guild.id, actorId);
 
   const reason = `${antinukeAuditPrefix}: quarantined for mass destructive actions`;
-  for (const [index, role] of removable.entries()) {
-    // The first removal starts without yielding since the checks above. Later ones may not.
-    const interrupted = index > 0 ? quarantineInterruption(guild, actorId) : undefined;
-    if (interrupted) {
-      outcome.interrupted = interrupted;
-      try {
-        discardUnsentQuarantineRoles(container.db, {
-          guildId: guild.id,
-          userId: actorId,
-          roleIds: roleIds.slice(index),
-          now,
-          previous,
-        });
-      } catch {
-        container.logger.error(
-          `Anti-nuke: could not clear unsent role removals for ${actorId} in ${guild.id}`,
-        );
-      }
-      break;
+  for (const role of removable) {
+    let problem: RemovalProblem | undefined;
+    const allowed = () => {
+      outcome.interrupted = quarantineInterruption(guild, actorId);
+      if (outcome.interrupted) return false;
+      problem = currentRemovalProblem(guild, actorId, role.id);
+      return !problem;
+    };
+    if (!allowed()) {
+      if (problem) outcome[problem].push(ref(guild.roles.cache.get(role.id) ?? role));
+      if (outcome.interrupted) break;
+      continue;
     }
+    // Do not retry a possibly applied removal or overwrite an existing restoration record.
+    if (previouslyHeld.has(role.id)) {
+      outcome.skipped.push(ref(role));
+      continue;
+    }
+    const key = { guildId: guild.id, userId: actorId, roleId: role.id };
+    const route = Routes.guildMemberRole(guild.id, actorId, role.id);
+    let attempted = false;
     let status: 'removed' | 'refused' | 'unknown';
     try {
-      // One role per request: a role array would replace their roles with the cached ones.
-      await guild.members.removeRole({ user: actorId, role: role.id, reason });
+      // A REST bucket may delay this write. Save the attempt only after rechecking at dispatch.
+      await withModerationDispatch(
+        {
+          allow(url, method) {
+            if (method !== 'DELETE' || !url.endsWith(route) || !allowed()) return false;
+            attempted = markQuarantineRoleAttempt(container.db, key, now);
+            return attempted;
+          },
+          retryRateLimit: false,
+        },
+        () => guild.members.removeRole({ user: actorId, role: role.id, reason }),
+      );
       status = 'removed';
     } catch (error) {
+      if (!attempted) {
+        if (problem) outcome[problem].push(ref(guild.roles.cache.get(role.id) ?? role));
+        else if (!outcome.interrupted) {
+          outcome.skipped.push(ref(role));
+          container.logger.error(
+            `Anti-nuke: could not safely dispatch a role removal for ${actorId} in ${guild.id}`,
+          );
+        }
+        if (outcome.interrupted) break;
+        continue;
+      }
       status = classifyDiscordError(error) === 'refused' ? 'refused' : 'unknown';
     }
     outcome[status === 'unknown' ? 'uncertain' : status].push(ref(role));
     try {
-      setQuarantineRoleStatus(
-        container.db,
-        { guildId: guild.id, userId: actorId, roleId: role.id },
-        status,
-      );
+      setQuarantineRoleStatus(container.db, key, status);
     } catch {
-      // The row stays pending, which restore and the role guards treat like an uncertain removal.
+      // The attempted row remains, so restore can handle the uncertain outcome.
       container.logger.error(
         `Anti-nuke: could not save a role outcome for ${actorId} in ${guild.id}`,
+      );
+    }
+  }
+  if (roleIds.length) {
+    try {
+      discardUnsentQuarantineRoles(container.db, guild.id, actorId, roleIds);
+    } catch {
+      // A plan left behind still cannot be restored.
+      container.logger.error(
+        `Anti-nuke: could not clear unsent role removals for ${actorId} in ${guild.id}`,
       );
     }
   }

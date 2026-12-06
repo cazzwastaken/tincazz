@@ -9,6 +9,7 @@ import {
   heldBackRoleIds,
   isQuarantined,
   isTrusted,
+  markQuarantineRoleAttempt,
   quarantinedUsers,
   quarantineRoles,
   setAntinukeSettings,
@@ -62,9 +63,13 @@ describe('trusted IDs', () => {
 });
 
 describe('quarantines', () => {
-  it('saves the roles as pending before removal, then their outcome', () => {
+  it('holds back attempts, not plans, until it knows whether they succeeded', () => {
     beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: ['r1', 'r2', 'r3'], now: 1 });
     expect(isQuarantined(db, 'g', 'u')).toBe(true);
+    expect(heldBackRoleIds(db, 'g', 'u')).toEqual(new Set());
+    for (const roleId of ['r1', 'r2', 'r3']) {
+      markQuarantineRoleAttempt(db, { guildId: 'g', userId: 'u', roleId }, 1);
+    }
     expect(heldBackRoleIds(db, 'g', 'u')).toEqual(new Set(['r1', 'r2', 'r3']));
     setQuarantineRoleStatus(db, { guildId: 'g', userId: 'u', roleId: 'r1' }, 'removed');
     setQuarantineRoleStatus(db, { guildId: 'g', userId: 'u', roleId: 'r2' }, 'refused');
@@ -78,14 +83,16 @@ describe('quarantines', () => {
     expect(heldBackRoleIds(db, 'g', 'u')).toEqual(new Set(['r1', 'r3']));
   });
 
-  it('keeps a quarantine with no roles, and a second one resets the roles it tries again', () => {
+  it('keeps previous outcomes when a second quarantine plans a new removal', () => {
     beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: [], now: 1 });
     expect(isQuarantined(db, 'g', 'u')).toBe(true);
     expect(quarantinedUsers(db, 'g')).toEqual(['u']);
     beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: ['r1'], now: 2 });
     setQuarantineRoleStatus(db, { guildId: 'g', userId: 'u', roleId: 'r1' }, 'refused');
     beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: ['r1'], now: 3 });
-    expect(quarantineRoles(db, 'g', 'u')).toEqual([{ roleId: 'r1', status: 'pending' }]);
+    expect(quarantineRoles(db, 'g', 'u')).toEqual([{ roleId: 'r1', status: 'refused' }]);
+    markQuarantineRoleAttempt(db, { guildId: 'g', userId: 'u', roleId: 'r1' }, 3);
+    expect(quarantineRoles(db, 'g', 'u')).toEqual([{ roleId: 'r1', status: 'attempted' }]);
   });
 
   it('ends a quarantine with its roles, and only in its server', () => {

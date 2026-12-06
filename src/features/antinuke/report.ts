@@ -27,6 +27,8 @@ export interface QuarantineOutcome {
   above: RoleRef[];
   /** Below the bot, but it lacks Manage Roles. */
   noManageRoles: RoleRef[];
+  /** Roles that could not safely be sent for removal. */
+  skipped: RoleRef[];
 }
 
 /** The alert sent to the mod log and the owner. */
@@ -134,7 +136,7 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
       "**I couldn't save the quarantine**, so nothing was removed. Remove their roles yourself now.",
     );
   } else {
-    const { removed, refused, uncertain, managed, above, noManageRoles } = quarantine;
+    const { removed, refused, uncertain, managed, above, noManageRoles, skipped } = quarantine;
     if (removed.length > 0) lines.push(`**Removed:** ${roleList(removed, audience)}`);
     if (refused.length > 0) {
       lines.push(
@@ -161,6 +163,11 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
         `**Managed by an integration:** ${roleList(managed, audience)}. Only removing that bot or integration takes these away: kick it, or remove the integration in Server Settings.`,
       );
     }
+    if (skipped.length > 0) {
+      lines.push(
+        `**Skipped before sending:** ${roleList(skipped, audience)}. Check their current roles.`,
+      );
+    }
     if (quarantine.interrupted) {
       lines.push(
         `**Quarantine stopped:** ${interruptionText[quarantine.interrupted]} while requests were in flight. No further removals were sent.`,
@@ -172,6 +179,7 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
         refused.length +
         uncertain.length +
         noManageRoles.length +
+        skipped.length +
         above.length +
         managed.length ===
         0

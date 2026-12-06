@@ -581,10 +581,17 @@ export const antinukeQuarantines = sqliteTable(
 );
 
 /**
- * How a quarantine role removal ended. `pending` is saved before the request and stays only when
- * the bot stopped mid-way; like `unknown`, it may have been removed and is never retried.
+ * `planned` was never dispatched. `attempted` was recorded at dispatch but has no saved outcome.
+ * Legacy `pending` is ambiguous: older versions reserved all roles as pending before any write.
  */
-export const antinukeRoleStatuses = ['pending', 'removed', 'refused', 'unknown'] as const;
+export const antinukeRoleStatuses = [
+  'planned',
+  'attempted',
+  'pending',
+  'removed',
+  'refused',
+  'unknown',
+] as const;
 export type AntinukeRoleStatus = (typeof antinukeRoleStatuses)[number];
 
 /** The roles a quarantine took (or tried to take) from someone, for `/antinuke restore`. */

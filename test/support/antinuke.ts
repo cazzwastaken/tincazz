@@ -4,9 +4,12 @@ import {
   DiscordAPIError,
   PermissionFlagsBits,
   PermissionsBitField,
+  REST,
   RESTJSONErrorCodes,
+  Routes,
 } from 'discord.js';
 import { vi } from 'vitest';
+import { moderationRequest } from '../../src/features/moderation/rest.js';
 
 export const nukeIds = {
   guildId: '200000000000000001',
@@ -27,6 +30,7 @@ export function nukeRole(id: string, position: number, bits = 0n, managed = fals
     guild: { id: guildId },
     position,
     managed,
+    tags: null as { botId?: string } | null,
     permissions: new PermissionsBitField(bits),
     comparePositionTo(other: { position: number }) {
       return this.position - other.position;
@@ -70,6 +74,54 @@ export function signal() {
   return { promise, resolve };
 }
 
+type RoleWrite = { user: string; role: string; reason: string };
+
+/** Runs the real dispatch policy before calling the test's role-write transport. */
+export function stubRoleDispatch(
+  serverId: string,
+  remove: (options: RoleWrite) => Promise<unknown>,
+  add?: (options: RoleWrite) => Promise<unknown>,
+) {
+  const beforeRoleDispatch = vi.fn(async (_options: RoleWrite): Promise<void> => undefined);
+  const rest = new REST({
+    handlerSweepInterval: 0,
+    hashSweepInterval: 0,
+    makeRequest: moderationRequest(async (url, options) => {
+      const parts = url.split('/');
+      const role = parts.at(-1) ?? '';
+      const user = parts.at(-3) ?? '';
+      const headers = options.headers;
+      const reason =
+        headers && 'X-Audit-Log-Reason' in headers ? String(headers['X-Audit-Log-Reason']) : '';
+      try {
+        const write = options.method === 'DELETE' ? remove : add;
+        if (!write) throw new Error('Unexpected role write');
+        await write({ user, role, reason: decodeURIComponent(reason) });
+        return new Response(null, { status: 204 });
+      } catch (error) {
+        if (!(error instanceof DiscordAPIError)) throw error;
+        return Response.json(
+          { code: error.code, message: error.message },
+          { status: error.status },
+        );
+      }
+    }),
+  }).setToken('test');
+  return {
+    beforeRoleDispatch,
+    async removeRole(options: RoleWrite) {
+      await beforeRoleDispatch(options);
+      const { user, role, reason } = options;
+      await rest.delete(Routes.guildMemberRole(serverId, user, role), { reason });
+    },
+    async addRole(options: RoleWrite) {
+      await beforeRoleDispatch(options);
+      const { user, role, reason } = options;
+      await rest.put(Routes.guildMemberRole(serverId, user, role), { reason });
+    },
+  };
+}
+
 const { Administrator, BanMembers, ManageChannels, ManageRoles, ManageMessages } =
   PermissionFlagsBits;
 
@@ -86,7 +138,8 @@ export function makeNukeWorld() {
     managed: nukeRole('300000000000000005', 6, ManageRoles, true),
   };
   const everyone = nukeRole(guildId, 0);
-  const botRole = nukeRole('300000000000000009', 10, ManageRoles | BanMembers);
+  const botRole = nukeRole('300000000000000009', 10, ManageRoles | BanMembers, true);
+  botRole.tags = { botId };
   const actor = nukeMember(actorId, Object.values(roles));
   const bot = nukeMember(botId, [botRole], ManageRoles | BanMembers);
   const owner = nukeMember(ownerId, []);
@@ -113,13 +166,22 @@ export function makeNukeWorld() {
   const roleCache = new Map<string, NukeRole>(
     [...Object.values(roles), everyone, botRole].map((role) => [role.id, role]),
   );
+  const writes = stubRoleDispatch(guildId, removeRole, addRole);
   const guild = {
     id: guildId,
     name: 'Nuke Test',
     available: true,
     ownerId: ownerId as string,
     roles: { everyone, cache: roleCache },
-    members: { fetch, removeRole, addRole, me: bot },
+    members: {
+      fetch,
+      cache: members,
+      removeRole: writes.removeRole,
+      addRole: writes.addRole,
+      get me() {
+        return members.get(botId);
+      },
+    },
     fetchOwner: vi.fn(async () => owner),
     fetch: vi.fn(async () => guild),
   };
@@ -136,6 +198,7 @@ export function makeNukeWorld() {
     fetch,
     removeRole,
     addRole,
+    beforeRoleDispatch: writes.beforeRoleDispatch,
   };
 }
 export type NukeWorld = ReturnType<typeof makeNukeWorld>;

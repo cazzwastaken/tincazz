@@ -47,10 +47,10 @@ export function clearGatePending(guildId: string, userId: string, joinedAt: numb
   return result.changes !== 0;
 }
 
-export function rememberScreening(member: GuildMember, gatePending = false) {
+export function rememberScreening(member: GuildMember, gatePending = false): boolean {
   const { guild, id: userId, joinedTimestamp: joinedAt } = member;
-  if (joinedAt == null) return;
-  container.db
+  if (joinedAt == null) return false;
+  const result = container.db
     .insert(pending)
     .values({ guildId: guild.id, userId, joinedAt, gatePending })
     .onConflictDoUpdate({
@@ -64,4 +64,5 @@ export function rememberScreening(member: GuildMember, gatePending = false) {
       setWhere: lte(pending.joinedAt, joinedAt),
     })
     .run();
+  return result.changes !== 0;
 }

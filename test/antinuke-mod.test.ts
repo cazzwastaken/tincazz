@@ -5,7 +5,7 @@ import {
   PermissionsBitField,
   RESTJSONErrorCodes,
 } from 'discord.js';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
@@ -17,7 +17,7 @@ import {
   trust,
 } from '../src/features/antinuke/index.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
-import { signal } from './support/antinuke.js';
+import { signal, stubRoleDispatch } from './support/antinuke.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { apiError, makeModWorld, member, modIds } from './support/moderation.js';
@@ -29,7 +29,7 @@ let client: ReturnType<typeof createClient>;
 let command: ModCommand;
 let world: ReturnType<typeof makeModWorld>;
 let owner: { send: ReturnType<typeof vi.fn> };
-let removeRole: ReturnType<typeof vi.fn>;
+let removeRole: Mock<() => Promise<void>>;
 let nextInteraction = 0;
 let nextUser = 0;
 
@@ -56,10 +56,18 @@ beforeEach(() => {
   };
   Object.assign(world.actor.roles, { cache: new Map([[staffRole.id, staffRole]]) });
   Object.assign(world.guild, {
-    roles: { everyone: { permissions: new PermissionsBitField(0n) } },
+    available: true,
+    roles: {
+      everyone: { permissions: new PermissionsBitField(0n) },
+      cache: new Map([[staffRole.id, staffRole]]),
+    },
     fetchOwner: vi.fn(async () => owner),
   });
-  Object.assign(world.guild.members, { removeRole });
+  Object.assign(world.guild.members, {
+    cache: world.members,
+    me: world.bot,
+    removeRole: stubRoleDispatch(guildId, removeRole).removeRole,
+  });
   world.bot.permissions.add(PermissionFlagsBits.ManageRoles);
   setAntinukeSettings(
     container.db,

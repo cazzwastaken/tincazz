@@ -1,5 +1,11 @@
 import { container } from '@sapphire/framework';
-import { type Guild, type GuildMember, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
+import {
+  type Guild,
+  type GuildMember,
+  PermissionFlagsBits,
+  RESTJSONErrorCodes,
+  Routes,
+} from 'discord.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/send.js';
 import {
@@ -11,7 +17,12 @@ import {
 import type { Mutation } from '../moderation/member-actions.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { writeCheckedMember } from '../moderation/member-write.js';
-import { pendingScreening, rememberScreening } from '../settings/screening-store.js';
+import { withModerationDispatch } from '../moderation/rest.js';
+import {
+  forgetScreening,
+  pendingScreening,
+  rememberScreening,
+} from '../settings/screening-store.js';
 import { isTooYoung, oldEnoughAt } from './age.js';
 import { gateKickDm } from './cards.js';
 import { gateLimits } from './config.js';
@@ -157,27 +168,17 @@ async function kick(
   event: GuildMember,
   joinedAt: number,
   interactionId: string,
-  retry: boolean,
-): Promise<GateKickOutcome | undefined> {
+): Promise<GateKickOutcome> {
   const { guild, user } = event;
-  // A leave can consume the retry row while this attempt is queued or waiting for Discord.
-  const retryStillPending = () => pendingScreening(guild.id, user.id, joinedAt)?.gatePending;
-  if (retry && !retryStillPending()) return 'stale';
+  const stillPending = () => pendingScreening(guild.id, user.id, joinedAt)?.gatePending;
+  if (!stillPending()) return 'stale';
   const member = await currentMember(guild, user.id, joinedAt);
-  if (member === 'stale' || (retry && !retryStillPending())) return 'stale';
-  if (member === 'unverified') {
-    if (!retry) {
-      const active = guild.members.cache.get(user.id);
-      if (active?.joinedTimestamp !== joinedAt) return 'stale';
-      // Save before the queue drops its in-memory guard. Recovery never recreates a removed row.
-      rememberScreening(active, true);
-    }
-    return 'retry-check';
-  }
+  if (member === 'stale' || !stillPending()) return 'stale';
+  if (member === 'unverified') return 'retry-check';
   // Staff may change the gate, or the account may come of age, while a join waits in the queue.
   const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
   if (ageAction !== 'kick' || !isTooYoung(user.createdTimestamp, minAgeDays, Date.now())) {
-    return undefined;
+    return 'not-kicked';
   }
   // DMs count against the window the kick started in.
   const burst = burstFor(guild.id, minAgeDays);
@@ -206,7 +207,31 @@ async function kick(
       durationMs: 0,
       deleteHours: 0,
     };
-    let skipped: { why: string; outcome: GateKickOutcome } | undefined;
+    type Skip = { why: string; outcome: GateKickOutcome };
+    let skipped: Skip | undefined;
+    const stale: Skip = {
+      why: 'This member left or rejoined while the kick was waiting.',
+      outcome: 'stale',
+    };
+    const kickProblem = (member: GuildMember): Skip | undefined => {
+      if (!member.kickable || !guild.members.me?.permissions.has(PermissionFlagsBits.KickMembers)) {
+        return {
+          why: 'I no longer have permission to kick this member.',
+          outcome: 'not-kicked',
+        };
+      }
+      const latest = joinGate(container.db, guild.id);
+      if (
+        latest.ageAction !== 'kick' ||
+        !isTooYoung(user.createdTimestamp, latest.minAgeDays, Date.now())
+      ) {
+        return {
+          why: 'The account is no longer subject to the age kick.',
+          outcome: 'not-kicked',
+        };
+      }
+      return undefined;
+    };
     const detail = {
       kind: 'join-gate' as const,
       minAgeDays,
@@ -221,44 +246,45 @@ async function kick(
         interactionId,
       },
       request,
-      { bot, target, write: (entry) => target.kick(auditReason(entry)) },
+      {
+        bot,
+        target,
+        write: (entry) => {
+          const route = Routes.guildMember(guild.id, user.id);
+          const wasCached = guild.members.cache.has(user.id);
+          return withModerationDispatch(
+            {
+              retryRateLimit: false,
+              allow: (url, method) => {
+                if (method !== 'DELETE' || !url.endsWith(route)) return false;
+                const cached = guild.members.cache.get(user.id);
+                skipped =
+                  !stillPending() || (cached ? cached.joinedTimestamp !== joinedAt : wasCached)
+                    ? stale
+                    : kickProblem(cached ?? target);
+                return skipped === undefined;
+              },
+            },
+            () => target.kick(auditReason(entry)),
+          );
+        },
+      },
       {
         automatic: detail,
         silent: true,
         ...(dm && {
           beforeWrite: async () => {
             const member = await currentMember(guild, user.id, joinedAt);
-            if (member === 'stale' || (retry && !retryStillPending())) {
-              skipped = {
-                why: 'This member left or rejoined while the kick was waiting.',
-                outcome: 'stale',
-              };
+            if (member === 'stale' || !stillPending()) {
+              skipped = stale;
             } else if (member === 'unverified') {
               skipped = {
                 why: "I couldn't verify that this was still the same join.",
                 outcome: 'unconfirmed',
               };
-            } else if (
-              !member.kickable ||
-              !guild.members.me?.permissions.has(PermissionFlagsBits.KickMembers)
-            ) {
-              skipped = {
-                why: 'I no longer have permission to kick this member.',
-                outcome: 'not-kicked',
-              };
             } else {
-              const latest = joinGate(container.db, guild.id);
-              if (
-                latest.ageAction !== 'kick' ||
-                !isTooYoung(user.createdTimestamp, latest.minAgeDays, Date.now())
-              ) {
-                skipped = {
-                  why: 'The account is no longer subject to the age kick.',
-                  outcome: 'not-kicked',
-                };
-              } else {
-                target = member;
-              }
+              skipped = kickProblem(member);
+              if (!skipped) target = member;
             }
             return skipped?.why;
           },
@@ -274,7 +300,7 @@ async function kick(
     );
     if (result.kind === 'reply') {
       const saved = caseByInteraction(container.db, guild.id, interactionId);
-      return saved ? outcomes[saved.status] : 'not-kicked';
+      return saved ? outcomes[saved.status] : 'retry-check';
     }
     const { entry } = result;
     const outcome = outcomes[entry.status];
@@ -306,7 +332,7 @@ async function kick(
  * Kicks a human account younger than the gate's minimum age, when the gate kicks on join: DM
  * first (only the first few in a burst), then the kick, as an automatic case reserved before it.
  * Kicks run one at a time per server, so a raid is paced by Discord's rate limits instead of
- * flooding them. Returns undefined when the gate does not apply. Never throws.
+ * flooding them. Returns undefined when there's no age-kick decision to make. Never throws.
  */
 export async function gateJoin(
   member: GuildMember,
@@ -321,10 +347,21 @@ export async function gateJoin(
         return 'retry-check';
       }
       const saved = caseByInteraction(container.db, guild.id, interactionId);
-      if (saved && saved.status !== 'pending') return outcomes[saved.status];
       const waiting = container.joinGateKicks?.joins.get(`${guild.id}:${interactionId}`);
       if (waiting) return await waiting;
-      if (saved) return outcomes[saved.status];
+      if (saved) {
+        if (!retry || saved.status === 'failed') return outcomes[saved.status];
+        if (saved.status === 'applied') {
+          forgetScreening(guild.id, user.id, joinedAt);
+          return 'kicked';
+        }
+        // Startup converts interrupted cases to unknown, without releasing the reservation.
+        if (saved.status === 'pending') return 'retry-check';
+        // Observe the same join after learning of the uncertain kick, not before it was sent.
+        const current = await currentMember(guild, user.id, joinedAt);
+        if (current === 'stale') return 'stale';
+        return current === 'unverified' ? 'retry-check' : 'not-kicked';
+      }
     }
     const { minAgeDays, ageAction } = joinGate(container.db, guild.id);
     if (ageAction !== 'kick' || !isTooYoung(member.user.createdTimestamp, minAgeDays, now)) {
@@ -334,12 +371,24 @@ export async function gateJoin(
       burstFor(guild.id, minAgeDays).notKicked++;
       return 'not-kicked';
     }
+    if (!retry) {
+      const current = guild.members.cache.get(user.id);
+      if (current && current.joinedTimestamp !== joinedAt) return 'stale';
+      // Even if the process stops during the DM or kick, recovery can finish this exact join.
+      if (!rememberScreening(member, true)) return 'stale';
+    }
     const { joins, queues } = state();
     const guildId = guild.id;
     const key = `${guildId}:${interactionId}`;
     const run = (queues.get(guildId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => kick(member, joinedAt, interactionId, retry));
+      .then(async () => {
+        const outcome = await kick(member, joinedAt, interactionId);
+        if (outcome === 'kicked' || outcome === 'stale') {
+          forgetScreening(guildId, user.id, joinedAt);
+        }
+        return outcome;
+      });
     queues.set(guildId, run);
     joins.set(key, run);
     const cleanup = () => {
@@ -350,7 +399,7 @@ export async function gateJoin(
     return await run;
   } catch (error) {
     container.logger.error(`Join gate: could not handle the join of ${member.id}`, error);
-    return undefined;
+    return 'retry-check';
   }
 }
 
