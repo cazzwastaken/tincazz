@@ -87,8 +87,8 @@ The SQLite database is created under `./data/` on first start.
 For moderation, enforce the staff member's authority separately from the bot's. Use the
 guild-scoped case store before making a Discord mutation, and don't replay unresolved actions.
 A destructive bulk action (like a purge) asks for a Confirm button from the same moderator, checks
-their permissions again on the press, and keys its case on the original command's interaction ID,
-so a repeated press finds the case instead of acting twice. An automatic action (such as the end
+their permissions again before dispatch, and keys its case on the original command's interaction
+ID, so a repeated press finds the case instead of acting twice. An automatic action (such as the end
 of a timed ban) keys its case on a deterministic interaction ID (`expire:<ban case>`), names the
 bot as the actor, takes the same per-user guard as staff actions and leaves a refused or
 unconfirmed write to staff instead of retrying it. One that follows a staff action (a warning
@@ -101,10 +101,10 @@ retries. It counts staff bans and kicks through the bot against the staff member
 an automatic action (one whose actor is the bot).
 Configuration changes and bot-health alerts (a setting the bot can't carry out, for an admin to
 fix) belong in the config log; moderation actions and enforcement in mod; economy events in
-economy. Message evidence is opt-in and must not widen access to its source. Call `markOwnDelete`
-before the bot deletes a user's message, `markOwnBanPurge` before it sends a ban that deletes
-messages, and don't log Discord errors from log sends, which can carry
-private text.
+economy. Message evidence is opt-in and must not widen access to its source: bind the checked
+destination and recheck it before REST dispatch. Call `markOwnDelete` before the bot deletes a user's
+message and `markOwnBanPurge` before it sends a ban that deletes messages. Don't log Discord errors
+from log sends; they can carry private text.
 
 ## Checks
 

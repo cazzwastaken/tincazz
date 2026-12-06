@@ -12,8 +12,9 @@ register in the test server. Do not run destructive drills against production me
 - [ ] **Cases and logs.** Try warning, timeout, reversal and lock/unlock with real roles. Check
       that staff cannot act on a peer or superior. Open `/mod case`, both directions of `/mod history`
       and the **Mod history** user menu. Try both purge buttons and repeat a confirmation; only one
-      case and one deletion should result. Move the mod log to a wider channel briefly using test-only
-      data, and verify that restricted message and AutoMod events are not copied there.
+      case and one delete request should result. Revoke Manage Messages before confirming another
+      purge and verify that no messages are deleted. Move the mod log to a wider channel with
+      test-only data, and verify that restricted message and AutoMod events are not copied there.
 - [ ] **Ban wipe and AutoMod.** Ban with `delete-hours` using cached and uncached messages. Compare
       Discord's audit and delete events to the mod log: check for duplicate bot-generated cards and
       confirm a later unrelated deletion is logged normally. Trigger a real AutoMod timeout. Compare
@@ -32,8 +33,9 @@ register in the test server. Do not run destructive drills against production me
       to the verification role. Only the current panel should grant a safe role. Check a real ban DM:
       open and submit its appeal, deny with and without a reason, and accept a separate appeal. Test
       lost staff permissions, another user's attempt, and a replacement ban. Delete the appeal card
-      and exercise recovery before deciding; decision details must not go to a channel newly opened to
-      `@everyone`.
+      and exercise recovery before deciding. Verify that the gate refuses a channel with appeal
+      cards even after moving the appeals destination. Decision details must not go to a channel
+      newly opened to `@everyone`.
 - [ ] **Anti-nuke.** Drill in `mode:alert` first, then in `quarantine`. Check that trusted users and
       bots still trigger alerts but are not quarantined. Test role restore, regrant a held-back role,
       and separately reduce the bot's hierarchy or permissions. Inspect the mod log, status and owner
