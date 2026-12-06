@@ -152,7 +152,7 @@ export function sweepNukeTracker(tracker: NukeTracker, now: number, windowMs: nu
   }
 }
 
-/** Starts an actor's count over, after the owner restored them. */
+/** Starts an actor's count over, after authorized staff restored them. */
 export function forgetNukeActor(tracker: NukeTracker, guildId: string, actorId: string) {
   tracker.get(guildId)?.actors.delete(actorId);
 }

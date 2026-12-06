@@ -73,7 +73,7 @@ src/
                   then optional settings and the commands that configure them);
                   `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
                   the join gate (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt channels; Manage Server);
-                  `/role` (Manage Roles; add or remove roles for one member or in bulk); `/antinuke` (server owner only,
+                  `/role` (Manage Roles; add or remove roles for one member or in bulk); `/antinuke` (server owner or highest-role administrators,
                   hidden behind Administrator); `/giveaway create` (server-level and channel Manage Messages)
                   and `/giveaway cancel` (same staff checks), plus `/giveaway list`
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`
@@ -93,7 +93,7 @@ src/
                   no `gameChannelDenied`)
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
-    antinuke/     owner-only anti-nuke: settings, trusted IDs and quarantines (`store.ts`), the
+    antinuke/     owner-and-highest-role-admin anti-nuke: settings, trusted IDs and quarantines (`store.ts`), the
                   per-executor sliding window over raw audit entries and applied or unconfirmed
                   `/mod` bans and kicks (`tracker.ts`, `detect.ts`; in memory, deduped by ID), the
                   quarantine and alert (`respond.ts`, trusted actors only alert; roles saved before
@@ -216,7 +216,7 @@ src/
                   command and its caller, and each press rechecks Manage Server. Both setup and
                   `/settings` use `settings/log-settings.ts` to apply log destinations and
                   message logging. Optional pages read the same settings view and hand off to
-                  existing commands (including owner-only `/antinuke`); opening and navigation never write.
+                  existing commands (including restricted `/antinuke`); opening and navigation never write.
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers; `card-sync.ts` keeps a card posted in one
                   channel per guild (edit, re-post on delete or purge, startup check), used by the
@@ -341,7 +341,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - **Ban Members** is required for the honeypot (`/settings honeypot`), together with View
   Channel, Send Messages and Manage Messages in the honeypot channel. It softbans with `deleteMessageSeconds: 3600` and cannot ban
   members whose highest role is at or above the bot's.
-- **Anti-nuke** (`/antinuke`, server owner only, checked at run time after a fresh guild fetch)
+- **Anti-nuke** (`/antinuke`, server owner or an administrator holding the guild's highest role,
+  checked at run time after fresh guild and member fetches)
   needs View Audit Log to count bans, kicks, prunes, channel deletes and role deletes outside
   Tincazz (`GuildAuditLogEntryCreate`, already received through GuildModeration) and Manage Roles
   to quarantine. It counts raw audit entries in its own listener, never through the mod log budget,

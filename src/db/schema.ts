@@ -226,7 +226,7 @@ export const guildSettings = sqliteTable('guild_settings', {
   /** Accounts younger than this many days are kicked or refused; 0 is off. */
   gateMinAgeDays: integer('gate_min_age_days').notNull().default(0),
   gateAgeAction: text('gate_age_action', { enum: gateAgeActions }).notNull().default('kick'),
-  /** Anti-nuke: off until the owner runs `/antinuke enable`. */
+  /** Anti-nuke: off until an authorized staff member runs `/antinuke enable`. */
   antinukeEnabled: integer('antinuke_enabled', { mode: 'boolean' }).notNull().default(false),
   /** Destructive actions by one person within the window that trigger a response. */
   antinukeThreshold: integer('antinuke_threshold').notNull().default(5),
@@ -555,7 +555,7 @@ export const moderationChannelLocks = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
 );
 
-/** Users and bots anti-nuke never counts, set by the server owner. */
+/** Users and bots anti-nuke never counts, set by authorized staff. */
 export const antinukeTrusted = sqliteTable(
   'antinuke_trusted',
   {

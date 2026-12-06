@@ -120,11 +120,11 @@ describe('help pages', () => {
     expect(text).toContain('how many channels pass the privacy check');
   });
 
-  it('points admins to the private setup and keeps anti-nuke owner-only', () => {
+  it('points admins to the private setup and documents anti-nuke access', () => {
     expect(page('home')).toContain('`/setup` (private guided setup)');
     const text = page('moderation');
     expect(text).toContain('With Manage Server, run `/setup`');
-    expect(text).toContain('Owner: `/antinuke enable`');
+    expect(text).toContain('Owner/top-role admin');
   });
 
   it('explains timed bans from the duration bounds', () => {

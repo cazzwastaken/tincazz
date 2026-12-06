@@ -572,7 +572,7 @@ describe('the alert', () => {
       return user;
     });
 
-    const restoring = restoreQuarantine(world.guild as never, actorId, ownerId);
+    const restoring = restoreQuarantine(world.guild as never, actorId);
     try {
       await sent.promise;
       expect(burst(actorId, 5)).toBe(1);
