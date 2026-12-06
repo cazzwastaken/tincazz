@@ -1,26 +1,36 @@
 import { container } from '@sapphire/framework';
 import { type ContainerBuilder, MessageFlags } from 'discord.js';
+import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { logChannelId } from '../settings/store.js';
 import { configLogCard, economyLogCard, modLogCard } from './cards.js';
 import type { LogKind } from './config.js';
 import type { ConfigEvent, EconomyEvent, ModEvent } from './events.js';
 
-/** Posts a card to a channel. Never throws; returns false (and warns) on any problem. */
-export async function sendLog(channelId: string, card: ContainerBuilder): Promise<boolean> {
+/** Posts a card; returns false on failure or if a protected delivery is no longer allowed. */
+export async function sendLog(
+  channelId: string,
+  card: ContainerBuilder,
+  allow?: () => boolean,
+): Promise<boolean> {
   try {
     const channels = container.client.channels;
     const channel = channels.cache.get(channelId) ?? (await channels.fetch(channelId));
+    if (allow && !allow()) return false;
     if (!channel?.isSendable()) {
       container.logger.warn(`Log channel ${channelId} is missing or not sendable`);
       return false;
     }
-    await channel.send({
-      components: [card],
-      flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { parse: [], repliedUser: false },
-    });
+    const send = () =>
+      channel.send({
+        components: [card],
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [], repliedUser: false },
+      });
+    if (allow) await withModerationDispatch({ allow }, send);
+    else await send();
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof ModerationDispatchRefused) return false;
     // Discord errors can include the request body, including private content in the card.
     container.logger.warn(`Could not send to log channel ${channelId}`);
     return false;

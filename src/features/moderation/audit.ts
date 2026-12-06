@@ -7,7 +7,7 @@ import {
   type GuildAuditLogsEntry,
 } from 'discord.js';
 import type { AuditAction, AutoModActionFacts, ModEvent } from '../logs/index.js';
-import { canLogChannelSignal } from './message-audience.js';
+import { bindSignalRoute } from './message-audience.js';
 import { admitLaterModEvent, logNoisyModEvent, sendAdmittedModEvent } from './message-budget.js';
 
 type AuditFacts = Pick<
@@ -239,17 +239,22 @@ export async function onModAutoModExecution(
   const { channelId, guild, messageId, ruleId, userId } = execution;
   const action = actionFacts(execution);
   // Unknown/private sources are not eligible even for the metadata of a rule match.
-  if (!action || !channelId || !canLogChannelSignal(container.db, guild, channelId)) return;
+  if (!action || !channelId) return;
+  const route = bindSignalRoute(container.db, guild, channelId);
+  if (!route) return;
 
   const triggers = pendingTriggers();
   const key = `${guild.id}:${channelId}:${ruleId}:${userId}:${messageId ?? ''}`;
   const pending = triggers.get(key);
   if (pending) {
-    if (!pending.actions.some(({ kind }) => kind === action.kind)) {
+    const repeats = pending.actions.some(({ kind }) => kind === action.kind);
+    if (!repeats) {
       pending.actions.push(action);
       markTimeout(guild.id, pending, action);
+      return;
     }
-    return;
+    // Blocked messages may have no ID. A repeated action then denotes another match.
+    if (messageId) return;
   }
   const accepted = admitLaterModEvent(guild.id, 'automod');
   const trigger: PendingTrigger = { userId, actions: [action] };
@@ -259,7 +264,7 @@ export async function onModAutoModExecution(
     try {
       if (autoModLimits.collectMs > 0) await sleep(autoModLimits.collectMs);
     } finally {
-      triggers.delete(key);
+      if (triggers.get(key) === trigger) triggers.delete(key);
     }
   })();
   if (!accepted) {
@@ -268,19 +273,23 @@ export async function onModAutoModExecution(
   }
   // Queued now, at the trigger's time: the card keeps its place while its actions are collected
   // and its rule is named. Its audience may change before this card reaches the front.
-  trigger.delivery = sendAdmittedModEvent(guild.id, async () => {
-    await collected;
-    const name = await ruleName(execution);
-    if (!canLogChannelSignal(container.db, guild, channelId)) return undefined;
-    return {
-      type: 'automod',
-      ruleId,
-      ruleName: name,
-      userId,
-      channelId,
-      actions: trigger.actions,
-    };
-  });
+  trigger.delivery = sendAdmittedModEvent(
+    guild.id,
+    async () => {
+      await collected;
+      const name = await ruleName(execution);
+      if (!route.allowed()) return undefined;
+      return {
+        type: 'automod',
+        ruleId,
+        ruleName: name,
+        userId,
+        channelId,
+        actions: trigger.actions,
+      };
+    },
+    route,
+  );
   markTimeout(guild.id, trigger, action);
   return trigger.delivery;
 }

@@ -180,6 +180,26 @@ describe('warning escalation', () => {
     expect(reply.match(/DM sent/g)).toHaveLength(1);
   });
 
+  it('keeps the warning but refuses a kick if its moderator loses permission during the DM', async () => {
+    rule(2, 'kick', null);
+    await warn('first', { notify: false });
+    world.target.send.mockImplementationOnce(async () => {
+      world.members.set(actorId, member(actorId, 8, ManageMessages));
+      return undefined;
+    });
+    const receipt = await warn('Flooding');
+    expect(receipt).toContain('Case #2: Warned');
+    expect(receipt).toContain('You need **Kick Members**');
+    expect(receipt).toContain('Case #3 (**failed**)');
+    expect(world.target.kick).not.toHaveBeenCalled();
+    expect(world.target.send).toHaveBeenCalledOnce();
+    expect(cases().map(({ action, status }) => [action, status])).toEqual([
+      ['warn', 'applied'],
+      ['warn', 'applied'],
+      ['kick', 'failed'],
+    ]);
+  });
+
   it('sends one DM with the timeout end, after the timeout, and the warning reason only', async () => {
     rule(2, 'timeout', day);
     await warn('first', { notify: false });

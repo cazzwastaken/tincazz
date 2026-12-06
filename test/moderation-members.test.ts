@@ -7,7 +7,10 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
+  REST,
   RESTJSONErrorCodes,
+  type RESTOptions,
+  Routes,
   SlashCommandBuilder,
   SnowflakeUtil,
 } from 'discord.js';
@@ -15,6 +18,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { serverOnly } from '../src/features/install/index.js';
 import { userText } from '../src/features/moderation/case-views.js';
 import {
@@ -28,6 +32,7 @@ import { historyButton } from '../src/features/moderation/member-command.js';
 import { memberLimits } from '../src/features/moderation/member-inputs.js';
 import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
 import { recoverPendingCases } from '../src/features/moderation/recovery.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
 import {
   countTempBans,
@@ -83,7 +88,10 @@ type RunOptions = { interactionId?: string; caller?: string };
 function makeInteraction(
   action: string,
   options: Record<string, unknown> = {},
-  { interactionId = String(++nextInteraction), caller = actorId }: RunOptions = {},
+  {
+    interactionId = SnowflakeUtil.generate({ timestamp: Date.now() }).toString(),
+    caller = actorId,
+  }: RunOptions = {},
 ) {
   return {
     ...makeChatInput(client, {
@@ -216,12 +224,10 @@ describe('/mod command permissions', () => {
     world.actor.permissions = new PermissionsBitField(KickMembers);
     world.bot.permissions = new PermissionsBitField(KickMembers);
     expect(await run('kick', { user, reason: 'Raid' })).toContain(`Case #1: Kicked ${who}.`);
-    expect(world.guild.fetch).toHaveBeenCalledOnce();
-    expect(world.fetch.mock.calls.map(([arg]) => arg)).toEqual([
-      { user: actorId, force: true },
-      { user: botId, force: true },
-      { user: targetId, force: true },
-    ]);
+    expect(world.guild.fetch).toHaveBeenCalled();
+    for (const id of [actorId, botId, targetId]) {
+      expect(world.fetch).toHaveBeenCalledWith({ user: id, force: true });
+    }
     expect(world.target.kick).toHaveBeenCalledExactlyOnceWith(`Tincazz case #1 (${actorId}): Raid`);
     expect(records().map(({ action, status }) => [action, status])).toEqual([['kick', 'applied']]);
   });
@@ -274,6 +280,60 @@ describe('/mod command permissions', () => {
 });
 
 describe('/mod native actions', () => {
+  it.each([
+    [
+      'staff permission',
+      () => world.members.set(actorId, member(actorId, 8, ManageMessages)),
+      'You need **Kick Members**',
+    ],
+    [
+      'target hierarchy',
+      () => world.members.set(targetId, member(targetId, 9)),
+      'highest role is at or above yours',
+    ],
+    [
+      'quarantine eligibility',
+      () =>
+        beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: Date.now() }),
+      'Anti-nuke quarantined you',
+    ],
+  ] as const)(
+    'refuses a kick when %s changes during its pre-action DM',
+    async (_change, invalidate, text) => {
+      world.target.send.mockImplementationOnce(async () => {
+        invalidate();
+        return undefined;
+      });
+      const receipt = await run('kick', { user });
+      expect(receipt).toContain(text);
+      expect(receipt).toContain('Case #1 (**failed**)');
+      expect(receipt).toContain('already been sent the DM');
+      expect(world.target.kick).not.toHaveBeenCalled();
+      expect(world.members.get(targetId)?.kick).not.toHaveBeenCalled();
+      expect(records()).toMatchObject([{ status: 'failed' }]);
+    },
+  );
+
+  it('does not retry a rate-limited native write after staff leaves', async () => {
+    const transport = vi.fn<RESTOptions['makeRequest']>().mockImplementationOnce(async () => {
+      world.members.delete(actorId);
+      return new Response(null, { status: 429, headers: { 'Retry-After': '0.001' } });
+    });
+    transport.mockResolvedValue(new Response(null, { status: 204 }));
+    const rest = new REST({ makeRequest: moderationRequest(transport), offset: 0 }).setToken(
+      'test',
+    );
+    Object.assign(world.guild, { available: true });
+    Object.assign(world.guild.members, { cache: world.members });
+    world.target.kick.mockImplementationOnce(async (reason) => {
+      await rest.delete(Routes.guildMember(guildId, targetId), { reason });
+      return undefined;
+    });
+    expect(await run('kick', { user, notify: false })).toContain('Case #1 (**failed**)');
+    expect(transport).toHaveBeenCalledOnce();
+    expect(records()).toMatchObject([{ status: 'failed' }]);
+  });
+
   it('preserves messages by default and only uses the requested bounded deletion', async () => {
     world.actor.permissions = new PermissionsBitField(BanMembers);
     world.bot.permissions = new PermissionsBitField(BanMembers);
@@ -613,6 +673,30 @@ describe('/mod timed bans', () => {
     expect(row(absentId)).toMatchObject({ caseId: 2, expiresAt: now + 3_600_000 });
   });
 
+  it('does not adopt a ban when staff loses Ban Members during the ban read', async () => {
+    world.members.delete(targetId);
+    world.fetchBan.mockImplementationOnce(async () => {
+      world.members.set(actorId, member(actorId, 8, ManageMessages));
+      return { reason: 'Spam bot' };
+    });
+    expect(await run('ban', { 'user-id': targetId, duration: '2w' })).toContain(
+      'You need **Ban Members**',
+    );
+    expect(records()).toEqual([]);
+    expect(row()).toBeUndefined();
+  });
+
+  it('does not send a timed ban after its read finds no ban but the moderator has left', async () => {
+    world.fetchBan.mockImplementationOnce(async () => {
+      world.members.delete(actorId);
+      throw apiError(RESTJSONErrorCodes.UnknownBan, 404);
+    });
+    const result = await run('ban', { user, duration: '1d', notify: false });
+    expect(result).toContain('Case #1 (**failed**)');
+    expect(world.target.ban).not.toHaveBeenCalled();
+    expect(row()).toBeUndefined();
+  });
+
   it('makes a permanent ban timed without a new ban, and says it was permanent', async () => {
     world.members.delete(targetId);
     banned('Spam bot');
@@ -659,23 +743,34 @@ describe('/mod timed bans', () => {
     const replacement = `${world.target.ban.mock.calls[0]?.[0].reason} (external)`;
     banned(replacement);
     vi.mocked(Date.now).mockReturnValue(now + 10);
-    await run('ban', { user, duration: '3d' });
+    const discordAt = now - 2_000;
+    await run(
+      'ban',
+      { user, duration: '3d' },
+      { interactionId: SnowflakeUtil.generate({ timestamp: discordAt }).toString() },
+    );
     expect(row()).toMatchObject({
       caseId: 2,
       banReason: replacement,
       provenance: 'adopted',
-      auditSince: now + 10,
-      confirmedAt: null,
+      auditSince: discordAt,
+      confirmedAt: discordAt,
     });
     expect(world.target.ban).toHaveBeenCalledOnce();
   });
 
   it('honors an external audit change after adoption even when it arrives after an expiry edit', async () => {
     banned('Copied ban reason');
-    await run('ban', { user, duration: '1d' });
+    const discordAt = now - 2_000;
+    await run(
+      'ban',
+      { user, duration: '1d' },
+      { interactionId: SnowflakeUtil.generate({ timestamp: discordAt }).toString() },
+    );
     vi.mocked(Date.now).mockReturnValue(now + 10);
     await run('ban', { user, duration: '3d' });
-    audit(AuditLogEvent.MemberBanAdd, now + 5, actorId, 'Copied ban reason');
+    // Same-millisecond events cannot be causally ordered, so count them too.
+    audit(AuditLogEvent.MemberBanAdd, discordAt, actorId, 'Copied ban reason');
     expect(row()).toBeUndefined();
     expect(world.target.ban).not.toHaveBeenCalled();
   });
@@ -717,7 +812,7 @@ describe('/mod timed bans', () => {
   it('does not change the expiry again when the interaction is replayed', async () => {
     world.members.delete(targetId);
     banned(null);
-    const replay = { interactionId: 'once' };
+    const replay = { interactionId: SnowflakeUtil.generate({ timestamp: now }).toString() };
     await run('ban', { 'user-id': targetId, duration: '1d' }, replay);
     removeTempBan(container.db, guildId, targetId);
     expect(await run('ban', { 'user-id': targetId, duration: '1d' }, replay)).toContain(

@@ -6,12 +6,21 @@ import {
   type Guild,
   PermissionFlagsBits,
   RESTJSONErrorCodes,
+  Routes,
 } from 'discord.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/index.js';
-import { auditReason, finishCase, logCase, type ModerationCase, reserveCase } from './cases.js';
+import {
+  auditReason,
+  caseByInteraction,
+  finishCase,
+  logCase,
+  type ModerationCase,
+  reserveCase,
+} from './cases.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { lockMember, unlockMember } from './member-locks.js';
+import { ModerationDispatchRefused, withModerationDispatch } from './rest.js';
 import {
   blockTempBan,
   countTempBans,
@@ -67,7 +76,12 @@ async function readBanAudit(
   botId: string,
 ): Promise<BanAudit> {
   const result: BanAudit = { ownAt: null, otherAt: null, complete: false };
-  if (since === null || !guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) {
+  if (
+    since === null ||
+    row.provenance === 'legacy' ||
+    (row.provenance === 'adopted' && row.confirmedAt !== since) ||
+    !guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)
+  ) {
     return result;
   }
   const withinRetention = Date.now() - since <= tempBanTimerLimits.auditRetentionMs;
@@ -151,6 +165,12 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     // A staff action may have changed or removed it while it waited.
     const current = getTempBan(db, guildId, userId);
     if (current?.caseId !== caseId || current.expiresAt > Date.now()) return false;
+    const interactionId = expiryInteractionId(caseId);
+    // A previous run reserved the case but may have stopped before removing the row. Never replay.
+    if (caseByInteraction(db, guildId, interactionId)) {
+      removeTempBan(db, guildId, userId, caseId);
+      return false;
+    }
 
     // Without Ban Members, Discord only refuses (and counts the refusal against the bot).
     if (guild.members.me && !guild.members.me.permissions.has(PermissionFlagsBits.BanMembers)) {
@@ -188,37 +208,54 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     const issue = checkBanAudit(latest, audit);
     if (issue) return kept(issue);
 
-    let reserved: { created: boolean; entry: ModerationCase } | undefined;
+    let reserved: ReturnType<typeof reserveCase>;
     try {
-      reserved = db.transaction((tx) => {
-        // Raw audit events can take ownership away while the Discord reads are in flight.
-        if (!removeTempBan(tx, guildId, userId, caseId)) return undefined;
-        return reserveCase(tx, {
-          guildId,
-          interactionId: expiryInteractionId(caseId),
-          actorId: botId,
-          targetId: userId,
-          action: 'unban',
-          reason: `The timed ban from case #${caseId} ended.`,
-          relatedCaseId: caseId,
-          createdAt: Date.now(),
-        });
+      reserved = reserveCase(db, {
+        guildId,
+        interactionId,
+        actorId: botId,
+        targetId: userId,
+        action: 'unban',
+        reason: `The timed ban from case #${caseId} ended.`,
+        relatedCaseId: caseId,
+        createdAt: Date.now(),
       });
     } catch {
       logger.error(`Could not record the end of timed ban case ${guildId}/${caseId}`);
       deferTempBan(db, current, Date.now() + tempBanTimerLimits.retryMs);
       return false;
     }
-    // An earlier run already reserved it; its result is in that case. Never send it again.
-    if (!reserved?.created) return false;
+    if (!reserved.created) {
+      removeTempBan(db, guildId, userId, caseId);
+      return false;
+    }
     const { entry } = reserved;
 
     let status: 'applied' | 'failed' | 'unknown' = 'applied';
     let outcome: CaseOutcome | undefined;
+    let invalidated = false;
+    const route = Routes.guildBan(guildId, userId);
     try {
-      await guild.bans.remove(userId, auditReason(entry));
+      await withModerationDispatch(
+        {
+          retryRateLimit: false,
+          allow: (url, method) => {
+            if (method !== 'DELETE' || !url.endsWith(route) || !guild.available) return false;
+            // Keep the row live while REST queues the request, so an audit event can revoke it.
+            const active = getTempBan(db, guildId, userId);
+            invalidated = active?.caseId !== caseId || checkBanAudit(active, audit) !== undefined;
+            return !invalidated;
+          },
+        },
+        () => guild.bans.remove(userId, auditReason(entry)),
+      );
     } catch (error) {
-      if (classifyDiscordError(error) === 'refused') {
+      if (error instanceof ModerationDispatchRefused) {
+        status = 'failed';
+        outcome = invalidated
+          ? { kind: 'skipped', reason: 'The timed ban changed while the unban was queued.' }
+          : { kind: 'refused', why: 'denied' };
+      } else if (classifyDiscordError(error) === 'refused') {
         status = 'failed';
         const gone =
           error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan;
@@ -236,7 +273,8 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
     }
     if (!saved) outcome = { kind: 'unsaved', status };
     void logCase(saved ?? entry, { automatic: true, ...(outcome ? { outcome } : {}) });
-    return true;
+    removeTempBan(db, guildId, userId, caseId);
+    return !invalidated;
   } finally {
     unlockMember(guildId, userId);
   }

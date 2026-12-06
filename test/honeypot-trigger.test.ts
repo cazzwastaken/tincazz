@@ -22,7 +22,7 @@ import {
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
-import { isOwnBanPurge } from '../src/features/moderation/own-deletes.js';
+import { isOwnBanPurge, isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { testEnv } from './support/env.js';
 
 const plain = {
@@ -327,6 +327,25 @@ describe('handleHoneypotMessage', () => {
       '2',
       expect.objectContaining({ type: 'honeypot_failed', messageDeleted: false }),
     );
+    expect(isOwnDelete(m.channelId, m.id)).toBe(true);
+  });
+
+  it('does not suppress a later staff delete after Discord definitively refuses the honeypot delete', async () => {
+    const m = makeMessage({ member: { ...plain, roles: { highest: { position: 8 } } } });
+    const code = RESTJSONErrorCodes.MissingPermissions;
+    m.delete.mockImplementationOnce(async () => {
+      expect(isOwnDelete(m.channelId, m.id)).toBe(true);
+      throw new DiscordAPIError(
+        { code, message: 'Missing Permissions' },
+        code,
+        403,
+        'DELETE',
+        '/',
+        {},
+      );
+    });
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(isOwnDelete(m.channelId, m.id)).toBe(false);
   });
 
   it('deletes later messages from an account it could not ban without logging again', async () => {

@@ -496,7 +496,7 @@ it('names channels, extra facts and outcomes on a case card', () => {
     modText({
       type: 'case',
       entry: caseEntry({ action: 'purge', targetId: '70' }),
-      detail: { kind: 'purge', checked: 4, deleted: 1, authorId: '3' },
+      detail: { kind: 'purge', checked: 4, counted: 'deleted', count: 1, authorId: '3' },
     }),
   ).toMatch(/Checked:\*\* 4 messages.*Deleted:\*\* 1 message.*<@3> · `3`/);
   expect(

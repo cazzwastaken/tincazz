@@ -1,6 +1,8 @@
 import { container } from '@sapphire/framework';
+import { modLogCard } from '../logs/cards.js';
 import type { ModEvent } from '../logs/events.js';
-import { logMod } from '../logs/send.js';
+import { logMod, sendLog } from '../logs/send.js';
+import type { SignalRoute } from './message-audience.js';
 
 export const noisyLogLimits = {
   windowMs: 30_000,
@@ -64,7 +66,8 @@ export async function logNoisyModEvent(
   {
     bucket = 'message' as NoisyLogBucket,
     at = Date.now(),
-  }: { bucket?: NoisyLogBucket; at?: number } = {},
+    route,
+  }: { bucket?: NoisyLogBucket; at?: number; route?: SignalRoute } = {},
 ): Promise<boolean> {
   container.moderationLogBudgets ??= {};
   const active = container.moderationLogBudgets[bucket]?.active.get(guildId) ?? 0;
@@ -73,7 +76,9 @@ export async function logNoisyModEvent(
   const budget = container.moderationLogBudgets[bucket] as SignalBudget;
   budget.active.set(guildId, (budget.active.get(guildId) ?? 0) + 1);
   try {
-    await logMod(guildId, build(), at);
+    const event = build();
+    if (route) await sendLog(route.channelId, modLogCard(event, at), route.allowed);
+    else await logMod(guildId, event, at);
   } finally {
     const left = (budget.active.get(guildId) ?? 1) - 1;
     if (left > 0) budget.active.set(guildId, left);
@@ -101,6 +106,7 @@ export function admitLaterModEvent(guildId: string, bucket: NoisyLogBucket): boo
 export function sendAdmittedModEvent(
   guildId: string,
   build: () => ModEvent | undefined | Promise<ModEvent | undefined>,
+  route: SignalRoute,
   at = Date.now(),
 ) {
   container.moderationLogQueues ??= new Map();
@@ -108,7 +114,7 @@ export function sendAdmittedModEvent(
   const next = (queues.get(guildId) ?? Promise.resolve())
     .then(async () => {
       const event = await build();
-      return event ? logMod(guildId, event, at) : false;
+      return event ? sendLog(route.channelId, modLogCard(event, at), route.allowed) : false;
     })
     .catch(() => {
       // One failed card never stops the ones queued after it or suppresses an audit fallback.

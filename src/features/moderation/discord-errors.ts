@@ -1,13 +1,14 @@
 import { DiscordAPIError } from 'discord.js';
+import { ModerationDispatchRefused } from './rest.js';
 
 export type DiscordFailure = 'refused' | 'unknown';
 
 /**
- * How a failed case write ended. Only a 4xx JSON error from Discord proves the request was
- * processed and rejected; a request timeout (408), a server error (5xx), a dropped connection or
- * anything else may still have been applied.
+ * A local dispatch refusal or a definitive Discord rejection means the write didn't apply.
+ * A request timeout (408), server error, or dropped connection leaves the outcome unknown.
  */
 export function classifyDiscordError(error: unknown): DiscordFailure {
+  if (error instanceof ModerationDispatchRefused) return 'refused';
   return error instanceof DiscordAPIError &&
     error.status >= 400 &&
     error.status < 500 &&

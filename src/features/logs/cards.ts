@@ -101,7 +101,7 @@ function caseDetailLines(detail: CaseDetail): string[] {
     case 'purge': {
       const lines = [
         `**Checked:** ${plural(detail.checked, 'message')}`,
-        `**Deleted:** ${plural(detail.deleted, 'message')}`,
+        `**${detail.counted === 'submitted' ? 'Submitted for deletion' : 'Deleted'}:** ${plural(detail.count, 'message')}`,
       ];
       if (detail.authorId) lines.push(`**From:** ${who(detail.authorId)}`);
       return lines;

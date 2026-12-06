@@ -77,6 +77,15 @@ export function channelSignalBlock(
   guild: Guild,
   channelId: string,
 ): SignalBlock | undefined {
+  return signalBlock(db, guild, channelId, logChannelId(db, guild.id, 'mod'));
+}
+
+function signalBlock(
+  db: DbOrTx,
+  guild: Guild,
+  channelId: string,
+  modId: string | undefined,
+): SignalBlock | undefined {
   if (!guild.available) return { kind: 'unavailable' };
   const channels = guild.channels.cache;
   const channel = channels.get(channelId);
@@ -95,11 +104,12 @@ export function channelSignalBlock(
   }
   if (!ordinaryText(source) || source.flags.any(restrictedFlags)) return { kind: 'unsupported' };
 
-  const modId = logChannelId(db, guild.id, 'mod');
   if (!modId) return { kind: 'no-mod-log' };
   if (modId === source.id || modId === channelId) return { kind: 'log-channel' };
   const destination = channels.get(modId);
-  if (!ordinaryText(destination)) return { kind: 'mod-log-unusable' };
+  if (!ordinaryText(destination) || destination.flags.has(ChannelFlags.ChannelObfuscated)) {
+    return { kind: 'mod-log-unusable' };
+  }
   if (source.nsfw && !destination.nsfw) return { kind: 'nsfw' };
 
   const configId = logChannelId(db, guild.id, 'config');
@@ -118,6 +128,30 @@ export function channelSignalBlock(
 /** Only copy signals the log's readers could already read in the source. Never widens access. */
 export function canLogChannelSignal(db: DbOrTx, guild: Guild, channelId: string): boolean {
   return channelSignalBlock(db, guild, channelId) === undefined;
+}
+
+export interface SignalRoute {
+  channelId: string;
+  allowed(): boolean;
+}
+
+/** Bind a protected event to the route checked on arrival, and check it again before transport. */
+export function bindSignalRoute(
+  db: DbOrTx,
+  guild: Guild,
+  sourceId: string,
+): SignalRoute | undefined {
+  const channelId = logChannelId(db, guild.id, 'mod');
+  if (!channelId || signalBlock(db, guild, sourceId, channelId)) return;
+  return {
+    channelId,
+    allowed() {
+      return (
+        logChannelId(db, guild.id, 'mod') === channelId &&
+        signalBlock(db, guild, sourceId, channelId) === undefined
+      );
+    },
+  };
 }
 
 export interface MessageLogCoverage {
@@ -140,7 +174,7 @@ function explain(guild: Guild, block: SignalBlock, channelId: string): string {
     case 'no-mod-log':
       return 'No mod log is set. Set one with `/settings logs set`.';
     case 'mod-log-unusable':
-      return 'The mod log channel is gone or not a text channel. Set another with `/settings logs set`.';
+      return 'The mod log channel is gone or its permissions cannot be checked. Set another with `/settings logs set`.';
     case 'nsfw':
       return `${channel} and the others are age-restricted and the mod log channel isn't.`;
     case 'audience': {

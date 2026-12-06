@@ -2,7 +2,11 @@ import { REST, type RESTOptions, Routes } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { antinukeAuditPrefix } from '../src/features/antinuke/config.js';
 import { appealNoncePrefix } from '../src/features/appeals/custom-ids.js';
-import { moderationRequest } from '../src/features/moderation/rest.js';
+import {
+  ModerationDispatchRefused,
+  moderationRequest,
+  withModerationDispatch,
+} from '../src/features/moderation/rest.js';
 
 const target = Routes.guildBan('100000000000000001', '100000000000000002');
 const reason = 'Tincazz case #1 (100000000000000003): Spam';
@@ -64,5 +68,17 @@ describe('moderation REST retries', () => {
     transport.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await rest.put(target, { reason });
     expect(transport).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not replay a rate-limited expiry write against a possibly replaced ban', async () => {
+    const { rest, transport } = testRest();
+    transport.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '0.001' } }),
+    );
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(
+      withModerationDispatch({ retryRateLimit: false }, () => rest.delete(target, { reason })),
+    ).rejects.toBeInstanceOf(ModerationDispatchRefused);
+    expect(transport).toHaveBeenCalledOnce();
   });
 });

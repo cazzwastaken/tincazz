@@ -16,6 +16,7 @@ import { moderationDurationHints, parseModerationDuration } from '../duration/in
 import { addBotText } from '../install/index.js';
 import { caseByInteraction } from './cases.js';
 import {
+  type AuthorizedChannel,
   alreadyRecorded,
   applyChannelAction,
   type ChannelAction,
@@ -61,35 +62,33 @@ function parseAction(options: ChatInputCommandInteraction['options']): ChannelAc
   }
 }
 
-async function freshContext(guild: Guild, actorId: string, originId: string, targetId: string) {
-  const freshOrigin = guild.channels.fetch(originId, { force: true });
-  const [actor, bot, origin, target] = await Promise.all([
+function refreshChannelContext(guild: Guild, actorId: string, originId: string, targetId: string) {
+  const origin = guild.channels.fetch(originId, { force: true });
+  return Promise.all([
     guild.members.fetch({ user: actorId, force: true }),
     guild.members.fetchMe({ force: true }),
-    freshOrigin,
-    targetId === originId ? freshOrigin : guild.channels.fetch(targetId, { force: true }),
-    // Guild permission math uses the cached owner and role data. Refresh both before checking it.
+    origin,
+    targetId === originId ? origin : guild.channels.fetch(targetId, { force: true }),
+    // Permission math uses the cached owner and role data.
     guild.fetch(),
   ]);
-  return { actor, bot, origin, target };
 }
 
-/**
- * Checks the moderator's and the bot's current permissions for an action, from fresh Discord
- * data. Returns the target channel, or the reason to refuse.
- */
-async function authorizeChannelAction(
+/** Uses the current cache after the REST refresh, including later gateway updates. */
+function checkChannelAction(
   db: Db,
   guild: Guild,
   actorId: string,
   originId: string,
   targetId: string,
   type: ChannelAction['type'],
-): Promise<ModerationChannel | string> {
+): ModerationChannel | string {
   if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
-  const context = await freshContext(guild, actorId, originId, targetId).catch(() => undefined);
-  if (!context) return 'I could not verify the channel and permissions.';
-  const { actor, bot, origin, target } = context;
+  const actor = guild.members.cache.get(actorId);
+  const bot = guild.members.me;
+  if (!guild.available || !actor || !bot) return 'I could not verify the channel and permissions.';
+  const origin = guild.channels.cache.get(originId) ?? null;
+  const target = guild.channels.cache.get(targetId) ?? null;
   if (!isModerationChannel(origin) || !isModerationChannel(target)) {
     return 'Pick a text or announcement channel in this server.';
   }
@@ -118,6 +117,31 @@ async function authorizeChannelAction(
     return `I need ${names} in the target channel.`;
   }
   return target;
+}
+
+async function authorizeChannelAction(
+  db: Db,
+  guild: Guild,
+  actorId: string,
+  originId: string,
+  targetId: string,
+  type: ChannelAction['type'],
+): Promise<AuthorizedChannel | string> {
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
+  try {
+    await refreshChannelContext(guild, actorId, originId, targetId);
+  } catch {
+    return 'I could not verify the channel and permissions.';
+  }
+  const channel = checkChannelAction(db, guild, actorId, originId, targetId, type);
+  if (typeof channel === 'string') return channel;
+  return {
+    channel,
+    problem() {
+      const result = checkChannelAction(db, guild, actorId, originId, targetId, type);
+      return typeof result === 'string' ? result : undefined;
+    },
+  };
 }
 
 const reasonOf = (interaction: ChatInputCommandInteraction) =>
@@ -155,21 +179,14 @@ export async function modChannelCommand(interaction: ChatInputCommandInteraction
     return interaction.reply({ content: action, flags: MessageFlags.Ephemeral });
   }
 
-  const originId = interaction.channelId;
+  const { channelId: originId, guild } = interaction;
   const targetId = interaction.options.getChannel('channel')?.id ?? originId;
   const actorId = interaction.user.id;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   if (action.type === 'purge') {
     // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
-    const target = await authorizeChannelAction(
-      db,
-      interaction.guild,
-      actorId,
-      originId,
-      targetId,
-      'purge',
-    );
+    const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
     if (typeof target === 'string') return interaction.editReply(target);
     const request = {
       guildId: interaction.guildId,
@@ -189,21 +206,13 @@ export async function modChannelCommand(interaction: ChatInputCommandInteraction
   }
   busyChannels.add(targetId);
   try {
-    const target = await authorizeChannelAction(
-      db,
-      interaction.guild,
-      actorId,
-      originId,
-      targetId,
-      action.type,
-    );
-    if (typeof target === 'string') return interaction.editReply(target);
     return interaction.editReply(
-      await applyChannelAction(db, target, action, {
-        actorId,
-        interactionId: interaction.id,
-        reason: reasonOf(interaction),
-      }),
+      await applyChannelAction(
+        db,
+        action,
+        { actorId, interactionId: interaction.id, reason: reasonOf(interaction) },
+        () => authorizeChannelAction(db, guild, actorId, originId, targetId, action.type),
+      ),
     );
   } finally {
     busyChannels.delete(targetId);
@@ -236,6 +245,7 @@ export async function purgeButton(interaction: ButtonInteraction, db: Db, id: Pu
     return interaction.update(finish('Purge cancelled. Nothing was deleted.'));
   }
   const { targetId } = request;
+  const { guild } = interaction;
   if (busyChannels.has(targetId)) {
     return interaction.reply({
       content: 'Another moderation action is in progress in that channel. Try again in a moment.',
@@ -246,25 +256,17 @@ export async function purgeButton(interaction: ButtonInteraction, db: Db, id: Pu
   try {
     takePurge(id.token);
     await interaction.deferUpdate();
-    const target = await authorizeChannelAction(
-      db,
-      interaction.guild,
-      request.actorId,
-      request.originId,
-      targetId,
-      'purge',
-    );
-    if (typeof target === 'string') {
-      return interaction.editReply(finish(`${target} Nothing was deleted.`));
-    }
+    const authorize = () =>
+      authorizeChannelAction(db, guild, request.actorId, request.originId, targetId, 'purge');
     const action = { type: 'purge', count: request.count, authorId: request.authorId } as const;
     return interaction.editReply(
       finish(
-        await applyChannelAction(db, target, action, {
-          actorId: request.actorId,
-          interactionId: id.token,
-          reason: request.reason,
-        }),
+        await applyChannelAction(
+          db,
+          action,
+          { actorId: request.actorId, interactionId: id.token, reason: request.reason },
+          authorize,
+        ),
       ),
     );
   } finally {

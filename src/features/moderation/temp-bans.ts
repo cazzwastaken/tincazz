@@ -80,7 +80,7 @@ export function removeTempBan(
   return removed.length > 0;
 }
 
-/** For pre-migration rows only, the original case time is the best available audit bound. */
+/** Pre-migration timestamps still help clean up rows but are not proof for an automatic unban. */
 export function tempBanAuditSince(db: DbOrTx, row: TempBan): number | null {
   return row.provenance === 'legacy'
     ? (row.auditSince ?? getCase(db, row.guildId, row.caseId)?.createdAt ?? null)
@@ -225,7 +225,7 @@ export function onBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undef
     target_id: targetId,
   } = entry;
   if (action !== AuditLogEvent.MemberBanAdd && action !== AuditLogEvent.MemberBanRemove) return;
-  if (!guildId || !targetId || !executorId || !botId) return;
+  if (!guildId || !targetId || !botId) return;
   const row = getTempBan(db, guildId, targetId);
   if (!row) return;
   const since = tempBanAuditSince(db, row);
@@ -236,17 +236,22 @@ export function onBanAudit(db: DbOrTx, entry: RawBanAudit, botId: string | undef
   } catch {
     return;
   }
-  if (row.provenance !== 'written') {
-    if (executorId !== botId && at > since) removeTempBan(db, guildId, targetId, row.caseId);
+  if (row.provenance === 'adopted') {
+    if (row.confirmedAt === since && at >= since) removeTempBan(db, guildId, targetId, row.caseId);
     return;
   }
-  if (executorId === botId) {
-    if (
-      action !== AuditLogEvent.MemberBanAdd ||
-      entry.reason !== row.banReason ||
-      (row.banAuditAt !== null && at <= row.banAuditAt)
-    )
-      return;
+  if (row.provenance === 'legacy') {
+    if (executorId && executorId !== botId && at > since) {
+      removeTempBan(db, guildId, targetId, row.caseId);
+    }
+    return;
+  }
+  if (
+    executorId === botId &&
+    action === AuditLogEvent.MemberBanAdd &&
+    entry.reason === row.banReason
+  ) {
+    if (row.banAuditAt !== null && at <= row.banAuditAt) return;
     row.banAuditAt = at;
     if (row.confirmedAt !== null && forgetWrittenReplacement(db, row)) return;
     updateIdentity(db, row, { banAuditAt: at });

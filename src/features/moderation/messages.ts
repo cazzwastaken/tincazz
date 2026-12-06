@@ -1,17 +1,28 @@
 import { container } from '@sapphire/framework';
 import { type ClientEvents, type Guild, MessageType } from 'discord.js';
 import { messageLogsMode } from '../settings/store.js';
-import { canLogChannelSignal } from './message-audience.js';
+import { bindSignalRoute } from './message-audience.js';
 import { logNoisyModEvent } from './message-budget.js';
 import { isOwnBanPurge, isOwnDelete } from './own-deletes.js';
 
 type DeletedMessage = ClientEvents['messageDelete'][0];
 const snippetLimit = 240;
 
-function modeFor(guild: Guild, channelId: string) {
+function messageRoute(guild: Guild, channelId: string) {
   const { db } = container;
   const mode = messageLogsMode(db, guild.id);
-  return mode !== 'off' && canLogChannelSignal(db, guild, channelId) ? mode : 'off';
+  if (mode === 'off') return;
+  const route = bindSignalRoute(db, guild, channelId);
+  if (!route) return;
+  return {
+    mode,
+    route: {
+      channelId: route.channelId,
+      allowed() {
+        return messageLogsMode(db, guild.id) === mode && route.allowed();
+      },
+    },
+  };
 }
 
 function loggable(message: DeletedMessage, botId: string | undefined): boolean {
@@ -49,26 +60,32 @@ export function onModMessageDelete(message: DeletedMessage) {
   if (!guild || !loggable(message, container.client.user?.id)) return;
   if (isOwnDelete(channelId, message.id)) return;
   if (author && isOwnBanPurge(guild.id, author.id)) return;
-  const mode = modeFor(guild, channelId);
-  if (mode === 'off') return;
+  const destination = messageRoute(guild, channelId);
+  if (!destination) return;
+  const { mode, route } = destination;
   const text =
     mode === 'content' && !message.partial && message.content
       ? snippet(message.content)
       : undefined;
   // Stay quiet about deletes with neither an author nor text: IDs alone tell staff nothing.
   if (!author && !text) return;
-  return logNoisyModEvent(guild.id, () => ({
-    type: 'message_deleted',
-    channelId,
-    messageId: message.id,
-    authorId: author?.id,
-    text,
-  }));
+  return logNoisyModEvent(
+    guild.id,
+    () => ({
+      type: 'message_deleted',
+      channelId,
+      messageId: message.id,
+      authorId: author?.id,
+      text,
+    }),
+    { route },
+  );
 }
 
 export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['messageDeleteBulk']) {
   const { guild, id } = channel;
-  if (modeFor(guild, id) === 'off') return;
+  const destination = messageRoute(guild, id);
+  if (!destination) return;
   const botId = container.client.user?.id;
   let count = 0;
   for (const message of messages.values()) {
@@ -79,11 +96,11 @@ export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['mes
     if (loggable(message, botId)) count++;
   }
   if (count === 0) return;
-  return logNoisyModEvent(guild.id, () => ({
-    type: 'messages_bulk_deleted',
-    channelId: id,
-    count,
-  }));
+  return logNoisyModEvent(
+    guild.id,
+    () => ({ type: 'messages_bulk_deleted', channelId: id, count }),
+    { route: destination.route },
+  );
 }
 
 export function onModMessageUpdate(...[previous, current]: ClientEvents['messageUpdate']) {
@@ -92,14 +109,19 @@ export function onModMessageUpdate(...[previous, current]: ClientEvents['message
   const botId = container.client.user?.id;
   if (!loggable(previous, botId) || !loggable(current, botId)) return;
   // An edit without its text is noise, so only content mode logs edits.
-  if (modeFor(guild, channelId) !== 'content') return;
-  return logNoisyModEvent(guild.id, () => ({
-    type: 'message_edited',
-    guildId: guild.id,
-    channelId,
-    messageId: current.id,
-    authorId: current.author.id,
-    before: snippet(previous.content),
-    after: snippet(current.content),
-  }));
+  const destination = messageRoute(guild, channelId);
+  if (destination?.mode !== 'content') return;
+  return logNoisyModEvent(
+    guild.id,
+    () => ({
+      type: 'message_edited',
+      guildId: guild.id,
+      channelId,
+      messageId: current.id,
+      authorId: current.author.id,
+      before: snippet(previous.content),
+      after: snippet(current.content),
+    }),
+    { route: destination.route },
+  );
 }

@@ -10,6 +10,7 @@ import {
   OverwriteType,
   PermissionFlagsBits as P,
   PermissionsBitField,
+  REST,
   RESTJSONErrorCodes,
   Routes,
 } from 'discord.js';
@@ -27,6 +28,7 @@ import { modChannelCommand, purgeButton } from '../src/features/moderation/chann
 import { decodePurgeId } from '../src/features/moderation/custom-ids.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { purgeConfirmTtlMs } from '../src/features/moderation/purge-requests.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 
 vi.mock('../src/features/logs/index.js', () => ({ logMod: vi.fn(async () => undefined) }));
 
@@ -174,9 +176,18 @@ function setup() {
   const bot = { id: botId, isCommunicationDisabled: () => false };
   const guild = {
     id: guildId,
-    fetch: async () => undefined,
-    channels: { fetch: async (id: string) => channels.get(id) ?? null },
-    members: { fetch: async () => actor, fetchMe: async () => bot },
+    available: true,
+    fetch: vi.fn(async () => undefined),
+    channels: { cache: channels, fetch: async (id: string) => channels.get(id) ?? null },
+    members: {
+      cache: new Map([
+        [actorId, actor],
+        [botId, bot],
+      ]),
+      me: bot,
+      fetch: async () => actor,
+      fetchMe: async () => bot,
+    },
   };
   let nextId = 0;
   async function run(sub: string, options: Record<string, unknown> = {}, id = `${++nextId}`) {
@@ -242,7 +253,7 @@ function setup() {
     const prompt = await run('purge', options, id);
     return { prompt, ...(await press(prompt.id, 'confirm')) };
   }
-  return { origin, target, permissions, run, press, purge };
+  return { origin, target, guild, permissions, run, press, purge };
 }
 
 describe('/mod-channel authority', () => {
@@ -304,6 +315,18 @@ describe('/mod-channel authority', () => {
     expect(h.origin.channel.rateLimitPerUser).toBe(15);
   });
 
+  it('refuses a channel change when anti-nuke quarantines the caller during authorization', async () => {
+    const h = setup();
+    h.guild.fetch.mockImplementationOnce(async () => {
+      beginQuarantine(db, { guildId, userId: actorId, roleIds: [], now: 1 });
+      return undefined;
+    });
+
+    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedStaffText);
+    expect(h.origin.channel.rateLimitPerUser).toBe(0);
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+  });
+
   it.each([ChannelType.DM, ChannelType.PublicThread, ChannelType.GuildForum])(
     'does not moderate unsupported channel type %s as destination or origin',
     async (type) => {
@@ -350,7 +373,9 @@ describe('/mod-channel purge', () => {
     expect(db.select().from(moderationCases).all()).toEqual([]);
 
     const pressed = await h.press(prompt.id, 'confirm');
-    expect(pressed.text).toContain('Checked 2 messages, deleted 2 in <#23>.');
+    expect(pressed.text).toContain(
+      'Checked 2 messages, submitted 2 messages for deletion in <#23>.',
+    );
     expect(pressed.shown?.components).toEqual([]);
     expect(h.origin.post).toHaveBeenCalledOnce();
     expect(db.select().from(moderationCases).all()).toMatchObject([
@@ -409,6 +434,52 @@ describe('/mod-channel purge', () => {
     expect((await h.run('purge', { count: 2 })).text).toContain('I need View Channel');
   });
 
+  it.each([
+    ['quarantine', quarantinedStaffText],
+    ['permission loss', 'You need View Channel, Read Message History and Manage Messages'],
+  ] as const)('refuses purge after %s during the candidate scan', async (change, reason) => {
+    const h = setup();
+    const a = message('31');
+    const b = message('32');
+    h.origin.show(a, b);
+    const prompt = await h.run('purge', { count: 2 });
+    h.origin.channel.messages.fetch.mockImplementationOnce(async () => {
+      if (change === 'quarantine') {
+        beginQuarantine(db, { guildId, userId: actorId, roleIds: [], now: 1 });
+      } else {
+        h.origin.permissions.actor &= ~P.ManageMessages;
+      }
+      return new Map([
+        [a.id, a],
+        [b.id, b],
+      ]);
+    });
+
+    const pressed = await h.press(prompt.id, 'confirm');
+    expect(pressed.text).toContain(reason);
+    expect(pressed.text).toContain('Nothing was deleted.');
+    expect(h.origin.messages.size).toBe(2);
+    expect(db.select().from(moderationCases).all()).toEqual([]);
+  });
+
+  it('cancels a reserved purge if quarantine starts before REST dispatch', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    const transport = vi.fn(async () => new Response(null, { status: 204 }));
+    const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+    h.origin.post.mockImplementationOnce(async (_route, request) => {
+      await Promise.resolve();
+      beginQuarantine(db, { guildId, userId: actorId, roleIds: [], now: 1 });
+      await rest.post(Routes.channelBulkDelete('23'), request);
+    });
+
+    const { text } = await h.purge({ count: 2 });
+    expect(text).toContain(quarantinedStaffText);
+    expect(transport).not.toHaveBeenCalled();
+    expect(isOwnDelete('23', '31')).toBe(false);
+    expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'failed' }]);
+  });
+
   it('deletes in one bulk request carrying the case reason, skipping old, pinned and other authors', async () => {
     const h = setup();
     h.origin.show(
@@ -421,7 +492,7 @@ describe('/mod-channel purge', () => {
     );
     const { prompt, text } = await h.purge({ count: 5, author: { id: authorId }, reason: 'Spam' });
     expect(prompt.text).toContain('from <@25>');
-    expect(text).toContain('Checked 5 messages, deleted 2 in <#23>.');
+    expect(text).toContain('Checked 5 messages, submitted 2 messages for deletion in <#23>.');
     expect(h.origin.post).toHaveBeenCalledExactlyOnceWith(Routes.channelBulkDelete('23'), {
       body: { messages: ['34', '35'] },
       reason: expect.stringMatching(/^Tincazz case #1 \(21\): Spam$/),
@@ -435,10 +506,25 @@ describe('/mod-channel purge', () => {
       guildId,
       expect.objectContaining({
         type: 'case',
-        detail: { kind: 'purge', checked: 5, deleted: 2, authorId },
+        detail: { kind: 'purge', checked: 5, counted: 'submitted', count: 2, authorId },
       }),
       expect.any(Number),
     );
+  });
+
+  it('reports submitted IDs, not deletions, if someone else deletes one before the bulk request', async () => {
+    const h = setup();
+    h.origin.show(message('31'), message('32'));
+    h.origin.post.mockImplementationOnce(async (_route, { body }) => {
+      h.origin.messages.delete('31');
+      for (const id of body.messages) h.origin.messages.delete(id);
+    });
+
+    const { text } = await h.purge({ count: 2 });
+    expect(text).toContain('submitted 2 messages for deletion');
+    expect(text).not.toContain('deleted 2');
+    expect(cardText()).toContain('**Submitted for deletion:** 2 messages');
+    expect(cardText()).not.toContain('**Deleted:**');
   });
 
   it('uses the single-message route for one message, and reports none eligible without a case', async () => {
@@ -460,6 +546,7 @@ describe('/mod-channel purge', () => {
     h.origin.show(message('31'));
     h.origin.remove.mockRejectedValueOnce(unknownMessage());
     expect((await h.purge({ count: 1 })).text).toContain('Checked 1 message, deleted 0 in <#23>.');
+    expect(isOwnDelete('23', '31')).toBe(false);
     expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'applied' }]);
   });
 

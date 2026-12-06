@@ -5,9 +5,12 @@ import {
   type GuildMember,
   type MessageCreateOptions,
   RESTJSONErrorCodes,
+  Routes,
+  SnowflakeUtil,
 } from 'discord.js';
 import type { Db, DbOrTx } from '../../db/index.js';
 import { countNukeAction } from '../antinuke/detect.js';
+import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { withAppealButton } from '../appeals/cards.js';
 import { appealsChannelId } from '../appeals/store.js';
 import { moderationDmDefaults } from '../settings/store.js';
@@ -25,6 +28,8 @@ import { type DiscordWrite, type Mutation, memberActions, notMember } from './me
 import {
   fetchModerationTarget,
   isNativeMemberAction,
+  moderatorProblem,
+  type NativeMemberAction,
   nativeMemberPermissions,
   targetHierarchyProblem,
 } from './member-authority.js';
@@ -36,6 +41,7 @@ import {
   unconfirmedDm,
   unusedReasonDm,
 } from './member-notify.js';
+import { ModerationDispatchRefused, withModerationDispatch } from './rest.js';
 import {
   confirmTempBanWrite,
   getTempBan,
@@ -99,12 +105,7 @@ function resolveBanNotice(db: Db, guildId: string, { notify, includeReason }: Mu
  * change and no ban is sent. The ban was just confirmed, and sending it again would add an audit
  * entry for nothing (and could delete messages), so a database-only case is enough.
  */
-function changeBanExpiry(
-  context: WriteContext,
-  request: Mutation,
-  banReason: string | null,
-  checkedAt: number,
-): string {
+function changeBanExpiry(context: WriteContext, request: Mutation, banReason: string | null) {
   const { db, guild, actor, interactionId } = context;
   const { targetId, durationMs, reason } = request;
   if (request.deleteHours > 0) {
@@ -114,6 +115,15 @@ function changeBanExpiry(
   if (durationMs === 0 && !previous) return 'That user is already banned. No case was recorded.';
   const createdAt = Date.now();
   const expiresAt = durationMs > 0 ? createdAt + durationMs : undefined;
+  let cutoff: number | undefined;
+  if (expiresAt !== undefined && previous?.banReason !== banReason) {
+    // The interaction predates the ban lookup. Its Discord timestamp includes any newer
+    // audit changes even when the host clock is ahead. confirmedAt marks the verified cutoff.
+    if (!/^[1-9]\d{16,19}$/.test(interactionId) || BigInt(interactionId) > 0xffff_ffff_ffff_ffffn) {
+      return "I couldn't verify when Discord received this interaction. No expiry was scheduled.";
+    }
+    cutoff = SnowflakeUtil.timestampFrom(interactionId);
+  }
   let result: ReturnType<typeof reserveCase>;
   try {
     result = db.transaction((tx) => {
@@ -143,7 +153,7 @@ function changeBanExpiry(
                 banAuditAt: previous.banAuditAt,
                 externalAuditAt: previous.externalAuditAt,
               }
-            : { provenance: 'adopted' as const, auditSince: checkedAt };
+            : { provenance: 'adopted' as const, auditSince: cutoff, confirmedAt: cutoff };
         setTempBan(tx, {
           guildId: guild.id,
           userId: targetId,
@@ -205,9 +215,17 @@ async function applyDiscordCase(
   entry: ModerationCase,
   write: DiscordWrite,
   extras: CaseExtras,
-  silent = false,
-  skipped?: string,
-  tempBanKey?: TempBanKey,
+  {
+    silent,
+    dispatchProblem,
+    skipped,
+    tempBanKey,
+  }: {
+    silent?: boolean;
+    dispatchProblem?: () => string | undefined;
+    skipped?: string;
+    tempBanKey?: TempBanKey;
+  },
 ): Promise<DiscordCaseResult> {
   const logCase: typeof logCaseCard = (...args) =>
     silent ? Promise.resolve() : logCaseCard(...args);
@@ -220,7 +238,11 @@ async function applyDiscordCase(
     try {
       await write(entry);
     } catch (error) {
-      if (classifyDiscordError(error) === 'refused' && error instanceof DiscordAPIError) {
+      if (error instanceof ModerationDispatchRefused) {
+        status = 'failed';
+        skipped = dispatchProblem?.();
+        refusal = skipped ?? 'The action was refused before Discord could apply it.';
+      } else if (classifyDiscordError(error) === 'refused' && error instanceof DiscordAPIError) {
         status = 'failed';
         if (error.code === RESTJSONErrorCodes.UnknownBan) {
           refusal = 'Discord says this user is not banned.';
@@ -327,6 +349,8 @@ export interface CheckedWrite {
 /** Options for a case Tincazz takes on its own, on top of a staff action. */
 export interface WriteOptions {
   relatedCaseId?: number;
+  /** Native staff actions (including escalation) must still be authorized at dispatch. */
+  staff?: true;
   /** Logged as automatic, with these facts on the card. */
   automatic?: CaseExtras['detail'];
   /** Replaces the action's own DM. */
@@ -343,23 +367,14 @@ export interface WriteOptions {
 
 const reply = (text: string): WriteResult => ({ kind: 'reply', text });
 
-/** Checks a staff request against the target, the bot and Discord. A string refuses it. */
-export async function checkMemberWrite(
-  context: WriteContext,
-  request: Mutation,
-): Promise<CheckedWrite | { banned: string | null; bot: GuildMember; checkedAt: number } | string> {
-  const { guild, actor, botId } = context;
-  const { action, targetId } = request;
+function protectedTargetProblem({ actor, guild, botId }: WriteContext, targetId: string) {
   if (targetId === actor.id) return "You can't target yourself.";
   if (targetId === guild.ownerId) return "You can't target the server owner.";
   if (targetId === botId) return "You can't target this bot.";
+  return undefined;
+}
 
-  const [bot, member] = await Promise.all([
-    guild.members.fetch({ user: botId, force: true }).catch(() => undefined),
-    fetchModerationTarget(guild, targetId),
-  ]);
-  if (!bot) return "I couldn't check my permissions and role in this server. No action was taken.";
-  // Like the channel path: a timed-out bot refuses before reserving a case or sending a DM.
+function botProblem(bot: GuildMember, action: Mutation['action']) {
   if ((bot.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
     return "I'm timed out in this server, so I can't take moderation actions. No action was taken.";
   }
@@ -367,6 +382,132 @@ export async function checkMemberWrite(
     const [permission, name] = nativeMemberPermissions[action];
     if (!bot.permissions.has(permission)) return `I need **${name}** in this server.`;
   }
+  return undefined;
+}
+
+function staffWriteProblem(
+  context: WriteContext,
+  action: NativeMemberAction,
+  targetId: string,
+  actor: GuildMember | undefined,
+  bot: GuildMember | undefined,
+  target: GuildMember | null | undefined,
+) {
+  if (!bot) return "I couldn't check my permissions and role in this server. No action was taken.";
+  const problem = moderatorProblem(actor, action) ?? botProblem(bot, action);
+  if (problem) return problem;
+  const { db, guild } = context;
+  if (isQuarantined(db, guild.id, context.actor.id)) return quarantinedStaffText;
+  const protectedTarget = protectedTargetProblem(context, targetId);
+  if (protectedTarget) return protectedTarget;
+  if (target === undefined) return "I couldn't verify whether that user is in this server.";
+  return actor && target
+    ? targetHierarchyProblem(actor, bot, target, action, guild.ownerId)
+    : undefined;
+}
+
+async function refreshStaffWrite(
+  context: WriteContext,
+  action: NativeMemberAction,
+  targetId: string,
+) {
+  const { guild, actor, botId } = context;
+  // Refresh all three memberships and the guild's owner and roles; do permission and hierarchy
+  // math only once those reads have all settled.
+  const [freshActor, freshBot, target, guildRead] = await Promise.all([
+    guild.members.fetch({ user: actor.id, force: true }).catch(() => undefined),
+    guild.members.fetch({ user: botId, force: true }).catch(() => undefined),
+    fetchModerationTarget(guild, targetId),
+    guild.fetch().then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  const problem = staffWriteProblem(context, action, targetId, freshActor, freshBot, target);
+  if (problem) return problem;
+  if (!guildRead || target === undefined) {
+    return "I couldn't refresh server authority. No action was taken.";
+  }
+  return target;
+}
+
+/** Reauthorizes a staff mutation, then bounds the eventual REST attempt to the latest cache. */
+async function prepareStaffDispatch(
+  context: WriteContext,
+  request: Mutation,
+  entry: ModerationCase,
+  preserveTimeout: boolean,
+) {
+  const { action, targetId } = request;
+  if (!isNativeMemberAction(action)) return undefined;
+  const checked = await refreshStaffWrite(context, action, targetId);
+  if (typeof checked === 'string') return checked;
+  const { guild, actor, botId } = context;
+  const write = memberActions[action].write(guild, request, checked);
+  if (typeof write !== 'function') return write;
+  const longerTimeout = (target: GuildMember | null) =>
+    preserveTimeout &&
+    action === 'timeout' &&
+    (target?.communicationDisabledUntilTimestamp ?? 0) > (entry.expiresAt ?? 0)
+      ? 'That member is already timed out until a later time.'
+      : undefined;
+  const timeoutProblem = longerTimeout(checked);
+  if (timeoutProblem) return timeoutProblem;
+  const method =
+    action === 'ban' ? 'PUT' : action === 'timeout' || action === 'untimeout' ? 'PATCH' : 'DELETE';
+  const route =
+    action === 'ban' || action === 'unban'
+      ? Routes.guildBan(guild.id, targetId)
+      : Routes.guildMember(guild.id, targetId);
+  let refusal: string | undefined;
+  return {
+    write: (saved: ModerationCase) =>
+      withModerationDispatch(
+        {
+          allow: (url, verb) => {
+            if (verb !== method || !url.endsWith(route) || !guild.available) return false;
+            const { cache } = guild.members;
+            const target = cache.get(targetId) ?? null;
+            refusal = staffWriteProblem(
+              context,
+              action,
+              targetId,
+              cache.get(actor.id),
+              cache.get(botId),
+              target,
+            );
+            if (!refusal) {
+              refusal =
+                Boolean(target) === Boolean(checked)
+                  ? longerTimeout(target)
+                  : 'The target’s membership changed before the action could be sent.';
+            }
+            return refusal === undefined;
+          },
+        },
+        () => write(saved),
+      ),
+    dispatchProblem: () => refusal,
+  };
+}
+
+/** Checks a staff request against the target, the bot and Discord. A string refuses it. */
+export async function checkMemberWrite(
+  context: WriteContext,
+  request: Mutation,
+): Promise<CheckedWrite | { banned: string | null; bot: GuildMember } | string> {
+  const { guild, actor, botId } = context;
+  const { action, targetId } = request;
+  const protectedTarget = protectedTargetProblem(context, targetId);
+  if (protectedTarget) return protectedTarget;
+
+  const [bot, member] = await Promise.all([
+    guild.members.fetch({ user: botId, force: true }).catch(() => undefined),
+    fetchModerationTarget(guild, targetId),
+  ]);
+  if (!bot) return "I couldn't check my permissions and role in this server. No action was taken.";
+  const permissionProblem = botProblem(bot, action);
+  if (permissionProblem) return permissionProblem;
   if (member === undefined) return "I couldn't verify whether that user is in this server.";
   if (member) {
     const problem = targetHierarchyProblem(actor, bot, member, action, guild.ownerId);
@@ -375,12 +516,11 @@ export async function checkMemberWrite(
   const write = memberActions[action].write(guild, request, member);
   if (typeof write === 'string') return write;
   if (action === 'ban') {
-    const checkedAt = Date.now();
     const state = await banState(guild, targetId);
     if (state === 'unknown') {
       return "I couldn't check whether that user is already banned. No action was taken.";
     }
-    if (state.banned) return { banned: state.reason, bot, checkedAt };
+    if (state.banned) return { banned: state.reason, bot };
   }
   return { bot, target: member, write };
 }
@@ -393,9 +533,11 @@ export async function runMemberWrite(
   const checked = await checkMemberWrite(context, request);
   if (typeof checked === 'string') return reply(checked);
   if ('banned' in checked) {
-    return reply(changeBanExpiry(context, request, checked.banned, checked.checkedAt));
+    const refreshed = await refreshStaffWrite(context, 'ban', request.targetId);
+    if (typeof refreshed === 'string') return reply(refreshed);
+    return reply(changeBanExpiry(context, request, checked.banned));
   }
-  return writeCheckedMember(context, request, checked);
+  return writeCheckedMember(context, request, checked, { staff: true });
 }
 
 /**
@@ -454,11 +596,6 @@ export async function writeCheckedMember(
             banReason: auditReason(reserved.entry),
             provenance: 'written',
           });
-        }
-        // A permanent ban outlives any expiry left from an earlier ban, whatever Discord answers:
-        // an old expiry must never lift it.
-        if (reserved.created && action === 'ban' && expiresAt === undefined) {
-          removeTempBan(tx, guild.id, targetId);
         }
         return reserved;
       });
@@ -521,6 +658,17 @@ export async function writeCheckedMember(
   }
   if (write) {
     let skipped = options.beforeWrite ? await options.beforeWrite() : undefined;
+    const staff =
+      !skipped && options.staff
+        ? await prepareStaffDispatch(
+            context,
+            request,
+            entry,
+            options.automatic?.kind === 'escalation',
+          )
+        : undefined;
+    if (typeof staff === 'string') skipped = staff;
+    const guarded = typeof staff === 'object' ? staff : undefined;
     const attemptedAt = Date.now();
     const tempBanKey =
       action === 'ban' && expiresAt !== undefined
@@ -536,15 +684,21 @@ export async function writeCheckedMember(
         skipped = "I couldn't record the timed ban write, so no ban was sent.";
       }
     }
-    const result = await applyDiscordCase(
-      db,
-      entry,
-      write,
-      extras,
-      options.silent,
+    if (action === 'ban' && expiresAt === undefined && !skipped) {
+      // Where the fresh read confirmed an old ban is gone, don't leave its expiry on a new ban.
+      try {
+        removeTempBan(db, guild.id, targetId);
+      } catch {
+        container.logger.error(`Could not clear an old timed ban for case ${guild.id}/${entry.id}`);
+        skipped = "I couldn't clear the old timed ban, so no ban was sent.";
+      }
+    }
+    const result = await applyDiscordCase(db, entry, guarded?.write ?? write, extras, {
+      silent: options.silent,
+      dispatchProblem: guarded?.dispatchProblem,
       skipped,
       tempBanKey,
-    );
+    });
     const { saved: settled, status, text } = result;
     expiryCanceled = result.expiryCanceled;
     if (

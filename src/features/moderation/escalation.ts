@@ -125,6 +125,7 @@ export async function escalateWarning(
     request,
     { bot, target, write },
     {
+      staff: true,
       relatedCaseId: warning.id,
       automatic: { kind: 'escalation', warnings },
       notice: (saved, dm) =>

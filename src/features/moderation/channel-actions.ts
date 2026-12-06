@@ -35,6 +35,7 @@ import {
 } from './channel-locks.js';
 import { classifyDiscordError } from './discord-errors.js';
 import { forgetOwnDelete, markOwnDelete } from './own-deletes.js';
+import { ModerationDispatchRefused, withModerationDispatch } from './rest.js';
 
 export const channelLimits = { maxPurge: 100, maxDurationLength: 20, maxReason: 300 };
 
@@ -43,6 +44,11 @@ export type ChannelAction =
   | { type: 'purge'; count: number; authorId?: string }
   | { type: 'slowmode'; seconds: number }
   | { type: 'lock' | 'unlock' };
+
+export interface AuthorizedChannel {
+  channel: ModerationChannel;
+  problem(): string | undefined;
+}
 
 type Purge = Extract<ChannelAction, { type: 'purge' }>;
 type Request = Pick<ModerationCase, 'actorId' | 'interactionId' | 'reason'>;
@@ -85,14 +91,16 @@ function rejected(error: unknown): boolean {
   return classifyDiscordError(error) === 'refused';
 }
 
-/** `deleted` is what was sent: confirmed when applied, possibly deleted when unknown. */
-type PurgeResult = { status: Outcome['status']; deleted: number };
+type PurgeResult =
+  | { status: 'applied'; deleted: 0 | 1 }
+  | { status: 'applied'; submitted: number }
+  | { status: 'unknown'; submitted: number }
+  | { status: 'failed'; blocked: boolean };
 
 /**
  * Deletes the candidates in one request: the bulk route, or the single-message route for one
- * (the bulk route needs at least two). Discord applies a bulk delete all or nothing, so the
- * result is every candidate, none, or unknown. The case reason rides along, so the request is
- * never retried (`rest.ts`).
+ * (the bulk route needs at least two). Bulk success confirms the request, not how many IDs
+ * still existed when Discord processed it. Never replay an uncertain write (`rest.ts`).
  */
 async function deleteCandidates(
   channel: ModerationChannel,
@@ -105,21 +113,21 @@ async function deleteCandidates(
     const [only] = ids;
     if (ids.length === 1 && only) {
       await channel.client.rest.delete(Routes.channelMessage(channel.id, only), { reason });
-    } else {
-      await channel.client.rest.post(Routes.channelBulkDelete(channel.id), {
-        body: { messages: ids },
-        reason,
-      });
+      return { status: 'applied', deleted: 1 };
     }
-    return { status: 'applied', deleted: ids.length };
+    await channel.client.rest.post(Routes.channelBulkDelete(channel.id), {
+      body: { messages: ids },
+      reason,
+    });
+    return { status: 'applied', submitted: ids.length };
   } catch (error) {
-    // Someone else deleted the only message first: there was nothing left to delete.
-    if (ids.length === 1 && alreadyGone(error)) return { status: 'applied', deleted: 0 };
+    const gone = ids.length === 1 && alreadyGone(error);
     // Possibly applied: the card names what was sent, with its unconfirmed outcome.
-    if (!rejected(error)) return { status: 'unknown', deleted: ids.length };
-    // Nothing was deleted, so a real delete of these messages must be logged again.
+    if (!gone && !rejected(error)) return { status: 'unknown', submitted: ids.length };
+    // Nothing was deleted by the bot, so restore logging of these IDs.
     for (const id of ids) forgetOwnDelete(channel.id, id);
-    return { status: 'failed', deleted: 0 };
+    if (gone) return { status: 'applied', deleted: 0 };
+    return { status: 'failed', blocked: error instanceof ModerationDispatchRefused };
   }
 }
 
@@ -128,22 +136,32 @@ const messages = (n: number) => `${n} ${n === 1 ? 'message' : 'messages'}`;
 function reportPurge(
   channel: ModerationChannel,
   checked: number,
-  { status, deleted }: PurgeResult,
+  result: PurgeResult,
   authorId?: string,
+  dispatchProblem?: string,
 ): Outcome {
   const where = `<#${channel.id}>`;
-  const detail: CaseDetail = { kind: 'purge', checked, deleted, authorId };
-  if (status === 'applied') {
-    return {
-      status,
-      summary: `Checked ${messages(checked)}, deleted ${deleted} in ${where}.`,
-      detail,
-    };
-  }
+  const { status } = result;
+  const submitted = 'submitted' in result;
+  const count = submitted ? result.submitted : 'deleted' in result ? result.deleted : 0;
+  const detail: CaseDetail = {
+    kind: 'purge',
+    checked,
+    counted: submitted ? 'submitted' : 'deleted',
+    count,
+    authorId,
+  };
+  const scanned = `Checked ${messages(checked)}`;
   const summary =
-    status === 'failed'
-      ? `Checked ${messages(checked)}, deleted 0 in ${where}. Discord refused the delete. Check my permissions in the channel.`
-      : `Checked ${messages(checked)} in ${where}, but I couldn't confirm the delete of ${messages(deleted)}. Check the channel before trying again.`;
+    status === 'applied'
+      ? submitted
+        ? `${scanned}, submitted ${messages(count)} for deletion in ${where}.`
+        : `${scanned}, deleted ${count} in ${where}.`
+      : status === 'unknown'
+        ? `${scanned} in ${where}, but I couldn't confirm the delete of ${messages(count)}. Check the channel before trying again.`
+        : result.blocked
+          ? `${dispatchProblem ?? 'The moderation request is no longer valid.'} Nothing was deleted.`
+          : `${scanned}, deleted 0 in ${where}. Discord refused the delete. Check my permissions in the channel.`;
   return { status, summary, detail };
 }
 
@@ -151,8 +169,15 @@ function changeFailure(
   error: unknown,
   action: Exclude<ChannelAction['type'], 'purge'>,
   hadSnapshot = false,
+  dispatchProblem?: string,
 ): Outcome {
   const refused = rejected(error);
+  if (error instanceof ModerationDispatchRefused) {
+    return {
+      status: 'failed',
+      summary: `${dispatchProblem ?? 'The moderation request is no longer valid.'} No Discord change was sent.`,
+    };
+  }
   const change = action === 'slowmode' ? 'slowmode change' : `channel ${action}`;
   const permissions =
     action === 'slowmode'
@@ -175,14 +200,32 @@ export function alreadyRecorded(entry: ModerationCase): string {
   return `This interaction already has case #${entry.id} (${statusLabels[entry.status]}). I didn't repeat it.`;
 }
 
-/** Run only for a freshly authorized target and while holding its in-process guard. */
+/** Authorizes and applies one action while the caller holds the channel's in-process guard. */
 export async function applyChannelAction(
   db: Db,
-  channel: ModerationChannel,
   action: ChannelAction,
   request: Request,
+  authorize: () => Promise<AuthorizedChannel | string>,
 ): Promise<string> {
+  const authorized = await authorize();
+  const noAction = (text: string) =>
+    action.type === 'purge' ? `${text} Nothing was deleted.` : text;
+  if (typeof authorized === 'string') return noAction(authorized);
+  const { channel } = authorized;
   const { guildId, id: targetId } = channel;
+  const problem = authorized.problem();
+  if (problem) return noAction(problem);
+  let dispatchProblem: string | undefined;
+  const submit = <T>(write: () => Promise<T>, context = authorized) =>
+    withModerationDispatch(
+      {
+        allow() {
+          dispatchProblem = context.problem();
+          return dispatchProblem === undefined;
+        },
+      },
+      write,
+    );
   const existing = caseByInteraction(db, guildId, request.interactionId);
   if (existing) return alreadyRecorded(existing);
 
@@ -238,12 +281,19 @@ export async function applyChannelAction(
     if (!ids.length) {
       return `Checked ${messages(checked)}, deleted 0: none were eligible (pinned, 14 days old or more${action.authorId ? ', or from someone else' : ''}).`;
     }
+    const current = await authorize();
+    if (typeof current === 'string') return noAction(current);
+    const finalProblem = current.problem();
+    if (finalProblem) return noAction(finalProblem);
     const reservation = reserve();
     if (!reservation) return notRecorded;
     const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
-    const result = await deleteCandidates(channel, ids, auditReason(entry));
-    return complete(entry, reportPurge(channel, checked, result, action.authorId));
+    const result = await submit(
+      () => deleteCandidates(current.channel, ids, auditReason(entry)),
+      current,
+    );
+    return complete(entry, reportPurge(channel, checked, result, action.authorId, dispatchProblem));
   }
 
   if (action.type === 'slowmode') {
@@ -261,9 +311,9 @@ export async function applyChannelAction(
     const { created, entry } = reservation;
     if (!created) return alreadyRecorded(entry);
     try {
-      await channel.setRateLimitPerUser(seconds, auditReason(entry));
+      await submit(() => channel.setRateLimitPerUser(seconds, auditReason(entry)));
     } catch (error) {
-      return complete(entry, changeFailure(error, 'slowmode'));
+      return complete(entry, changeFailure(error, 'slowmode', false, dispatchProblem));
     }
     return complete(entry, {
       status: 'applied',
@@ -295,9 +345,11 @@ export async function applyChannelAction(
     // A previous request may have restored Discord's state without clearing the snapshot.
     if (!original) {
       try {
-        await writeLockPermissions(channel, lock, lock.overwriteExisted, auditReason(entry));
+        await submit(() =>
+          writeLockPermissions(channel, lock, lock.overwriteExisted, auditReason(entry)),
+        );
       } catch (error) {
-        return complete(entry, changeFailure(error, 'unlock'));
+        return complete(entry, changeFailure(error, 'unlock', true, dispatchProblem));
       }
     }
     const sync = channel.parentId ? ' Check that it syncs with its category again.' : '';
@@ -339,9 +391,9 @@ export async function applyChannelAction(
   const { created, entry } = reservation;
   if (!created) return alreadyRecorded(entry);
   try {
-    await writeLockPermissions(channel, lockedPermissions, true, auditReason(entry));
+    await submit(() => writeLockPermissions(channel, lockedPermissions, true, auditReason(entry)));
   } catch (error) {
-    const outcome = changeFailure(error, 'lock', lock !== undefined);
+    const outcome = changeFailure(error, 'lock', lock !== undefined, dispatchProblem);
     const failedSnapshotAt = !lock && outcome.status === 'failed' ? entry.createdAt : undefined;
     return complete(entry, outcome, failedSnapshotAt);
   }

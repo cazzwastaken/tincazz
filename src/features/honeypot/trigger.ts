@@ -4,7 +4,12 @@ import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
-import { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from '../moderation/own-deletes.js';
+import {
+  clearOwnBanPurge,
+  forgetOwnDelete,
+  markOwnBanPurge,
+  markOwnDelete,
+} from '../moderation/own-deletes.js';
 import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
@@ -65,15 +70,15 @@ export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 export const banRequestFailed = 'the ban request failed';
 export const memberBusy = 'a moderation action for them was already running';
 
-function deleteMessage(message: HoneypotMessage): Promise<boolean> {
+async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   markOwnDelete(message.channelId, message.id);
   try {
-    return message.delete().then(
-      () => true,
-      () => false,
-    );
-  } catch {
-    return Promise.resolve(false);
+    await message.delete();
+    return true;
+  } catch (error) {
+    // A refused delete removed nothing; don't hide a subsequent delete by someone else.
+    if (classifyDiscordError(error) === 'refused') forgetOwnDelete(message.channelId, message.id);
+    return false;
   }
 }
 

@@ -13,6 +13,8 @@ import {
   MessageType,
   OverwriteType,
   PermissionFlagsBits,
+  REST,
+  Routes,
 } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -34,7 +36,9 @@ import {
   markOwnBanPurge,
   markOwnDelete,
 } from '../src/features/moderation/own-deletes.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import {
   botId,
@@ -246,6 +250,66 @@ it('does not copy even IDs from unsupported, missing, or restricted source audie
   expect(send).not.toHaveBeenCalled();
 });
 
+it('rejects an obfuscated mod log rather than treating placeholder overwrites as private', async () => {
+  mode('content');
+  channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+  channel(modId, {
+    flags: ChannelFlags.ChannelObfuscated,
+    overwrites: [{ id: guildId, type: OverwriteType.Role, deny: PermissionFlagsBits.ViewChannel }],
+  });
+  await deleted();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(['audience changed', 'route moved', 'logging narrowed'] as const)(
+  'does not dispatch a private excerpt after it queues and %s',
+  async (change) => {
+    mode('content');
+    const firstDispatched = deferred();
+    const release = deferred<Response>();
+    const transport = vi.fn(async () => Response.json({ id: 'posted' }));
+    transport.mockImplementationOnce(() => {
+      firstDispatched.resolve();
+      return release.promise;
+    });
+    const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+    const route = Routes.channelMessages(modId);
+    const earlier = rest.post(route, { body: { content: 'another request' } });
+    await firstDispatched.promise;
+    send.mockImplementationOnce(
+      (payload) => rest.post(route, { body: payload }) as Promise<object>,
+    );
+    const queued = deleted();
+    expect(send).toHaveBeenCalledOnce();
+
+    if (change === 'route moved') {
+      setLogChannel(container.db, guildId, 'mod', channel('22').id, 2);
+    } else if (change === 'logging narrowed') {
+      mode('metadata');
+    } else {
+      channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+    }
+    release.resolve(Response.json({ id: 'earlier' }));
+    await Promise.all([earlier, queued]);
+    expect(transport).toHaveBeenCalledOnce();
+  },
+);
+
+it('rechecks permissions before discord.js retries a transient log failure', async () => {
+  mode('content');
+  const transport = vi.fn(async () => Response.json({ id: 'posted' }));
+  transport.mockImplementationOnce(async () => {
+    channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+    return new Response(null, { status: 502 });
+  });
+  const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+  send.mockImplementationOnce(
+    (payload) => rest.post(Routes.channelMessages(modId), { body: payload }) as Promise<object>,
+  );
+  await deleted();
+  expect(transport).toHaveBeenCalledOnce();
+});
+
 it('uses the source’s current permissions rather than the cached message’s earlier audience', async () => {
   mode('metadata');
   const snapshot = message();
@@ -412,6 +476,24 @@ it('drops a queued AutoMod card if the current log route can no longer read its 
   setLogChannel(container.db, guildId, 'mod', broad.id, 2);
   await queued;
   expect(send).toHaveBeenCalledOnce();
+});
+
+it('keeps two same-rule AutoMod blocks distinct when Discord omits both message IDs', async () => {
+  const execution = {
+    action: { type: AutoModerationActionType.BlockMessage, metadata: {} },
+    guild,
+    ruleId: '44',
+    userId: authorId,
+    channelId: sourceId,
+  };
+  await Promise.all([
+    onModAutoModExecution(execution as never),
+    onModAutoModExecution(execution as never),
+  ]);
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const [payload] of send.mock.calls) {
+    expect(JSON.stringify(payload)).toContain('Blocked the message.');
+  }
 });
 
 it('keeps AutoMod matches separate by source and by message when Discord supplies an ID', async () => {
@@ -662,9 +744,10 @@ it('keeps posting AutoMod cards after one fails to send', async () => {
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-it.each(['delivered', 'source restricted', 'send failed'] as const)(
+it.each(['delivered', 'source restricted', 'send failed', 'dispatch denied'] as const)(
   'deduplicates an audit timeout arriving during AutoMod collection only if the card is delivered (%s)',
   async (outcome) => {
+    const transport = vi.fn(async () => Response.json({ id: 'unexpected' }));
     autoModLimits.collectMs = 40;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(1_800_000_000_000);
@@ -703,12 +786,21 @@ it.each(['delivered', 'source restricted', 'send failed'] as const)(
       channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
     } else if (outcome === 'send failed') {
       send.mockRejectedValueOnce(new Error('Missing Access'));
+    } else if (outcome === 'dispatch denied') {
+      const rest = new REST({ makeRequest: moderationRequest(transport) }).setToken('test');
+      send.mockImplementationOnce((payload) => {
+        channel(sourceId, { overwrites: [{ id: '35', type: OverwriteType.Role, deny: history }] });
+        return rest.post(Routes.channelMessages(modId), { body: payload }) as Promise<object>;
+      });
     }
     await vi.advanceTimersByTimeAsync(autoModLimits.collectMs - 1);
     expect(send).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await Promise.all([trigger, audit]);
-    expect(send).toHaveBeenCalledTimes(outcome === 'send failed' ? 2 : 1);
+    expect(send).toHaveBeenCalledTimes(
+      outcome === 'send failed' || outcome === 'dispatch denied' ? 2 : 1,
+    );
+    expect(transport).not.toHaveBeenCalled();
     if (outcome === 'delivered') {
       expect(card()).toContain('AutoMod · Private rule name');
     } else {

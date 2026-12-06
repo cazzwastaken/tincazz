@@ -10,6 +10,7 @@ const kick = [PermissionFlagsBits.KickMembers, 'Kick Members'] as const;
 const ban = [PermissionFlagsBits.BanMembers, 'Ban Members'] as const;
 const timeout = [PermissionFlagsBits.ModerateMembers, 'Moderate Members'] as const;
 const staff = [PermissionFlagsBits.ManageMessages, kick[0], ban[0], timeout[0]];
+const unknownModerator = "I couldn't check your server permissions. No action was taken.";
 
 export const nativeMemberPermissions = {
   kick,
@@ -27,6 +28,21 @@ export function isNativeMemberAction(action: MemberAction): action is NativeMemb
   return Object.hasOwn(nativeMemberPermissions, action);
 }
 
+/** Checks a current member, either freshly fetched or as last observed by the gateway. */
+export function moderatorProblem(actor: GuildMember | undefined, action: MemberAction) {
+  if (!actor) return unknownModerator;
+  if ((actor.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
+    return "You can't use staff commands while you're timed out.";
+  }
+  if (isNativeMemberAction(action)) {
+    const [permission, name] = nativeMemberPermissions[action];
+    if (!actor.permissions.has(permission)) return `You need **${name}** in this server.`;
+  } else if (!actor.permissions.any(staff)) {
+    return 'You need **Manage Messages**, **Kick Members**, **Ban Members**, or **Moderate Members** in this server.';
+  }
+  return undefined;
+}
+
 export async function authorizeModerator(
   guild: Guild,
   actorId: string,
@@ -40,17 +56,7 @@ export async function authorizeModerator(
     ([member]) => member,
     () => undefined,
   );
-  if (!actor) return "I couldn't check your server permissions. No action was taken.";
-  if ((actor.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
-    return "You can't use staff commands while you're timed out.";
-  }
-  if (isNativeMemberAction(action)) {
-    const [permission, name] = nativeMemberPermissions[action];
-    if (!actor.permissions.has(permission)) return `You need **${name}** in this server.`;
-  } else if (!actor.permissions.any(staff)) {
-    return 'You need **Manage Messages**, **Kick Members**, **Ban Members**, or **Moderate Members** in this server.';
-  }
-  return actor;
+  return actor ? (moderatorProblem(actor, action) ?? actor) : unknownModerator;
 }
 
 /** Null is confirmed absence. Other failures never permit an ID-only ban or unban. */

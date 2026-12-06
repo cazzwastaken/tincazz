@@ -1,10 +1,15 @@
+import { EventEmitter, once } from 'node:events';
 import { container } from '@sapphire/framework';
 import {
+  AuditLogEvent,
   DiscordAPIError,
   HTTPError,
   PermissionFlagsBits,
   PermissionsBitField,
+  REST,
   RESTJSONErrorCodes,
+  Routes,
+  SnowflakeUtil,
 } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
@@ -18,11 +23,17 @@ import {
 } from '../src/features/moderation/cases.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
 import { logRecoveredCases, recoverPendingCases } from '../src/features/moderation/recovery.js';
+import { moderationRequest } from '../src/features/moderation/rest.js';
 import {
   startTempBanTimer,
   tempBanTimerLimits,
 } from '../src/features/moderation/temp-ban-timer.js';
-import { getTempBan, removeTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import {
+  getTempBan,
+  onBanAudit,
+  removeTempBan,
+  setTempBan,
+} from '../src/features/moderation/temp-bans.js';
 
 vi.mock('../src/features/logs/send.js', () => ({
   logMod: vi.fn(async () => undefined),
@@ -129,11 +140,11 @@ function takenOver(
   target: string,
   reason: string | null,
   createdAt = t0 - 2 * hour,
-  provenance: 'adopted' | 'legacy' = 'adopted',
+  provenance: 'adopted' | 'old-adopted' | 'legacy' = 'adopted',
 ) {
   const { entry } = reserveCase(container.db, {
     guildId,
-    interactionId: `take-${target}-${createdAt}`,
+    interactionId: SnowflakeUtil.generate({ timestamp: createdAt }).toString(),
     actorId: staffId,
     targetId: target,
     action: 'ban',
@@ -149,8 +160,9 @@ function takenOver(
     caseId: entry.id,
     expiresAt: t0,
     banReason: reason,
-    provenance,
-    auditSince: provenance === 'adopted' ? createdAt : null,
+    provenance: provenance === 'legacy' ? 'legacy' : 'adopted',
+    auditSince: provenance === 'legacy' ? null : createdAt,
+    confirmedAt: provenance === 'adopted' ? createdAt : null,
   });
   return entry;
 }
@@ -249,6 +261,7 @@ describe('timed ban expiry', () => {
     start();
     await vi.advanceTimersByTimeAsync(hour);
     expect(guild.bans.remove).not.toHaveBeenCalled();
+    expect(guild.bans.fetch).not.toHaveBeenCalled();
     expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
     expect(cases().filter(({ action }) => action === 'unban')).toHaveLength(1);
   });
@@ -397,6 +410,84 @@ describe('timed ban expiry', () => {
     expect(cases().map(({ action }) => action)).toEqual(['ban']);
   });
 
+  it('cancels a queued expiry on audit evidence of a same-reason replacement', async () => {
+    const ban = timedBan(userId, t0);
+    const discord = new EventEmitter();
+    const received = once(discord, 'received');
+    const release = once(discord, 'release');
+    const transport = vi.fn().mockImplementationOnce(async () => {
+      discord.emit('received');
+      await release;
+      return new Response(null, { status: 204 });
+    });
+    transport.mockResolvedValue(new Response(null, { status: 204 }));
+    const rest = new REST({ makeRequest: moderationRequest(transport), offset: 0 }).setToken(
+      'test',
+    );
+    const target = Routes.guildBan(guildId, userId);
+    const first = rest.delete(target, { reason: 'Unrelated request already queued' });
+    await received;
+    guild.bans.remove.mockImplementation((_: string, reason: string) =>
+      rest.delete(target, { reason }),
+    );
+    try {
+      start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(guild.bans.remove).toHaveBeenCalledOnce();
+      expect(caseByInteraction(container.db, guildId, `expire:${ban.id}`)?.status).toBe('pending');
+      const replacementAt = t0 + 1;
+      onBanAudit(
+        container.db,
+        {
+          action_type: AuditLogEvent.MemberBanAdd,
+          guild_id: guildId,
+          id: SnowflakeUtil.generate({ timestamp: replacementAt }).toString(),
+          target_id: userId,
+          user_id: staffId,
+          reason: auditReason(ban),
+        },
+        botId,
+      );
+      expect(getTempBan(container.db, guildId, userId)?.externalAuditAt).toBe(replacementAt);
+    } finally {
+      discord.emit('release');
+      await first;
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(transport).toHaveBeenCalledOnce();
+    expect(caseByInteraction(container.db, guildId, `expire:${ban.id}`)?.status).toBe('failed');
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(modEvents()).toContainEqual(
+      expect.objectContaining({
+        outcome: { kind: 'skipped', reason: expect.stringContaining('changed') },
+      }),
+    );
+  });
+
+  it('leaves a rate-limited expiry to staff without a second DELETE', async () => {
+    const ban = timedBan(userId, t0);
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { 'Retry-After': '0.001' } }),
+      );
+    transport.mockResolvedValue(new Response(null, { status: 204 }));
+    const rest = new REST({ makeRequest: moderationRequest(transport), offset: 0 }).setToken(
+      'test',
+    );
+    guild.bans.remove.mockImplementation((id: string, reason: string) =>
+      rest.delete(Routes.guildBan(guildId, id), { reason }),
+    );
+    start();
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(transport).toHaveBeenCalledOnce();
+    expect(caseByInteraction(container.db, guildId, `expire:${ban.id}`)?.status).toBe('failed');
+    expect(getTempBan(container.db, guildId, userId)).toBeUndefined();
+    expect(modEvents()).toContainEqual(
+      expect.objectContaining({ outcome: { kind: 'refused', why: 'denied' } }),
+    );
+  });
+
   it('forgets a ban someone already lifted, without a case', async () => {
     timedBan(userId, t0);
     bans.delete(userId);
@@ -485,18 +576,22 @@ describe('timed ban expiry', () => {
     },
   );
 
-  it('does not assume a legacy ban was written by Tincazz even with a case reason', async () => {
-    const ban = takenOver(userId, `Tincazz case #1 (${staffId}): Raid`, undefined, 'legacy');
-    start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(guild.bans.remove).not.toHaveBeenCalled();
-    expect(modEvents()).toContainEqual({
-      type: 'temp_ban_kept',
-      userId,
-      caseId: ban.id,
-      why: 'unverifiable',
-    });
-  });
+  it.each(['old-adopted', 'legacy'] as const)(
+    'keeps an ambiguous %s ban even if its reason matches and audit history has no replacement',
+    async (provenance) => {
+      canReadAudit();
+      const ban = takenOver(userId, `Tincazz case #1 (${staffId}): Raid`, undefined, provenance);
+      start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(guild.bans.remove).not.toHaveBeenCalled();
+      expect(modEvents()).toContainEqual({
+        type: 'temp_ban_kept',
+        userId,
+        caseId: ban.id,
+        why: 'unverifiable',
+      });
+    },
+  );
 
   it('leaves a replacement with the same case prefix and a different reason in place', async () => {
     const ban = timedBan(userId, t0);

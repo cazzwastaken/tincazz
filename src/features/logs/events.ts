@@ -159,8 +159,9 @@ export type CaseDetail =
       kind: 'purge';
       /** How many of the newest messages were looked at. */
       checked: number;
-      /** How many were deleted in the one request (unconfirmed if the case outcome is). */
-      deleted: number;
+      /** Single deletes have a known count; bulk or unconfirmed writes only have submitted IDs. */
+      counted: 'submitted' | 'deleted';
+      count: number;
       authorId?: string;
     }
   | { kind: 'slowmode'; seconds: number }
