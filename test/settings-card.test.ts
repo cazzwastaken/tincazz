@@ -328,7 +328,7 @@ describe('settings overview', () => {
     expect(overview).toContain('Anti-nuke: 2 members quarantined');
     const section = settingsSectionText(view, 'protection');
     expect(section).toContain('1 trusted ID · 2 quarantines');
-    expect(section).toContain('Only the server owner');
+    expect(section).toContain('The server owner or an administrator holding its highest role');
   });
 
   it('raises a join gate that cannot work on the overview', () => {

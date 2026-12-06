@@ -81,8 +81,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   **Appeal** button; the banned user appeals each ban once from the DM, and staff with Ban Members
   accept (a normal unban case) or deny it from the card, first decision wins. The user is told the
   decision by DM when the bot can still reach them. See [ban appeals](docs/moderation.md#ban-appeals).
-- Anti-nuke: the server owner turns it on with `/antinuke enable`. Bans, kicks, member prunes, and
-  channel and role deletes count. By default, 5 actions in 60 seconds can quarantine even a non-owner
+- Anti-nuke: the server owner or an administrator holding its highest role turns it on with
+  `/antinuke enable`. Bans, kicks, member prunes, and channel and role deletes count. By default,
+  5 actions in 60 seconds can quarantine even a non-owner
   admin responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
   alerts without quarantine. While online, Tincazz also warns if its protection is weakened or
   someone gives back a held-back role. See [anti-nuke](docs/moderation.md#anti-nuke).

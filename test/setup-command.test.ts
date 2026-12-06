@@ -499,7 +499,7 @@ describe('/setup', () => {
     );
     expect(protection).toContain('**Kick Members**');
     expect(protection).toContain('**View Audit Log** is needed to detect actions outside Tincazz');
-    expect(protection).toContain('Server owner only');
+    expect(protection).toContain('Owner or highest-role administrators only');
     expect(protection).toContain('/antinuke status');
 
     const roles = JSON.stringify((await press(guild, groups, ['members'])).card);

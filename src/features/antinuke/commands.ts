@@ -5,6 +5,7 @@ import {
   type Guild,
   type GuildMember,
   MessageFlags,
+  PermissionFlagsBits,
 } from 'discord.js';
 import type { AntinukeMode } from '../../db/schema.js';
 import { addBotText } from '../install/index.js';
@@ -29,7 +30,8 @@ import {
 } from './store.js';
 import { forgetNukeActor } from './tracker.js';
 
-export const antinukeOwnerOnly = 'Only the server owner can use `/antinuke`.';
+export const antinukeAccessDenied =
+  'Only the server owner or an administrator holding the server’s highest role can use `/antinuke`.';
 
 type Reply = (accent: number, text: string, attachment?: AttachmentBuilder) => Promise<unknown>;
 
@@ -122,21 +124,20 @@ function restoreRoleLines(guild: Guild, result: RestoreResult, inCard: boolean) 
 }
 
 /**
- * Refreshes the guild (so a transferred ownership is seen) and answers unless the caller is the
- * owner. Returns that fresh guild and the bot's fresh member, or undefined when it answered.
+ * Refreshes the guild and bot, then answers unless the caller owns the server or is an
+ * administrator holding its highest role. Returns that fresh guild and bot member.
  */
-async function ownerAndBot(
+async function authorizedAndBot(
   interaction: ChatInputCommandInteraction,
   guild: Guild,
   reply: Reply,
 ): Promise<{ guild: Guild; bot: GuildMember } | undefined> {
   const fresh = await guild.fetch().catch(() => undefined);
   if (!fresh) {
-    await reply(accents.error, "I couldn't check who owns this server. Try again.");
-    return undefined;
-  }
-  if (fresh.ownerId !== interaction.user.id) {
-    await reply(accents.error, antinukeOwnerOnly);
+    await reply(
+      accents.error,
+      "I couldn't check this server's current owner and roles. Try again.",
+    );
     return undefined;
   }
   const bot = await fresh.members
@@ -146,10 +147,27 @@ async function ownerAndBot(
     await reply(accents.error, "I couldn't check my own permissions here. Try again.");
     return undefined;
   }
+  if (fresh.ownerId !== interaction.user.id) {
+    const member = await fresh.members
+      .fetch({ user: interaction.user.id, force: true })
+      .catch(() => undefined);
+    if (!member) {
+      await reply(accents.error, "I couldn't check your roles and permissions. Try again.");
+      return undefined;
+    }
+    const highestRoleAdmin =
+      fresh.roles.highest.id !== fresh.roles.everyone.id &&
+      member.roles.highest.id === fresh.roles.highest.id &&
+      member.permissions.has(PermissionFlagsBits.Administrator);
+    if (!highestRoleAdmin) {
+      await reply(accents.error, antinukeAccessDenied);
+      return undefined;
+    }
+  }
   return { guild: fresh, bot };
 }
 
-/** `/antinuke`: every subcommand is for the server owner only. */
+/** `/antinuke`: every subcommand requires the owner or a highest-role administrator. */
 export async function antinukeCommand(interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const reply: Reply = (accent, text, attachment) => {
@@ -157,10 +175,9 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
     return interaction.editReply(cardReply(attachment ? withFiles(display, attachment) : display));
   };
   if (!interaction.guild) return reply(accents.error, addBotText);
-  const context = await ownerAndBot(interaction, interaction.guild, reply);
+  const context = await authorizedAndBot(interaction, interaction.guild, reply);
   if (!context) return;
   const { guild, bot } = context;
-  if (guild.ownerId !== interaction.user.id) return reply(accents.error, antinukeOwnerOnly);
   const { db } = container;
   const actorId = interaction.user.id;
   const now = Date.now();
@@ -282,7 +299,7 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
     }
     case 'restore': {
       const user = interaction.options.getUser('user', true);
-      const result = await restoreQuarantine(guild, user.id, actorId);
+      const result = await restoreQuarantine(guild, user.id);
       if (result === 'busy') {
         return reply(
           accents.error,

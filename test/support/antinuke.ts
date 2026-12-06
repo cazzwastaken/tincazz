@@ -140,7 +140,7 @@ export function makeNukeWorld() {
   const everyone = nukeRole(guildId, 0);
   const botRole = nukeRole('300000000000000009', 10, ManageRoles | BanMembers, true);
   botRole.tags = { botId };
-  const actor = nukeMember(actorId, Object.values(roles));
+  const actor = nukeMember(actorId, Object.values(roles), Administrator);
   const bot = nukeMember(botId, [botRole], ManageRoles | BanMembers);
   const owner = nukeMember(ownerId, []);
   const other = nukeMember(otherId, []);
@@ -172,7 +172,17 @@ export function makeNukeWorld() {
     name: 'Nuke Test',
     available: true,
     ownerId: ownerId as string,
-    roles: { everyone, cache: roleCache },
+    roles: {
+      everyone,
+      cache: roleCache,
+      get highest() {
+        let top = everyone;
+        for (const role of roleCache.values()) {
+          if (role.position > top.position) top = role;
+        }
+        return top;
+      },
+    },
     members: {
       fetch,
       cache: members,

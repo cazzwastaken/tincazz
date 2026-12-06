@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  antinukeAccessDenied,
   antinukeCommand,
   antinukeLimits,
-  antinukeOwnerOnly,
   antinukeSettings,
   beginQuarantine,
   isQuarantined,
@@ -112,14 +112,14 @@ describe('/antinuke registration', () => {
   });
 });
 
-describe('/antinuke is for the owner only', () => {
+describe('/antinuke access', () => {
   it.each(['enable', 'disable', 'trust', 'untrust', 'status', 'restore'])(
-    'refuses %s from anyone else, changing nothing',
+    'refuses %s from a member without the highest role, changing nothing',
     async (sub) => {
       trust(container.db, guildId, otherId, 1);
       beginQuarantine(container.db, { guildId, userId: otherId, roleIds: [], now: 1 });
-      const reply = await run(sub, { user: user(otherId) }, actorId);
-      expect(reply).toContain('Only the server owner');
+      const reply = await run(sub, { user: user(otherId) }, otherId);
+      expect(reply).toContain('Only the server owner or an administrator');
       expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
       expect(isTrusted(container.db, guildId, otherId)).toBe(true);
       expect(isQuarantined(container.db, guildId, otherId)).toBe(true);
@@ -127,9 +127,44 @@ describe('/antinuke is for the owner only', () => {
     },
   );
 
+  it('lets an administrator holding the highest role enable it', async () => {
+    const reply = await run('enable', {}, actorId);
+    expect(reply).toContain('Anti-nuke is on');
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(true);
+    expect(configEvents()).toEqual([
+      expect.objectContaining({ type: 'antinuke_enabled', actorId }),
+    ]);
+  });
+
+  it('refuses an administrator whose highest role is lower', async () => {
+    const lowerAdmin = nukeRole('300000000000000010', 6, PermissionFlagsBits.Administrator);
+    world.guild.roles.cache.set(lowerAdmin.id, lowerAdmin);
+    world.other.roles.cache.set(lowerAdmin.id, lowerAdmin);
+    world.other.permissions.add(PermissionFlagsBits.Administrator);
+    expect(await run('enable', {}, otherId)).toContain(antinukeAccessDenied);
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
+  });
+
+  it('refuses a highest-role holder without Administrator', async () => {
+    const top = nukeRole('300000000000000010', 13);
+    world.guild.roles.cache.set(top.id, top);
+    world.other.roles.cache.set(top.id, top);
+    expect(await run('enable', {}, otherId)).toContain(antinukeAccessDenied);
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
+  });
+
+  it('refuses Administrator granted only by @everyone', async () => {
+    world.guild.roles.cache.clear();
+    world.guild.roles.cache.set(guildId, world.everyone);
+    world.everyone.permissions.add(PermissionFlagsBits.Administrator);
+    world.other.permissions.add(PermissionFlagsBits.Administrator);
+    expect(await run('enable', {}, otherId)).toContain(antinukeAccessDenied);
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
+  });
+
   it('checks the current owner, after a transfer', async () => {
     world.guild.fetch.mockImplementation(async () => ({ ...world.guild, ownerId: actorId }));
-    expect(await run('status')).toContain(antinukeOwnerOnly.slice(0, 20));
+    expect(await run('status')).toContain(antinukeAccessDenied.slice(0, 20));
     expect(await run('status', {}, actorId)).toContain('Anti-nuke');
   });
 
@@ -138,9 +173,18 @@ describe('/antinuke is for the owner only', () => {
       world.guild.ownerId = otherId;
       return world.bot;
     });
-    expect(await run('enable')).toContain('Only the server owner');
+    expect(await run('enable')).toContain(antinukeAccessDenied);
     expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
     expect(configEvents()).toEqual([]);
+  });
+
+  it('refuses an administrator whose highest role is removed during the bot lookup', async () => {
+    world.fetch.mockImplementationOnce(async () => {
+      world.actor.roles.cache.delete(world.roles.high.id);
+      return world.bot;
+    });
+    expect(await run('enable', {}, actorId)).toContain(antinukeAccessDenied);
+    expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
   });
 });
 
@@ -302,6 +346,13 @@ describe('/settings show', () => {
 });
 
 describe('/antinuke restore', () => {
+  it('lets a highest-role administrator end a quarantine', async () => {
+    quarantined();
+    expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+      'no longer quarantined',
+    );
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+  });
   function quarantined() {
     const { staff, mods, plain } = world.roles;
     const gone = nukeRole('300000000000000077', 2);

@@ -19,7 +19,8 @@ finishing does not change any settings.
 3. **Optional settings:** Use the Moderation, Protection, Members and roles, or Games and
    community pages to see what is set, what missing bot permissions block, and which slash command
    to use. The pages do not turn anything on. You still set channel permissions in Discord
-   yourself, and only the server owner can manage anti-nuke with `/antinuke`.
+   yourself. Only the server owner or an administrator holding the server's highest role can manage
+   anti-nuke with `/antinuke`.
 
 Run `/setup` again any time. `/settings show` still lists the full settings and any problems.
 
@@ -362,13 +363,15 @@ verification role see the mod log.
 
 ## Anti-nuke
 
-Anti-nuke is off until the **server owner** turns it on. It watches for one person (or bot) making
+Anti-nuke is off until the **server owner or an administrator holding the server's highest role**
+turns it on. It watches for one person (or bot) making
 many destructive changes in a short time, the way a compromised staff account or a rogue bot wipes a
 server. It warns the owner and can take away the actor's moderator roles.
 
-`/antinuke` is its own command, hidden behind **Administrator** by default, and every subcommand
-checks that you still own the server. A transfer stops a restore before it gives back any more
-roles, leaving the rest for the new owner.
+`/antinuke` is its own command, hidden behind **Administrator** by default. Every subcommand checks
+fresh guild and member data: the owner always has access; anyone else must hold the guild's highest
+role and have Administrator. A transfer stops a restore before it gives back any more roles,
+leaving the rest for authorized staff.
 
 | Command                                          | Use it to                                                                                                                                                              |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -480,9 +483,9 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel                                  |
 | Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role                                   |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                                              |
-| Configure anti-nuke                    | Server owner (the command is hidden behind Administrator)          | None                                                                                   |
+| Configure anti-nuke                    | Owner or highest-role Administrator                                | None                                                                                   |
 | Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                                         |
-| Quarantine, and restore                | (set by `/antinuke enable`; restore is the owner's)                | Manage Roles, and a role above the roles it removes or gives back                      |
+| Quarantine, and restore                | (set by `/antinuke enable`; restore needs the same access)         | Manage Roles, and a role above the roles it removes or gives back                      |
 
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.

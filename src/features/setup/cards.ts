@@ -221,7 +221,7 @@ function groupDetails(view: SettingsView, group: SetupGroup): Record<string, Set
         },
         '/antinuke enable': {
           description:
-            'Watch for destructive staff actions and optionally quarantine the actor. Server owner only.',
+            'Watch for destructive staff actions and optionally quarantine the actor. Owner or highest-role administrators only.',
           command: '`/antinuke enable` or `/antinuke status`',
           warnings: view.antinuke.settings.enabled
             ? view.antinuke.problems

@@ -105,7 +105,7 @@ export function untrust(db: DbOrTx, guildId: string, userId: string): boolean {
 
 /** The reply to a quarantined member's staff action through the bot. */
 export const quarantinedStaffText =
-  'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner runs `/antinuke restore`.';
+  'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs `/antinuke restore`.';
 
 export function isQuarantined(db: DbOrTx, guildId: string, userId: string): boolean {
   return (

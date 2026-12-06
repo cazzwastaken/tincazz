@@ -22,13 +22,13 @@ export interface RestoreResult {
 /**
  * Ends a quarantine and gives back what it removed (or may have removed): only roles that still
  * exist, that the member no longer holds and that the bot can assign, one request each, never
- * retried. If ownership changes in flight, the current owner can finish the quarantine later.
+ * retried. If ownership changes in flight, an authorized staff member can finish it later.
  */
 export async function restoreQuarantine(
   guild: Guild,
   userId: string,
-  ownerId: string,
 ): Promise<RestoreResult | 'none' | 'unknown' | 'busy' | 'owner-changed'> {
+  const ownerId = guild.ownerId;
   const unlock = lockAntinukeRoles(guild.id, userId, 'restore');
   if (!unlock) return 'busy';
   try {

@@ -31,4 +31,4 @@ export const antinukePermissions = dangerousPermissions;
 
 /** Starts every audit reason anti-nuke sends, so its role writes are never retried. */
 export const antinukeAuditPrefix = 'Tincazz anti-nuke';
-export const antinukeRestoreReason = `${antinukeAuditPrefix}: restored by the owner`;
+export const antinukeRestoreReason = `${antinukeAuditPrefix}: restored by authorized staff`;

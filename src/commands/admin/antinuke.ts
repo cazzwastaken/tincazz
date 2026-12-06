@@ -11,14 +11,13 @@ const user = (description: string) => (option: SlashCommandUserOption) =>
   option.setName('user').setDescription(description).setRequired(true);
 
 /**
- * `/antinuke`: its own command because Discord can't show one `/settings` group to the owner only.
- * Hidden behind Administrator by default; every subcommand checks for the owner when it runs.
+ * `/antinuke`: hidden behind Administrator by default; every subcommand checks access at run time.
  */
 export class AntinukeCommand extends Command {
   public constructor(context: Command.LoaderContext) {
     super(context, {
       name: 'antinuke',
-      description: 'Watch for mass bans, kicks, prunes and deletes (server owner only)',
+      description: 'Watch for mass bans, kicks, prunes and deletes (owner or highest-role admins)',
     });
   }
 

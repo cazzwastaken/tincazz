@@ -263,7 +263,7 @@ describe('held-back role audit alerts', () => {
       world.actor.roles.cache.set(staff.id, staff);
       return user;
     });
-    await restoreQuarantine(world.guild as never, actorId, ownerId);
+    await restoreQuarantine(world.guild as never, actorId);
     expect(world.actor.roles.cache.has(staff.id)).toBe(true);
     expect(dms()).toHaveLength(3);
   });
