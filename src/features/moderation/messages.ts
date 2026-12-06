@@ -73,6 +73,7 @@ export function onModMessageDelete(message: DeletedMessage) {
     guild.id,
     () => ({
       type: 'message_deleted',
+      guildId: guild.id,
       channelId,
       messageId: message.id,
       authorId: author?.id,

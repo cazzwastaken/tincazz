@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { MessageFlags } from 'discord.js';
+import { ButtonStyle, ComponentType, MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -313,6 +313,7 @@ it('renders economy, configuration and moderation log details', () => {
 const event: EconomyEvent = { type: 'member_restored', userId: '1', balance: 3 };
 const notice: ModEvent = {
   type: 'message_deleted',
+  guildId: '2',
   channelId: '7',
   messageId: '8',
   authorId: '1',
@@ -342,7 +343,7 @@ it('routes config and moderation events to their own destinations', async () => 
   expect(send).toHaveBeenCalledTimes(1);
   expect(json(send.mock.calls[0])).toContain('cleared the mod log');
   expect(modSend).toHaveBeenCalledTimes(1);
-  expect(json(modSend.mock.calls[0])).toContain('Message deleted');
+  expect(json(modSend.mock.calls[0])).toContain('Message Deleted');
 });
 
 it('does not fall back to either other route when a route is unset', async () => {
@@ -375,8 +376,9 @@ it('keeps a lengthy moderation card and its timestamp within the message limit',
     .map((component) => ('content' in component ? component.content : ''))
     .join('');
   expect(text.length).toBeLessThanOrEqual(4000);
-  expect(text).toContain('**Text:** 🎭');
-  expect(text).toMatch(/🎭…\n-# <t:1:f>$/u);
+  expect(text).toContain('🎭');
+  expect(text).toContain('🎭…');
+  expect(text).toMatch(/-# <t:1:f>$/u);
 });
 
 it('does nothing when no channel is set', async () => {
@@ -517,6 +519,62 @@ it('names channels, extra facts and outcomes on a case card', () => {
   );
 });
 
+it('renders descriptive message cards with durable IDs and working controls', () => {
+  const edit = modLogCard(
+    {
+      type: 'message_edited',
+      guildId: '2',
+      channelId: '70',
+      messageId: '80',
+      authorId: '6',
+      before: '`old`',
+      after: '`new`',
+    },
+    1000,
+  ).toJSON();
+  expect(edit.accent_color).toBe(0x5865f2);
+  const text = edit.components
+    .filter((component) => component.type === ComponentType.TextDisplay)
+    .map((component) => component.content)
+    .join('\n');
+  expect(text).toContain('### Message Edited');
+  expect(text).toContain('**From:** <@6>    **In:** <#70>');
+  expect(text).toContain('**Before**\n`old`\n\n**After**\n`new`');
+  expect(text).toContain('Author: `6` | Message ID: `80`');
+  expect(edit.components.some((component) => component.type === ComponentType.Separator)).toBe(
+    true,
+  );
+  const editRow = edit.components.find((component) => component.type === ComponentType.ActionRow);
+  expect(editRow?.components).toMatchObject([
+    { label: 'Get User ID', custom_id: 'ml:user:6', style: ButtonStyle.Secondary },
+    {
+      label: 'Jump to Message',
+      style: ButtonStyle.Link,
+      url: 'https://discord.com/channels/2/70/80',
+    },
+  ]);
+
+  const deleted = modLogCard(
+    {
+      type: 'message_deleted',
+      guildId: '2',
+      channelId: '70',
+      messageId: '81',
+      authorId: '6',
+      text: '`gone`',
+    },
+    1000,
+  ).toJSON();
+  expect(deleted.accent_color).toBe(0xe74c3c);
+  const deleteRow = deleted.components.find(
+    (component) => component.type === ComponentType.ActionRow,
+  );
+  expect(deleteRow?.components[1]).toMatchObject({
+    label: 'Jump to Context',
+    url: 'https://discord.com/channels/2/70/81',
+  });
+});
+
 it('renders audit, AutoMod and message cards with mentions, IDs and a jump link', () => {
   const audit = modText({
     type: 'audit_action',
@@ -559,9 +617,9 @@ it('renders audit, AutoMod and message cards with mentions, IDs and a jump link'
     after: '`b`',
   });
   expect(edit).toContain('https://discord.com/channels/2/70/80');
-  expect(modText({ type: 'message_deleted', channelId: '70', messageId: '80' })).toContain(
-    'unknown (not cached)',
-  );
+  expect(
+    modText({ type: 'message_deleted', guildId: '2', channelId: '70', messageId: '80' }),
+  ).toContain('unknown (not cached)');
 });
 
 it('shows how a timed ban changed, and what staff do when an automatic unban fails', () => {
