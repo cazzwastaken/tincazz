@@ -4,6 +4,7 @@ import {
   type ClientEvents,
   ComponentType,
   type Guild,
+  MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
 import { type LogKind, logKinds } from '../logs/config.js';
@@ -159,6 +160,7 @@ async function defaultAudit(guild: Guild, type: AuditLogEvent): Promise<LogTampe
 async function defaultSendDm(userId: string, content: string): Promise<void> {
   await container.client.users.send(userId, {
     content,
+    flags: MessageFlags.SuppressEmbeds,
     allowedMentions: { parse: [], repliedUser: false },
   });
 }
@@ -276,17 +278,15 @@ function deleterText(fact: DeleterFact): string {
 
 /**
  * The deleted text, made inert and bounded. Markdown of our own surrounds it, so the message's
- * own markers are neutralised: a mention stays a mention that never pings, a link is dropped and
- * the excerpt cannot close a code fence it sits in.
+ * own markers are neutralised. Mentions never ping and links are shown with previews suppressed.
  */
 function excerpt(text: string, limit: number): string {
   const points = Array.from(plainText(text, limit + 1));
   const clipped = points.length > limit ? `${points.slice(0, limit).join('')}…` : points.join('');
-  return staffText(
-    clipped
-      .replace(/\b(?:(?:https?|ftp|discord):\/\/|www\.)\S+/giu, '[link removed]')
-      .replaceAll('@', '＠'),
-  ).replace(/^(?:#{1,3}\s|-#\s|>\s?|[-+]\s|\d+[.)]\s)/gmu, '\\$&');
+  return staffText(clipped.replaceAll('@', '＠')).replace(
+    /^(?:#{1,3}\s|-#\s|>\s?|[-+]\s|\d+[.)]\s)/gmu,
+    '\\$&',
+  );
 }
 
 function clip(text: string): string {

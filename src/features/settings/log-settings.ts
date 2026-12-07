@@ -217,7 +217,7 @@ export async function updateMessageLogging(
       ? ''
       : mode === 'metadata'
         ? ' Deleted messages are logged without their text when their author is known; edits are not logged.'
-        : ' Edits and deletions are logged with message text when available. Keep the mod log private.';
+        : ' Edits and deletions include available text, links and files. Give the bot Attach Files in the mod log. Keep the mod log private.';
   const modLog = logChannelId(db, guildId, 'mod');
   const coverage =
     mode === 'off'

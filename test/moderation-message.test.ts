@@ -8,11 +8,13 @@ import {
   type Client,
   type ClientUser,
   Collection,
+  GatewayDispatchEvents,
   type Guild,
   type GuildBasedChannel,
   MessageType,
   OverwriteType,
   PermissionFlagsBits,
+  PermissionsBitField,
   REST,
   Routes,
 } from 'discord.js';
@@ -39,6 +41,7 @@ import {
 } from '../src/features/moderation/own-deletes.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { ModMessageSnapshotsListener } from '../src/listeners/mod-message-snapshots.js';
 import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import {
@@ -79,6 +82,7 @@ beforeEach(() => {
   container.moderationLogQueues = undefined;
   container.moderationOwnDeletes = undefined;
   container.moderationMessageSnapshots = undefined;
+  container.moderationAttachmentCache = undefined;
   autoModLimits.collectMs = 5;
   send.mockClear();
   fetchDeletedText.mockClear();
@@ -87,6 +91,7 @@ beforeEach(() => {
     available: true,
     channels: { cache: new Collection<string, GuildBasedChannel>() },
   }) as unknown as Guild;
+  client.guilds.cache.set(guildId, guild);
   channel = (id, options = {}) => {
     const { overwrites = [], history: allowHistory = true } = options;
     const permissions: OverwriteSpec[] = allowHistory
@@ -109,6 +114,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   closeDatabase(container.db);
   await client.destroy();
 });
@@ -153,6 +159,38 @@ const deleted = (snapshot = message()) => onModMessageDelete(snapshot as never);
 const edited = (before: Record<string, unknown>, after: Record<string, unknown>) =>
   onModMessageUpdate(before as never, after as never);
 const card = () => JSON.stringify(send.mock.lastCall?.[0]);
+const upload = () =>
+  (
+    send.mock.lastCall?.[0] as
+      | {
+          files?: { name: string; attachment: Buffer }[];
+        }
+      | undefined
+  )?.files;
+
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const picture = {
+  id: '50',
+  name: 'SPOILER_picture.png',
+  size: png.length,
+  url: 'https://cdn.discordapp.com/attachments/20/50/SPOILER_picture.png',
+  proxyUrl: 'https://media.discordapp.net/attachments/20/50/SPOILER_picture.png',
+};
+
+function seePicture(channelId = sourceId) {
+  ModMessageSnapshotsListener.prototype.run({
+    t: GatewayDispatchEvents.MessageCreate,
+    d: {
+      id: '40',
+      guild_id: guildId,
+      channel_id: channelId,
+      author: { id: authorId },
+      content: '',
+      type: MessageType.Default,
+      attachments: [{ ...picture, filename: picture.name, proxy_url: picture.proxyUrl }],
+    },
+  } as never);
+}
 
 it('defaults to off and metadata does not reveal text or guess the deleter', async () => {
   await deleted();
@@ -246,7 +284,9 @@ it('logs only real text changes, with bounded inert snippets in content mode', a
   expect(card()).toContain('…');
   expect(card()).toContain('**After**\\n(no text)');
   expect(card()).toContain('https://discord.com/channels/10/20/40');
-  expect(card()).not.toMatch(/example\.test|<@123|@everyone|z{240}/);
+  expect(card()).toContain('https://example.test/private');
+  expect(card()).not.toMatch(/<@123|@everyone|z{240}/);
+  expect(upload()?.[0]?.attachment.toString()).toContain(before.content);
 });
 
 it('highlights changed words inline in edit cards', async () => {
@@ -260,6 +300,128 @@ it('logs stored delete snippets only when content mode is enabled', async () => 
   mode('content');
   await deleted();
   expect(card()).toContain('`cached message text`');
+});
+
+it('reuploads a spoiler image from the raw snapshot even after the original disappears', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(png))
+    .mockResolvedValue(new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', fetch);
+  mode('content');
+  seePicture();
+  await deleted(uncached());
+
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(card()).toContain('attachment://SPOILER_50-picture.png');
+  expect(card()).toContain('"spoiler":true');
+  expect(upload()).toEqual([
+    expect.objectContaining({ name: 'SPOILER_50-picture.png', attachment: png }),
+  ]);
+});
+
+it('does not fetch or copy media in metadata mode or for an unreadable source', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  mode('metadata');
+  seePicture();
+  await deleted(uncached());
+  expect(upload()).toBeUndefined();
+  expect(card()).not.toContain(picture.name);
+
+  mode('content');
+  channel('22', { history: false });
+  seePicture('22');
+  await deleted(uncached({ channelId: '22' }));
+  expect(send).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('uses the Discord proxy when the original URL is gone and includes the original link as text', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response(png));
+  vi.stubGlobal('fetch', fetch);
+  mode('content');
+  await deleted(
+    message({
+      content: 'https://example.test/photo?p=1&v=2',
+      attachments: new Collection([[picture.id, picture]]),
+    }),
+  );
+
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([picture.url, picture.proxyUrl]);
+  expect(card()).toContain('`https://example.test/photo?p=1&v=2`');
+  expect(upload()?.[0]?.attachment).toEqual(png);
+});
+
+it('still logs the message and names the unavailable file without Attach Files', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  mode('content');
+  const mod = guild.channels.cache.get(modId);
+  expect(mod).toBeDefined();
+  if (!mod) return;
+  vi.spyOn(mod, 'permissionsFor').mockReturnValue(new PermissionsBitField(0n).freeze());
+  await deleted(message({ attachments: new Collection([[picture.id, picture]]) }));
+
+  expect(card()).toContain('cached message text');
+  expect(card()).toContain('Attachments unavailable');
+  expect(upload()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('drops file evidence if the source becomes unreadable during a download', async () => {
+  const download = deferred<Response>();
+  const fetch = vi.fn(() => download.promise);
+  vi.stubGlobal('fetch', fetch);
+  mode('content');
+  const pending = deleted(message({ attachments: new Collection([[picture.id, picture]]) }));
+  expect(fetch).toHaveBeenCalledOnce();
+  channel(sourceId, { history: false });
+  download.resolve(new Response(png));
+
+  await pending;
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('logs an attachment-only edit and names a removed file when Discord no longer serves it', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 404 })),
+  );
+  mode('content');
+  await edited(
+    message({
+      content: '',
+      attachments: new Collection([[picture.id, picture]]),
+    }),
+    message({ content: '' }),
+  );
+  expect(card()).toContain('Message Edited');
+  expect(card()).toContain('Removed files');
+  expect(card()).toContain('Attachments unavailable');
+  expect(upload()).toBeUndefined();
+});
+
+it('adds a transcript and available files to the bulk delete summary in content mode', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(png)),
+  );
+  mode('content');
+  const content = 'photo https://example.test/photo';
+  await onModMessageBulkDelete(
+    new Collection([
+      ['40', message({ content, attachments: new Collection([[picture.id, picture]]) })],
+      ['41', uncached({ id: '41' })],
+    ]) as never,
+    guild.channels.cache.get(sourceId) as never,
+  );
+  expect(card()).toContain('**Messages:** 2');
+  expect(upload()?.[0]?.attachment.toString()).toContain(content);
+  expect(upload()?.[1]?.attachment).toEqual(png);
 });
 
 it('skips log channels and their threads and known non-user messages', async () => {

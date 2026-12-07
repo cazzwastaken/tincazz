@@ -302,7 +302,8 @@ describe('/settings logs', () => {
     expect(result.text).toContain('edits are not logged');
     expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
     const content = await run('logs', 'messages', { mode: 'content' });
-    expect(content.text).toContain('Keep the mod log private.');
+    expect(content.text).toContain('available text, links and files');
+    expect(content.text).toContain('Attach Files');
     const show = await run(undefined, 'show', { section: 'moderation' });
     expect(show.text).toContain('**Message logging:** edits and deletions, with text');
     const unchanged = await run('logs', 'messages', { mode: 'content' });

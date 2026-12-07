@@ -7,8 +7,9 @@ import {
   type GatewayMessageUpdateDispatchData,
 } from 'discord.js';
 import { rememberMessageSnapshot } from '../features/moderation/message-snapshots.js';
+import { retainModMessageAttachments } from '../features/moderation/messages.js';
 
-/** Retains recent text for deletion events Discord.js delivers as uncached partials. */
+/** Retains recent evidence before Discord deletes the original message and its files. */
 export class ModMessageSnapshotsListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
     super(context, { name: 'ModMessageSnapshots', event: Events.Raw });
@@ -22,16 +23,7 @@ export class ModMessageSnapshotsListener extends Listener {
       return;
     }
     const message = packet.d as GatewayMessageCreateDispatchData | GatewayMessageUpdateDispatchData;
-    if (!message.author || !message.guild_id) return;
-    rememberMessageSnapshot({
-      id: message.id,
-      guild_id: message.guild_id,
-      channel_id: message.channel_id,
-      author: message.author,
-      content: message.content,
-      components: message.components,
-      type: message.type,
-      webhook_id: message.webhook_id,
-    });
+    const snapshot = rememberMessageSnapshot(message);
+    if (snapshot && message.attachments?.length) retainModMessageAttachments(snapshot);
   }
 }

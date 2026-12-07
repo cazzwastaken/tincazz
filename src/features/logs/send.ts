@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { type ContainerBuilder, MessageFlags } from 'discord.js';
+import { type ContainerBuilder, type MessageCreateOptions, MessageFlags } from 'discord.js';
 import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { logChannelId } from '../settings/store.js';
 import { configLogCard, economyLogCard, modLogCard } from './cards.js';
@@ -11,6 +11,7 @@ export async function sendLog(
   channelId: string,
   card: ContainerBuilder,
   allow?: () => boolean,
+  files?: MessageCreateOptions['files'],
 ): Promise<boolean> {
   try {
     const channels = container.client.channels;
@@ -25,6 +26,7 @@ export async function sendLog(
         components: [card],
         flags: MessageFlags.IsComponentsV2,
         allowedMentions: { parse: [], repliedUser: false },
+        ...(files?.length ? { files } : {}),
       });
     if (allow) await withModerationDispatch({ allow }, send);
     else await send();

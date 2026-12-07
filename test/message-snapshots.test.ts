@@ -46,6 +46,25 @@ it('does not mix snapshots between channels or guilds', () => {
   expect(messageSnapshot('other', channelId, messageId)).toBeUndefined();
 });
 
+it('keeps evidence on a partial update and clears files when Discord sends an empty list', () => {
+  const identity = { id: messageId, guild_id: guildId, channel_id: channelId };
+  const url = 'https://cdn.discordapp.com/attachments/20/50/picture.png';
+  rememberMessageSnapshot({
+    ...identity,
+    author: { id: authorId },
+    content: 'image text',
+    attachments: [{ id: '50', filename: 'picture.png', size: 8, url, proxy_url: url }],
+  });
+  rememberMessageSnapshot(identity);
+  expect(messageSnapshot(guildId, channelId, messageId)).toMatchObject({
+    authorId,
+    content: 'image text',
+    attachments: [{ name: 'picture.png', url }],
+  });
+  rememberMessageSnapshot({ ...identity, attachments: [] });
+  expect(messageSnapshot(guildId, channelId, messageId)?.attachments).toEqual([]);
+});
+
 it('expires snapshots on reads as well as writes', () => {
   vi.useFakeTimers();
   rememberMessageSnapshot({

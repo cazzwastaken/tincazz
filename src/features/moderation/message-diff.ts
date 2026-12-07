@@ -1,14 +1,15 @@
 import { staffText } from './staff-text.js';
 
-const excerptLimit = 240;
+export const excerptLimit = 240;
 
 function sanitizeMessageExcerpt(raw: string): { text: string; empty: boolean } {
   const safe = raw
     .replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]+/gu, ' ')
-    .replace(/\b(?:(?:https?|ftp|discord):\/\/|www\.)\S+/giu, '[link removed]')
     .replaceAll('\\', '∖')
     .replaceAll('`', 'ˋ')
-    .replaceAll('@', '＠')
+    .replace(/\b(?:(?:https?|ftp|discord):\/\/|www\.)[^\s<>|]+|@/giu, (part) =>
+      part === '@' ? '＠' : part,
+    )
     .replaceAll('>', '›')
     .trim();
   const text =

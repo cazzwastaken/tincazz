@@ -59,9 +59,19 @@ it('bounds excerpts before diffing and keeps untrusted formatting inert', () => 
   expect(result.before).toContain('‹＠123›');
   expect(result.before).toContain('ˋfakeˋ');
   expect(result.before).toContain('[link]');
-  expect(result.before).toContain('[link removed]');
-  expect(result.before).not.toMatch(/@everyone|<@123|`fake`|https?:\/\//);
+  expect(result.before).toContain('https://evil.test');
+  expect(result.before).toContain('https://private.test');
+  expect(result.before).not.toMatch(/@everyone|<@123|`fake`/);
   expect(safeMessageExcerpt(`start ${'x'.repeat(300)}`)).toHaveLength(241);
+});
+
+it('shows both URLs when a link is the only change', () => {
+  const before = 'https://example.test/users/@name?x=1&y=2';
+  const after = before.replace('y=2', 'y=3');
+  expect(highlightMessageEdit(before, after)).toEqual({
+    before: `~~${before}~~`,
+    after: `__${after}__`,
+  });
 });
 
 it('returns bounded inert strings for arbitrary message text', () => {

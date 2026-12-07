@@ -3,6 +3,9 @@ import {
   ButtonBuilder,
   ButtonStyle,
   type ContainerBuilder,
+  FileBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
   TextDisplayBuilder,
@@ -18,6 +21,7 @@ import {
   escalationRuleText,
   escalationSkipText,
 } from '../moderation/escalation-rules.js';
+import type { MessageLogFile } from '../moderation/message-attachments.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
@@ -753,6 +757,40 @@ function messageCard(input: MessageCardInput, now: number): ContainerBuilder {
   );
 }
 
+function attachmentLine(label: string, names: readonly string[] | undefined): string {
+  return names?.length ? `\n**${label}:** ${staffText(names.join(', '))}` : '';
+}
+
+function withMessageFiles(
+  result: ContainerBuilder,
+  { files = [], missing }: { files?: MessageLogFile[]; missing?: string[] },
+): ContainerBuilder {
+  const images = files.filter(({ image }) => image);
+  if (images.length) {
+    result.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        images.map(({ name, spoiler }) =>
+          new MediaGalleryItemBuilder().setURL(`attachment://${name}`).setSpoiler(spoiler ?? false),
+        ),
+      ),
+    );
+  }
+  for (const file of files) {
+    if (file.image) continue;
+    result.addFileComponents(
+      new FileBuilder().setURL(`attachment://${file.name}`).setSpoiler(file.spoiler ?? false),
+    );
+  }
+  if (missing?.length) {
+    result.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        clipMessageBody(attachmentLine('Attachments unavailable', missing).trimStart()),
+      ),
+    );
+  }
+  return result;
+}
+
 export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
@@ -909,42 +947,51 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         now,
       );
     case 'message_deleted':
-      return messageCard(
-        {
-          accent: accents.error,
-          title: 'Message Deleted',
-          authorId: event.authorId,
-          guildId: event.guildId,
-          channelId: event.channelId,
-          messageId: event.messageId,
-          body: event.text,
-          jumpLabel: 'Jump to Context',
-        },
-        now,
+      return withMessageFiles(
+        messageCard(
+          {
+            accent: accents.error,
+            title: 'Message Deleted',
+            authorId: event.authorId,
+            guildId: event.guildId,
+            channelId: event.channelId,
+            messageId: event.messageId,
+            body: event.text,
+            jumpLabel: 'Jump to Context',
+          },
+          now,
+        ),
+        event,
       );
     case 'message_edited':
-      return messageCard(
-        {
-          accent: accents.brand,
-          title: 'Message Edited',
-          authorId: event.authorId,
-          guildId: event.guildId,
-          channelId: event.channelId,
-          messageId: event.messageId,
-          body: `**Before**\n${event.before ?? '(unavailable)'}\n\n**After**\n${event.after ?? '(unavailable)'}`,
-          jumpLabel: 'Jump to Message',
-        },
-        now,
+      return withMessageFiles(
+        messageCard(
+          {
+            accent: accents.brand,
+            title: 'Message Edited',
+            authorId: event.authorId,
+            guildId: event.guildId,
+            channelId: event.channelId,
+            messageId: event.messageId,
+            body: `**Before**\n${event.before ?? '(unavailable)'}\n\n**After**\n${event.after ?? '(unavailable)'}${attachmentLine('Removed files', event.removed)}${attachmentLine('Added files', event.added)}`,
+            jumpLabel: 'Jump to Message',
+          },
+          now,
+        ),
+        event,
       );
     case 'messages_bulk_deleted':
-      return build(
-        accents.loss,
-        'Messages bulk deleted',
-        [
-          `**Channel:** <#${event.channelId}>`,
-          `**Messages:** ${event.count.toLocaleString('en-US')}`,
-        ],
-        now,
+      return withMessageFiles(
+        build(
+          accents.loss,
+          'Messages bulk deleted',
+          [
+            `**Channel:** <#${event.channelId}>`,
+            `**Messages:** ${event.count.toLocaleString('en-US')}`,
+          ],
+          now,
+        ),
+        event,
       );
     case 'honeypot_kick':
       return build(

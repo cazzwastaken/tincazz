@@ -121,7 +121,8 @@ describe('help pages', () => {
     expect(text).toContain('/mod case');
     expect(text).toContain('/mod-channel purge');
     expect(text).toContain('/settings logs messages');
-    expect(text).toContain('how many channels pass the privacy check');
+    expect(text).toContain('shows coverage');
+    expect(text).toContain('original links and available attachments');
   });
 
   it('points admins to the private setup and documents anti-nuke access', () => {

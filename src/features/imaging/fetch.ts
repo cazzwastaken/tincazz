@@ -39,7 +39,7 @@ async function discard(response: Response): Promise<void> {
   }
 }
 
-async function readCapped(response: Response, cap: number): Promise<Buffer> {
+export async function readCapped(response: Response, cap: number): Promise<Buffer> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > cap) {
     await discard(response);
