@@ -1,8 +1,8 @@
-import { cleanMessageText, type MentionNames } from './text.js';
+import { cleanMessageText, noMentionNames } from './text.js';
 
-/** Discord text as anonymous greentext: spoilers stay hidden and each story line gets one `>`. */
-export function greentextText(raw: string, names: MentionNames): string {
-  return cleanMessageText(raw, names)
+/** Anonymous greentext: don't resolve names for an audience that may not know them. */
+export function greentextText(raw: string, omitUrl?: string): string {
+  return cleanMessageText(raw, noMentionNames, omitUrl)
     .map(({ text, spoiler }) => (spoiler ? text.replace(/\S/gu, '█') : text))
     .join('')
     .split('\n')

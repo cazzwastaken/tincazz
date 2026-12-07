@@ -34,6 +34,18 @@ describe('visible reply images', () => {
   it('finds no visible image if every source was a spoiler', () => {
     expect(visibleReplyImage(reply({ content: `||${png}||` }))).toBeNull();
   });
+
+  it('does not expose an embed when Discord normalized the hidden link', () => {
+    const tenor = 'https://media.tenor.com/post.gif';
+    expect(
+      visibleReplyImage(
+        reply({
+          embeds: [embed({ url: tenor, imageUrl: tenor })],
+          content: '||https://MEDIA.TENOR.COM/post.gif||',
+        }),
+      ),
+    ).toBeNull();
+  });
 });
 
 function href(p: ReturnType<typeof pickSource>): string | undefined {

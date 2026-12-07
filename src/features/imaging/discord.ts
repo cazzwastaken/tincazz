@@ -37,16 +37,20 @@ import {
   visibleReplyImage,
 } from './source.js';
 import { type MentionNames, mentionPatterns } from './text.js';
-import { removeUrl } from './urls.js';
 
 const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as const;
 
 export function attachmentData(a: {
   url: string;
   contentType: string | null;
+  name?: string | null;
   spoiler?: boolean;
 }): AttachmentData {
-  return { url: a.url, contentType: a.contentType, spoiler: a.spoiler === true };
+  return {
+    url: a.url,
+    contentType: a.contentType,
+    spoiler: a.spoiler === true || a.name?.startsWith('SPOILER_') === true,
+  };
 }
 
 const stickerFormats: Partial<Record<StickerFormatType, StickerData['format']>> = {
@@ -336,9 +340,9 @@ export async function produceImage(
   );
 }
 
-/** Use the first available public image and turn the text into an anonymous imageboard post. */
+/** Render explicit media or a visible image from the target, with an avatar as the default. */
 export async function produceGreentextImage(
-  context: InteractionContext,
+  user: User,
   options: {
     member: GuildMember | APIInteractionGuildMember | null;
     source: Pick<SourceInputs, 'attachment' | 'url'>;
@@ -348,35 +352,49 @@ export async function produceGreentextImage(
   deps: ProduceDeps = {},
 ): Promise<Produced> {
   const { target, source } = options;
-  const direct = hasDirectSource(source);
-  const targetImage = !direct && target ? visibleReplyImage(replyData(target)) : null;
   const supplied = options.text?.trim();
-  let raw = supplied || target?.content || '';
-  if (!supplied && targetImage?.link) raw = removeUrl(raw, targetImage.link);
-  if (!raw) return { error: messages.greentextNoText };
-
-  const names =
-    !supplied && target
-      ? messageMentionNames(target, context.guild?.members.cache.get(context.user.id))
-      : interactionMentionNames(context, raw);
-  const text = greentextText(raw, names);
+  const raw = supplied || target?.content || '';
+  const text = greentextText(raw);
   if (!text) return { error: messages.greentextNoText };
   if (source.attachment?.spoiler) return { error: messages.spoiler };
 
-  const pick = direct
-    ? pickSource(source)
-    : targetImage
-      ? { ok: true as const, check: targetImage.check }
-      : pickSource({
-          avatarUrl: target ? await authorAvatar(target) : avatarUrl(context.user, options.member),
+  const explicit = hasDirectSource(source) ? pickSource(source) : null;
+  if (explicit && !explicit.ok) return { error: explicit.message };
+  const targetImage = !explicit && target ? visibleReplyImage(replyData(target)) : null;
+
+  return queuedJob('greentext', 'greentext.gif', user.id, deps, async (fetch, signal) => {
+    let input: Buffer | undefined;
+    let story = text;
+    if (targetImage) {
+      try {
+        input = await downloadImage(targetImage.check, { fetch, signal });
+      } catch (error) {
+        // A link or untyped attachment in a message might not be an image at all.
+        if (
+          !(error instanceof ImagingError) ||
+          (error.message !== messages.notImage && error.message !== messages.video)
+        ) {
+          throw error;
+        }
+      }
+      if (input && !supplied && targetImage.link) {
+        story = greentextText(raw, targetImage.link);
+        if (!story) throw new ImagingError(messages.greentextNoText);
+      }
+    }
+    if (!input) {
+      const pick =
+        explicit ??
+        pickSource({
+          avatarUrl: target ? await authorAvatar(target) : avatarUrl(user, options.member),
         });
-  if (!pick.ok) return { error: pick.message };
-  return renderJob(
-    (fetch, signal) => downloadImage(pick.check, { fetch, signal }),
-    { kind: 'greentext', text },
-    context.user.id,
-    deps,
-  );
+      if (!pick.ok) throw new ImagingError(pick.message ?? messages.notAllowed);
+      input = await downloadImage(pick.check, { fetch, signal });
+    }
+
+    const result = await renderImage(input, { kind: 'greentext', text: story }, { signal });
+    return { gif: result.gif, step: result.step, inputBytes: input.length };
+  });
 }
 
 /** An avatar as `avatar.gif`, animated when the avatar is. */

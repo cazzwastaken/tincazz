@@ -2,6 +2,7 @@ import type { SapphireClient } from '@sapphire/framework';
 import {
   ApplicationCommandOptionType,
   ApplicationCommandType,
+  type Attachment,
   AttachmentFlags,
   ChannelType,
   ChatInputCommandInteraction,
@@ -39,6 +40,11 @@ const ownImage = 'https://cdn.discordapp.com/attachments/1/2/upload.png';
 const targetImage = 'https://cdn.discordapp.com/attachments/1/3/target.png';
 const linkedImage = 'https://media.tenor.com/abc/still.png';
 const spoilerImage = 'https://cdn.discordapp.com/attachments/1/4/SPOILER_secret.png';
+const nonImageLink = 'https://cdn.discordapp.com/attachments/1/5/notes.png';
+const spoilerAttachments = [
+  { metadata: 'filename only', image: spoilerImage, flags: 0 },
+  { metadata: 'flag only', image: targetImage, flags: AttachmentFlags.IsSpoiler },
+];
 const knownMedia = new Set([
   ownImage,
   targetImage,
@@ -58,7 +64,11 @@ function freshUser() {
 // Avatar URLs from discord.js include a size parameter; the chosen avatar is what matters here.
 const mediaPath = (url: string | URL) => String(url).replace(/\?.*$/, '');
 const fetchMedia = vi.fn(async (url: string | URL) => {
-  if (!knownMedia.has(mediaPath(url))) throw new Error(`Unexpected media request: ${url}`);
+  const path = mediaPath(url);
+  if (path === nonImageLink) {
+    return new Response('meeting notes', { headers: { 'content-type': 'text/plain' } });
+  }
+  if (!knownMedia.has(path)) throw new Error(`Unexpected media request: ${url}`);
   return new Response(png, { headers: { 'content-type': 'image/png' } });
 });
 
@@ -88,15 +98,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function expectGif(payload: unknown, source: string) {
+function expectGif(payload: unknown, ...sources: string[]) {
   const files = (payload as { files?: { name: string; attachment: Buffer }[] } | undefined)?.files;
   expect(files?.map((file) => file.name)).toEqual(['greentext.gif']);
   expect(files?.[0]?.attachment.toString('ascii', 0, 6)).toMatch(/^GIF8[79]a$/);
-  expect(fetchMedia.mock.calls.map(([url]) => mediaPath(url))).toEqual([source]);
+  expect(fetchMedia.mock.calls.map(([url]) => mediaPath(url))).toEqual(sources);
 }
 
-const attachments = (url?: string) =>
-  new Collection(url ? [['1', { url, contentType: 'image/png', spoiler: false }]] : []);
+function attachments(url?: string) {
+  const items = new Collection<
+    string,
+    Pick<Attachment, 'url' | 'name' | 'contentType' | 'spoiler'>
+  >();
+  if (url) {
+    items.set('1', {
+      url,
+      name: url.slice(url.lastIndexOf('/') + 1),
+      contentType: 'image/png',
+      spoiler: false,
+    });
+  }
+  return items;
+}
 const mentions = () => ({
   users: new Collection(),
   members: null,
@@ -276,7 +299,7 @@ function userInstallPayload(userId: string) {
   };
 }
 
-function rawAttachment(url: string) {
+function rawAttachment(url: string, flags = 0) {
   return {
     id: '810000000000000001',
     filename: url.slice(url.lastIndexOf('/') + 1),
@@ -284,12 +307,20 @@ function rawAttachment(url: string) {
     url,
     proxy_url: url,
     content_type: 'image/png',
-    flags: url === spoilerImage ? AttachmentFlags.IsSpoiler : 0,
+    flags,
   };
 }
 
-function slashOutsideGuild({ image, link }: { image?: string; link?: string } = {}) {
-  const attachment = image ? rawAttachment(image) : null;
+function slashOutsideGuild({
+  image,
+  link,
+  flags,
+}: {
+  image?: string;
+  link?: string;
+  flags?: number;
+} = {}) {
+  const attachment = image ? rawAttachment(image, flags) : null;
   const options: { name: string; type: ApplicationCommandOptionType; value: string }[] = [
     { name: 'text', type: ApplicationCommandOptionType.String, value: 'it works on my machine' },
   ];
@@ -318,7 +349,15 @@ function slashOutsideGuild({ image, link }: { image?: string; link?: string } = 
   );
 }
 
-function menu({ text = 'guess what happened', image }: { text?: string; image: string }) {
+function menu({
+  text = 'guess what happened',
+  image,
+  flags,
+}: {
+  text?: string;
+  image?: string;
+  flags?: number;
+}) {
   return stubResponses(
     Reflect.construct(MessageContextMenuCommandInteraction, [
       client,
@@ -342,7 +381,7 @@ function menu({ text = 'guess what happened', image }: { text?: string; image: s
                 mention_everyone: false,
                 mentions: [],
                 mention_roles: [],
-                attachments: [rawAttachment(image)],
+                attachments: image ? [rawAttachment(image, flags)] : [],
                 embeds: [],
                 pinned: false,
                 type: 0,
@@ -392,6 +431,12 @@ describe('/greentext', () => {
     expectGif(await runInteraction(slashOutsideGuild({ link: linkedImage })), linkedImage);
   });
 
+  it('reports a supplied CDN link that does not serve an image', async () => {
+    const interaction = slashOutsideGuild({ link: nonImageLink });
+    expect(await runInteraction(interaction)).toEqual(errorReply(messages.notImage));
+    expect(fetchMedia.mock.calls.map(([url]) => mediaPath(url))).toEqual([nonImageLink]);
+  });
+
   it('refuses a supplied link outside the image allowlist', async () => {
     const interaction = slashOutsideGuild({ link: 'https://example.com/image.png' });
     expect(await runInteraction(interaction)).toEqual(errorReply(messages.notAllowed));
@@ -422,12 +467,15 @@ describe('/greentext', () => {
     expect(fetchMedia).not.toHaveBeenCalled();
   });
 
-  it('refuses to download an explicitly supplied spoiler attachment', async () => {
-    expect(await runInteraction(slashOutsideGuild({ image: spoilerImage }))).toEqual(
-      errorReply(messages.spoiler),
-    );
-    expect(fetchMedia).not.toHaveBeenCalled();
-  });
+  it.each(spoilerAttachments)(
+    'refuses to download an explicitly supplied spoiler attachment ($metadata)',
+    async ({ image, flags }) => {
+      expect(await runInteraction(slashOutsideGuild({ image, flags }))).toEqual(
+        errorReply(messages.spoiler),
+      );
+      expect(fetchMedia).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('?gt', () => {
@@ -453,25 +501,48 @@ describe('?gt', () => {
     expectGif(await runPrefix(prefix('?gt', { image: ownImage, target })), ownImage);
   });
 
+  it('uses an untyped image attachment after a PDF', async () => {
+    const message = prefix('?gt >be me');
+    message.attachments.set('1', {
+      url: 'https://cdn.discordapp.com/attachments/1/6/manual.pdf',
+      name: 'manual.pdf',
+      contentType: 'application/pdf',
+      spoiler: false,
+    });
+    message.attachments.set('2', {
+      url: ownImage,
+      name: 'upload.png',
+      contentType: null,
+      spoiler: false,
+    });
+    expectGif(await runPrefix(message), ownImage);
+  });
+
   it('accepts a leading image link before the text', async () => {
     expectGif(await runPrefix(prefix(`?gt <${linkedImage}> >be me`)), linkedImage);
   });
 });
 
 describe('Greentext message in a botless guild', () => {
-  it.each([
-    ['uses a visible target attachment', targetImage, targetImage],
-    [
-      'uses the target avatar instead of revealing a spoiler',
-      spoilerImage,
-      avatarUrl(targetAuthorId),
-    ],
-  ])('%s', async (_name, image, expected) => {
-    const interaction = menu({ image });
+  it('uses a visible target attachment', async () => {
+    const interaction = menu({ image: targetImage });
     expect(interaction.inCachedGuild()).toBe(false);
     expect(interaction.targetMessage.guildId).toBeNull();
-    expectGif(await runInteraction(interaction), expected);
+    expectGif(await runInteraction(interaction), targetImage);
     expect(client.channels.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(spoilerAttachments)(
+    'uses the target avatar rather than revealing a spoiler attachment ($metadata)',
+    async ({ image, flags }) => {
+      expectGif(await runInteraction(menu({ image, flags })), avatarUrl(targetAuthorId));
+      expect(client.channels.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('uses the target avatar after an inferred CDN link serves a non-image', async () => {
+    const interaction = menu({ text: `look what I found ${nonImageLink}` });
+    expectGif(await runInteraction(interaction), nonImageLink, avatarUrl(targetAuthorId));
   });
 
   it('refuses an image-only message without downloading it', async () => {

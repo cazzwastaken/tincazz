@@ -212,10 +212,13 @@ describe('messageInputs', () => {
 });
 
 describe('attachmentData', () => {
-  it('carries the spoiler flag', () => {
-    const url = 'https://cdn.discordapp.com/attachments/1/2/SPOILER_a.png';
+  it('carries both Discord spoiler markers', () => {
+    const url = 'https://cdn.discordapp.com/attachments/1/2/a.png';
     expect(attachmentData({ url, contentType: 'image/png', spoiler: true }).spoiler).toBe(true);
-    expect(attachmentData({ url, contentType: 'image/png' }).spoiler).toBe(false);
+    expect(attachmentData({ url, contentType: 'image/png', name: 'SPOILER_a.png' }).spoiler).toBe(
+      true,
+    );
+    expect(attachmentData({ url, contentType: 'image/png', name: 'a.png' }).spoiler).toBe(false);
   });
 });
 

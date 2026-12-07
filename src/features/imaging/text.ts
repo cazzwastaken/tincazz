@@ -1,5 +1,6 @@
 import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
+import { removeUrl } from './urls.js';
 
 export interface MentionNames {
   users: ReadonlyMap<string, string>;
@@ -127,11 +128,22 @@ export function stripMarkdown(text: string): string {
  * to `:name:`. Line breaks are kept (blank lines too, but not at the ends), tabs become spaces, and
  * the text is capped at `limits.messageLines` lines and `limits.messageChars` characters with an
  * ellipsis. Never throws; an empty array means there is no text. Does not escape markup.
+ * `omitUrl` removes a visible source link without changing the contents or boundaries of spoilers.
  */
-export function cleanMessageText(raw: string, names: MentionNames): TextRun[] {
-  const spoilered = clean(raw)
-    .replace(sentinels, '')
-    .replace(spoilerPattern, (_m, inner: string) => `${spoilerStart}${inner}${spoilerEnd}`);
+export function cleanMessageText(raw: string, names: MentionNames, omitUrl?: string): TextRun[] {
+  const cleaned = clean(raw).replace(sentinels, '');
+  const spoilered =
+    omitUrl === undefined
+      ? cleaned.replace(
+          spoilerPattern,
+          (_m, inner: string) => `${spoilerStart}${inner}${spoilerEnd}`,
+        )
+      : cleaned
+          .split(spoilerPattern)
+          .map((part, index) =>
+            index % 2 ? `${spoilerStart}${part}${spoilerEnd}` : removeUrl(part, omitUrl),
+          )
+          .join('');
   const marked = resolveMentions(
     stripMarkdown(spoilered),
     names,

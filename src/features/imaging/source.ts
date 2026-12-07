@@ -1,6 +1,6 @@
 import { messages } from './errors.js';
 import { cleanMessageText, noMentionNames } from './text.js';
-import { checkUrl, extractUrls, removeUrl, type UrlCheck } from './urls.js';
+import { checkUrl, extractUrls, removeUrl, sameUrl, type UrlCheck } from './urls.js';
 
 export interface AttachmentData {
   url: string;
@@ -91,9 +91,10 @@ function pickEmbed(e: EmbedData): Allowed | null {
 }
 
 /** Whether `url` sits inside a `||spoiler||` span of `content`. */
-function inSpoiler(content: string, url: string): boolean {
+function inSpoiler(content: string, url: string, normalised = false): boolean {
   for (const [, inner] of content.matchAll(/\|\|([\s\S]+?)\|\|/g)) {
     if (inner?.includes(url)) return true;
+    if (normalised && inner && extractUrls(inner).some((raw) => sameUrl(raw, url))) return true;
   }
   return false;
 }
@@ -129,7 +130,9 @@ function pickReplyLink(
   for (const e of reply.embeds) {
     const check = pickEmbed(e);
     if (!check) continue;
-    const spoiler = e.url !== null && inSpoiler(reply.content, e.url);
+    const spoiler =
+      (e.url !== null && inSpoiler(reply.content, e.url, skipSpoilers)) ||
+      (skipSpoilers && inSpoiler(reply.content, check.url.href, true));
     if (!skipSpoilers || !spoiler) return found(check, e.url, spoiler);
   }
 

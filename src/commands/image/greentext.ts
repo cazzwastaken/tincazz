@@ -10,7 +10,6 @@ import {
   messages,
   parseImageTextArgs,
   parseMessageLink,
-  prefixContext,
   produceGreentextImage,
   repliedMessage,
   replyWithImage,
@@ -76,7 +75,7 @@ export class GreentextCommand extends Command {
         if (!target) return { error: messages.messageNotFound };
       }
       const image = interaction.options.getAttachment('image');
-      return produceGreentextImage(interaction, {
+      return produceGreentextImage(interaction.user, {
         member: interaction.member,
         source: {
           attachment: image ? attachmentData(image) : undefined,
@@ -97,7 +96,11 @@ export class GreentextCommand extends Command {
       if (target.channelId !== interaction.channelId) {
         return { error: messages.messageNotFound };
       }
-      return produceGreentextImage(interaction, { member: interaction.member, source: {}, target });
+      return produceGreentextImage(interaction.user, {
+        member: interaction.member,
+        source: {},
+        target,
+      });
     });
   }
 
@@ -111,6 +114,7 @@ export class GreentextCommand extends Command {
     );
     const image =
       message.attachments.find((attachment) => attachment.contentType?.startsWith('image/')) ??
+      message.attachments.find((attachment) => attachment.contentType === null) ??
       message.attachments.first();
     let target: Message | null = null;
     if (message.reference?.messageId && (!text || !(image || url))) {
@@ -118,7 +122,7 @@ export class GreentextCommand extends Command {
       if (!target) return message.reply(messages.messageNotFound);
     }
     await message.channel.sendTyping().catch(() => undefined);
-    const result = await produceGreentextImage(prefixContext(message), {
+    const result = await produceGreentextImage(message.author, {
       member: message.member,
       source: { attachment: image ? attachmentData(image) : undefined, url },
       text,
