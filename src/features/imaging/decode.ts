@@ -12,18 +12,19 @@ const playedDelay = (ms: number | undefined) =>
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+type DecodeOptions = {
+  maxWidth: number;
+  signal?: AbortSignal;
+} & ({ upscale?: boolean; maxHeight?: never } | { maxHeight: number; upscale?: never });
+
 /**
- * Decode an image or animation into a strip at the working size (see {@link decodeGeometry}). An
- * aborted `signal` stops the decode between chunks and throws its reason. Animations over the
- * frame cap are sampled evenly: each kept frame stands for a run of consecutive pages and gets
- * their summed delay, so the total time is kept.
+ * Decode into a strip at the working size (see {@link decodeGeometry}). With `maxHeight`, fit a
+ * thumbnail instead: no upscaling or minimum width. An aborted signal stops between chunks and
+ * throws its reason. Frames over the cap are sampled evenly with their delays summed.
  */
-export async function decodeFrames(
-  input: Buffer,
-  options: { maxWidth: number; upscale?: boolean; signal?: AbortSignal },
-): Promise<Frames> {
+export async function decodeFrames(input: Buffer, options: DecodeOptions): Promise<Frames> {
   try {
-    return await decode(input, options.maxWidth, options.upscale ?? true, options.signal);
+    return await decode(input, options);
   } catch (error) {
     if (options.signal?.aborted) throw error;
     if (error instanceof ImagingError) throw error;
@@ -75,20 +76,28 @@ export function decodeChunkPages(width: number, pageHeight: number): number {
   return clamp(Math.floor(limits.maxStripPixels / (width * pageHeight)), 1, maxChunkPages);
 }
 
-async function decode(
-  input: Buffer,
-  maxWidth: number,
-  upscale: boolean,
-  signal?: AbortSignal,
-): Promise<Frames> {
+function thumbnailGeometry(width: number, height: number, maxWidth: number, maxHeight: number) {
+  const scale = Math.min(1, maxWidth / width, maxHeight / height, limits.maxPageHeight / height);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    pageHeight: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
+  const { maxWidth, maxHeight, signal } = options;
   signal?.throwIfAborted();
   const head = await sharp(input).metadata();
+  signal?.throwIfAborted();
   const source = sourceSize(head);
   const { width: srcWidth, pageHeight: srcPageHeight, pages: total } = source;
   if (!srcWidth || !srcPageHeight) throw new ImagingError(messages.notImage);
   if (sourceTooLarge(source)) throw new ImagingError(messages.tooManyPixels);
 
-  const { width, pageHeight } = decodeGeometry(srcWidth, srcPageHeight, maxWidth, upscale);
+  const { width, pageHeight } =
+    maxHeight === undefined
+      ? decodeGeometry(srcWidth, srcPageHeight, maxWidth, options.upscale)
+      : thumbnailGeometry(srcWidth, srcPageHeight, maxWidth, maxHeight);
   const chunkPages = decodeChunkPages(width, pageHeight);
   const cap = Math.min(limits.maxFrames, Math.floor(limits.maxStripPixels / (width * pageHeight)));
   if (cap < 1) throw new ImagingError(messages.tooManyPixels);
@@ -118,6 +127,7 @@ async function decode(
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
+    signal?.throwIfAborted();
     if (info.width !== width || info.height !== pageHeight * count || info.channels !== 4) {
       throw new Error(`unexpected decoded size ${info.width}x${info.height}x${info.channels}`);
     }

@@ -6,10 +6,12 @@ import { decodeFrames } from './decode.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, halveFrames } from './frames.js';
+import { applyGreentext, greentextPhotoBounds } from './greentext.js';
 
 export type ImageOperation =
   | { kind: 'bubble'; style: BubbleStyle; tail: TailSide; shape?: BubbleShape }
   | { kind: 'caption'; text: string }
+  | { kind: 'greentext'; text: string }
   | { kind: 'gif' };
 
 export interface RenderResult {
@@ -67,12 +69,19 @@ const ladder: readonly LadderStep[] = [
   { maxWidth: 256, tuning: squeezed, halve: true },
 ];
 
-async function operate(frames: Frames, op: ImageOperation): Promise<Frames> {
+async function operate(
+  frames: Frames,
+  op: ImageOperation,
+  width: number,
+  signal?: AbortSignal,
+): Promise<Frames> {
   switch (op.kind) {
     case 'bubble':
       return applyBubble(frames, { style: op.style, tail: op.tail, shape: op.shape });
     case 'caption':
       return applyCaption(frames, op.text);
+    case 'greentext':
+      return applyGreentext(frames, op.text, width, signal);
     case 'gif':
       return frames;
   }
@@ -80,10 +89,8 @@ async function operate(frames: Frames, op: ImageOperation): Promise<Frames> {
 
 /**
  * Decode, apply the operation and encode, walking the size ladder until the GIF fits `maxBytes`.
- * The decode and operation run once per distinct working width and only that width's frames are
- * kept. An aborted `signal` is checked before every decode and encode, so a timed out job stops
- * at the next step instead of running the whole ladder. Steps keep their ladder index even when
- * earlier ones are skipped.
+ * Only the current width's processed frames are kept. Cancellation stops at processing boundaries
+ * instead of running the whole ladder. Steps keep their index even when earlier ones are skipped.
  */
 export async function renderImage(
   input: Buffer,
@@ -97,19 +104,20 @@ export async function renderImage(
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
   for (const [step, rung] of ladder.entries()) {
-    // A source narrower than the rung keeps its measured width.
+    // Measure the encoded canvas, not the thumbnail on a greentext post.
     const width = Math.min(rung.maxWidth, measured?.width ?? rung.maxWidth);
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
-      const decoded = await decodeFrames(input, {
-        maxWidth: rung.maxWidth,
-        upscale: op.kind !== 'gif',
-        signal,
-      });
+      const decoded = await decodeFrames(
+        input,
+        op.kind === 'greentext'
+          ? { ...greentextPhotoBounds(rung.maxWidth), signal }
+          : { maxWidth: rung.maxWidth, upscale: op.kind !== 'gif', signal },
+      );
       // A narrow source can land on the width it already encoded at. Skip the rung unless
       // it halves the frames.
-      frames = await operate(decoded, op);
+      frames = await operate(decoded, op, rung.maxWidth, signal);
       frameMaxWidth = rung.maxWidth;
       if (frames.width === encodedWidth && !rung.halve) continue;
     }
@@ -117,6 +125,7 @@ export async function renderImage(
     signal?.throwIfAborted();
     const current = rung.halve ? halveFrames(frames) : frames;
     const gif = await encodeGif(current, rung.tuning);
+    signal?.throwIfAborted();
     encodedWidth = current.width;
     if (gif.length <= maxBytes) {
       return { gif, width: current.width, pages: current.pages, step };

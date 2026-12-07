@@ -51,10 +51,10 @@ export function parseBubbleArgs(rest: string): BubbleArgs | { error: 'usage' } {
 }
 
 /**
- * Parses the words after `?caption`: an optional leading link, then the caption (newlines kept).
+ * Parses image text arguments: an optional leading link, then the text (newlines kept).
  * The allowlist check happens later, when the source is picked.
  */
-export function parseCaptionArgs(rest: string): { url?: string; text: string } {
+export function parseImageTextArgs(rest: string): { url?: string; text: string } {
   const trimmed = rest.trim();
   const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
   const urlMatch = match?.[1] ? urlToken.exec(match[1]) : null;

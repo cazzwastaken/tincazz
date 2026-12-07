@@ -18,8 +18,9 @@ import {
   type User,
 } from 'discord.js';
 import { errorReply } from '../ui/index.js';
-import { ImagingError } from './errors.js';
+import { ImagingError, messages } from './errors.js';
 import { downloadImage, type Fetcher } from './fetch.js';
+import { greentextText } from './greentext-input.js';
 import { type ImageJobs, imageJobs } from './jobs.js';
 import { parseMessageLink } from './links.js';
 import { type MessageSnapshot, renderScreenshot } from './message.js';
@@ -27,11 +28,13 @@ import { quoteText, renderQuote } from './quote.js';
 import { type ImageOperation, renderImage } from './render.js';
 import {
   type AttachmentData,
+  hasDirectSource,
   messageSource,
   pickSource,
   type ReplyData,
   type SourceInputs,
   type StickerData,
+  visibleReplyImage,
 } from './source.js';
 import { type MentionNames, mentionPatterns } from './text.js';
 
@@ -40,9 +43,14 @@ const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as con
 export function attachmentData(a: {
   url: string;
   contentType: string | null;
+  name?: string | null;
   spoiler?: boolean;
 }): AttachmentData {
-  return { url: a.url, contentType: a.contentType, spoiler: a.spoiler === true };
+  return {
+    url: a.url,
+    contentType: a.contentType,
+    spoiler: a.spoiler === true || a.name?.startsWith('SPOILER_') === true,
+  };
 }
 
 const stickerFormats: Partial<Record<StickerFormatType, StickerData['format']>> = {
@@ -330,6 +338,63 @@ export async function produceImage(
     userId,
     deps,
   );
+}
+
+/** Render explicit media or a visible image from the target, with an avatar as the default. */
+export async function produceGreentextImage(
+  user: User,
+  options: {
+    member: GuildMember | APIInteractionGuildMember | null;
+    source: Pick<SourceInputs, 'attachment' | 'url'>;
+    target?: Message | null;
+    text?: string | null;
+  },
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  const { target, source } = options;
+  const supplied = options.text?.trim();
+  const raw = supplied || target?.content || '';
+  const text = greentextText(raw);
+  if (!text) return { error: messages.greentextNoText };
+  if (source.attachment?.spoiler) return { error: messages.spoiler };
+
+  const explicit = hasDirectSource(source) ? pickSource(source) : null;
+  if (explicit && !explicit.ok) return { error: explicit.message };
+  const targetImage = !explicit && target ? visibleReplyImage(replyData(target)) : null;
+
+  return queuedJob('greentext', 'greentext.gif', user.id, deps, async (fetch, signal) => {
+    let input: Buffer | undefined;
+    let story = text;
+    if (targetImage) {
+      try {
+        input = await downloadImage(targetImage.check, { fetch, signal });
+      } catch (error) {
+        // A link or untyped attachment in a message might not be an image at all.
+        if (
+          !(error instanceof ImagingError) ||
+          (error.message !== messages.notImage && error.message !== messages.video)
+        ) {
+          throw error;
+        }
+      }
+      if (input && !supplied && targetImage.link) {
+        story = greentextText(raw, targetImage.link);
+        if (!story) throw new ImagingError(messages.greentextNoText);
+      }
+    }
+    if (!input) {
+      const pick =
+        explicit ??
+        pickSource({
+          avatarUrl: target ? await authorAvatar(target) : avatarUrl(user, options.member),
+        });
+      if (!pick.ok) throw new ImagingError(pick.message ?? messages.notAllowed);
+      input = await downloadImage(pick.check, { fetch, signal });
+    }
+
+    const result = await renderImage(input, { kind: 'greentext', text: story }, { signal });
+    return { gif: result.gif, step: result.step, inputBytes: input.length };
+  });
 }
 
 /** An avatar as `avatar.gif`, animated when the avatar is. */

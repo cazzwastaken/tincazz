@@ -4,8 +4,8 @@ import {
   commandRemainder,
   parseAvatarArgs,
   parseBubbleArgs,
-  parseCaptionArgs,
   parseGifArgs,
+  parseImageTextArgs,
   parseMessageLink,
   parseQuoteArgs,
 } from '../src/features/imaging/index.js';
@@ -16,7 +16,7 @@ describe('args fuzz', () => {
       fc.property(fc.string({ unit: 'binary' }), fc.string(), (x, p) => {
         parseBubbleArgs(x);
         parseAvatarArgs(x);
-        parseCaptionArgs(x);
+        parseImageTextArgs(x);
         parseGifArgs(x);
         parseQuoteArgs(x);
         commandRemainder(x, p, 'caption');

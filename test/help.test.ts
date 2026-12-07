@@ -92,9 +92,13 @@ describe('help pages', () => {
     expect(text).toContain('!bubble');
     expect(text).toContain('!caption');
     expect(text).toContain('!quote');
+    expect(text).toContain('!greentext');
+    expect(text).toContain('!gt');
     expect(text).toContain('!gif');
     expect(parseTopic('gif')).toBe('images');
     expect(parseTopic('quote')).toBe('images');
+    expect(parseTopic('greentext')).toBe('images');
+    expect(parseTopic('gt')).toBe('images');
     expect(parseTopic('av')).toBe('images');
     expect(text).not.toContain('?cf');
   });
@@ -231,6 +235,10 @@ describe('help pages', () => {
       '?quote',
       '/quote message:<link>',
       'Quote message',
+      '/greentext',
+      '?greentext',
+      '?gt',
+      'Greentext message',
       'avatar',
       '/avatar',
       '?av',

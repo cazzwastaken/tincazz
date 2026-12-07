@@ -91,7 +91,7 @@ export function extractUrls(text: string): string[] {
   return (text.match(/https?:\/\/[^\s<>|]+/gi) ?? []).map(trimUrl);
 }
 
-function sameUrl(a: string, b: string): boolean {
+export function sameUrl(a: string, b: string): boolean {
   try {
     return new URL(a).href === new URL(b).href;
   } catch {
