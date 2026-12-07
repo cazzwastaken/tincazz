@@ -129,6 +129,11 @@ function images(prefix: string): Page {
         `Only messages people wrote can be quoted, not bots or webhooks (up to ${limits.quoteChars} characters and ${limits.quoteLines} lines); images in them are left out.`,
       ].join('\n'),
       [
+        '### Greentext',
+        `\`/greentext\` or \`${prefix}greentext [link] <text>\` (alias \`${prefix}gt\`) makes a 4chan-style GIF. Upload an image, use a supported link, or leave it out to use your avatar.`,
+        `**Reply** with \`${prefix}gt\` to use the message's text and image (or its author's avatar). Type your own text to replace theirs. Or right-click a message, then **Apps**, then **Greentext message**, or use \`/greentext message:<link>\` in that channel.`,
+      ].join('\n'),
+      [
         '### Avatar',
         `\`/avatar [user]\` or \`${prefix}avatar [@user]\` (alias \`${prefix}av\`) sends an avatar as a GIF to save (animated avatars stay animated). **Reply** to a message with it for its author's avatar, or right-click a user, then **Apps**, then **Avatar**.`,
       ].join('\n'),

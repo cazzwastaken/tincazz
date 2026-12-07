@@ -16,6 +16,7 @@ export const messages = {
   captionTooLong: 'That caption is too long for this image.',
   captionTooLongChars: `Keep the caption under ${limits.captionChars} characters.`,
   emptyCaption: 'Give the caption some text.',
+  greentextNoText: 'Give me some greentext, or pick a message with text.',
   spoiler: 'That image is marked as a spoiler.',
   lottie: "I can't use that kind of sticker.",
   busyUser: 'You already have an image in progress.',

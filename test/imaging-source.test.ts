@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { messages, pickSource, type ReplyData } from '../src/features/imaging/index.js';
+import { visibleReplyImage } from '../src/features/imaging/source.js';
 
 const att = (url: string, contentType: string | null = 'image/png') => ({ url, contentType });
 const png = 'https://cdn.discordapp.com/attachments/1/2/a.png';
@@ -15,6 +16,24 @@ const embed = (e: Partial<ReplyData['embeds'][number]>): ReplyData['embeds'][num
   thumbnailProxyUrl: null,
   hasVideo: false,
   ...e,
+});
+
+describe('visible reply images', () => {
+  it('ignores hidden attachments, embeds and links without discarding a later public image', () => {
+    const tenor = 'https://media.tenor.com/post.gif';
+    const target = reply({
+      attachments: [{ ...att(png), spoiler: true }],
+      embeds: [embed({ url: tenor, imageUrl: tenor })],
+      content: `||${tenor}||\n${other}`,
+    });
+    const visible = visibleReplyImage(target);
+    expect(visible?.check.url.href).toBe(other);
+    expect(visible?.link).toBe(other);
+  });
+
+  it('finds no visible image if every source was a spoiler', () => {
+    expect(visibleReplyImage(reply({ content: `||${png}||` }))).toBeNull();
+  });
 });
 
 function href(p: ReturnType<typeof pickSource>): string | undefined {

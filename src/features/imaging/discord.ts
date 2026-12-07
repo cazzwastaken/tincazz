@@ -18,8 +18,9 @@ import {
   type User,
 } from 'discord.js';
 import { errorReply } from '../ui/index.js';
-import { ImagingError } from './errors.js';
+import { ImagingError, messages } from './errors.js';
 import { downloadImage, type Fetcher } from './fetch.js';
+import { greentextText } from './greentext-input.js';
 import { type ImageJobs, imageJobs } from './jobs.js';
 import { parseMessageLink } from './links.js';
 import { type MessageSnapshot, renderScreenshot } from './message.js';
@@ -27,13 +28,16 @@ import { quoteText, renderQuote } from './quote.js';
 import { type ImageOperation, renderImage } from './render.js';
 import {
   type AttachmentData,
+  hasDirectSource,
   messageSource,
   pickSource,
   type ReplyData,
   type SourceInputs,
   type StickerData,
+  visibleReplyImage,
 } from './source.js';
 import { type MentionNames, mentionPatterns } from './text.js';
+import { removeUrl } from './urls.js';
 
 const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as const;
 
@@ -328,6 +332,49 @@ export async function produceImage(
     (fetch, signal) => downloadImage(pick.check, { fetch, signal }),
     op,
     userId,
+    deps,
+  );
+}
+
+/** Use the first available public image and turn the text into an anonymous imageboard post. */
+export async function produceGreentextImage(
+  context: InteractionContext,
+  options: {
+    member: GuildMember | APIInteractionGuildMember | null;
+    source: Pick<SourceInputs, 'attachment' | 'url'>;
+    target?: Message | null;
+    text?: string | null;
+  },
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  const { target, source } = options;
+  const direct = hasDirectSource(source);
+  const targetImage = !direct && target ? visibleReplyImage(replyData(target)) : null;
+  const supplied = options.text?.trim();
+  let raw = supplied || target?.content || '';
+  if (!supplied && targetImage?.link) raw = removeUrl(raw, targetImage.link);
+  if (!raw) return { error: messages.greentextNoText };
+
+  const names =
+    !supplied && target
+      ? messageMentionNames(target, context.guild?.members.cache.get(context.user.id))
+      : interactionMentionNames(context, raw);
+  const text = greentextText(raw, names);
+  if (!text) return { error: messages.greentextNoText };
+  if (source.attachment?.spoiler) return { error: messages.spoiler };
+
+  const pick = direct
+    ? pickSource(source)
+    : targetImage
+      ? { ok: true as const, check: targetImage.check }
+      : pickSource({
+          avatarUrl: target ? await authorAvatar(target) : avatarUrl(context.user, options.member),
+        });
+  if (!pick.ok) return { error: pick.message };
+  return renderJob(
+    (fetch, signal) => downloadImage(pick.check, { fetch, signal }),
+    { kind: 'greentext', text },
+    context.user.id,
     deps,
   );
 }

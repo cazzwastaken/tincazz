@@ -30,6 +30,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/quote` or `?quote`: turn a member's message into a mock inspirational quote GIF with their
   greyscale avatar and name (reply to it, paste its link, or right-click > Apps > Quote message).
   Only messages people wrote (not bots or webhooks) with text can be quoted; images in them are left out.
+- `/greentext`, `?greentext` or `?gt`: make an anonymous 4chan-style post as a downloadable GIF.
+  Use your avatar or supply an image. Reply to a message or right-click it > Apps > Greentext message
+  to use its text and image (or its author's avatar). The slash command and menu work with User Install.
 - `/gif` or `?gif`: convert an uploaded or linked image to a downloadable GIF. You can also
   reply to an image with `?gif`, or right-click a message > Apps > Convert to GIF.
 - `/avatar`, `?avatar` or `?av`: get a user's avatar as a GIF you can save, animated if the avatar

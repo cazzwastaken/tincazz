@@ -26,7 +26,7 @@ import {
   messageMentionNames,
   messageSnapshot,
   messages,
-  parseCaptionArgs,
+  parseImageTextArgs,
   produceImage,
   produceMessageImage,
   repliedMessage,
@@ -159,7 +159,7 @@ export class CaptionCommand extends Command {
     }
 
     const rest = commandRemainder(message.content, prefix, args.commandContext.commandName);
-    const parsed = parseCaptionArgs(rest);
+    const parsed = parseImageTextArgs(rest);
     if (parsed.text.length === 0) {
       return message.reply(captionUsage(prefix));
     }

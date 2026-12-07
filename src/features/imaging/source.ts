@@ -102,7 +102,10 @@ function inSpoiler(content: string, url: string): boolean {
  * A message's image and, when it came from a link in the content, that link. `spoiler` says the
  * image is hidden in Discord (a spoiler attachment, or a link or embed inside a spoiler span).
  */
-function pickReplyLink(reply: ReplyData): {
+function pickReplyLink(
+  reply: ReplyData,
+  skipSpoilers = false,
+): {
   pick: SourcePick;
   link: string | null;
   spoiler: boolean;
@@ -114,6 +117,7 @@ function pickReplyLink(reply: ReplyData): {
   });
   let sawVideo = false;
   for (const a of reply.attachments) {
+    if (skipSpoilers && a.spoiler) continue;
     if (a.contentType?.startsWith('video/')) {
       sawVideo = true;
     } else if (a.contentType === null || a.contentType.startsWith('image/')) {
@@ -124,7 +128,9 @@ function pickReplyLink(reply: ReplyData): {
 
   for (const e of reply.embeds) {
     const check = pickEmbed(e);
-    if (check) return found(check, e.url, e.url !== null && inSpoiler(reply.content, e.url));
+    if (!check) continue;
+    const spoiler = e.url !== null && inSpoiler(reply.content, e.url);
+    if (!skipSpoilers || !spoiler) return found(check, e.url, spoiler);
   }
 
   const sticker = reply.stickers.find((s) => s.format !== 'lottie');
@@ -135,7 +141,9 @@ function pickReplyLink(reply: ReplyData): {
 
   for (const raw of extractUrls(reply.content)) {
     const check = allowed(raw);
-    if (check) return found(check, raw, inSpoiler(reply.content, raw));
+    if (!check) continue;
+    const spoiler = inSpoiler(reply.content, raw);
+    if (!skipSpoilers || !spoiler) return found(check, raw, spoiler);
   }
 
   if (reply.stickers.some((s) => s.format === 'lottie')) {
@@ -148,6 +156,14 @@ function pickReplyLink(reply: ReplyData): {
 function pickReply(reply: ReplyData): SourcePick {
   const { pick, spoiler } = pickReplyLink(reply);
   return pick.ok && spoiler ? fail(messages.spoiler) : pick;
+}
+
+/** Find a non-spoiler image for a template that can fall back to an avatar. */
+export function visibleReplyImage(
+  reply: ReplyData,
+): { check: Allowed; link: string | null } | null {
+  const { pick, link } = pickReplyLink(reply, true);
+  return pick.ok ? { check: pick.check, link } : null;
 }
 
 /** Precedence: attachment, then url, then avatar, then the replied-to message. */

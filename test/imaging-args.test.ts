@@ -4,7 +4,7 @@ import {
   captionUsage,
   commandRemainder,
   parseBubbleArgs,
-  parseCaptionArgs,
+  parseImageTextArgs,
   parseQuoteArgs,
   quoteUsage,
 } from '../src/features/imaging/index.js';
@@ -51,26 +51,26 @@ describe('parseBubbleArgs', () => {
   });
 });
 
-describe('parseCaptionArgs', () => {
+describe('parseImageTextArgs', () => {
   it('takes a leading url as the source', () => {
-    expect(parseCaptionArgs('https://media.tenor.com/a.gif when it works')).toEqual({
+    expect(parseImageTextArgs('https://media.tenor.com/a.gif when it works')).toEqual({
       url: 'https://media.tenor.com/a.gif',
       text: 'when it works',
     });
-    expect(parseCaptionArgs('<https://media.tenor.com/a.gif> hi')).toEqual({
+    expect(parseImageTextArgs('<https://media.tenor.com/a.gif> hi')).toEqual({
       url: 'https://media.tenor.com/a.gif',
       text: 'hi',
     });
   });
 
   it('never takes mentions as sources and keeps newlines', () => {
-    expect(parseCaptionArgs('<@1> when\nthe build passes')).toEqual({
+    expect(parseImageTextArgs('<@1> when\nthe build passes')).toEqual({
       text: '<@1> when\nthe build passes',
     });
   });
 
   it('does not take a later url', () => {
-    expect(parseCaptionArgs('look https://media.tenor.com/a.gif').url).toBeUndefined();
+    expect(parseImageTextArgs('look https://media.tenor.com/a.gif').url).toBeUndefined();
   });
 });
 
