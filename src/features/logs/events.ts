@@ -5,9 +5,15 @@ import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
+import type { MessageLogFile } from '../moderation/message-attachments.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { LogKind } from './config.js';
+
+interface MessageLogEvidence {
+  files?: MessageLogFile[];
+  missing?: string[];
+}
 
 export type EconomyEvent =
   | {
@@ -270,7 +276,7 @@ export type ModEvent =
       channelId: string;
       actions: AutoModActionFacts[];
     }
-  | {
+  | ({
       type: 'message_deleted';
       guildId: string;
       channelId: string;
@@ -279,8 +285,8 @@ export type ModEvent =
       authorId?: string;
       /** A safe, clipped excerpt, only in content mode. */
       text?: string;
-    }
-  | {
+    } & MessageLogEvidence)
+  | ({
       type: 'message_edited';
       guildId: string;
       channelId: string;
@@ -289,8 +295,10 @@ export type ModEvent =
       /** Safe, clipped excerpts, only in content mode. */
       before?: string;
       after?: string;
-    }
-  | { type: 'messages_bulk_deleted'; channelId: string; count: number }
+      removed?: string[];
+      added?: string[];
+    } & MessageLogEvidence)
+  | ({ type: 'messages_bulk_deleted'; channelId: string; count: number } & MessageLogEvidence)
   | {
       type: 'honeypot_kick';
       userId: string;

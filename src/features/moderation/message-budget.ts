@@ -62,7 +62,7 @@ function admit(guildId: string, bucket: NoisyLogBucket, now: number): boolean {
 /** Drop excess events; never queue text or delay a checked audience. Resolves whether admitted. */
 export async function logNoisyModEvent(
   guildId: string,
-  build: () => ModEvent,
+  build: () => ModEvent | Promise<ModEvent>,
   {
     bucket = 'message' as NoisyLogBucket,
     at = Date.now(),
@@ -76,9 +76,16 @@ export async function logNoisyModEvent(
   const budget = container.moderationLogBudgets[bucket] as SignalBudget;
   budget.active.set(guildId, (budget.active.get(guildId) ?? 0) + 1);
   try {
-    const event = build();
-    if (route) await sendLog(route.channelId, modLogCard(event, at), route.allowed);
-    else await logMod(guildId, event, at);
+    const built = build();
+    const event = built instanceof Promise ? await built : built;
+    if (route) {
+      await sendLog(
+        route.channelId,
+        modLogCard(event, at),
+        route.allowed,
+        'files' in event ? event.files : undefined,
+      );
+    } else await logMod(guildId, event, at);
   } finally {
     const left = (budget.active.get(guildId) ?? 1) - 1;
     if (left > 0) budget.active.set(guildId, left);

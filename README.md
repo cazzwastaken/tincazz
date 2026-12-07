@@ -66,6 +66,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
 - `/setup`: a private guided setup for staff with Manage Server. Set log channels and message
   logging, then review optional features and the bot permissions they need. See [server setup](docs/moderation.md#guided-server-setup).
+- `/settings logs messages`: opt in to message logs with text, original links and available files
+  from edits and deletions. See [message logging](docs/moderation.md#message-logging-and-privacy).
 - `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate, ban appeals and the Hall of Fame (`/settings show` also lists anti-nuke)
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff

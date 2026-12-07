@@ -372,7 +372,7 @@ it('keeps the alert inert: no ping, no markup from the deleted message', async (
   const text = dmTexts()[0] ?? '';
   expect(text).not.toContain('@everyone');
   expect(text).not.toContain('<@123>');
-  expect(text).not.toContain('example.test');
+  expect(text).toContain('https://example.test/secret');
   expect(text).not.toContain('**spoof**');
   expect(text).toContain('\\# Heading');
   expect(text).toContain('\\-# subtext');

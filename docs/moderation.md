@@ -519,19 +519,19 @@ without the rule or source channel.
 
 Message edit and delete logs are **off** until an admin sets `/settings logs messages`:
 
-- **Deleted messages, without text** (`metadata`): log deletions whose author is known (the message was cached), without message text.
+- **Deleted messages, without text** (`metadata`): log deletions whose author is known, without message text or files.
   Edits and deletions of uncached messages, which would only show IDs, are not logged. Bulk deletions
   are still summarized.
-- **Edits and deletions, with text** (`content`): also log edits, with the
-  text before and after. Removed words are struck through and added words underlined. Deletion cards
-  include bounded text excerpts when already available. Edit and delete cards include a
-  message/context link; when the author is known,
-  **Get User ID** privately shows their ID to the staff member who presses it. A deletion with neither a known author nor text (an uncached message) is not logged,
-  since it would only show IDs. Tincazz keeps a bounded in-memory snapshot of recent messages for
-  up to 24 hours so raw events can supply their author and text even when Discord.js no longer has
-  them cached. A restart or an older message can still make content unavailable. Tincazz does not
-  keep a permanent message archive, recover deleted files or text that was never observed, or replay
-  missed events.
+- **Edits and deletions, with text** (`content`): log text and attachment changes. Removed words
+  are struck through and added words underlined. Edit and delete cards keep links from the original
+  text and attach the full text when the excerpt is shortened. Available uploads are copied into
+  the log, with supported images shown on the card and spoilers still hidden. The bot needs
+  **Attach Files** in the mod log channel. Edit and delete cards link to the message context.
+  **Get User ID** privately shows the author's ID to the staff member who presses it.
+- A recent message can still be logged if Discord.js drops it from its cache. Tincazz keeps bounded
+  snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
+  up to 10 files and 8 MiB total. A restart, a busy server, or an expired Discord attachment can
+  make evidence unavailable. A single deletion with an unknown author is skipped.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
 
 Separately, deleting one or more messages from any configured log channel sends a DM to every
@@ -571,13 +571,13 @@ so nothing from that channel is logged. When roles or overwrites can't be read, 
 Logging also skips private threads, spoiler channels, voice and stage text chats, forum posts and
 the log channels themselves, and never copies from an age-restricted source to a non-age-restricted
 destination. Only text and announcement channels and their public threads are supported.
-Message edits need a known text change; non-text changes such as embeds aren't logged. Cached
-deletes may have author and text; uncached deletes are skipped. Bulk deletions
-are summarized instead of posting a card per message. Messages the bot deletes itself (a purge, a
+Message edits need a known text or attachment change. Discord's automatic link preview updates
+are skipped. Bulk deletions get one summary, with a transcript and available files in content mode.
+Messages the bot deletes itself (a purge, a
 `/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
 a ban Discord refuses wipes nothing, so later deletes by that user are logged as usual;
-for a ban's wipe that works only for cached messages, since an uncached delete doesn't say who wrote
-it (uncached deletes are not logged anyway, but a bulk deletion summary may count them). To avoid flooding Discord during a burst,
+for a ban's wipe that works when the author is known. A bulk deletion summary can count deletes
+with unknown authors. To avoid flooding Discord during a burst,
 some events can be skipped. Do not use these logs as a complete evidence archive.
 
 External staff actions are capped too: past 30 per server in 30 seconds, further audit log cards are

@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import { ComponentType } from 'discord.js';
+import type { LoggedAttachment } from './message-attachments.js';
 
 export const messageSnapshotLimits = {
   ttlMs: 24 * 60 * 60_000,
@@ -16,6 +17,7 @@ export interface MessageSnapshot {
   webhook: boolean;
   type?: number;
   content: string;
+  attachments: readonly LoggedAttachment[];
   at: number;
 }
 
@@ -32,6 +34,13 @@ interface RawMessage {
   author?: RawAuthor;
   content?: string;
   components?: unknown;
+  attachments?: readonly {
+    id: string;
+    filename: string;
+    size: number;
+    url: string;
+    proxy_url: string;
+  }[];
   type?: number;
   webhook_id?: string;
 }
@@ -48,25 +57,39 @@ function snapshots(): Map<string, MessageSnapshot> {
 }
 
 /** Raw events also cover messages Discord.js did not cache before a restart. */
-export function rememberMessageSnapshot(message: RawMessage): void {
-  if (!message.guild_id || !message.author) return;
-  const content = [
-    typeof message.content === 'string' ? message.content : '',
-    rawCardText(message.components),
-  ]
-    .filter((part) => part.trim() !== '')
-    .join('\n')
-    .trim();
+export function rememberMessageSnapshot(message: RawMessage): MessageSnapshot | undefined {
+  if (!message.guild_id) return;
+  const previous = messageSnapshot(message.guild_id, message.channel_id, message.id);
+  if (!message.author && !previous) return;
+  const content =
+    message.content === undefined && message.components === undefined
+      ? (previous?.content ?? '')
+      : [
+          typeof message.content === 'string' ? message.content : '',
+          rawCardText(message.components),
+        ]
+          .filter((part) => part.trim() !== '')
+          .join('\n');
   const snapshot: MessageSnapshot = {
     guildId: message.guild_id,
     channelId: message.channel_id,
     messageId: message.id,
-    authorId: message.author.id,
-    bot: message.author.bot === true,
-    system: message.author.system === true,
-    webhook: Boolean(message.webhook_id),
-    type: message.type,
+    authorId: message.author?.id ?? previous?.authorId,
+    bot: message.author ? message.author.bot === true : (previous?.bot ?? false),
+    system: message.author ? message.author.system === true : (previous?.system ?? false),
+    webhook: Boolean(message.webhook_id ?? previous?.webhook),
+    type: message.type ?? previous?.type,
     content,
+    attachments:
+      message.attachments?.map(({ id, filename, size, url, proxy_url }) => ({
+        id,
+        name: filename,
+        size,
+        url,
+        proxyUrl: proxy_url,
+      })) ??
+      previous?.attachments ??
+      [],
     at: Date.now(),
   };
   const store = snapshots();
@@ -80,6 +103,7 @@ export function rememberMessageSnapshot(message: RawMessage): void {
       break;
     store.delete(id);
   }
+  return snapshot;
 }
 
 export function messageSnapshot(guildId: string, channelId: string, messageId: string) {
