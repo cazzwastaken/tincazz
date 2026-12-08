@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
   type ClientEvents,
+  escapeMarkdown,
   type Guild,
   MessageType,
   PermissionFlagsBits,
@@ -131,12 +132,6 @@ function loggable(message: DeletedMessage, botId: string | undefined): boolean {
   );
 }
 
-function snippet(text: string): string {
-  // Inline code displays links and Markdown as text.
-  const safe = safeMessageExcerpt(text);
-  return safe === '(no text)' ? safe : `\`${safe}\``;
-}
-
 function attachmentsOf(message: DeletedMessage, snapshot?: MessageSnapshot): LoggedAttachment[] {
   if (message.partial) return [...(snapshot?.attachments ?? [])];
   return Array.from(message.attachments?.values() ?? []);
@@ -177,7 +172,8 @@ export function onModMessageDelete(
   if (!destination) return;
   const { mode, route } = destination;
   const rawContent = (message.partial ? snapshot?.content : message.content) ?? '';
-  const text = mode === 'content' && rawContent ? snippet(rawContent) : undefined;
+  const text =
+    mode === 'content' && rawContent ? escapeMarkdown(safeMessageExcerpt(rawContent)) : undefined;
   const deletedAt = Date.now();
   const canReadAudit = guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === true;
   const build = (deleterId?: string) =>

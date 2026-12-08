@@ -281,7 +281,8 @@ it('uses a recent raw-event snapshot when Discord sends an uncached delete', asy
   });
   await deleted(uncached());
   expect(send).toHaveBeenCalledOnce();
-  expect(card()).toContain('`text retained before deletion`');
+  expect(card()).toContain('text retained before deletion');
+  expect(card()).not.toContain('`text retained before deletion`');
   expect(card()).toContain('**From:** <@30>');
   expect(fetchDeletedText).not.toHaveBeenCalled();
 });
@@ -339,10 +340,11 @@ it('highlights changed words inline in edit cards', async () => {
   expect(card()).toContain('**After**\\n__test__');
 });
 
-it('logs stored delete snippets only when content mode is enabled', async () => {
+it('logs stored delete snippets as plain content only when content mode is enabled', async () => {
   mode('content');
   await deleted();
-  expect(card()).toContain('`cached message text`');
+  expect(card()).toContain('cached message text');
+  expect(card()).not.toContain('`cached message text`');
 });
 
 it('reuploads a spoiler image from the raw snapshot even after the original disappears', async () => {
@@ -395,7 +397,8 @@ it('uses the Discord proxy when the original URL is gone and includes the origin
   );
 
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([picture.url, picture.proxyUrl]);
-  expect(card()).toContain('`https://example.test/photo?p=1&v=2`');
+  expect(card()).toContain('https://example.test/photo?p=1&v=2');
+  expect(card()).not.toContain('`https://example.test/photo?p=1&v=2`');
   expect(upload()?.[0]?.attachment).toEqual(png);
 });
 
