@@ -30,6 +30,7 @@ import {
 } from '../src/features/moderation/audit.js';
 import { rememberMessageSnapshot } from '../src/features/moderation/message-snapshots.js';
 import {
+  messageDeleteLogLimits,
   onModMessageBulkDelete,
   onModMessageDelete,
   onModMessageUpdate,
@@ -84,6 +85,7 @@ beforeEach(() => {
   container.moderationMessageSnapshots = undefined;
   container.moderationAttachmentCache = undefined;
   autoModLimits.collectMs = 5;
+  messageDeleteLogLimits.auditDelayMs = 1;
   send.mockClear();
   fetchDeletedText.mockClear();
   const fixture = realGuild({ [guildId]: { view: true }, '35': { view: true } });
@@ -91,6 +93,7 @@ beforeEach(() => {
     available: true,
     channels: { cache: new Collection<string, GuildBasedChannel>() },
   }) as unknown as Guild;
+  Object.assign(guild.members.me ?? {}, { permissions: new PermissionsBitField([]) });
   client.guilds.cache.set(guildId, guild);
   channel = (id, options = {}) => {
     const { overwrites = [], history: allowHistory = true } = options;
@@ -156,6 +159,27 @@ function uncached(overrides: Record<string, unknown> = {}) {
 }
 
 const deleted = (snapshot = message()) => onModMessageDelete(snapshot as never);
+
+function auditDeleter(executorId: string) {
+  Object.assign(guild.members, {
+    me: { permissions: new PermissionsBitField(PermissionFlagsBits.ViewAuditLog) },
+  });
+  const entry = {
+    id: 'audit-delete',
+    action: AuditLogEvent.MessageDelete,
+    createdTimestamp: Date.now(),
+    executorId,
+    targetId: authorId,
+    extra: { channel: { id: sourceId } },
+  };
+  const fetchAuditLogs = vi
+    .fn()
+    .mockResolvedValueOnce({ entries: new Collection() })
+    .mockResolvedValueOnce({ entries: new Collection([['audit-delete', entry]]) });
+  Object.assign(guild, { fetchAuditLogs });
+  return fetchAuditLogs;
+}
+
 const edited = (before: Record<string, unknown>, after: Record<string, unknown>) =>
   onModMessageUpdate(before as never, after as never);
 const card = () => JSON.stringify(send.mock.lastCall?.[0]);
@@ -204,6 +228,25 @@ it('defaults to off and metadata does not reveal text or guess the deleter', asy
   expect(card()).toContain('Message ID: `40`');
   expect(card()).toContain('Author: `30`');
   expect(card()).not.toMatch(/cached message text|Text:|Deleted by/);
+});
+
+it('names both the author and a third-party deleter from the audit log', async () => {
+  mode('metadata');
+  const fetchAuditLogs = auditDeleter('31');
+  await deleted();
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).toContain('**Deleted by:** <@31>');
+  expect(card()).toContain('Author: `30`');
+  expect(card()).toContain('Deleter: `31`');
+  expect(fetchAuditLogs).toHaveBeenCalledTimes(2);
+});
+
+it('does not add a deleter when the author deleted their own message', async () => {
+  mode('metadata');
+  auditDeleter(authorId);
+  await deleted();
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).not.toContain('Deleted by');
 });
 
 it('keeps metadata mode quiet about edits and deletes it cannot attribute', async () => {

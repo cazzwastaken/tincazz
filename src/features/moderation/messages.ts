@@ -1,7 +1,14 @@
 import { container } from '@sapphire/framework';
-import { type ClientEvents, type Guild, MessageType, PermissionFlagsBits } from 'discord.js';
+import {
+  AuditLogEvent,
+  type ClientEvents,
+  type Guild,
+  MessageType,
+  PermissionFlagsBits,
+} from 'discord.js';
 import type { ModEvent } from '../logs/events.js';
 import { messageLogsMode } from '../settings/store.js';
+import { type LogTamperAuditRead, resolveDeleter } from './log-tamper.js';
 import {
   type LoggedAttachment,
   type MessageLogFile,
@@ -15,6 +22,61 @@ import { type MessageSnapshot, messageSnapshot } from './message-snapshots.js';
 import { isOwnBanPurge, isOwnDelete } from './own-deletes.js';
 
 type DeletedMessage = ClientEvents['messageDelete'][0];
+
+export const messageDeleteLogLimits = {
+  auditDelayMs: 2_000,
+  auditLimit: 10,
+};
+
+async function deletionAudit(guild: Guild): Promise<LogTamperAuditRead> {
+  if (!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) {
+    return { entries: [], readable: false };
+  }
+  try {
+    const { entries } = await guild.fetchAuditLogs({
+      type: AuditLogEvent.MessageDelete,
+      limit: messageDeleteLogLimits.auditLimit,
+    });
+    return {
+      readable: true,
+      entries: [...entries.values()].map((entry) => {
+        const extra = entry.extra as { channel?: { id?: string } } | null;
+        return {
+          id: entry.id,
+          action: entry.action,
+          executorId: entry.executorId,
+          at: entry.createdTimestamp,
+          channelId: extra?.channel?.id,
+          targetId: entry.targetId,
+        };
+      }),
+    };
+  } catch {
+    return { entries: [], readable: false };
+  }
+}
+
+async function thirdPartyDeleter(
+  guild: Guild,
+  channelId: string,
+  authorId: string,
+  deletedAt: number,
+): Promise<string | undefined> {
+  const baseline = await deletionAudit(guild);
+  if (!baseline.readable) return;
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, messageDeleteLogLimits.auditDelayMs).unref?.();
+  });
+  const read = await deletionAudit(guild);
+  const { executorId, reason } = resolveDeleter(read, {
+    action: AuditLogEvent.MessageDelete,
+    channelId,
+    authorId,
+    deletedAt,
+    baseline,
+  });
+  return reason === 'known' && executorId !== authorId ? executorId : undefined;
+}
 
 function userSnapshot(snapshot: MessageSnapshot) {
   return (
@@ -116,22 +178,27 @@ export function onModMessageDelete(
   const { mode, route } = destination;
   const rawContent = (message.partial ? snapshot?.content : message.content) ?? '';
   const text = mode === 'content' && rawContent ? snippet(rawContent) : undefined;
+  const deletedAt = Date.now();
+  const canReadAudit = guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === true;
+  const build = (deleterId?: string) =>
+    withEvidence(
+      {
+        type: 'message_deleted',
+        guildId: guild.id,
+        channelId,
+        messageId: message.id,
+        authorId: author.id,
+        deleterId,
+        text,
+      },
+      destination,
+      attachmentsOf(message, snapshot),
+      rawContent.length > excerptLimit ? rawContent : undefined,
+    );
+  if (!canReadAudit) return logNoisyModEvent(guild.id, () => build(), { route });
   return logNoisyModEvent(
     guild.id,
-    () =>
-      withEvidence(
-        {
-          type: 'message_deleted',
-          guildId: guild.id,
-          channelId,
-          messageId: message.id,
-          authorId: author.id,
-          text,
-        },
-        destination,
-        attachmentsOf(message, snapshot),
-        rawContent.length > excerptLimit ? rawContent : undefined,
-      ),
+    async () => build(await thirdPartyDeleter(guild, channelId, author.id, deletedAt)),
     { route },
   );
 }

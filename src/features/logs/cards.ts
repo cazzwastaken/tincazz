@@ -704,6 +704,7 @@ interface MessageCardInput {
   accent: number;
   title: string;
   authorId?: string;
+  deleterId?: string;
   guildId: string;
   channelId: string;
   messageId: string;
@@ -723,8 +724,9 @@ function clipMessageBody(text: string): string {
 /** A staff evidence card: attribution first, content second, durable IDs and links last. */
 function messageCard(input: MessageCardInput, now: number): ContainerBuilder {
   const from = input.authorId ? mention(input.authorId) : 'unknown (not cached)';
-  const header = `### ${input.title}\n**From:** ${from}    **In:** <#${input.channelId}>`;
-  const footer = `-# ${input.authorId ? `Author: \`${input.authorId}\` | ` : ''}Message ID: \`${input.messageId}\`\n-# ${time(now)}`;
+  const deletedBy = input.deleterId ? `    **Deleted by:** ${mention(input.deleterId)}` : '';
+  const header = `### ${input.title}\n**From:** ${from}    **In:** <#${input.channelId}>${deletedBy}`;
+  const footer = `-# ${input.authorId ? `Author: \`${input.authorId}\` | ` : ''}${input.deleterId ? `Deleter: \`${input.deleterId}\` | ` : ''}Message ID: \`${input.messageId}\`\n-# ${time(now)}`;
   const result = card(input.accent, header);
   if (input.body !== undefined) {
     result
@@ -953,6 +955,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
             accent: accents.error,
             title: 'Message Deleted',
             authorId: event.authorId,
+            deleterId: event.deleterId,
             guildId: event.guildId,
             channelId: event.channelId,
             messageId: event.messageId,

@@ -283,6 +283,8 @@ export type ModEvent =
       messageId: string;
       /** Undefined when the message was not cached. */
       authorId?: string;
+      /** The staff member Discord's audit log names, when they did not delete their own message. */
+      deleterId?: string;
       /** A safe, clipped excerpt, only in content mode. */
       text?: string;
     } & MessageLogEvidence)
