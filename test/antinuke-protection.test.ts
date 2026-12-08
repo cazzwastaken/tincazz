@@ -82,7 +82,10 @@ function roleUpdate(role: NukeRole) {
   client.emit(Events.GuildRoleUpdate, current, current);
 }
 
-const dms = () => notices.userSend.mock.calls.map(([, { content }]) => content);
+const dms = () =>
+  notices.userSend.mock.calls.map(([, payload]) =>
+    JSON.stringify((payload as { components?: { toJSON(): unknown }[] }).components?.[0]?.toJSON()),
+  );
 const logText = () => notices.logSend.mock.calls.map(([body]) => JSON.stringify(body));
 
 function changedOwnRoles() {

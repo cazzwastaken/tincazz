@@ -1,7 +1,9 @@
 import { container, Events, UserError } from '@sapphire/framework';
+import { MessageFlags } from 'discord.js';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
 // Sapphire keeps global state: share one client across the tests in this file.
@@ -44,10 +46,16 @@ it('follows up when the denied interaction was deferred', async () => {
   expect(interaction.reply).not.toHaveBeenCalled();
 });
 
-it('replies to a denied prefix command', async () => {
-  const message = { id: '7', reply: vi.fn(async () => undefined) };
+it('replies to a denied prefix command with a public card', async () => {
+  const message = {
+    id: '7',
+    reply: vi.fn(async (_options?: unknown) => undefined),
+  };
   client.emit(Events.MessageCommandDenied, denied(), { message } as never);
-  await vi.waitFor(() => expect(message.reply).toHaveBeenCalledWith('Wait 5s'));
+  await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1));
+  const reply = message.reply.mock.calls[0]?.[0] as unknown as { flags: number };
+  expect(reply.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(cardText(reply)).toContain('Wait 5s');
 });
 
 it('sends nothing for a silent denial', async () => {

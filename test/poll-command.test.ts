@@ -7,6 +7,7 @@ import { polls } from '../src/db/schema.js';
 import { optionEmojis } from '../src/features/poll/config.js';
 import { pollUsage } from '../src/features/poll/index.js';
 import { openPollsByHost } from '../src/features/poll/store.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -189,13 +190,13 @@ describe('/poll and ?poll', () => {
 
   it('?poll with no question shows the usage', async () => {
     const message = await prefix('?poll');
-    expect(message.reply).toHaveBeenCalledWith(pollUsage);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(pollUsage);
     expect(post).not.toHaveBeenCalled();
   });
 
   it('?poll with a parse error shows the error and the usage', async () => {
     const message = await prefix('?poll "Q?" | one --for 5x');
-    const text = message.reply.mock.calls[0]?.[0] as string;
+    const text = cardText(message.reply.mock.calls[0]?.[0] as never);
     expect(text).toContain(pollUsage);
     expect(rows()).toHaveLength(0);
   });
@@ -203,14 +204,16 @@ describe('/poll and ?poll', () => {
   it('?poll refuses at the cap', async () => {
     for (let i = 0; i < 3; i++) await prefix(`?poll Q${i}?`, `60${i}`, false);
     const message = await prefix('?poll Another?', '609');
-    expect(message.reply.mock.calls[0]?.[0] as string).toContain('3 open polls');
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toContain('3 open polls');
     expect(rows()).toHaveLength(3);
   });
 
   it('?poll reports a post failure and frees the slot', async () => {
     post.mockRejectedValueOnce(new Error('Missing Access'));
     const message = await prefix('?poll Q?');
-    expect(message.reply.mock.calls[0]?.[0] as string).toContain('could not post the poll');
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toContain(
+      'could not post the poll',
+    );
     expect(rows().map((row) => row.status)).toEqual(['deleted']);
   });
 });

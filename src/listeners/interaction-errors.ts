@@ -6,12 +6,8 @@ import {
   type InteractionHandlerError,
   Listener,
 } from '@sapphire/framework';
-import { type ContextMenuCommandInteraction, type Interaction, MessageFlags } from 'discord.js';
-
-const genericError = {
-  content: 'Something went wrong running that. It has been logged.',
-  flags: MessageFlags.Ephemeral,
-} as const;
+import type { ContextMenuCommandInteraction, Interaction } from 'discord.js';
+import { errorReply } from '../features/ui/index.js';
 
 /**
  * Tells the user a command failed. Sapphire's core listeners already log the error itself, so this
@@ -21,11 +17,12 @@ export async function replyWithGenericError(
   interaction: Interaction | ContextMenuCommandInteraction,
 ): Promise<void> {
   if (!interaction.isRepliable()) return;
+  const reply = errorReply('Something went wrong running that. It has been logged.');
   try {
     if (interaction.replied || interaction.deferred) {
-      await interaction.followUp(genericError);
+      await interaction.followUp(reply);
     } else {
-      await interaction.reply(genericError);
+      await interaction.reply(reply);
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

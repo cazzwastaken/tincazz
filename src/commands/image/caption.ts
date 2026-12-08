@@ -27,6 +27,9 @@ import {
   messageSnapshot,
   messages,
   parseImageTextArgs,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
   produceImage,
   produceMessageImage,
   repliedMessage,
@@ -155,13 +158,13 @@ export class CaptionCommand extends Command {
     if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
-      return message.reply(messages.noAttachFiles);
+      return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
     const rest = commandRemainder(message.content, prefix, args.commandContext.commandName);
     const parsed = parseImageTextArgs(rest);
     if (parsed.text.length === 0) {
-      return message.reply(captionUsage(prefix));
+      return message.reply(prefixImageUsage(captionUsage(prefix)));
     }
 
     let text: string;
@@ -169,7 +172,7 @@ export class CaptionCommand extends Command {
       text = sanitizeCaption(parsed.text, messageMentionNames(message, message.member));
       if (text.length > limits.captionChars) throw new ImagingError(messages.captionTooLongChars);
     } catch (error) {
-      if (error instanceof ImagingError) return message.reply(error.message);
+      if (error instanceof ImagingError) return message.reply(prefixImageError(error.message));
       throw error;
     }
 
@@ -187,7 +190,7 @@ export class CaptionCommand extends Command {
     // A reply whose message cannot be used (deleted, another channel, a forward) is not "nothing
     // given": say so instead of showing the usage.
     if (!direct && !target && message.reference?.messageId) {
-      return message.reply(messages.messageNotFound);
+      return message.reply(prefixImageError(messages.messageNotFound));
     }
     const result = target
       ? await produceMessageImage(
@@ -199,6 +202,6 @@ export class CaptionCommand extends Command {
     if ('file' in result) {
       return message.reply({ files: [result.file] });
     }
-    return message.reply(result.error ?? captionUsage(prefix));
+    return message.reply(prefixImageFailure(result, captionUsage(prefix)));
   }
 }

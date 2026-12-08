@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { avatarUsage, messages } from '../src/features/imaging/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif, makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
@@ -181,7 +182,7 @@ describe('avatar command', () => {
   ] as const)('refuses %s', async (_name, content, replyTo, expected) => {
     const fetchMock = stubFetch();
     const message = prefixMessage(content, `7${expected.length}`, replyTo);
-    expect(await run(message)).toBe(expected);
+    expect(cardText(await run(message))).toBe(expected);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

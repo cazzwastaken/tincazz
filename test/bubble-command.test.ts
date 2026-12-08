@@ -1,14 +1,9 @@
-import {
-  Collection,
-  Events,
-  MessageFlags,
-  PermissionFlagsBits,
-  PermissionsBitField,
-} from 'discord.js';
+import { Collection, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { bubbleUsage, messages } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif } from './support/images.js';
 import { makeChatInput, makeMe } from './support/interaction.js';
@@ -185,10 +180,9 @@ describe('/bubble', () => {
     await runSlash(interaction);
 
     expect(interaction.deleteReply).toHaveBeenCalled();
-    expect(interaction.followUp).toHaveBeenCalledWith({
-      content: 'Something went wrong running that. It has been logged.',
-      flags: MessageFlags.Ephemeral,
-    });
+    expect(interaction.followUp).toHaveBeenCalledWith(
+      errorReply('Something went wrong running that. It has been logged.'),
+    );
     expect(interaction.editReply).not.toHaveBeenCalled();
   });
 
@@ -221,7 +215,7 @@ describe('?bubble', () => {
     const message = prefixMessage('?bubble banana', 'u5', { attachment: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(bubbleUsage('?'));
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(bubbleUsage('?'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -230,7 +224,7 @@ describe('?bubble', () => {
     const message = prefixMessage('?bubble', 'u6', { attachment: true, canAttach: false });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.noAttachFiles);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.noAttachFiles);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -242,8 +236,8 @@ describe('?bubble', () => {
 
     const second = prefixMessage('?bubble', 'u7', { attachment: true });
     await runPrefix(second);
-    const [text] = second.reply.mock.calls[0] as unknown as [unknown];
-    expect(text).toEqual(expect.stringMatching(/cooldown|wait|seconds?/i));
+    const text = cardText(second.reply.mock.calls[0]?.[0] as never);
+    expect(text).toMatch(/cooldown|wait|seconds?/i);
     expect(second.reply.mock.calls[0]?.[0]).not.toHaveProperty('files');
   });
 });
@@ -370,7 +364,7 @@ describe('bubbling a message', () => {
     const message = prefixMessage('?bubble', 'u30', { unfetchableReply: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

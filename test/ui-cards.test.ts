@@ -14,6 +14,7 @@ import {
   coins,
   discordTime,
   errorReply,
+  longCard,
   withoutActionRows,
 } from '../src/features/ui/index.js';
 
@@ -25,6 +26,18 @@ describe('card', () => {
     const container = card(accents.win, 'a', 'b');
     expect(container.toJSON().accent_color).toBe(accents.win);
     expect(texts(container)).toEqual(['a', 'b']);
+  });
+});
+
+describe('longCard', () => {
+  it('bounds each display and the whole card without splitting a surrogate pair', () => {
+    const container = longCard(accents.error, `😀${'x'.repeat(5000)}`);
+    const displays = texts(container);
+    expect(displays.length).toBeGreaterThan(1);
+    expect(displays.every((text) => text.length <= 2000)).toBe(true);
+    expect(displays.join('').length).toBeLessThanOrEqual(4000);
+    expect(displays.join('')).not.toMatch(/[\uD800-\uDBFF]$/u);
+    expect(displays.at(-1)).toMatch(/…$/u);
   });
 });
 

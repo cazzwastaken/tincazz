@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { gifUsage, messages } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif, makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
@@ -157,7 +158,8 @@ describe('gif command', () => {
     const fetchMock = stubFetch();
     const message = prefixMessage('?gif', 'u4');
     client.emit(Events.MessageCreate, message as never);
-    await vi.waitFor(() => expect(message.reply).toHaveBeenCalledWith(gifUsage('?')));
+    await vi.waitFor(() => expect(message.reply).toHaveBeenCalled());
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(gifUsage('?'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

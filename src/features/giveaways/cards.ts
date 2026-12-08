@@ -1,68 +1,98 @@
-import { EmbedBuilder, escapeMarkdown, messageLink } from 'discord.js';
-import { accents, discordTime } from '../ui/index.js';
+import {
+  type APIMessageTopLevelComponent,
+  ComponentType,
+  type ContainerBuilder,
+  escapeMarkdown,
+  messageLink,
+} from 'discord.js';
+import { accents, card, discordTime } from '../ui/index.js';
 import { giveaway } from './config.js';
 import type { Giveaway } from './store.js';
 
-export function giveawayEmbed(row: Giveaway, entryCount: number): EmbedBuilder {
+/** The marker a giveaway card carries, so a posted card can be recognised when read back. */
+export const giveawayMarker = (id: number) => `-# Giveaway #${id}`;
+
+/** A posted message, as the pieces a card is read back from. */
+export interface PostedCard {
+  embeds?: readonly { footer?: { text?: string } }[];
+  components?: readonly APIMessageTopLevelComponent[];
+}
+
+/** Whether a posted message shows this giveaway as a card. */
+export function hasGiveawayCard(message: PostedCard, id: number): boolean {
+  const marker = giveawayMarker(id);
+  for (const component of message.components ?? []) {
+    if (component.type !== ComponentType.Container) continue;
+    for (const child of component.components) {
+      if (child.type === ComponentType.TextDisplay && child.content === marker) return true;
+    }
+  }
+  return false;
+}
+/**
+ * Whether a posted message shows this giveaway, as a card or as the embed an older version
+ * posted. A giveaway already out there as an embed still counts as published.
+ */
+export function showsGiveaway(message: PostedCard, id: number): boolean {
+  if (hasGiveawayCard(message, id)) return true;
+  return (message.embeds ?? []).some((embed) => embed.footer?.text === `Giveaway #${id}`);
+}
+
+/** The public giveaway post: what it is, who hosts it and when it draws. */
+export function giveawayCard(row: Giveaway, entryCount: number): ContainerBuilder {
   if (row.status === 'cancelled') {
-    return new EmbedBuilder()
-      .setAuthor({ name: 'Giveaway cancelled' })
-      .setTitle(escapeMarkdown(row.prize))
-      .setColor(accents.loss)
-      .setDescription('Staff cancelled this giveaway before the draw.')
-      .setFooter({ text: `Giveaway #${row.id}` });
+    return card(
+      accents.loss,
+      '### Giveaway cancelled',
+      `## ${escapeMarkdown(row.prize)}`,
+      'Staff cancelled this giveaway before the draw.',
+      giveawayMarker(row.id),
+    );
   }
   const ended = row.status === 'ended';
-  const entryText = entryCount.toLocaleString('en-US');
-  const embed = new EmbedBuilder()
-    .setAuthor({ name: ended ? '🏆 Giveaway ended' : '🎁 Tincazz giveaway' })
-    .setTitle(escapeMarkdown(row.prize))
-    .setColor(ended ? (row.winnerId ? accents.gold : accents.loss) : accents.brand)
-    .setDescription(
-      ended
-        ? row.winnerId
-          ? 'Congratulations! Contact the host to claim your prize.'
-          : 'No one eligible entered before the draw.'
-        : `React with ${giveaway.emoji} to enter. Remove your reaction to withdraw. Entries are read when the draw runs.`,
-    )
-    .addFields(
-      { name: 'Host', value: `<@${row.hostId}>`, inline: true },
-      { name: 'Entries', value: entryText, inline: true },
-      {
-        name: ended ? 'Winner' : 'Earliest draw',
-        value: ended
-          ? row.winnerId
-            ? `<@${row.winnerId}>`
-            : 'No winner'
-          : row.endsAt === null
-            ? 'Time will appear shortly'
-            : discordTime(row.endsAt),
-        inline: true,
-      },
-    )
-    .setFooter({ text: `Giveaway #${row.id}` });
-  const timestamp = row.drawnAt ?? row.endsAt;
-  if (timestamp !== null) embed.setTimestamp(timestamp);
-  return embed;
+  const lines = [
+    ended ? '### 🏆 Giveaway ended' : '### 🎁 Tincazz giveaway',
+    `## ${escapeMarkdown(row.prize)}`,
+    ended
+      ? row.winnerId
+        ? 'Congratulations! Contact the host to claim your prize.'
+        : 'No one eligible entered before the draw.'
+      : `React with ${giveaway.emoji} to enter. Remove your reaction to withdraw. Entries are read when the draw runs.`,
+    `**Host:** <@${row.hostId}> · **Entries:** ${entryCount.toLocaleString('en-US')}`,
+    ended
+      ? `**Winner:** ${row.winnerId ? `<@${row.winnerId}>` : 'No winner'}`
+      : `**Earliest draw:** ${row.endsAt === null ? 'Time will appear shortly' : discordTime(row.endsAt)}`,
+  ];
+  if (ended && row.drawnAt !== null) {
+    lines.push(`**Drawn:** <t:${Math.floor(row.drawnAt / 1000)}:f>`);
+  }
+  lines.push(giveawayMarker(row.id));
+  return card(ended ? (row.winnerId ? accents.gold : accents.loss) : accents.brand, ...lines);
 }
 
 const giveawaysPerPage = 8;
 
-export function giveawayList(rows: Giveaway[], page: number, now: number): EmbedBuilder {
-  const embed = new EmbedBuilder().setTitle('🎁 Current giveaways').setColor(accents.brand);
+/** The list of the giveaways a member can see, one page at a time. */
+export function giveawayList(rows: Giveaway[], page: number, now: number): ContainerBuilder {
   if (rows.length === 0) {
-    return embed.setDescription('There are no active giveaways in the channels you can read.');
+    return card(
+      accents.brand,
+      '## 🎁 Current giveaways',
+      'There are no active giveaways in the channels you can read.',
+    );
   }
 
   const totalPages = Math.ceil(rows.length / giveawaysPerPage);
   if (page > totalPages) {
-    return embed.setDescription(
+    return card(
+      accents.brand,
+      '## 🎁 Current giveaways',
       `This server has ${totalPages} page${totalPages === 1 ? '' : 's'} of current giveaways you can see.`,
     );
   }
 
   const start = (page - 1) * giveawaysPerPage;
-  for (const row of rows.slice(start, start + giveawaysPerPage)) {
+  const listed = rows.slice(start, start + giveawaysPerPage).map((row) => {
     const ending =
       row.accessFailures > 0
         ? 'Bot access blocked. Restore its channel permissions to resume.'
@@ -76,10 +106,12 @@ export function giveawayList(rows: Giveaway[], page: number, now: number): Embed
       row.entryCount === null
         ? 'Updating entry count'
         : `${row.entryCount.toLocaleString('en-US')} ${row.entryCount === 1 ? 'entry' : 'entries'}`;
-    embed.addFields({
-      name: `#${row.id} · ${escapeMarkdown(row.prize)}`,
-      value: `Hosted by <@${row.hostId}> · ${entries}\n${ending}${link}`,
-    });
-  }
-  return embed.setFooter({ text: `Page ${page} of ${totalPages}` });
+    return `### #${row.id} · ${escapeMarkdown(row.prize)}\nHosted by <@${row.hostId}> · ${entries}\n${ending}${link}`;
+  });
+  return card(
+    accents.brand,
+    '## 🎁 Current giveaways',
+    ...listed,
+    `-# Page ${page} of ${totalPages}`,
+  );
 }

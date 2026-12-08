@@ -3,6 +3,7 @@ import {
   DiscordAPIError,
   type Guild,
   type GuildMember,
+  MessageFlags,
   RESTJSONErrorCodes,
   type Role,
   Routes,
@@ -13,7 +14,7 @@ import { withModerationDispatch } from '../moderation/rest.js';
 import { antinukeAuditPrefix, antinukePermissions } from './config.js';
 import {
   type NukeReport,
-  nukeReportLines,
+  nukeOwnerCard,
   permissionNames,
   type QuarantineOutcome,
   type RoleRef,
@@ -223,19 +224,14 @@ async function quarantine(
   return outcome;
 }
 
-/** The owner's DM: the alert with role names, since role mentions don't resolve in DMs. */
-function ownerDm(guild: Guild, report: NukeReport): string {
-  const title = report.quarantine
-    ? `**Anti-nuke quarantined someone in ${guild.name}.**`
-    : `**Anti-nuke alert in ${guild.name}.**`;
-  const text = [title, ...nukeReportLines(report, 'dm')].join('\n');
-  return text.length <= 2000 ? text : `${text.slice(0, 1999)}…`;
-}
-
 async function alertOwner(guild: Guild, report: NukeReport) {
   try {
     const owner = await guild.fetchOwner({ force: true });
-    await owner.send({ content: ownerDm(guild, report), allowedMentions: { parse: [] } });
+    await owner.send({
+      components: [nukeOwnerCard(report, guild.name)],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] },
+    });
   } catch {
     // The error can carry the DM text.
     container.logger.warn(`Anti-nuke: could not DM the owner of ${guild.id}`);

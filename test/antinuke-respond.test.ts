@@ -27,6 +27,7 @@ import {
   signal,
   stubNukeClient,
 } from './support/antinuke.js';
+import { cardText } from './support/card.js';
 
 const { guildId, ownerId, botId, actorId, otherId, logChannelId } = nukeIds;
 const t0 = 1_800_000_000_000;
@@ -66,7 +67,7 @@ async function settled() {
   for (let i = 0; i < 5; i++) await sleep(0);
 }
 
-const ownerDms = () => world.owner.send.mock.calls.map(([message]) => message.content);
+const ownerDms = () => world.owner.send.mock.calls.map(([message]) => cardText(message));
 
 beforeEach(() => {
   container.db = openDatabase(':memory:');
@@ -281,7 +282,7 @@ describe('quarantine', () => {
       }
       read.resolve();
       await vi.waitFor(() => expect(recipient.send).toHaveBeenCalledOnce());
-      expect(recipient.send.mock.calls[0]?.[0].content).toContain(reason);
+      expect(cardText(recipient.send.mock.calls[0]?.[0])).toContain(reason);
       expect(JSON.stringify(logSend.mock.calls[0]?.[0])).toContain(reason);
       expect(world.removeRole).not.toHaveBeenCalled();
       expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
@@ -405,7 +406,7 @@ describe('quarantine', () => {
     await vi.waitFor(() => expect(world.actor.send).toHaveBeenCalledOnce());
     expect(world.removeRole).not.toHaveBeenCalled();
     expect(heldBackRoleIds(container.db, guildId, actorId)).toEqual(new Set());
-    expect(world.actor.send.mock.calls[0]?.[0].content).toContain('became the server owner');
+    expect(cardText(world.actor.send.mock.calls[0]?.[0])).toContain('became the server owner');
   });
 
   it('treats a Discord 429 as refused and does not replay the removal', async () => {

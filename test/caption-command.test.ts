@@ -1,10 +1,4 @@
-import {
-  Collection,
-  Events,
-  MessageFlags,
-  PermissionFlagsBits,
-  PermissionsBitField,
-} from 'discord.js';
+import { Collection, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import {
@@ -14,6 +8,7 @@ import {
   messages,
 } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif } from './support/images.js';
 import { makeChatInput, makeMe, makeUser } from './support/interaction.js';
@@ -217,10 +212,9 @@ describe('/caption', () => {
     await runSlash(interaction);
 
     expect(interaction.deleteReply).toHaveBeenCalled();
-    expect(interaction.followUp).toHaveBeenCalledWith({
-      content: 'Something went wrong running that. It has been logged.',
-      flags: MessageFlags.Ephemeral,
-    });
+    expect(interaction.followUp).toHaveBeenCalledWith(
+      errorReply('Something went wrong running that. It has been logged.'),
+    );
     expect(interaction.editReply).not.toHaveBeenCalled();
   });
 
@@ -263,7 +257,7 @@ describe('?caption', () => {
     const message = prefixMessage('?caption', 'm7', { attachment: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(captionUsage('?'));
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(captionUsage('?'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -272,7 +266,7 @@ describe('?caption', () => {
     const message = prefixMessage(`?caption ${'a'.repeat(201)}`, 'm8', { attachment: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.captionTooLongChars);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.captionTooLongChars);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -281,7 +275,7 @@ describe('?caption', () => {
     const message = prefixMessage('?caption hi', 'm9', { attachment: true, canAttach: false });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.noAttachFiles);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.noAttachFiles);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -423,7 +417,7 @@ describe('captioning a message', () => {
     const message = prefixMessage('?caption hello', 'c3', { unfetchableReply: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

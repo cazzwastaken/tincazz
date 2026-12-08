@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { container } from '@sapphire/framework';
 import type { Client, RESTGetAPIChannelMessageResult } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { hasGiveawayCard, showsGiveaway } from './cards.js';
 import { giveaway } from './config.js';
 import {
   editGiveawayMessage,
@@ -89,10 +90,12 @@ export async function syncGiveaway(client: Client<true>, db: Db, row: Giveaway, 
       );
 
       if (!closing) {
-        const hasOldDrawLabel = message.embeds.some((embed) =>
+        // A post that is not this giveaway's card yet (an old embed, or the setup note) is
+        // replaced by the card.
+        const legacy = message.embeds.some((embed) =>
           embed.fields?.some((field) => field.name === 'Draws'),
         );
-        if (row.entryCount !== entrants.length || !message.embeds.length || hasOldDrawLabel) {
+        if (row.entryCount !== entrants.length || !hasGiveawayCard(message, row.id) || legacy) {
           await editGiveawayMessage(client, { ...row, ...location }, entrants.length);
         }
         if (row.entryCount !== entrants.length || row.accessFailures > 0) {
@@ -134,7 +137,7 @@ export async function syncGiveaway(client: Client<true>, db: Db, row: Giveaway, 
 }
 
 function publicationTime(message: RESTGetAPIChannelMessageResult, id: number): number | null {
-  if (!message.embeds.some((embed) => embed.footer?.text === `Giveaway #${id}`)) return null;
+  if (!showsGiveaway(message, id)) return null;
   const timestamp = Date.parse(message.edited_timestamp ?? '');
   return Number.isFinite(timestamp) ? timestamp : null;
 }

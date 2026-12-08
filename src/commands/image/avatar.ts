@@ -11,6 +11,9 @@ import {
   limits,
   messages,
   parseAvatarArgs,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
   produceAvatarImage,
   repliedMessage,
   replyWithImage,
@@ -71,23 +74,25 @@ export class AvatarCommand extends Command {
   public override async messageRun(message: Message, args: Args) {
     // Prefix commands need the bot in the server; DMs and the like have the slash commands.
     if (!message.inGuild()) return;
-    if (!(await canAttachFiles(message))) return message.reply(messages.noAttachFiles);
+    if (!(await canAttachFiles(message))) {
+      return message.reply(prefixImageError(messages.noAttachFiles));
+    }
 
     const prefix = commandPrefix(this.container.client);
     const parsed = parseAvatarArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );
-    if ('error' in parsed) return message.reply(avatarUsage(prefix));
+    if ('error' in parsed) return message.reply(prefixImageUsage(avatarUsage(prefix)));
 
     // A named user wins over a reply; with neither, it is the caller's own avatar.
     let url: string;
     if (parsed.userId !== undefined) {
       const found = await avatarById(message, parsed.userId);
-      if (!found) return message.reply(messages.userNotFound);
+      if (!found) return message.reply(prefixImageError(messages.userNotFound));
       url = found;
     } else if (message.reference?.messageId) {
       const target = await repliedMessage(message);
-      if (!target) return message.reply(messages.messageNotFound);
+      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
       url = await authorAvatar(target);
     } else {
       url = await authorAvatar(message);
@@ -97,8 +102,7 @@ export class AvatarCommand extends Command {
       await message.channel.sendTyping().catch(() => undefined);
     }
     const result = await produceAvatarImage(url, message.author.id);
-    return message.reply(
-      'file' in result ? { files: [result.file] } : (result.error ?? avatarUsage(prefix)),
-    );
+    if ('file' in result) return message.reply({ files: [result.file] });
+    return message.reply(prefixImageFailure(result, avatarUsage(prefix)));
   }
 }

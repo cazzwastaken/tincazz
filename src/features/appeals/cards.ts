@@ -1,8 +1,10 @@
 import {
   ActionRowBuilder,
+  type APIContainerComponent,
   ButtonBuilder,
   ButtonStyle,
-  type ContainerBuilder,
+  ComponentType,
+  ContainerBuilder,
   LabelBuilder,
   type MessageCreateOptions,
   ModalBuilder,
@@ -11,7 +13,7 @@ import {
 } from 'discord.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import { staffText } from '../moderation/staff-text.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, cardReply } from '../ui/index.js';
 import { appealLimits } from './config.js';
 import { type AppealBanId, appealTextInputId, encodeAppealId } from './custom-ids.js';
 import type { Appeal } from './store.js';
@@ -46,12 +48,41 @@ function appealButtonRow(ban: AppealBanId) {
   );
 }
 
-/** A ban DM with the Appeal button for its case under it. */
+/**
+ * A ban DM with the Appeal button for its case under it. A DM that already carries a card keeps
+ * it: the button joins the card's own rows, so the notice text stays.
+ */
 export function withAppealButton(
   message: MessageCreateOptions,
   ban: AppealBanId,
 ): MessageCreateOptions {
-  return { ...message, components: [appealButtonRow(ban)] };
+  const row = appealButtonRow(ban);
+  const components = message.components ?? [];
+  let found = false;
+  const next = components.map((component) => {
+    const container = containerBuilder(component);
+    if (!container) return component;
+    found = true;
+    container.addActionRowComponents(row);
+    return container;
+  });
+  return { ...message, components: found ? next : [row] };
+}
+
+type MessageComponent = NonNullable<MessageCreateOptions['components']>[number];
+
+/** The card of a message component, whether it is a builder or already-built data. */
+function containerBuilder(component: MessageComponent): ContainerBuilder | undefined {
+  if (component instanceof ContainerBuilder) return component;
+  const data = 'toJSON' in component ? component.toJSON() : component;
+  if (!isApiContainer(data)) return undefined;
+  return new ContainerBuilder(data);
+}
+
+/** Whether already-built component data is a card. */
+function isApiContainer(data: unknown): data is APIContainerComponent {
+  if (typeof data !== 'object' || data === null || !('type' in data)) return false;
+  return data.type === ComponentType.Container;
 }
 
 /** The form the Appeal button opens. */
@@ -98,7 +129,7 @@ export function denyModal(guildId: string, caseId: number): ModalBuilder {
 const unbanText: Record<ModerationCase['status'], (id: number) => string> = {
   applied: (id) => `Unbanned in case #${id}.`,
   failed: (id) =>
-    `⚠️ Discord refused the unban (case #${id}). Check my permissions, then lift it with \`/mod unban\` if the ban should end.`,
+    `⚠️ Discord refused the unban (case #${id}). Check my permissions, then lift it with \`/unban\` if the ban should end.`,
   unknown: (id) =>
     `⚠️ Discord didn't confirm the unban (case #${id}), and it won't be retried. Check Discord's ban list and audit log.`,
   pending: (id) =>
@@ -182,7 +213,7 @@ export function appealCard(
 }
 
 /** The DM that tells the user the decision. */
-export function decisionDm(server: string, appeal: Appeal) {
+export function decisionDm(server: string, appeal: Appeal): MessageCreateOptions {
   const name = `**${staffText(server)}**`;
   const lines =
     appeal.status === 'accepted'
@@ -192,5 +223,10 @@ export function decisionDm(server: string, appeal: Appeal) {
     lines.push(`**Reason:** ${staffText(appeal.decisionReason)}`);
   }
   lines.push(`-# Tincazz case #${appeal.caseId}`);
-  return { content: lines.join('\n'), allowedMentions: { parse: [] } };
+  return {
+    ...cardReply(
+      card(appeal.status === 'accepted' ? accents.win : accents.error, lines.join('\n')),
+    ),
+    allowedMentions: { parse: [] },
+  };
 }

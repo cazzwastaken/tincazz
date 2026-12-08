@@ -11,6 +11,9 @@ import {
   messageInputs,
   messages,
   parseGifArgs,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
   produceImage,
   repliedMessage,
   replyData,
@@ -78,26 +81,27 @@ export class GifCommand extends Command {
   public override async messageRun(message: Message, args: Args) {
     // Prefix commands need the bot in the server; DMs and the like have the slash commands.
     if (!message.inGuild()) return;
-    if (!(await canAttachFiles(message))) return message.reply(messages.noAttachFiles);
+    if (!(await canAttachFiles(message))) {
+      return message.reply(prefixImageError(messages.noAttachFiles));
+    }
 
     const prefix = commandPrefix(this.container.client);
     const parsed = parseGifArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );
-    if ('error' in parsed) return message.reply(gifUsage(prefix));
+    if ('error' in parsed) return message.reply(prefixImageUsage(gifUsage(prefix)));
 
     const inputs = await messageInputs(message, parsed, { reply: false });
     if (!hasDirectSource(inputs) && message.reference?.messageId) {
       const target = await repliedMessage(message);
-      if (!target) return message.reply(messages.messageNotFound);
+      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
       inputs.reply = replyData(target);
     }
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
     }
     const result = await produceImage(inputs, operation, message.author.id);
-    return message.reply(
-      'file' in result ? { files: [result.file] } : (result.error ?? gifUsage(prefix)),
-    );
+    if ('file' in result) return message.reply({ files: [result.file] });
+    return message.reply(prefixImageFailure(result, gifUsage(prefix)));
   }
 }

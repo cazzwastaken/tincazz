@@ -9,6 +9,7 @@ import { spins } from '../src/db/schema.js';
 import { debit, findWallet, getOrCreateWallet } from '../src/features/economy/index.js';
 import { notYourSpin } from '../src/features/gamba/index.js';
 import { addGameChannel } from '../src/features/settings/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 
@@ -303,9 +304,10 @@ describe('gamba buttons', () => {
     // The only reply left is the private generic error, never a second result card.
     await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1));
 
-    expect(interaction.reply.mock.calls[0]?.[0]).toMatchObject({
-      content: expect.stringContaining('Something went wrong'),
-      flags: MessageFlags.Ephemeral,
+    const reply = interaction.reply.mock.calls[0]?.[0];
+    expect(cardText(reply)).toContain('Something went wrong');
+    expect(reply).toMatchObject({
+      flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
     });
     expect(interaction.followUp).not.toHaveBeenCalled();
     expect(error.mock.calls.map(([message]) => String(message))).toEqual(

@@ -7,7 +7,7 @@ import {
   type MessageCommandDeniedPayload,
   type UserError,
 } from '@sapphire/framework';
-import { errorReply } from '../features/ui/index.js';
+import { accents, card, cardReply, errorReply } from '../features/ui/index.js';
 
 /** A precondition can opt out of the reply (for example when it already answered). */
 function isSilent(error: UserError): boolean {
@@ -73,7 +73,8 @@ export class MessageCommandDeniedListener extends Listener {
   public override async run(error: UserError, { message }: MessageCommandDeniedPayload) {
     if (isSilent(error)) return;
     try {
-      await message.reply(error.message);
+      // A prefix reply cannot be ephemeral, so the card is public.
+      await message.reply(cardReply(card(accents.error, error.message)));
     } catch (failure) {
       logReplyFailure(`message ${message.id}`, failure);
     }

@@ -1,14 +1,12 @@
 import { container, Events } from '@sapphire/framework';
-import { type Interaction, MessageFlags } from 'discord.js';
+import type { Interaction } from 'discord.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { errorReply } from '../src/features/ui/index.js';
 import { replyWithGenericError } from '../src/listeners/interaction-errors.js';
 import { testEnv } from './support/env.js';
 
-const ephemeral = {
-  content: 'Something went wrong running that. It has been logged.',
-  flags: MessageFlags.Ephemeral,
-};
+const ephemeral = errorReply('Something went wrong running that. It has been logged.');
 
 function stub(state: { replied?: boolean; deferred?: boolean; repliable?: boolean }) {
   return {

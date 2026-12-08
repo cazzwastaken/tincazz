@@ -16,6 +16,9 @@ import {
   messageSnapshot,
   messages,
   parseBubbleArgs,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
   produceImage,
   produceMessageImage,
   repliedMessage,
@@ -129,13 +132,13 @@ export class BubbleCommand extends Command {
     if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
-      return message.reply(messages.noAttachFiles);
+      return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
     const rest = commandRemainder(message.content, prefix, args.commandContext.commandName);
     const parsed = parseBubbleArgs(rest);
     if ('error' in parsed) {
-      return message.reply(bubbleUsage(prefix));
+      return message.reply(prefixImageUsage(bubbleUsage(prefix)));
     }
 
     if ('sendTyping' in message.channel) {
@@ -148,7 +151,7 @@ export class BubbleCommand extends Command {
     // A reply whose message cannot be used (deleted, another channel, a forward) is not "nothing
     // given": say so instead of showing the usage.
     if (!direct && !target && message.reference?.messageId) {
-      return message.reply(messages.messageNotFound);
+      return message.reply(prefixImageError(messages.messageNotFound));
     }
     const result = target
       ? await produceMessageImage(
@@ -160,6 +163,6 @@ export class BubbleCommand extends Command {
     if ('file' in result) {
       return message.reply({ files: [result.file] });
     }
-    return message.reply(result.error ?? bubbleUsage(prefix));
+    return message.reply(prefixImageFailure(result, bubbleUsage(prefix)));
   }
 }

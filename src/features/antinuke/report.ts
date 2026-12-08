@@ -1,4 +1,5 @@
-import { escapeMarkdown, PermissionsBitField } from 'discord.js';
+import { type ContainerBuilder, escapeMarkdown, PermissionsBitField } from 'discord.js';
+import { accents, longCard } from '../ui/index.js';
 import { antinukeLimits } from './config.js';
 import type { AntinukeSettings } from './store.js';
 import type { NukeAction, NukeSummary } from './tracker.js';
@@ -187,7 +188,7 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
       lines.push('They hold no role with moderator permissions.');
     }
     lines.push(
-      'Their `/mod` and `/mod-channel` actions through Tincazz are refused until `/antinuke restore`, which gives back only what was removed.',
+      'Their moderation actions through Tincazz are refused until `/antinuke restore`, which gives back only what was removed.',
     );
   }
   if (report.everyone.length > 0) {
@@ -209,4 +210,16 @@ export function nukeReportLines(report: NukeReport, audience: Audience): string[
 /** The alert's title. */
 export function nukeReportTitle(report: NukeReport): string {
   return report.quarantine ? 'Anti-nuke: quarantined' : 'Anti-nuke: alert';
+}
+
+/**
+ * The owner's DM as a card: the alert's lines with role names (role mentions don't resolve in a
+ * DM). Long reports are split across displays within Discord's 4,000-character card limit.
+ */
+export function nukeOwnerCard(report: NukeReport, guildName: string): ContainerBuilder {
+  const title = report.quarantine
+    ? `### Anti-nuke quarantined someone in ${escapeMarkdown(guildName)}.`
+    : `### Anti-nuke alert in ${escapeMarkdown(guildName)}.`;
+  const text = [title, ...nukeReportLines(report, 'dm')].join('\n');
+  return longCard(accents.error, text);
 }

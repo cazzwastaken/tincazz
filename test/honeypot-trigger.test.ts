@@ -1,8 +1,9 @@
 import { container } from '@sapphire/framework';
 import {
-  type APIEmbed,
   DiscordAPIError,
   Events,
+  type MessageCreateOptions,
+  MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
@@ -80,7 +81,7 @@ function makeMessage(overrides: MessageOverrides = {}) {
     system: false,
     author: {
       ...(authorOverride ?? author),
-      send: vi.fn(async (_options: { embeds: APIEmbed[] }): Promise<unknown> => ({})),
+      send: vi.fn(async (_options: MessageCreateOptions): Promise<unknown> => ({})),
     },
     member: member === undefined ? plain : member,
     delete: vi.fn(async (): Promise<unknown> => ({})),
@@ -89,6 +90,12 @@ function makeMessage(overrides: MessageOverrides = {}) {
     // `guild` is typed non-null so tests can reach the mocks; the null case is cast.
     guild: guild === null ? (null as unknown as typeof theGuild) : theGuild,
   };
+}
+
+/** The text of the honeypot DM card the member was sent. */
+function dmText(message: { author: { send: { mock: { calls: unknown[][] } } } }): string {
+  const [payload] = message.author.send.mock.calls[0] as [{ components: { toJSON(): unknown }[] }];
+  return JSON.stringify(payload.components[0]?.toJSON());
 }
 
 let clock: number;
@@ -133,13 +140,10 @@ describe('handleHoneypotMessage', () => {
     });
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(m.author.send).toHaveBeenCalledExactlyOnceWith({
-      embeds: [
-        expect.objectContaining({
-          title: 'Honeypot Triggered',
-          description: expect.stringContaining('**softbanned** from **Cazz**'),
-        }),
-      ],
+      components: [expect.any(Object)],
+      flags: MessageFlags.IsComponentsV2,
     });
+    expect(dmText(m)).toContain('**softbanned** from **Cazz**');
     expect(m.react).not.toHaveBeenCalled();
     expect(m.guild.bans.create).toHaveBeenCalledWith('5', {
       deleteMessageSeconds: 3600,
@@ -237,15 +241,10 @@ describe('handleHoneypotMessage', () => {
     expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
     expect(m.delete).not.toHaveBeenCalled();
     expect(m.author.send).toHaveBeenCalledExactlyOnceWith({
-      embeds: [
-        expect.objectContaining({
-          title: 'Honeypot Triggered',
-          description: expect.stringContaining(
-            "**weren't kicked** because of your server permissions",
-          ),
-        }),
-      ],
+      components: [expect.any(Object)],
+      flags: MessageFlags.IsComponentsV2,
     });
+    expect(dmText(m)).toContain("**weren't kicked** because of your server permissions");
     expect(m.react).toHaveBeenCalledExactlyOnceWith(honeypotConfig.emoji);
     expect(m.guild.bans.create).not.toHaveBeenCalled();
     expect(deps.log).not.toHaveBeenCalled();

@@ -25,7 +25,7 @@ import {
 } from '../moderation/member-write.js';
 import { withModerationDispatch } from '../moderation/rest.js';
 import { plainText } from '../moderation/staff-text.js';
-import { cardReply } from '../ui/index.js';
+import { accents, card, cardReply } from '../ui/index.js';
 import { fetchCardChannel, freshCardPermissions } from './card-history.js';
 import { appealCard, appealUnbanText, decisionDm, denyModal } from './cards.js';
 import { appealsChannelProblem, matchesAppealedBan } from './checks.js';
@@ -56,12 +56,15 @@ export const appealInteractionId = (banCaseId: number) => `appeal:${banCaseId}`;
 
 /** A private answer to staff that leaves the shared card alone. */
 async function tellStaff(interaction: ButtonInteraction | ModalSubmitInteraction, text: string) {
-  const payload = { content: text, allowedMentions: { parse: [] } };
+  const payload = {
+    ...cardReply(card(accents.brand, text), { ephemeral: true }),
+    allowedMentions: { parse: [] },
+  };
   try {
     if (interaction.deferred || interaction.replied) {
-      await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+      await interaction.followUp(payload);
     } else {
-      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+      await interaction.reply(payload);
     }
   } catch {
     // The original Discord error can carry the reply text.
@@ -391,7 +394,12 @@ export async function denyAppeal(
 ): Promise<void> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const reply = (text: string) =>
-    interaction.editReply({ content: text, allowedMentions: { parse: [] } }).then(() => undefined);
+    interaction
+      .editReply({
+        ...cardReply(card(accents.brand, text), { ephemeral: true }),
+        allowedMentions: { parse: [] },
+      })
+      .then(() => undefined);
   const guild = interaction.guild as Guild;
   const actor = await authorize(db, guild, interaction.user.id);
   if (typeof actor === 'string') return reply(actor);

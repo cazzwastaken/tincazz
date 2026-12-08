@@ -9,6 +9,7 @@ import {
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
+import { accents, card, cardReply } from '../ui/index.js';
 import { type DynoCaseInput, type DynoImportResult, recordDynoCases } from './cases.js';
 import { parseDynoMessage } from './dyno-parser.js';
 import { canReadDynoSource } from './import-source.js';
@@ -61,8 +62,12 @@ async function readBatch(guild: Guild, actorId: string, channelId: string, befor
 /** A preview by default. The only Discord writes are to the ephemeral interaction response. */
 export async function dynoImportCommand(interaction: ChatInputCommandInteraction, db: Db) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = (content: string) =>
-    interaction.editReply({ content, allowedMentions: { parse: [] } });
+  // The reply stays ephemeral: the report is only for the moderator who asked for it.
+  const reply = (text: string, accent: number = accents.error) =>
+    interaction.editReply({
+      ...cardReply(card(accent, text)),
+      allowedMentions: { parse: [] },
+    });
   const { guild, options } = interaction;
   if (!guild) return reply('Run this in a server where I am installed.');
   const { id: channelId } = options.getChannel('channel', true);
@@ -114,5 +119,6 @@ export async function dynoImportCommand(interaction: ChatInputCommandInteraction
         ? `To check older messages, run again in this channel with \`before:${last.id}\`.`
         : 'Reached the end of the available history for this scan.',
     ].join('\n'),
+    accents.brand,
   );
 }

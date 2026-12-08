@@ -1,7 +1,9 @@
+import { MessageFlags } from 'discord.js';
 import fc from 'fast-check';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { decodeMessageUserId, encodeMessageUserId } from '../src/features/logs/custom-ids.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
 const client = createClient(testEnv);
@@ -20,10 +22,14 @@ it('privately returns the author ID from a message log button', async () => {
   const parsed = await handler?.parse(interaction as never);
   expect(parsed?.isSome()).toBe(true);
   await handler?.run(interaction as never, parsed?.unwrap());
-  expect(interaction.reply).toHaveBeenCalledExactlyOnceWith({
-    content: 'User ID: `123456789012345678`',
-    ephemeral: true,
-  });
+  expect(interaction.reply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    }),
+  );
+  expect(cardText(interaction.reply.mock.calls[0]?.[0] as never)).toBe(
+    'User ID: `123456789012345678`',
+  );
 });
 
 it('ignores unrelated message buttons', async () => {

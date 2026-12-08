@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { limits, messages, quoteUsage, writtenByPerson } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput, makeMe } from './support/interaction.js';
@@ -278,7 +279,7 @@ describe('?quote', () => {
     });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.quoteNoText);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.quoteNoText);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -289,7 +290,7 @@ describe('?quote', () => {
     });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.quoteTooLong);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.quoteTooLong);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -336,7 +337,7 @@ describe('?quote', () => {
     const message = prefixMessage(`?quote ${link(guildId)}`, 'q8', { guild });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(channel.messages.fetch).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -349,7 +350,7 @@ describe('?quote', () => {
     const message = prefixMessage(`?quote ${link(guildId)}`, 'q9', { guild });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(channel.messages.fetch).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -360,7 +361,7 @@ describe('?quote', () => {
     const message = prefixMessage(`?quote ${link('999999999999999999')}`, 'q10', { guild });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(channel.messages.fetch).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -370,7 +371,7 @@ describe('?quote', () => {
     const message = prefixMessage('?quote', 'q11', { unfetchableReply: true });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.messageNotFound);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.messageNotFound);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -379,7 +380,7 @@ describe('?quote', () => {
     const message = prefixMessage('?quote', 'q12');
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(quoteUsage('?'));
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(quoteUsage('?'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -395,7 +396,7 @@ describe('?quote', () => {
     });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(quoteUsage('?'));
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(quoteUsage('?'));
     expect(message.fetchReference).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -408,7 +409,7 @@ describe('?quote', () => {
     });
     await runPrefix(message);
 
-    expect(message.reply).toHaveBeenCalledWith(messages.noAttachFiles);
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(messages.noAttachFiles);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

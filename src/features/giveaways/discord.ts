@@ -2,6 +2,7 @@ import {
   type APIReaction,
   type Client,
   DiscordAPIError,
+  MessageFlags,
   type RESTGetAPIChannelMessageReactionUsersResult,
   type RESTGetAPIChannelMessageResult,
   type RESTGetAPIChannelMessagesResult,
@@ -10,7 +11,7 @@ import {
   ReactionType,
   Routes,
 } from 'discord.js';
-import { giveawayEmbed } from './cards.js';
+import { giveawayCard } from './cards.js';
 import { giveaway } from './config.js';
 import type { Giveaway } from './store.js';
 
@@ -78,8 +79,11 @@ export async function editGiveawayMessage(
 ) {
   return (await client.rest.patch(Routes.channelMessage(row.channelId, row.messageId), {
     body: {
-      content: '',
-      embeds: [giveawayEmbed(row, entryCount).toJSON()],
+      // Discord refuses a card that still carries content or embeds, so both are reset.
+      content: null,
+      embeds: [],
+      components: [giveawayCard(row, entryCount).toJSON()],
+      flags: MessageFlags.IsComponentsV2,
       allowed_mentions: { parse: [] },
     },
   })) as RESTGetAPIChannelMessageResult;

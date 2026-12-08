@@ -25,6 +25,7 @@ import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
 import { type DynoMessage, parseDynoMessage } from '../src/features/moderation/dyno-parser.js';
 import { historyButton, historyMenu } from '../src/features/moderation/member-command.js';
 import { getTempBan } from '../src/features/moderation/temp-bans.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -124,14 +125,14 @@ beforeEach(() => {
 afterEach(() => closeDatabase(db));
 
 interface HistoryReply {
-  content: string;
+  content?: string;
   components?: unknown[];
 }
 
 async function slash(
   guild: ReturnType<typeof world>['guild'],
-  commandName: 'settings' | 'mod',
-  subcommand: string,
+  commandName: 'settings' | 'history' | 'case' | 'revoke-warning',
+  subcommand: string | undefined,
   options: Record<string, unknown>,
 ) {
   const interaction = makeChatInput(client, {
@@ -173,8 +174,16 @@ async function turnHistoryPage(
   view: HistoryReply,
   label: 'Older' | 'Newer',
 ): Promise<HistoryReply> {
-  const buttons = JSON.parse(JSON.stringify(view.components))[0].components;
-  const button = buttons.find((entry: { label: string }) => entry.label === label);
+  // The buttons live inside the card's container, under its action row.
+  const container = JSON.parse(JSON.stringify(view.components))[0] as {
+    components: {
+      type: number;
+      components?: { label: string; custom_id: string; disabled?: boolean }[];
+    }[];
+  };
+  const row = container.components.find((entry) => entry.type === 1);
+  const button = row?.components?.find((entry) => entry.label === label);
+  if (!button) throw new Error(`No ${label} button`);
   const cursor = decodeHistoryId(button.custom_id);
   if (!cursor || button.disabled) throw new Error(`No active ${label} button`);
   const editReply = vi.fn();
@@ -248,13 +257,13 @@ describe('/settings import dyno', () => {
       legacy(),
     ]);
     const preview = await run(w);
-    expect(preview.content).toContain('Would import: **2**');
-    expect(preview.content).toContain('Unrecognised Dyno messages: **1**');
-    expect(preview.content).toContain('Not original Dyno messages: **1**');
-    expect(preview.content).toContain('Unsupported actions: Mute: 1');
-    expect(preview.content).not.toContain('Private');
+    expect(cardText(preview)).toContain('Would import: **2**');
+    expect(cardText(preview)).toContain('Unrecognised Dyno messages: **1**');
+    expect(cardText(preview)).toContain('Not original Dyno messages: **1**');
+    expect(cardText(preview)).toContain('Unsupported actions: Mute: 1');
+    expect(cardText(preview)).not.toContain('Private');
     expect(getCase(db, guildId, 1)).toBeUndefined();
-    expect((await run(w, { 'dry-run': false })).content).toContain('Imported: **2**');
+    expect(cardText(await run(w, { 'dry-run': false }))).toContain('Imported: **2**');
     expect(saved(1)).toMatchObject({
       importChannelId: channelId,
       actorId,
@@ -266,10 +275,10 @@ describe('/settings import dyno', () => {
       expiresAt: null,
       relatedCaseId: null,
     });
-    expect((await run(w, { 'dry-run': false })).content).toContain(
+    expect(cardText(await run(w, { 'dry-run': false }))).toContain(
       'Imported: **0** · Already imported: **2**',
     );
-    expect((await run(w)).content).toContain('Would import: **0** · Already imported: **2**');
+    expect(cardText(await run(w))).toContain('Would import: **0** · Already imported: **2**');
     expect(getCase(db, guildId, 3)).toBeUndefined();
     for (const method of ['post', 'patch', 'delete'] as const)
       expect(w.guild.client.rest[method]).not.toHaveBeenCalled();
@@ -277,35 +286,35 @@ describe('/settings import dyno', () => {
 
   it('uses an exclusive bounded cursor and refuses a non-snowflake cursor', async () => {
     const w = world(Array.from({ length: 100 }, (_, i) => legacy('Kick', 100 - i)));
-    expect((await run(w)).content).toContain(`before:${messageId(1)}`);
+    expect(cardText(await run(w))).toContain(`before:${messageId(1)}`);
     expect(w.get.mock.lastCall?.[0]).toBe(Routes.channelMessages(channelId));
     expect(w.get.mock.lastCall?.[1].query.toString()).toBe('limit=100');
     await run(w, { before: messageId(1) });
     expect(w.get.mock.lastCall?.[1].query.toString()).toBe(`limit=100&before=${messageId(1)}`);
-    expect((await run(w, { before: '<@someone>' })).content).toContain('exact `before`');
+    expect(cardText(await run(w, { before: '<@someone>' }))).toContain('exact `before`');
     expect(w.get).toHaveBeenCalledTimes(2);
   });
 
   it('requires fresh staff and source access, then rechecks access after the fetch', async () => {
     const w = world([legacy()]);
     w.actor.permissions = new PermissionsBitField(P.ManageGuild);
-    expect((await run(w)).content).toContain('Manage Messages');
+    expect(cardText(await run(w))).toContain('Manage Messages');
     w.actor.permissions = new PermissionsBitField(P.ManageMessages);
-    expect((await run(w)).content).toContain('Manage Server');
+    expect(cardText(await run(w))).toContain('Manage Server');
     w.actor.permissions = new PermissionsBitField(P.ManageGuild | P.ManageMessages);
     w.perms.bot = P.ViewChannel;
-    expect((await run(w)).content).toContain('Read Message History');
+    expect(cardText(await run(w))).toContain('Read Message History');
     expect(w.get).not.toHaveBeenCalled();
     w.perms.bot = historyRead;
     w.get.mockImplementationOnce(async () => {
       w.perms.actor = P.ViewChannel;
       return [legacy()];
     });
-    expect((await run(w, { 'dry-run': false })).content).toContain('Read Message History');
+    expect(cardText(await run(w, { 'dry-run': false }))).toContain('Read Message History');
     expect(saved(1)).toBeUndefined();
     w.perms.actor = historyRead;
     w.get.mockRejectedValueOnce(new Error('private source failure'));
-    expect((await run(w, { 'dry-run': false })).content).toContain('No cases were saved');
+    expect(cardText(await run(w, { 'dry-run': false }))).toContain('No cases were saved');
     expect(saved(1)).toBeUndefined();
   });
 
@@ -324,10 +333,10 @@ describe('/settings import dyno', () => {
     w.get.mockResolvedValueOnce(batch(11));
     await run(w, { 'dry-run': false, before: messageId(12) });
     const expected = [recent.id, ...Array.from({ length: 22 }, (_, i) => saved(22 - i)?.id)];
-    const numbers = (view: { content: string }) =>
-      Array.from(view.content.matchAll(/^#(\d+) ·/gm), (match) => Number(match[1]));
+    const numbers = (view: HistoryReply) =>
+      Array.from(cardText(view).matchAll(/^#(\d+) ·/gm), (match) => Number(match[1]));
 
-    const first = await slash(w.guild, 'mod', 'history', { 'user-id': targetId });
+    const first = await slash(w.guild, 'history', undefined, { 'user-id': targetId });
     expect(numbers(first)).toEqual(expected.slice(0, 10));
     const second = await turnHistoryPage(w, first, 'Older');
     expect(numbers(second)).toEqual(expected.slice(10, 20));
@@ -343,25 +352,20 @@ describe('/settings import dyno', () => {
     const w = world(Array.from({ length: 11 }, (_, i) => legacy('Warn', 11 - i)));
     await run(w, { 'dry-run': false });
     const latest = saved(11)?.id;
-    const history = () => slash(w.guild, 'mod', 'history', { 'user-id': targetId });
-    const detail = () => slash(w.guild, 'mod', 'case', { id: latest });
+    const history = () => slash(w.guild, 'history', undefined, { 'user-id': targetId });
+    const detail = () => slash(w.guild, 'case', undefined, { id: latest });
     const visible = await history();
-    expect(visible.content).toContain('Dyno import');
-    expect(visible.content).not.toContain('Native old');
-    expect((await detail()).content).toContain('‹@1234>');
-    expect((await detail()).content).not.toContain('<@1234>');
+    expect(cardText(visible)).toContain('Dyno import');
+    expect(cardText(visible)).not.toContain('Native old');
+    expect(cardText(await detail())).toContain('‹@1234>');
+    expect(cardText(await detail())).not.toContain('<@1234>');
     w.perms.actor = P.ViewChannel;
+    // A refusal is plain text: the first reply of a command, not an edit of a card.
     expect((await detail()).content).toBe(noCase);
-    expect(await history()).toMatchObject({
-      content: expect.stringContaining('Native old'),
-      components: [],
-    });
+    expect(cardText(await history())).toContain('Native old');
     const next = await turnHistoryPage(w, visible, 'Older');
-    expect(next).toMatchObject({
-      content: expect.stringContaining(`#${older.id} ·`),
-      components: [],
-    });
-    expect(next.content).not.toContain('Dyno import');
+    expect(cardText(next)).toContain(`#${older.id} ·`);
+    expect(cardText(next)).not.toContain('Dyno import');
     w.perms.actor = historyRead;
     w.deleteChannel();
     expect((await detail()).content).toBe(noCase);
@@ -376,11 +380,8 @@ describe('/settings import dyno', () => {
       } as never,
       db,
     );
-    expect(editReply.mock.lastCall?.[0]).toMatchObject({
-      content: expect.stringContaining('Native old'),
-      components: [],
-    });
-    expect(editReply.mock.lastCall?.[0].content).not.toContain('Dyno import');
+    expect(cardText(editReply.mock.lastCall?.[0])).toContain('Native old');
+    expect(cardText(editReply.mock.lastCall?.[0])).not.toContain('Dyno import');
   });
 
   it('does not create active warnings, reversals, timers, or new appeal outcomes', async () => {
@@ -402,7 +403,7 @@ describe('/settings import dyno', () => {
         createdAt: 1,
       }),
     ).toEqual({ kind: 'not-found' });
-    const rejected = await slash(w.guild, 'mod', 'revoke-warning', { case: warning.id });
+    const rejected = await slash(w.guild, 'revoke-warning', undefined, { case: warning.id });
     expect(rejected.content).toContain('not a recorded warning');
     expect(getTempBan(db, guildId, targetId)).toBeUndefined();
     expect(

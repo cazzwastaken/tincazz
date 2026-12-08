@@ -1,13 +1,16 @@
 import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
+  type ContainerBuilder,
   escapeMarkdown,
   type Guild,
   type GuildAuditLogsEntry,
   type GuildMember,
+  MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
 import { logMod } from '../logs/send.js';
+import { accents, longCard } from '../ui/index.js';
 import { antinukeLimits, antinukeRestoreReason } from './config.js';
 import { antinukeHealth } from './health.js';
 import type { RoleRef } from './report.js';
@@ -60,18 +63,27 @@ function namedRoles(roles: RoleRef[]): string {
   return names.join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
+/**
+ * The owner's DM as a card: the title with the server, then the alert's lines. Long alerts are
+ * split across displays within Discord's 4,000-character card limit.
+ */
+function ownerCard(guild: Guild, title: string, lines: string[]): ContainerBuilder {
+  const text = [`### ${title} in ${escapeMarkdown(guild.name)} (\`${guild.id}\`)`, ...lines].join(
+    '\n',
+  );
+  return longCard(accents.error, text);
+}
+
 async function dmOwner(guild: Guild, title: string, lines: string[]) {
   if (!guild.ownerId) {
     container.logger.warn(`Anti-nuke: no known owner to DM for ${guild.id}`);
     return;
   }
   try {
-    const text = [`**${title} in ${escapeMarkdown(guild.name)}** (\`${guild.id}\`)`, ...lines].join(
-      '\n',
-    );
     // The guild member cannot be fetched once Discord has removed the bot from the server.
     await container.client.users.send(guild.ownerId, {
-      content: text.length <= 2000 ? text : `${text.slice(0, 1999)}…`,
+      components: [ownerCard(guild, title, lines)],
+      flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [], repliedUser: false },
     });
   } catch {

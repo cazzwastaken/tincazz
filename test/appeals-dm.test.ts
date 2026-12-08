@@ -10,7 +10,6 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   appealLimits,
@@ -29,7 +28,7 @@ import { setEscalationRule } from '../src/features/moderation/escalation-rules.j
 import { setModerationDmDefaults } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
-import { apiError, makeModWorld, modIds } from './support/moderation.js';
+import { apiError, makeModWorld, moderationCommand, modIds } from './support/moderation.js';
 
 const { guildId, actorId, targetId, botId } = modIds;
 const appealsId = '100000000000000010';
@@ -37,14 +36,12 @@ const replacementId = '100000000000000011';
 const day = 86_400_000;
 
 let client: ReturnType<typeof createClient>;
-let command: ModCommand;
 let world: ReturnType<typeof makeModWorld>;
 let nextInteraction = 0;
 
 beforeAll(async () => {
   client = createClient(testEnv);
   await client.stores.load();
-  command = client.stores.get('commands').get('mod') as ModCommand;
 });
 
 beforeEach(() => {
@@ -61,8 +58,7 @@ afterEach(() => {
 async function mod(action: string, options: Record<string, unknown>) {
   const interaction = {
     ...makeChatInput(client, {
-      commandName: 'mod',
-      subcommand: action,
+      commandName: action,
       userId: actorId,
       guild: world.guild,
       guildId,
@@ -71,7 +67,7 @@ async function mod(action: string, options: Record<string, unknown>) {
     id: String(100_000_000_000_000_000n + BigInt(++nextInteraction)),
     client: { user: makeUser(botId, true) },
   };
-  await command.chatInputRun(interaction as never);
+  await moderationCommand(client, action).chatInputRun(interaction as never);
   return interaction.editReply.mock.calls[0]?.[0].content as string;
 }
 
@@ -96,6 +92,8 @@ describe('ban DMs with appeals on', () => {
     expect(dms()).toHaveLength(1);
     expect(dms()[0]).toContain(appealButton(1));
     expect(dms()[0]).toContain('Appeal');
+    // The button joins the notice card, so the notice itself is still there.
+    expect(dms()[0]).toContain('You are being banned');
   });
 
   it('carry the button on a timed ban too', async () => {

@@ -16,6 +16,9 @@ import {
   messages,
   parseQuoteArgs,
   prefixContext,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
   produceQuoteImage,
   quoteUsage,
   repliedMessage,
@@ -106,17 +109,17 @@ export class QuoteCommand extends Command {
     if (!message.inGuild()) return;
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
-      return message.reply(messages.noAttachFiles);
+      return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
     const rest = commandRemainder(message.content, prefix, args.commandContext.commandName);
     const parsed = parseQuoteArgs(rest);
-    if ('error' in parsed) return message.reply(quoteUsage(prefix));
+    if ('error' in parsed) return message.reply(prefixImageUsage(quoteUsage(prefix)));
     // A link wins over the replied-to message: it is what was typed. Without one, only a reply
     // is left; a reply whose message cannot be used (deleted, another channel, a forward) says
     // so instead of showing the usage.
     if (parsed.link === undefined && !message.reference?.messageId) {
-      return message.reply(quoteUsage(prefix));
+      return message.reply(prefixImageUsage(quoteUsage(prefix)));
     }
     // `prefixContext` makes the author the invoker, so their read permissions (and the bot's)
     // are checked exactly as for `/quote`.
@@ -124,7 +127,7 @@ export class QuoteCommand extends Command {
       parsed.link === undefined
         ? await repliedMessage(message)
         : await linkedMessage(prefixContext(message), parsed.link);
-    if (!target) return message.reply(messages.messageNotFound);
+    if (!target) return message.reply(prefixImageError(messages.messageNotFound));
 
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
@@ -133,6 +136,6 @@ export class QuoteCommand extends Command {
     if ('file' in result) {
       return message.reply({ files: [result.file] });
     }
-    return message.reply(result.error ?? quoteUsage(prefix));
+    return message.reply(prefixImageFailure(result, quoteUsage(prefix)));
   }
 }

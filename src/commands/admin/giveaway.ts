@@ -16,11 +16,11 @@ import {
   queueGiveaway,
 } from '../../features/giveaways/index.js';
 import { serverOnly } from '../../features/install/index.js';
+import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
 
 const requiredBotPermissions = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,
-  PermissionFlagsBits.EmbedLinks,
   PermissionFlagsBits.ReadMessageHistory,
   PermissionFlagsBits.AddReactions,
 ];
@@ -91,10 +91,7 @@ export class GiveawayCommand extends Command {
 
   private list(interaction: ChatInputCommandInteraction) {
     if (!interaction.inCachedGuild()) {
-      return interaction.reply({
-        content: 'Run this command in a server.',
-        flags: MessageFlags.Ephemeral,
-      });
+      return interaction.reply(errorReply('Run this command in a server.'));
     }
 
     const rows = activeGiveaways(this.container.db, interaction.guildId).filter((row) => {
@@ -104,15 +101,11 @@ export class GiveawayCommand extends Command {
         .has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]);
     });
     const page = interaction.options.getInteger('page') ?? 1;
-    return interaction.reply({
-      embeds: [giveawayList(rows, page, Date.now())],
-      flags: MessageFlags.Ephemeral,
-    });
+    return interaction.reply(cardReply(giveawayList(rows, page, Date.now()), { ephemeral: true }));
   }
 
   private async manage(interaction: ChatInputCommandInteraction) {
-    const reject = (content: string) =>
-      interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    const reject = (text: string) => interaction.reply(errorReply(text));
     const { channel } = interaction;
     if (
       !interaction.inCachedGuild() ||
@@ -137,16 +130,21 @@ export class GiveawayCommand extends Command {
         id,
         Date.now(),
       );
-      return interaction.reply({
-        content: cancelled
-          ? `Giveaway #${id} cancelled.`
-          : 'No pending giveaway with that number in this channel.',
-        flags: MessageFlags.Ephemeral,
-      });
+      return interaction.reply(
+        cardReply(
+          card(
+            accents.brand,
+            cancelled
+              ? `Giveaway #${id} cancelled.`
+              : 'No pending giveaway with that number in this channel.',
+          ),
+          { ephemeral: true },
+        ),
+      );
     }
     if (!interaction.appPermissions.has(requiredBotPermissions)) {
       return reject(
-        'I need View Channel, Send Messages, Embed Links, Read Message History, and Add Reactions here.',
+        'I need View Channel, Send Messages, Read Message History, and Add Reactions here.',
       );
     }
 
@@ -168,6 +166,10 @@ export class GiveawayCommand extends Command {
       },
       Date.now(),
     );
-    return interaction.editReply(`Giveaway #${row.id} queued. It will open in this channel.`);
+    return interaction.editReply(
+      cardReply(card(accents.brand, `Giveaway #${row.id} queued. It will open in this channel.`), {
+        ephemeral: true,
+      }),
+    );
   }
 }

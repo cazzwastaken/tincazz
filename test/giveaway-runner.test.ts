@@ -2,7 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { container } from '@sapphire/framework';
-import { type Client, DiscordAPIError, RESTJSONErrorCodes, Routes } from 'discord.js';
+import {
+  type Client,
+  ComponentType,
+  DiscordAPIError,
+  MessageFlags,
+  RESTJSONErrorCodes,
+  Routes,
+} from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
@@ -57,6 +64,7 @@ function discord() {
     timestamp: new Date(now).toISOString(),
     edited_timestamp: null as string | null,
     embeds: [] as { footer?: { text: string } }[],
+    components: [] as { type: number; components?: { type: number; content?: string }[] }[],
     reactions: [
       {
         emoji: { id: null, name: giveaway.emoji },
@@ -129,20 +137,18 @@ describe('giveaway lifecycle', () => {
     expect(api.put).toHaveBeenCalledWith(`${reactionPath}/@me`);
     expect(api.patch).toHaveBeenCalledWith(path, {
       body: {
-        content: '',
-        embeds: [
-          expect.objectContaining({
-            title: 'Nitro',
-            fields: [
-              expect.objectContaining({ name: 'Host', value: '<@2>' }),
-              expect.objectContaining({ name: 'Entries', value: '1' }),
-              expect.objectContaining({ name: 'Earliest draw' }),
-            ],
-          }),
-        ],
+        content: null,
+        embeds: [],
+        components: [expect.objectContaining({ type: ComponentType.Container })],
+        flags: MessageFlags.IsComponentsV2,
         allowed_mentions: { parse: [] },
       },
     });
+    const card = JSON.stringify(api.patch.mock.calls[0]?.[1]);
+    expect(card).toContain('Nitro');
+    expect(card).toContain('<@2>');
+    expect(card).toContain('**Entries:** 1');
+    expect(card).toContain('**Earliest draw:**');
     expect(read()?.entryCount).toBe(1);
 
     api.message.reactions = [];
@@ -293,7 +299,12 @@ describe('giveaway publication and recovery', () => {
 
   function publishedCard(time: number) {
     return {
-      embeds: [{ footer: { text: 'Giveaway #1' } }],
+      components: [
+        {
+          type: 17,
+          components: [{ type: 10, content: '-# Giveaway #1' }],
+        },
+      ],
       edited_timestamp: new Date(time).toISOString(),
     };
   }
@@ -375,7 +386,7 @@ describe('giveaway publication and recovery', () => {
     updateGiveaway(db, row, { messageId: '30' });
     const api = discord();
     api.message.edited_timestamp = new Date(now + 2_000).toISOString();
-    api.message.embeds = [{ footer: { text: 'Giveaway #1' } }];
+    api.message.components = [{ type: 17, components: [{ type: 10, content: '-# Giveaway #1' }] }];
 
     await syncGiveaway(api.client, db, read() ?? row, now + 5_000);
     expect(read()).toMatchObject({ status: 'open', endsAt: now + 62_000 });

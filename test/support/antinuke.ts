@@ -216,7 +216,7 @@ export type NukeWorld = ReturnType<typeof makeNukeWorld>;
 /** Points `container.client` at a stub with this bot's ID and a mod log channel. */
 export function stubNukeClient() {
   const logSend = vi.fn(async (_message: unknown) => undefined);
-  const userSend = vi.fn(async (_id: string, _message: { content: string }) => undefined);
+  const userSend = vi.fn(async (_id: string, _message: unknown) => undefined);
   const channel = { isSendable: () => true, send: logSend };
   container.client = {
     user: { id: botId },

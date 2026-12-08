@@ -17,7 +17,7 @@ import {
   StickerFormatType,
   type User,
 } from 'discord.js';
-import { errorReply } from '../ui/index.js';
+import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { ImagingError, messages } from './errors.js';
 import { downloadImage, type Fetcher } from './fetch.js';
 import { greentextText } from './greentext-input.js';
@@ -586,6 +586,27 @@ export async function linkedMessage(
 
 /** What a slash command answers when no image source was given. */
 export const slashUsage = 'Give me an image: attach one, paste a link, or pick a user.';
+
+/**
+ * A prefix image command's failure: a card, since the plain text it used to reply with is not a
+ * card any more. A prefix reply cannot be ephemeral, so the card is public.
+ */
+export function prefixImageError(text: string) {
+  return cardReply(card(accents.error, text));
+}
+
+/** A prefix image command's usage: how to give it an image. */
+export function prefixImageUsage(text: string) {
+  return cardReply(card(accents.brand, text));
+}
+
+/**
+ * A prefix image command's answer when it produced no image: the error as a card, or the usage
+ * when nothing was given. The two answers must stay in step across the image commands.
+ */
+export function prefixImageFailure(result: { error: string | null }, usage: string) {
+  return result.error ? prefixImageError(result.error) : prefixImageUsage(usage);
+}
 
 /** Whether the bot may attach files in the channel of a prefix message (fetches itself if uncached). */
 export async function canAttachFiles(message: Message): Promise<boolean> {

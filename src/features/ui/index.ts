@@ -22,6 +22,22 @@ export function card(accent: number, ...texts: string[]): ContainerBuilder {
     .addTextDisplayComponents(...texts.map((text) => new TextDisplayBuilder().setContent(text)));
 }
 
+/** A card whose text is split across Discord's 2,000-character displays and capped at 4,000. */
+export function longCard(accent: number, text: string): ContainerBuilder {
+  const clippedEnd = Math.min(text.length, text.length > 4000 ? 3999 : 4000);
+  let end = clippedEnd;
+  if (text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
+  const clipped = `${text.slice(0, end)}${text.length > clippedEnd ? '…' : ''}`;
+  const texts: string[] = [];
+  for (let start = 0; start < clipped.length; ) {
+    let end = Math.min(start + 2000, clipped.length);
+    if (clipped.charCodeAt(end - 1) >= 0xd800 && clipped.charCodeAt(end - 1) <= 0xdbff) end--;
+    texts.push(clipped.slice(start, end));
+    start = end;
+  }
+  return card(accent, ...texts);
+}
+
 /** A copy of a sent card without its buttons and selects, e.g. to retire a single-use button. */
 export function withoutActionRows(container: APIContainerComponent): ContainerBuilder {
   return new ContainerBuilder({

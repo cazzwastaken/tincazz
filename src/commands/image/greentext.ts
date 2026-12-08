@@ -10,6 +10,7 @@ import {
   messages,
   parseImageTextArgs,
   parseMessageLink,
+  prefixImageError,
   produceGreentextImage,
   repliedMessage,
   replyWithImage,
@@ -106,7 +107,9 @@ export class GreentextCommand extends Command {
 
   public override async messageRun(message: Message, args: Args) {
     if (!message.inGuild()) return;
-    if (!(await canAttachFiles(message))) return message.reply(messages.noAttachFiles);
+    if (!(await canAttachFiles(message))) {
+      return message.reply(prefixImageError(messages.noAttachFiles));
+    }
 
     const prefix = commandPrefix(this.container.client);
     const { text, url } = parseImageTextArgs(
@@ -119,7 +122,7 @@ export class GreentextCommand extends Command {
     let target: Message | null = null;
     if (message.reference?.messageId && (!text || !(image || url))) {
       target = await repliedMessage(message);
-      if (!target) return message.reply(messages.messageNotFound);
+      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
     }
     await message.channel.sendTyping().catch(() => undefined);
     const result = await produceGreentextImage(message.author, {
@@ -129,6 +132,6 @@ export class GreentextCommand extends Command {
       target,
     });
     if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(result.error ?? messages.greentextNoText);
+    return message.reply(prefixImageError(result.error ?? messages.greentextNoText));
   }
 }

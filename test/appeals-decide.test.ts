@@ -255,7 +255,9 @@ describe('Accept', () => {
       expect.objectContaining({ type: 'case', detail: { kind: 'appeal', banCaseId: 1 } }),
     ]);
     expect(staffReply(pressed)).toContain('Unbanned');
-    expect(pressed.followUp.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.Ephemeral });
+    expect(pressed.followUp.mock.calls[0]?.[0]).toMatchObject({
+      flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
+    });
   });
 
   it('never unbans twice: a second press finds it decided', async () => {

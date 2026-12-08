@@ -61,9 +61,11 @@ export class PollCommand extends Command {
       .slice(args.commandContext.commandPrefix.length)
       .trimStart()
       .replace(/^\S+/, '');
-    if (rest.trim() === '') return message.reply(pollUsage);
+    if (rest.trim() === '') return message.reply(cardReply(card(accents.brand, pollUsage)));
     const parsed = parsePrefixPoll(rest);
-    if (!parsed.ok) return message.reply(`${parsed.error}\n${pollUsage}`);
+    if (!parsed.ok) {
+      return message.reply(cardReply(card(accents.error, parsed.error, pollUsage)));
+    }
     const created = await this.create(
       message.guildId as string,
       message.channelId,
@@ -72,7 +74,7 @@ export class PollCommand extends Command {
       parsed.value,
     );
     // The poll card itself is the reply when it worked.
-    if (!created.ok) return message.reply(created.error);
+    if (!created.ok) return message.reply(cardReply(card(accents.error, created.error)));
     return undefined;
   }
 

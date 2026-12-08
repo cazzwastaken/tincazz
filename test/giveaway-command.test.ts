@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import {
   ChannelType,
+  ComponentType,
   Events,
   GatewayDispatchEvents,
   PermissionFlagsBits,
@@ -13,6 +14,7 @@ import { giveaways } from '../src/db/schema.js';
 import { giveawayList } from '../src/features/giveaways/cards.js';
 import { giveaway } from '../src/features/giveaways/config.js';
 import { queueGiveaway, updateGiveaway } from '../src/features/giveaways/store.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { openGiveaway } from './support/giveaways.js';
 import { type ChatInputOptions, makeChatInput } from './support/interaction.js';
@@ -52,6 +54,12 @@ function run(input: ReturnType<typeof interaction>) {
   client.emit(Events.InteractionCreate, input as never);
 }
 
+/** The payload of the reply (or the edited reply) the command sent. */
+function replyOf(input: ReturnType<typeof interaction>, method: 'reply' | 'editReply' = 'reply') {
+  const call = input[method].mock.calls[0];
+  return call?.[0] as unknown;
+}
+
 function add(guildId: string, channelId: string, messageId: string, prize: string) {
   const now = Date.now();
   return openGiveaway(container.db, guildId, channelId, messageId, prize, '81', now + 60_000, now);
@@ -84,11 +92,8 @@ describe('/giveaway', () => {
         permissions,
       });
       run(input);
-      await vi.waitFor(() =>
-        expect(input.reply).toHaveBeenCalledWith(
-          expect.objectContaining({ content: expect.stringContaining(expected) }),
-        ),
-      );
+      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
+      expect(cardText(replyOf(input))).toContain(expected);
     }
   });
   it.each([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.Administrator])(
@@ -96,10 +101,9 @@ describe('/giveaway', () => {
     async (permission) => {
       const input = interaction({ guildPermissions: permission, permissions: permission });
       run(input);
-      await vi.waitFor(() =>
-        expect(input.editReply).toHaveBeenCalledWith(
-          'Giveaway #1 queued. It will open in this channel.',
-        ),
+      await vi.waitFor(() => expect(input.editReply).toHaveBeenCalledTimes(1));
+      expect(cardText(replyOf(input, 'editReply'))).toBe(
+        'Giveaway #1 queued. It will open in this channel.',
       );
       expect(input.deferReply).toHaveBeenCalled();
       expect(input.channel.send).not.toHaveBeenCalled();
@@ -125,11 +129,8 @@ describe('/giveaway', () => {
     async (permissions) => {
       const input = interaction({ guildPermissions: 0n, permissions });
       run(input);
-      await vi.waitFor(() =>
-        expect(input.reply).toHaveBeenCalledWith(
-          expect.objectContaining({ content: expect.stringContaining('Only server staff') }),
-        ),
-      );
+      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
+      expect(cardText(replyOf(input))).toContain('Only server staff');
       expect(input.deferReply).not.toHaveBeenCalled();
       expect(container.db.select().from(giveaways).all()).toEqual([]);
     },
@@ -145,11 +146,8 @@ describe('/giveaway', () => {
       [bot, 'I need View Channel'],
     ] as const) {
       run(input);
-      await vi.waitFor(() =>
-        expect(input.reply).toHaveBeenCalledWith(
-          expect.objectContaining({ content: expect.stringContaining(text) }),
-        ),
-      );
+      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
+      expect(cardText(replyOf(input))).toContain(text);
       expect(input.channel.send).not.toHaveBeenCalled();
     }
   });
@@ -210,13 +208,12 @@ describe('/giveaway', () => {
     ];
 
     const page = giveawayList(rows, 2, Math.max(...rows.map((row) => row.endsAt ?? 0))).toJSON();
-    expect(page.footer?.text).toBe('Page 2 of 2');
-    expect(page.fields).toEqual([
-      expect.objectContaining({
-        name: '#9 · Prize 9',
-        value: expect.stringContaining('Draw pending'),
-      }),
-    ]);
+    const texts = page.components.map((component) =>
+      component.type === ComponentType.TextDisplay ? component.content : '',
+    );
+    expect(texts.at(-1)).toBe('-# Page 2 of 2');
+    expect(texts.join('\n')).toContain('#9 · Prize 9');
+    expect(texts.join('\n')).toContain('Draw pending');
   });
 
   it('handles reaction packets for uncached messages and ignores other guilds and emojis', () => {

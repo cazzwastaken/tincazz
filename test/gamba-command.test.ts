@@ -8,6 +8,7 @@ import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { setJackpotRole } from '../src/features/settings/store.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -185,7 +186,7 @@ describe('gamba', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
 
       expect(message.reply).toHaveBeenCalledTimes(1);
-      expect(message.reply).toHaveBeenCalledWith(expect.stringMatching(/\S/));
+      expect(cardText(message.reply.mock.calls[0]?.[0])).toMatch(/\S/);
       expect(message.member?.roles.add).not.toHaveBeenCalled();
     });
 

@@ -1,6 +1,7 @@
-import { Events } from 'discord.js';
+import { Events, MessageFlags } from 'discord.js';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
@@ -30,12 +31,16 @@ it('?ping replies with latency', async () => {
       permissionsFor: () => ({ has: () => true }),
     },
     client,
-    reply: vi.fn(async () => ({ createdTimestamp: 1042, edit })),
+    reply: vi.fn(async (_payload: unknown) => ({ createdTimestamp: 1042, edit })),
   };
   client.emit(Events.MessageCreate, message as never);
   await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1), { timeout: 2000 });
-  expect(message.reply).toHaveBeenCalledWith('Pinging...');
-  expect(edit.mock.calls[0]?.[0]).toMatch(/^Pong! Round trip: 42ms/);
+  const ping = message.reply.mock.calls[0]?.[0] as { flags?: number } | undefined;
+  expect(ping?.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(cardText(ping)).toBe('Pinging...');
+  const pong = edit.mock.calls[0]?.[0] as { flags?: number } | undefined;
+  expect(pong?.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(cardText(pong)).toMatch(/^Pong! Round trip: 42ms/);
 });
 
 it('/ping replies with latency', async () => {
@@ -54,8 +59,10 @@ it('/ping replies with latency', async () => {
     guildId: '2',
     channelId: '3',
     user: { id: '1' },
-    reply: vi.fn(async () => ({ resource: { message: { createdTimestamp: 1042 } } })),
-    editReply: vi.fn(),
+    reply: vi.fn(async (_payload: unknown) => ({
+      resource: { message: { createdTimestamp: 1042 } },
+    })),
+    editReply: vi.fn(async (_payload: unknown) => ({})),
   };
 
   client.emit(Events.InteractionCreate, interaction as never);
@@ -63,6 +70,13 @@ it('/ping replies with latency', async () => {
   await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledTimes(1), {
     timeout: 2000,
   });
-  expect(interaction.reply).toHaveBeenCalledWith({ content: 'Pinging...', withResponse: true });
-  expect(interaction.editReply.mock.calls[0]?.[0]).toMatch(/^Pong! Round trip: 42ms/);
+  const ping = interaction.reply.mock.calls[0]?.[0] as
+    | { flags?: number; withResponse?: boolean }
+    | undefined;
+  expect(ping?.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(ping?.withResponse).toBe(true);
+  expect(cardText(ping)).toBe('Pinging...');
+  const pong = interaction.editReply.mock.calls[0]?.[0] as { flags?: number } | undefined;
+  expect(pong?.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(cardText(pong)).toMatch(/^Pong! Round trip: 42ms/);
 });

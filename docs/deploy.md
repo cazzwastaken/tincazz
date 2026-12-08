@@ -22,8 +22,8 @@ Bot permissions:
 - **View Channel**, **Send Messages** and **Manage Messages** in the honeypot channel: to post and
   re-post the warning card and delete what the guard blocks.
 
-- **View Channel**, **Send Messages**, **Embed Links**, **Read Message History** and
-  **Add Reactions** in giveaway channels.
+- **View Channel**, **Send Messages**, **Read Message History** and **Add Reactions** in giveaway
+  channels.
 
 - **View Channel**, **Send Messages**, **Add Reactions** and **Read Message History** in poll
   channels, plus optional **Manage Messages** to remove a voter's old reaction when they switch.

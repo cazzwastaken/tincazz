@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { Collection, Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { Collection, ComponentType, Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -36,10 +36,15 @@ describe('honeypot copy', () => {
     expect(out).toContain('🍯 Kicks: 1,234');
   });
   it('names the server in the DM', () => {
-    const { description } = honeypotDm('Cazz');
+    const text = JSON.stringify(honeypotDm('Cazz'));
     for (const needle of ['**Cazz**', 'compromised', 'password', 'rejoin']) {
-      expect(description).toContain(needle);
+      expect(text).toContain(needle);
     }
+  });
+  it('sends the DM as a card', () => {
+    const card = honeypotDm('Cazz');
+    expect(card.toJSON().type).toBe(ComponentType.Container);
+    expect(JSON.stringify(card.toJSON())).toContain('Honeypot triggered');
   });
 });
 

@@ -1,5 +1,10 @@
 import { container } from '@sapphire/framework';
-import { type APIEmbed, PermissionFlagsBits } from 'discord.js';
+import {
+  type ContainerBuilder,
+  type MessageCreateOptions,
+  MessageFlags,
+  PermissionFlagsBits,
+} from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
@@ -47,7 +52,7 @@ export interface HoneypotMessage {
     id: string;
     bot: boolean;
     createdTimestamp: number;
-    send(options: { embeds: APIEmbed[] }): Promise<unknown>;
+    send(options: MessageCreateOptions): Promise<unknown>;
   };
   member: HoneypotMember | null;
   guild: HoneypotGuild | null;
@@ -83,14 +88,17 @@ async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
 }
 
 /** Sends the DM, giving up after `timeoutMs`; true only when the send resolved first. */
-async function sendDm(message: HoneypotMessage, embed: APIEmbed, timeoutMs: number) {
+async function sendDm(message: HoneypotMessage, dm: ContainerBuilder, timeoutMs: number) {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(false), timeoutMs);
   });
   try {
     const sent = (async () => {
-      await message.author.send({ embeds: [embed] });
+      await message.author.send({
+        components: [dm],
+        flags: MessageFlags.IsComponentsV2,
+      });
       return true;
     })().catch(() => false);
     return await Promise.race([sent, timeout]);
@@ -181,7 +189,7 @@ export async function handleHoneypotMessage(
         return await failed(problem);
       }
 
-      // The same guard as /mod and the timed ban timer: the softban's unban must never undo a ban
+      // The same guard as the moderation commands and the timed ban timer: the softban's unban must never undo a ban
       // staff are placing on this member right now.
       if (!lockMember(guildId, author.id)) {
         return await failed(memberBusy);
