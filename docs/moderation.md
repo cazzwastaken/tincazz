@@ -62,8 +62,10 @@ Every staff command also works as a `?` command: `?warn <user> <reason>`, `?kick
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
 `?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
 `?purge <count> [reason] [--author <user>]`, `?slowmode <duration> [reason]`, `?lock [reason]` and
-`?unlock [reason]`. A prefix command answers in the channel, so it never shows a case or a
-history page: use `/case` and `/history` for those, since they are private.
+`?unlock [reason]`. Add `--channel #channel` to a channel command to act on another channel.
+`?case` and `?history` DM the private card to the moderator, including any staff note text, and
+leave only a delivery acknowledgment in the channel. If Discord cannot deliver the DM, the channel
+reply says so without revealing the case or history. Other prefix answers are public cards.
 
 Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
 as `1h30m` aren't accepted.
@@ -498,11 +500,17 @@ staff permissions minimal and `/antinuke status` free of warnings.
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.
 
-the moderation commands and the **Mod history** menu are hidden by default from members without **Manage Messages** (Discord
-applies one permission per command). Staff whose roles only have Kick Members, Ban Members, Moderate
-Members, Manage Channels or Manage Roles won't see them until an admin allows those roles or members
-under **Server Settings > Integrations > Tincazz**. That setting only controls who sees the commands;
-each action still checks the permissions in the table above when it runs.
+Discord hides each top-level command by default from members who lack its staff permission:
+**Manage Messages** for warnings, notes, warning revocation, cases and history; **Kick Members** for
+`/kick`; **Ban Members** for `/ban` and `/unban`; **Moderate Members** for `/timeout` and
+`/untimeout`; **Manage Messages** for `/purge`; **Manage Channels** for `/slowmode`; and **Manage
+Roles** for `/lock` and `/unlock`. The **Mod history** menu uses **Manage Messages**.
+
+Warnings, notes, warning revocation and case views actually accept any server moderation permission
+at runtime, so an admin can allow roles with only Kick Members, Ban Members or Moderate Members under
+**Server Settings > Integrations > Tincazz**. Integration settings control visibility and access;
+they never replace the runtime permission and hierarchy checks in the table above. Prefix commands
+use those same runtime checks.
 
 Discord also limits which permission bits a bot can edit. If a lock is refused despite Manage
 Roles, check that the bot has the posting and thread permissions it needs to modify.

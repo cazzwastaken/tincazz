@@ -94,7 +94,7 @@ bot as the actor, takes the same per-user guard as staff actions and leaves a re
 unconfirmed write to staff instead of retrying it. One that follows a staff action (a warning
 escalation, `escalate:<warning interaction>`) names that moderator instead, runs under the same
 guard right after it, applies only if the moderator and the bot both pass the action's own checks,
-and goes through the same write path as `/mod` rather than a copy of it.
+and goes through the same write path as the top-level moderation commands rather than a copy of it.
 Anti-nuke follows the same rules for roles: it saves a quarantine's roles before removing them and
 sends each removal once, with the `Tincazz anti-nuke` audit prefix that `moderation/rest.ts` never
 retries. It counts staff bans and kicks through the bot against the staff member, and never counts

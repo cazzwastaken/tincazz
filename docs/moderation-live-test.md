@@ -10,8 +10,9 @@ register in the test server. Do not run destructive drills against production me
       Remove a bot permission and check that the card names what it blocks. Revoke the caller's Manage
       Server with the card open and verify that its next action cannot make a change.
 - [ ] **Cases and logs.** Try warning, timeout, reversal and lock/unlock with real roles. Check
-      that staff cannot act on a peer or superior. Open `/mod case`, both directions of `/mod history`
-      and the **Mod history** user menu. Try both purge buttons and repeat a confirmation; only one
+      that staff cannot act on a peer or superior. Open `/case`, both directions of `/history`
+      and the **Mod history** user menu. Repeat those checks with `?case` and `?history`: the card
+      should arrive by DM and no note or history text should appear in the channel. Try both purge buttons and repeat a confirmation; only one
       case and one delete request should result. Revoke Manage Messages before confirming another
       purge and verify that no messages are deleted. Move the mod log to a wider channel with
       test-only data, and verify that restricted message and AutoMod events are not copied there.

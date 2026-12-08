@@ -77,7 +77,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/role add` and `/role remove`: staff with Manage Roles can change one member's roles. Use
   `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
   changes and bulk results. Always-roles and bulk changes are limited to roles without moderator permissions.
-- Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM embed before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get an embed explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
+- Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
 - Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
   other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
   younger than a number of days as they join, with a DM, or refuses them at the button (the button
