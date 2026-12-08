@@ -168,7 +168,7 @@ function caseOutcomeLines(outcome: CaseOutcome, event: CaseEvent): string[] {
   const escalation = event.detail?.kind === 'escalation';
   const gate = event.detail?.kind === 'join-gate';
   const label = caseLabels[entry.action].toLowerCase();
-  const lift = `\`/mod unban user-id:${entry.targetId}\``;
+  const lift = `\`/unban user-id:${entry.targetId}\``;
   if (gate && (outcome.kind === 'unconfirmed' || outcome.kind === 'refused')) {
     return [
       outcome.kind === 'unconfirmed'
@@ -229,8 +229,8 @@ function caseCard(event: CaseEvent, now: number): ContainerBuilder {
       : `**Moderator:** ${who(entry.actorId)}`,
   ];
   if (entry.action === 'note') {
-    // Note text stays in the case: staff open it with /mod case.
-    lines.push(`**Note:** private, open it with \`/mod case id:${entry.id}\``);
+    // Note text stays in the case: staff open it with /case.
+    lines.push(`**Note:** private, open it with \`/case id:${entry.id}\``);
   } else if (entry.reason !== noReason) {
     lines.push(`**Reason:** ${staffText(entry.reason)}`);
   }
@@ -851,7 +851,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
           `**Warning:** case #${event.warningCaseId}, making ${plural(event.warnings, 'active warning')}`,
           `**Rule:** ${escalationActionText(event.rule)}`,
           `**Why:** ${escalationSkipText(event, 'log')}`,
-          `The warning stands. If the rule should still apply, use \`/mod ${event.rule.action}\` by hand.`,
+          `The warning stands. If the rule should still apply, use \`/${event.rule.action}\` by hand.`,
         ],
         now,
       );
@@ -865,7 +865,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
           event.why === 'replaced'
             ? `The ban from case #${event.caseId} was due to end, but Discord now holds a different ban for this user, so I left it in place.`
             : `The ban from case #${event.caseId} was due to end, but I can't tell it from a newer ban. Discord's audit log needs **View Audit Log** and keeps 45 days. To be safe I left it in place.`,
-          `If the ban should end, lift it with \`/mod unban user-id:${event.userId}\`.`,
+          `If the ban should end, lift it with \`/unban user-id:${event.userId}\`.`,
         ],
         now,
       );
@@ -877,7 +877,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
           '**Moderator:** automatic',
           `${plural(event.waiting, 'timed ban')} ${event.waiting === 1 ? 'is' : 'are'} due or waiting, but I can't read the ban list: I need **Ban Members**.`,
           `Grant it to my role in Server Settings > Roles; I try again ${time(event.retryAt)} and every hour after that. Until then nothing is lifted.`,
-          'Or lift a ban by hand with `/mod unban`. This card is posted once until the bans can be read again.',
+          'Or lift a ban by hand with `/unban`. This card is posted once until the bans can be read again.',
         ],
         now,
       );
@@ -897,7 +897,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
             : []),
           ...(event.failed > 0
             ? [
-                `**Failed or unconfirmed:** ${plural(event.failed, 'kick')}. Find them with \`/mod history\` and Discord's audit log.`,
+                `**Failed or unconfirmed:** ${plural(event.failed, 'kick')}. Find them with \`/history\` and Discord's audit log.`,
               ]
             : []),
           ...(event.notKicked > 0
@@ -919,7 +919,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           'These were still pending when the bot restarted and are now marked unknown.',
           `**Cases:** ${listed.join(', ')}`,
-          "Check Discord's audit log and `/mod case` for each.",
+          "Check Discord's audit log and `/case` for each.",
         ],
         now,
       );

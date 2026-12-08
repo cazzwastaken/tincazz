@@ -23,7 +23,9 @@ import {
   channelLimits,
   type ModerationChannel,
 } from './channel-actions.js';
+import type { ChannelCommandAction } from './command-specs.js';
 import { encodePurgeId, type PurgeButtonId } from './custom-ids.js';
+import type { ModerationOptions } from './options.js';
 import { holdPurge, type PendingPurge, peekPurge, takePurge } from './purge-requests.js';
 
 const busyChannels = new Set<string>();
@@ -39,18 +41,26 @@ const authority = {
   unlock: [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
 } as const;
 
-function parseAction(options: ChatInputCommandInteraction['options']): ChannelAction | string {
-  const type = options.getSubcommand();
+function parseAction(
+  options: ModerationOptions,
+  type: ChannelCommandAction,
+): ChannelAction | string {
   switch (type) {
     case 'purge': {
-      const count = options.getInteger('count', true);
-      if (!Number.isInteger(count) || count < 1 || count > channelLimits.maxPurge) {
+      const count = options.getInteger('count');
+      if (
+        count === null ||
+        !Number.isInteger(count) ||
+        count < 1 ||
+        count > channelLimits.maxPurge
+      ) {
         return `Choose a count between 1 and ${channelLimits.maxPurge}.`;
       }
       return { type, count, authorId: options.getUser('author')?.id };
     }
     case 'slowmode': {
-      const ms = parseModerationDuration(options.getString('duration', true), 'slowmode');
+      const duration = options.getString('duration');
+      const ms = duration === null ? null : parseModerationDuration(duration, 'slowmode');
       if (ms === null) return moderationDurationHints.slowmode;
       return { type, seconds: ms / 1000 };
     }
@@ -144,10 +154,17 @@ async function authorizeChannelAction(
   };
 }
 
-const reasonOf = (interaction: ChatInputCommandInteraction) =>
-  interaction.options.getString('reason')?.trim() || 'No reason provided.';
+const reasonOf = (options: ModerationOptions) =>
+  options.getString('reason')?.trim() || 'No reason provided.';
 
-function purgePrompt(token: string, request: PendingPurge) {
+/** The purge prompt with its buttons, so the moderator confirms before anything is deleted. */
+export interface ChannelActionPrompt {
+  content: string;
+  components: ActionRowBuilder<ButtonBuilder>[];
+  allowedMentions: { parse: never[] };
+}
+
+function purgePrompt(token: string, request: PendingPurge): ChannelActionPrompt {
   const from = request.authorId ? ` from <@${request.authorId}>` : '';
   const content = [
     `**Purge <#${request.targetId}>?**`,
@@ -167,14 +184,82 @@ function purgePrompt(token: string, request: PendingPurge) {
   return { content, components: [row], allowedMentions: { parse: [] } };
 }
 
-export async function modChannelCommand(interaction: ChatInputCommandInteraction, db: Db) {
+/** What a channel action needs, whichever way staff asked for it. */
+export interface ChannelActionRequest {
+  db: Db;
+  guild: Guild;
+  /** The channel the command ran in: its permissions are checked too. */
+  originId: string;
+  /** The channel the action applies to. */
+  targetId: string;
+  /** The staff member who asked for it. */
+  actorId: string;
+  /** The action to run. */
+  action: ChannelAction;
+  /** The options of the action, read from the slash options or the prefix line. */
+  options: ModerationOptions;
+  /** The interaction or message ID: it keys the case, so a repeat never writes twice. */
+  commandId: string;
+}
+
+/** What a channel action answers: a purge prompt with its buttons, or what happened. */
+export type ChannelActionResult = { prompt: ChannelActionPrompt } | { content: string };
+
+/**
+ * Runs a channel action and returns the answer for staff: the prompt for a purge, or what
+ * happened.
+ */
+export async function runChannelAction(
+  request: ChannelActionRequest,
+): Promise<ChannelActionResult> {
+  const { db, guild, originId, targetId, actorId, action, options, commandId } = request;
+  if (action.type === 'purge') {
+    // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
+    const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
+    if (typeof target === 'string') return { content: target };
+    const pending = {
+      guildId: guild.id,
+      actorId,
+      originId,
+      targetId,
+      count: action.count,
+      authorId: action.authorId,
+      reason: reasonOf(options),
+    };
+    const expiresAt = holdPurge(commandId, pending, Date.now());
+    return { prompt: purgePrompt(commandId, { ...pending, expiresAt }) };
+  }
+
+  if (busyChannels.has(targetId)) {
+    return { content: 'Another moderation action is in progress in that channel.' };
+  }
+  busyChannels.add(targetId);
+  try {
+    return {
+      content: await applyChannelAction(
+        db,
+        action,
+        { actorId, interactionId: commandId, reason: reasonOf(options) },
+        () => authorizeChannelAction(db, guild, actorId, originId, targetId, action.type),
+      ),
+    };
+  } finally {
+    busyChannels.delete(targetId);
+  }
+}
+
+export async function modChannelCommand(
+  interaction: ChatInputCommandInteraction,
+  db: Db,
+  type: ChannelCommandAction,
+) {
   if (!interaction.inCachedGuild() || !isModerationChannel(interaction.channel)) {
     return interaction.reply({
       content: 'Run this command in a server text or announcement channel.',
       flags: MessageFlags.Ephemeral,
     });
   }
-  const action = parseAction(interaction.options);
+  const action = parseAction(interaction.options, type);
   if (typeof action === 'string') {
     return interaction.reply({ content: action, flags: MessageFlags.Ephemeral });
   }
@@ -184,39 +269,18 @@ export async function modChannelCommand(interaction: ChatInputCommandInteraction
   const actorId = interaction.user.id;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  if (action.type === 'purge') {
-    // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
-    const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
-    if (typeof target === 'string') return interaction.editReply(target);
-    const request = {
-      guildId: interaction.guildId,
-      actorId,
-      originId,
-      targetId,
-      count: action.count,
-      authorId: action.authorId,
-      reason: reasonOf(interaction),
-    };
-    const expiresAt = holdPurge(interaction.id, request, Date.now());
-    return interaction.editReply(purgePrompt(interaction.id, { ...request, expiresAt }));
-  }
-
-  if (busyChannels.has(targetId)) {
-    return interaction.editReply('Another moderation action is in progress in that channel.');
-  }
-  busyChannels.add(targetId);
-  try {
-    return interaction.editReply(
-      await applyChannelAction(
-        db,
-        action,
-        { actorId, interactionId: interaction.id, reason: reasonOf(interaction) },
-        () => authorizeChannelAction(db, guild, actorId, originId, targetId, action.type),
-      ),
-    );
-  } finally {
-    busyChannels.delete(targetId);
-  }
+  const result = await runChannelAction({
+    db,
+    guild,
+    originId,
+    targetId,
+    actorId,
+    action,
+    options: interaction.options,
+    commandId: interaction.id,
+  });
+  if ('prompt' in result) return interaction.editReply(result.prompt);
+  return interaction.editReply(result.content);
 }
 
 export const purgeExpired = 'This purge request expired or was already used. Nothing was deleted.';

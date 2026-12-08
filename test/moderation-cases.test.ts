@@ -18,6 +18,7 @@ import {
   revokeWarning,
 } from '../src/features/moderation/cases.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
 const input = {
@@ -114,7 +115,7 @@ describe('moderation case history', () => {
         relatedCaseId: entry.id,
       }).entry;
       if (status !== 'pending') finishCase(db, input.guildId, unban.id, status);
-      const text = showCase(db, entry);
+      const text = cardText(showCase(db, entry));
       expect(text).not.toContain('Lifted by');
       expect(text).toContain(`Unban attempt:** case #${unban.id} (${label})`);
     }
@@ -125,7 +126,7 @@ describe('moderation case history', () => {
       relatedCaseId: entry.id,
       status: 'applied',
     }).entry;
-    expect(showCase(db, entry)).toContain(`Lifted by:** case #${applied.id}`);
+    expect(cardText(showCase(db, entry))).toContain(`Lifted by:** case #${applied.id}`);
   });
 
   it('routes the case number and its reason to the mod log channel', async () => {

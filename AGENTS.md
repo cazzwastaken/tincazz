@@ -40,7 +40,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 | Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                                                                                                                            |
 | Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`                                                                                                            |
 | Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                                                                                                                 |
-| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), `/mod` or `/mod-channel`, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                                                                                                     |
+| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), the top-level moderation commands and their `?` equivalents, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                                                                  |
 | Change the join gate       | `src/features/gate/`: `config.ts` (limits, burst window, DM cap, `gateRoleForbiddenPermissions`, the stricter role mask), `checks.ts` (role, channel overwrite and channel rules, `gateRoleTaken` for the features that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings.ts` for `/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page, `docs/moderation.md#join-gate` |
 | Change ban appeals         | `src/features/appeals/`: `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`), `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `settings.ts` for `/settings appeals`; the DM handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the `/help` page, `docs/moderation.md#ban-appeals`                                             |
 | Change anti-nuke           | `src/features/antinuke/`: `config.ts` (limits, the permissions it removes, the no-retry audit prefix), `tracker.ts` (what counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts` (`status` and `/settings show`), `commands.ts` for `/antinuke`; then `test/antinuke-*.test.ts`, the `/help` page, `docs/moderation.md`                                                                      |
@@ -67,8 +67,10 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
   commands/       one file per command, grouped in folders by category
-    admin/        `/mod` and `/mod-channel` (staff moderation, private replies; the "Mod history"
-                  user context menu mirrors `/mod history`);
+    admin/        top-level staff moderation commands (`/warn`, `/kick`, `/ban`, `/timeout`,
+                  `/case`, `/history`, `/purge`, `/slowmode`, `/lock` and their counterparts), each
+                  with a `?` prefix equivalent and private case/history replies; the "Mod history"
+                  user context menu mirrors `/history` (`?case` and `?history` DM their cards);
                   `/setup` (private guided setup for Manage Server: log destinations, message logging,
                   then optional settings and the commands that configure them);
                   `/settings` (config, mod and economy log channels, message logging, moderation DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles, the gamba jackpot role, game channels, the honeypot channel,
@@ -96,7 +98,7 @@ src/
   features/       plain feature logic, one folder per feature (not auto-loaded)
     antinuke/     owner-and-highest-role-admin anti-nuke: settings, trusted IDs and quarantines (`store.ts`), the
                   per-executor sliding window over raw audit entries and applied or unconfirmed
-                  `/mod` bans and kicks (`tracker.ts`, `detect.ts`; in memory, deduped by ID), the
+                  top-level moderation bans and kicks (`tracker.ts`, `detect.ts`; in memory, deduped by ID), the
                   quarantine and alert (`respond.ts`, trusted actors only alert; roles saved before
                   removal, never retried), `restore.ts`,
                   `health.ts` (whether protection works), the alert text (`report.ts`) and `/antinuke`
@@ -144,7 +146,7 @@ src/
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs
     moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
-                  hierarchy checks (`/mod` is split into `member-parse.ts` for options,
+                  hierarchy checks (the member commands are split into `member-parse.ts` for options,
                   `member-actions.ts`, one table entry per action, `member-write.ts` for the case and
                   its outcome, `member-notify.ts` for DMs (on by default, with the reason; notes never DM),
                   `case-views.ts` for `case` and `history`, `settings.ts` for `/settings moderation dm`), channel lock state, the purge prompt
@@ -159,7 +161,7 @@ src/
                   (`escalation-rules.ts`: the rules store, parsing and skip reasons;
                   `escalation-settings.ts`: `/settings escalation`; `escalation.ts`: applies a rule
                   right after a warning, under the same guard, through `writeCheckedMember`, the write
-                  path of `/mod`, as an `escalate:<warning interaction>` case), the per-user guard
+                  path of the member commands, as an `escalate:<warning interaction>` case), the per-user guard
                   shared by staff actions, the timer and escalation (`member-locks.ts`), and the mod log signals: message edits and deletes, the audience
                   guard, the rate budget (AutoMod cards are admitted at once and sent after collecting)
                   and Discord audit log and AutoMod events.
@@ -226,7 +228,7 @@ src/
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
                   the poll Close poll button, the Hall of Fame exempt channel select, the
-                  `/setup` controls, the `/settings show` section menu, the purge Confirm/Cancel buttons, the `/mod history`
+                  `/setup` controls, the `/settings show` section menu, the purge Confirm/Cancel buttons, the `/history`
                   Older/Newer buttons, the join gate Verify button, the ban appeal button and
                   form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and the
                   appeal card's Accept and Deny buttons and Deny form)
@@ -299,7 +301,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   Server Members off, Discord closes the gateway (4014, disallowed intents) and the bot exits at
   startup. Prefer slash commands for new user-facing features.
 - **Moderation** checks the staff member's permission and role hierarchy separately from the bot's
-  (permissions table in `docs/moderation.md`). `/mod` and `/mod-channel` default to Manage Messages
+  (permissions table in `docs/moderation.md`). Each moderation command defaults to its own staff permission
   for visibility only; the runtime checks stay. Message edit and delete logs are off until
   `/settings logs messages` turns them on, and must never widen who can read the source
   (`message-audience.ts` reuses the Hall of Fame guard: `audienceCovers` with `channelAccess`, the
@@ -317,7 +319,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   asks for a button press first (see the purge prompt); the case stays keyed on the command's
   interaction ID, so a repeated press finds it and never writes again. Automatic actions use
   deterministic interaction IDs (`expire:<ban case>` for the end of a timed ban, actor the bot) and
-  take the same per-user guard as `/mod` (`member-locks.ts`). The timed ban timer is not the hourly
+  take the same per-user guard as the slash forms (`member-locks.ts`). The timed ban timer is not the hourly
   scheduler: it sleeps until the next expiry (at most an hour) and every change to
   `moderation_temp_bans` re-arms it (`rearmTempBans`). It never replays a refused or unconfirmed
   unban; it leaves those to staff through the mod log. `test/moderation-temp-bans.test.ts` covers it
@@ -348,7 +350,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   Tincazz (`GuildAuditLogEntryCreate`, already received through GuildModeration) and Manage Roles
   to quarantine. It counts raw audit entries in its own listener, never through the mod log budget,
   at each entry's own time and once per entry ID (one operation per prune, not per member). Bans and
-  kicks through `/mod` (escalations included) count against the staff member in `writeCheckedMember`
+  kicks through moderation commands (escalations included) count against the staff member in `writeCheckedMember`
   only when Discord applied the write or might have, regardless of whether the case outcome saved.
   The owner and this bot are never counted (including automatic actions). Trusted users and bots
   still count and alert, but their current trust or ownership is checked before quarantine and
@@ -405,7 +407,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   only maps the `.js` import specifiers back to `.ts`), and that rejects such syntax, so a listener
   that imports such a module fails to load. Use plain fields and a `const` object (or a union of
   string literals) instead.
-- `/settings` configures, `/mod` and `/mod-channel` act. Settings subcommands use `set`/`clear` for
+- `/settings` configures, the top-level moderation commands act. Settings subcommands use `set`/`clear` for
   a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
   since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
   and `moderation dm`, which change a value of a set feature). A new setting gets a line, naming the command that

@@ -223,12 +223,12 @@ export class SettingsCommand extends Command {
         .addSubcommandGroup((group) =>
           group
             .setName('moderation')
-            .setDescription('How /mod treats members')
+            .setDescription('How the moderation commands treat members')
             .addSubcommand((sub) =>
               sub
                 .setName('dm')
                 .setDescription(
-                  'Whether /mod DMs punished members, and with the reason (default: on)',
+                  'Whether the moderation commands DM punished members, and with the reason (default: on)',
                 )
                 .addBooleanOption((o) =>
                   o

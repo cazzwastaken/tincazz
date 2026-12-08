@@ -4,7 +4,6 @@ import Database from 'better-sqlite3';
 import { MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { userText } from '../src/features/moderation/case-views.js';
 import { countActiveWarnings, getCase, listCases } from '../src/features/moderation/cases.js';
@@ -15,9 +14,10 @@ import {
 import { logRecoveredCases, recoverPendingCases } from '../src/features/moderation/recovery.js';
 import { getTempBan } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
-import { apiError, makeModWorld, member, modIds } from './support/moderation.js';
+import { apiError, makeModWorld, member, moderationCommand, modIds } from './support/moderation.js';
 
 const { guildId, actorId, targetId, botId } = modIds;
 const absentId = '100000000000000006';
@@ -27,16 +27,12 @@ const day = 86_400_000;
 const { BanMembers, KickMembers, ManageMessages, ModerateMembers } = PermissionFlagsBits;
 
 let client: ReturnType<typeof createClient>;
-let command: ModCommand;
 let world: ReturnType<typeof makeModWorld>;
 let nextInteraction = 0;
 
 beforeAll(async () => {
   client = createClient(testEnv);
   await client.stores.load();
-  const piece = client.stores.get('commands').get('mod');
-  if (!piece) throw new Error('Sapphire did not load /mod');
-  command = piece as ModCommand;
 });
 
 beforeEach(() => {
@@ -71,8 +67,7 @@ async function run(
 ): Promise<string> {
   const interaction = {
     ...makeChatInput(client, {
-      commandName: 'mod',
-      subcommand: action,
+      commandName: action,
       userId: caller,
       guild: world.guild,
       guildId,
@@ -81,16 +76,16 @@ async function run(
     id: interactionId,
     client: { user: makeUser(botId, true) },
   };
-  await command.chatInputRun(interaction as never);
+  await moderationCommand(client, action).chatInputRun(interaction as never);
   expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
-  return interaction.editReply.mock.calls[0]?.[0].content;
+  return cardText(interaction.editReply.mock.calls[0]?.[0]);
 }
 
 const user = makeUser(targetId);
 const warn = (reason = 'Spam', extras: Record<string, unknown> = {}, opts = {}) =>
   run('warn', { user, reason, ...extras }, opts);
 const cases = () => listCases(container.db, guildId, targetId).reverse();
-const dms = () => world.target.send.mock.calls.map(([message]) => message.content);
+const dms = () => world.target.send.mock.calls.map(([message]) => cardText(message));
 
 describe('warning escalation', () => {
   it('counts every active warning, past the history page size', () => {
@@ -286,7 +281,7 @@ describe('warning escalation', () => {
         'you need **Kick Members**',
         'the moderator who warned lacks **Kick Members**',
       );
-      expect(card).toContain('`/mod kick`');
+      expect(card).toContain('`/kick`');
       expect(world.target.kick).not.toHaveBeenCalled();
     });
 

@@ -25,6 +25,7 @@ import {
 import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
 import { modChannelCommand, purgeButton } from '../src/features/moderation/channel-command.js';
+import type { ChannelCommandAction } from '../src/features/moderation/command-specs.js';
 import { decodePurgeId } from '../src/features/moderation/custom-ids.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { purgeConfirmTtlMs } from '../src/features/moderation/purge-requests.js';
@@ -222,7 +223,11 @@ function setup() {
       },
     };
     let components: unknown[] = [];
-    const result = await modChannelCommand(input as unknown as ChatInputCommandInteraction, db);
+    const result = await modChannelCommand(
+      input as unknown as ChatInputCommandInteraction,
+      db,
+      sub as ChannelCommandAction,
+    );
     return { text: String(result), flags, components, id };
   }
   /** Presses a button on the purge prompt of command interaction `token`. */

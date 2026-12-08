@@ -14,7 +14,7 @@ export function dmDefaultsText({ notify, includeReason }: ModerationDmDefaults):
   return includeReason ? 'on, with the reason' : 'on, without the reason';
 }
 
-/** `/settings moderation dm`: whether `/mod` DMs members, and with the reason, unless told otherwise. */
+/** `/settings moderation dm`: whether the moderation commands DM members, and with the reason, unless told otherwise. */
 export async function moderationDmCommand(interaction: ChatInputCommandInteraction, db: Db) {
   const guildId = interaction.guildId as string;
   const notify = interaction.options.getBoolean('notify') ?? undefined;

@@ -287,7 +287,7 @@ export const settingsSections: readonly SectionSpec[] = [
       const { timedBans } = view.moderation;
       if (timedBans > 0 && missingPermissions?.some(({ name }) => name === 'Ban Members')) {
         problems.push(
-          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting, but I can't lift them without **Ban Members**: grant it to my role, or lift them with \`/mod unban\``,
+          `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting, but I can't lift them without **Ban Members**: grant it to my role, or lift them with \`/unban\``,
         );
       }
       if (timedBans > 0 && !view.logs.mod.channelId) {
@@ -332,7 +332,7 @@ export const settingsSections: readonly SectionSpec[] = [
       const cannotLift = missingPermissions?.some(({ name }) => name === 'Ban Members');
       lines.push(
         `**Timed bans:** ${timedBans === 0 ? 'none' : `${timedBans.toLocaleString('en-US')} waiting to be lifted`}${timedBans > 0 && cannotLift ? " ⚠️ I can't lift them without **Ban Members**" : ''}`,
-        '-# `/mod ban duration` bans until a set time; `/mod ban` again changes or removes it.',
+        '-# `/ban duration` bans until a set time; `/ban` again changes or removes it.',
         `**DMs to punished members:** ${dmText(dm)}${cmd('/settings moderation dm')}`,
         '-# Staff can still choose per action with `notify` and `include-reason`. Notes never DM.',
       );

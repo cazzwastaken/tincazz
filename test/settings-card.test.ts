@@ -249,7 +249,7 @@ describe('settings overview', () => {
     });
     const text = settingsSectionText(view, 'moderation');
     expect(text).toContain('9 of 12 text channels pass the privacy check');
-    expect(text).toContain('**Ban Members** blocks `/mod ban`');
+    expect(text).toContain('**Ban Members** blocks `/ban`');
     expect(text).not.toContain('Kick Members');
     // A member action permission is listed in Moderation, not raised on the overview.
     expect(settingsOverviewText(view)).not.toContain('Ban Members');

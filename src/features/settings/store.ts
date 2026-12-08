@@ -201,7 +201,7 @@ export function removeRoleEverywhere(
   return removed;
 }
 
-/** What `/mod` does about DMs when staff don't say: notify the member, and include the reason. */
+/** What the moderation commands do about DMs when staff don't say: notify the member, and include the reason. */
 export interface ModerationDmDefaults {
   notify: boolean;
   includeReason: boolean;

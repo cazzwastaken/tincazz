@@ -2,11 +2,13 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  type ContainerBuilder,
   type Guild,
   type GuildMember,
   MessageFlags,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { accents, card } from '../ui/index.js';
 import {
   type HistoryCursor,
   hasImportedCases,
@@ -24,10 +26,24 @@ const noReason = 'No reason provided.';
 
 export const noCase = 'There is no case with that number in this server.';
 
+/**
+ * A private reply to staff, as a Components V2 card.
+ *
+ * The card keeps its action rows inside its container, so a caller spreads the whole view into an
+ * edit without merging anything: `{ ...view, allowedMentions: { parse: [] } }` is already a valid
+ * message payload. Every view carries the Components V2 flag, so an edit of an earlier card stays
+ * a card: Discord never drops that flag from a message.
+ */
 export interface PrivateCaseView {
-  content: string;
-  components?: ActionRowBuilder<ButtonBuilder>[];
-  flags?: MessageFlags.SuppressEmbeds;
+  /** The card, with its action rows inside it. */
+  components: ContainerBuilder[];
+  /** Set, so Discord renders the message as Components V2. */
+  flags: MessageFlags.IsComponentsV2;
+}
+
+/** A short private answer as a card, for a refusal or a notice that is not a case. */
+export function caseNotice(text: string, accent: number = accents.brand): PrivateCaseView {
+  return { components: [card(accent, text)], flags: MessageFlags.IsComponentsV2 };
 }
 
 /** How each stored status reads to staff. */
@@ -36,6 +52,14 @@ export const statusLabels: Record<ModerationCase['status'], string> = {
   applied: 'applied',
   failed: 'failed',
   unknown: 'unconfirmed',
+};
+
+/** The accent of a case card: how the case ended is what staff look at first. */
+const statusAccents: Record<ModerationCase['status'], number> = {
+  applied: accents.win,
+  failed: accents.error,
+  unknown: accents.gold,
+  pending: accents.gold,
 };
 
 const channelActions: ReadonlySet<ModerationCase['action']> = new Set([
@@ -62,39 +86,39 @@ export function previousReceipt(entry: ModerationCase): string {
     : text;
 }
 
-export function showCase(db: Db, entry: ModerationCase): string {
-  const lines = [
-    `**Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}**`,
-    `**Status:** ${statusLabels[entry.status]}`,
+/** The private card of one case: what happened, to whom, and whether Discord applied it. */
+export function showCase(db: Db, entry: ModerationCase): PrivateCaseView {
+  const details = [`**Status:** ${statusLabels[entry.status]}`];
+  if (entry.importChannelId !== null) {
+    details.push(`**Source:** Dyno import from <#${entry.importChannelId}> (history only)`);
+  }
+  details.push(
     `**Target:** ${targetText(entry)}`,
     `**Moderator:** ${userText(entry.actorId)}`,
     `**Recorded:** <t:${Math.floor(entry.createdAt / 1000)}:f>`,
-  ];
-  if (entry.importChannelId !== null) {
-    lines.push(`**Source:** Dyno import from <#${entry.importChannelId}> (history only)`);
-  }
+  );
   if (entry.expiresAt !== null)
-    lines.push(`**Expires:** <t:${Math.floor(entry.expiresAt / 1000)}:f>`);
-  if (entry.relatedCaseId !== null) lines.push(`**Related case:** #${entry.relatedCaseId}`);
+    details.push(`**Expires:** <t:${Math.floor(entry.expiresAt / 1000)}:f>`);
+  if (entry.relatedCaseId !== null) details.push(`**Related case:** #${entry.relatedCaseId}`);
   if (isEscalationCase(entry)) {
-    lines.push('**Automatic:** triggered by a warning escalation rule after the related warning');
+    details.push('**Automatic:** triggered by a warning escalation rule after the related warning');
   }
   if (entry.action === 'warn' && entry.importChannelId === null) {
     const reversal = warningReversal(db, entry.guildId, entry.id);
-    if (reversal) lines.push(`**Revoked by:** case #${reversal.id}`);
+    if (reversal) details.push(`**Revoked by:** case #${reversal.id}`);
     for (const later of laterCases(db, entry.guildId, entry.id)) {
       // With its status, so a refused or unconfirmed escalation doesn't read as applied.
       if (later.action !== 'revoke-warning') {
-        lines.push(`**Escalated to:** case #${later.id} (${statusLabels[later.status]})`);
+        details.push(`**Escalated to:** case #${later.id} (${statusLabels[later.status]})`);
       }
     }
   }
   if (entry.action === 'ban' && entry.importChannelId === null) {
     // A later case may have changed this ban's expiry or lifted it.
     for (const later of laterCases(db, entry.guildId, entry.id)) {
-      if (later.action === 'ban') lines.push(`**Ban changed by:** case #${later.id}`);
+      if (later.action === 'ban') details.push(`**Ban changed by:** case #${later.id}`);
       if (later.action === 'unban') {
-        lines.push(
+        details.push(
           later.status === 'applied'
             ? `**Lifted by:** case #${later.id}`
             : `**Unban attempt:** case #${later.id} (${statusLabels[later.status]})`,
@@ -102,12 +126,18 @@ export function showCase(db: Db, entry: ModerationCase): string {
       }
     }
   }
-  const text = staffText(entry.reason);
-  lines.push(`**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${text}`);
+  const texts = [
+    `## Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}`,
+    details.join('\n'),
+    `**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${staffText(entry.reason)}`,
+  ];
   if (entry.status === 'pending' || entry.status === 'unknown') {
-    lines.push('The Discord result is not confirmed. Check its audit log before trying again.');
+    texts.push('⚠️ The Discord result is not confirmed. Check its audit log before trying again.');
   }
-  return lines.join('\n');
+  return {
+    components: [card(statusAccents[entry.status], ...texts)],
+    flags: MessageFlags.IsComponentsV2,
+  };
 }
 
 const reasonLength = 80;
@@ -147,7 +177,7 @@ function historyLine(db: Db, entry: ModerationCase): string {
   return `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${status} · <@${entry.actorId}> · <t:${Math.floor(entry.createdAt / 1000)}:d>${until} · ${why}`;
 }
 
-/** A private `/mod history` page with Older and Newer buttons. */
+/** A private `/history` page: the cases, with Older and Newer buttons under them. */
 export async function showHistory(
   db: Db,
   guild: Guild,
@@ -164,28 +194,34 @@ export async function showHistory(
   const kind = activeWarnings ? 'active warnings' : 'cases';
   if (!page.entries.length) {
     const which = cursor ? (cursor.direction === 'older' ? 'older ' : 'newer ') : '';
-    return { content: `No ${which}${kind} for ${userText(targetId)}.`, components: [] };
+    return caseNotice(`No ${which}${kind} for ${userText(targetId)}.`);
   }
-  const content = [
-    `**${activeWarnings ? 'Active warnings' : 'Moderation history'} for ${userText(targetId)}**`,
-    ...page.entries.map((entry) => historyLine(db, entry)),
-    '-# Open one with `/mod case`.',
-  ].join('\n');
-  const flags = page.entries.some((entry) => entry.importChannelId !== null)
-    ? MessageFlags.SuppressEmbeds
-    : undefined;
-  if (!page.older && !page.newer) return { content, components: [], flags };
-  const button = (direction: HistoryCursor['direction'], at: ModerationCase, enabled: boolean) =>
-    new ButtonBuilder()
-      .setCustomId(encodeHistoryId({ direction, targetId, cursor: at.id, activeWarnings }))
-      .setLabel(direction === 'older' ? 'Older' : 'Newer')
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(!enabled);
-  const newest = page.entries[0] as ModerationCase;
-  const oldest = page.entries.at(-1) as ModerationCase;
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    button('newer', newest, page.newer),
-    button('older', oldest, page.older),
+  const container = card(
+    accents.brand,
+    `## ${activeWarnings ? 'Active warnings' : 'Moderation history'} for ${userText(targetId)}`,
+    page.entries.map((entry) => historyLine(db, entry)).join('\n'),
+    '-# Open one with `/case`.',
   );
-  return { content, components: [row], flags };
+  if (page.older || page.newer) {
+    const newest = page.entries[0] as ModerationCase;
+    const oldest = page.entries.at(-1) as ModerationCase;
+    const newer = new ButtonBuilder()
+      .setCustomId(
+        encodeHistoryId({ direction: 'newer', targetId, cursor: newest.id, activeWarnings }),
+      )
+      .setLabel('Newer')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(!page.newer);
+    const older = new ButtonBuilder()
+      .setCustomId(
+        encodeHistoryId({ direction: 'older', targetId, cursor: oldest.id, activeWarnings }),
+      )
+      .setLabel('Older')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(!page.older);
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(newer, older),
+    );
+  }
+  return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }

@@ -30,7 +30,7 @@ const hierarchySkips = {
 
 /**
  * Whether the warning moderator and the bot may both take the rule's action on this user, as
- * `/mod` itself would check it. The bot's state was fetched for the warning, just before.
+ * the command itself would check it. The bot's state was fetched for the warning, just before.
  */
 async function skipReason(
   context: WriteContext,
@@ -67,7 +67,7 @@ async function skipReason(
  * Applies the server's escalation rule, if a new warning brought the user's active warnings to
  * exactly its count. Run under the same per-user guard as the warning, right after it, so two
  * warnings can never both see the same count. The action goes through the same reserve, write
- * and log path as `/mod`, as a case linked to the warning; its interaction ID stops a second run.
+ * and log path as the command, as a case linked to the warning; its interaction ID stops a second run.
  * Returns the warning's result with the reply and the DM to send adjusted: one DM covers both.
  */
 export async function escalateWarning(

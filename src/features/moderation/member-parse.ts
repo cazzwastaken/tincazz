@@ -1,4 +1,3 @@
-import type { ChatInputCommandInteraction } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { moderationDmDefaults } from '../settings/store.js';
@@ -6,8 +5,9 @@ import { getCase } from './cases.js';
 import { type Mutation, memberActions } from './member-actions.js';
 import type { MemberAction, MemberWriteAction } from './member-authority.js';
 import { memberLimits, parseModerationUserId } from './member-inputs.js';
+import type { ModerationOptions } from './options.js';
 
-export type Options = ChatInputCommandInteraction['options'];
+export type Options = ModerationOptions;
 
 export function selectTarget(
   options: Options,
@@ -16,7 +16,8 @@ export function selectTarget(
   // These take a user ID too, for someone who already left.
   const byId = ['ban', 'unban', 'history', 'warn', 'note'];
   if (!byId.includes(action)) {
-    return { id: options.getUser('user', true).id };
+    const user = options.getUser('user');
+    return user ? { id: user.id } : 'Choose a member to act on.';
   }
   const user = action === 'unban' ? null : options.getUser('user');
   const input = options.getString('user-id');
@@ -46,7 +47,8 @@ export function parseMutation(
 
   let durationMs = 0;
   if (action === 'timeout') {
-    const parsed = parseModerationDuration(options.getString('duration', true), 'timeout');
+    const duration = options.getString('duration');
+    const parsed = duration === null ? null : parseModerationDuration(duration, 'timeout');
     if (parsed === null) return moderationDurationHints.timeout;
     durationMs = parsed;
   }
@@ -88,7 +90,8 @@ export function parseMutation(
     deleteHours: deleteHours ?? 0,
   };
   if (action === 'revoke-warning') {
-    const relatedCaseId = options.getInteger('case', true);
+    const relatedCaseId = options.getInteger('case');
+    if (relatedCaseId === null) return 'Give the case number of the warning to revoke.';
     const warning = getCase(db, guildId, relatedCaseId);
     if (
       warning?.action !== 'warn' ||

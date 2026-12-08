@@ -1,4 +1,5 @@
-import type { GuildMember, MessageCreateOptions } from 'discord.js';
+import { type GuildMember, type MessageCreateOptions, MessageFlags } from 'discord.js';
+import { accents, card } from '../ui/index.js';
 import { staffText } from './staff-text.js';
 
 const dmTimeoutMs = 3_000;
@@ -38,6 +39,14 @@ export interface DmNotice {
 
 const at = (until: number) => `<t:${Math.floor(until / 1000)}:f>`;
 
+/** The accent of a punishment DM: how it lands for the member, not for staff. */
+const actionAccents: Record<DmAction, number> = {
+  warn: accents.gold,
+  timeout: accents.gold,
+  kick: accents.error,
+  ban: accents.error,
+};
+
 /** The line that says what a warning escalated to. */
 function escalationLine({ action, warnings, until }: NonNullable<DmNotice['escalation']>) {
   const count = `You now have ${warnings} active warning${warnings === 1 ? '' : 's'}, so you`;
@@ -75,20 +84,25 @@ function opening({ action, server, until }: DmNotice): string {
 
 /**
  * The DM to a punished member: what happened, the reason unless staff left it out (or gave none),
- * and the case number. A message payload, so later features can add components such as a button.
+ * and the case number. A Components V2 card, so later features can add components such as a button
+ * to the same container.
  */
 export function noticeMessage(notice: DmNotice): MessageCreateOptions {
-  const lines = [opening(notice)];
-  if (notice.escalation) lines.push(escalationLine(notice.escalation));
+  const texts = [opening(notice)];
+  if (notice.escalation) texts.push(escalationLine(notice.escalation));
   if (notice.includeReason && notice.reason !== noReason) {
-    lines.push(`**Reason:** ${staffText(notice.reason)}`);
+    texts.push(`**Reason:** ${staffText(notice.reason)}`);
   }
-  lines.push(
+  texts.push(
     notice.escalation
       ? `-# Tincazz cases #${notice.caseId} and #${notice.escalation.caseId}`
       : `-# Tincazz case #${notice.caseId}`,
   );
-  return { content: lines.join('\n'), allowedMentions: { parse: [] } };
+  return {
+    components: [card(actionAccents[notice.action], ...texts)],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
+  };
 }
 
 /** Best effort and bounded, so a slow DM can't hold up a removal. */

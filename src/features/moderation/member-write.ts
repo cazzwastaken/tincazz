@@ -101,7 +101,7 @@ function resolveBanNotice(db: Db, guildId: string, { notify, includeReason }: Mu
 }
 
 /**
- * `/mod ban` for a user who is already banned: only the expiry can change, so the case records the
+ * `/ban` for a user who is already banned: only the expiry can change, so the case records the
  * change and no ban is sent. The ban was just confirmed, and sending it again would add an audit
  * entry for nothing (and could delete messages), so a database-only case is enough.
  */
@@ -359,7 +359,7 @@ export interface WriteOptions {
   beforeWrite?: () => Promise<string | undefined>;
   /** Posts no case card at all: the caller logs the result (the join gate summarises bursts). */
   silent?: boolean;
-  /** Facts for the card of a staff action taken another way than `/mod` (an accepted appeal). */
+  /** Facts for the card of a staff action taken another way than the commands (an accepted appeal). */
   detail?: CaseExtras['detail'];
   /** Link a feature's state in the case reservation transaction, before any Discord write. */
   onReserve?: (tx: DbOrTx, entry: ModerationCase) => void;

@@ -475,7 +475,7 @@ it('shows a sanitised reason on a case card but never a note', () => {
     entry: caseEntry({ id: 4, action: 'note', reason: secret }),
   });
   expect(note).not.toContain(secret);
-  expect(note).toContain('/mod case id:4');
+  expect(note).toContain('/case id:4');
   // The placeholder for a missing reason is left out.
   expect(modText({ type: 'case', entry: caseEntry() })).not.toContain('Reason');
 });
@@ -642,18 +642,18 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   const denied = automatic({ kind: 'refused', why: 'denied' });
   expect(denied).toContain('**Moderator:** automatic');
   expect(denied).toContain("won't be retried");
-  expect(denied).toContain('/mod unban user-id:77');
+  expect(denied).toContain('/unban user-id:77');
   expect(automatic({ kind: 'refused', why: 'not-banned' })).toContain('nothing to lift');
   const unsure = automatic({ kind: 'unconfirmed' });
   expect(unsure).toContain("Check the server's ban list");
-  expect(unsure).toContain('/mod unban user-id:77');
+  expect(unsure).toContain('/unban user-id:77');
   // A staff action's unconfirmed card keeps its own advice.
   expect(modText({ type: 'case', entry: unban, outcome: { kind: 'unconfirmed' } })).not.toContain(
     'automatic unban',
   );
   const kept = modText({ type: 'temp_ban_kept', userId: '77', caseId: 3, why: 'replaced' });
   expect(kept).toContain('Timed ban not lifted');
-  expect(kept).toContain('/mod unban user-id:77');
+  expect(kept).toContain('/unban user-id:77');
   const unsureBan = modText({
     type: 'temp_ban_kept',
     userId: '77',
@@ -662,7 +662,7 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   });
   expect(unsureBan).toContain("can't tell it from a newer ban");
   expect(unsureBan).toContain('**View Audit Log**');
-  expect(unsureBan).toContain('/mod unban user-id:77');
+  expect(unsureBan).toContain('/unban user-id:77');
   const burst = modText({
     type: 'gate_kicks',
     kicked: 25,
@@ -692,5 +692,5 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   expect(blocked).toContain('**Ban Members**');
   expect(blocked).toContain('2 timed bans');
   expect(blocked).toContain('<t:1800003600:f>');
-  expect(blocked).toContain('/mod unban');
+  expect(blocked).toContain('/unban');
 });

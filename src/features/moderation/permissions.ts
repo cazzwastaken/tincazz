@@ -8,22 +8,22 @@ const needs = [
   [
     PermissionFlagsBits.BanMembers,
     'Ban Members',
-    '`/mod ban` and `unban`, lifting timed bans, ban escalation, the honeypot',
+    '`/ban` and `/unban`, lifting timed bans, ban escalation, the honeypot',
     'action',
   ],
-  [PermissionFlagsBits.KickMembers, 'Kick Members', '`/mod kick`, kick escalation', 'action'],
+  [PermissionFlagsBits.KickMembers, 'Kick Members', '`/kick`, kick escalation', 'action'],
   [
     PermissionFlagsBits.ModerateMembers,
     'Moderate Members',
-    '`/mod timeout` and `untimeout`, timeout escalation',
+    '`/timeout` and `/untimeout`, timeout escalation',
     'action',
   ],
-  [PermissionFlagsBits.ManageMessages, 'Manage Messages', '`/mod-channel purge`', 'action'],
-  [PermissionFlagsBits.ManageChannels, 'Manage Channels', '`/mod-channel slowmode`', 'action'],
+  [PermissionFlagsBits.ManageMessages, 'Manage Messages', '`/purge`', 'action'],
+  [PermissionFlagsBits.ManageChannels, 'Manage Channels', '`/slowmode`', 'action'],
   [
     PermissionFlagsBits.ManageRoles,
     'Manage Roles',
-    '`/mod-channel lock`, auto-roles, always-roles and the jackpot role',
+    '`/lock`, auto-roles, always-roles and the jackpot role',
     'action',
   ],
   [

@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 
-/** A `/mod-channel purge` waiting for its moderator to press Confirm. */
+/** A `/purge` waiting for its moderator to press Confirm. */
 export interface PendingPurge {
   guildId: string;
   actorId: string;

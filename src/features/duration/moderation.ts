@@ -8,7 +8,7 @@ const units = {
   ...durationUnits.week,
 };
 
-/** Bounds for the durations staff type in `/mod` and `/mod-channel`. */
+/** Bounds for the durations staff type in the moderation commands. */
 export const moderationDurations = {
   units,
   /** Discord's own limit for a timeout. */

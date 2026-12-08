@@ -117,9 +117,9 @@ describe('help pages', () => {
 
   it('guides staff to moderation actions, case history, and opt-in logging', () => {
     const text = page('moderation');
-    expect(text).toContain('/mod warn');
-    expect(text).toContain('/mod case');
-    expect(text).toContain('/mod-channel purge');
+    expect(text).toContain('/warn');
+    expect(text).toContain('/case');
+    expect(text).toContain('/purge');
     expect(text).toContain('/settings logs messages');
     expect(text).toContain('shows coverage');
     expect(text).toContain('original links and available attachments');
@@ -134,7 +134,7 @@ describe('help pages', () => {
 
   it('explains timed bans from the duration bounds', () => {
     const text = page('moderation');
-    expect(text).toContain('`ban duration:7d`');
+    expect(text).toContain('`/ban duration:7d`');
     expect(text).toContain('365 days');
     expect(text).toContain('sets an automatic end');
     expect(text).toContain('**View Audit Log**');

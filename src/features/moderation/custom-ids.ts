@@ -1,4 +1,4 @@
-/** A Confirm or Cancel press on a purge prompt. The token is the `/mod-channel purge` interaction ID. */
+/** A Confirm or Cancel press on a purge prompt. The token is the `/purge` interaction or message ID. */
 export interface PurgeButtonId {
   choice: 'confirm' | 'cancel';
   token: string;
@@ -21,7 +21,7 @@ export function decodePurgeId(customId: string): PurgeButtonId | undefined {
   return { choice, token };
 }
 
-/** An Older or Newer press on a `/mod history` page. Everything needed is in the ID. */
+/** An Older or Newer press on a `/history` page. Everything needed is in the ID. */
 export interface HistoryButtonId {
   direction: 'older' | 'newer';
   targetId: string;

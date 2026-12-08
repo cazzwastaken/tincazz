@@ -50,7 +50,7 @@ export function isOwnDelete(channelId: string, messageId: string, now = Date.now
 const banPurgeTtlMs = 5 * 60_000;
 
 /**
- * Call before a ban request from the bot that deletes the user's messages (a `/mod ban` with
+ * Call before a ban request from the bot that deletes the user's messages (a `/ban` with
  * `delete-hours`, a honeypot softban), so message logs don't report or quote what it removes.
  */
 export function markOwnBanPurge(guildId: string, userId: string, now = Date.now()): void {

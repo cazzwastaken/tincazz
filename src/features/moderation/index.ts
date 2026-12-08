@@ -1,8 +1,16 @@
 export { onModAuditEntry, onModAutoModExecution } from './audit.js';
 export type { ModerationCase } from './cases.js';
 export { channelLimits } from './channel-actions.js';
-export { modChannelCommand, purgeButton } from './channel-command.js';
+export { modChannelCommand, purgeButton, runChannelAction } from './channel-command.js';
 export { forgetChannelLock } from './channel-locks.js';
+export { ModerationCommand } from './command-base.js';
+export {
+  type ChannelCommandAction,
+  channelCommandSpecs,
+  type ModerationCommandSpec,
+  memberCommandSpecs,
+  moderationCommandSpecs,
+} from './command-specs.js';
 export {
   decodeHistoryId,
   decodePurgeId,

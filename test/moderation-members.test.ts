@@ -16,7 +16,6 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { serverOnly } from '../src/features/install/index.js';
@@ -42,9 +41,16 @@ import {
   setTempBan,
 } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
-import { apiError, makeModWorld, member } from './support/moderation.js';
+import {
+  apiError,
+  makeModWorld,
+  member,
+  moderationCommand,
+  openHistoryMenu,
+} from './support/moderation.js';
 
 const guildId = '100000000000000001';
 const actorId = '100000000000000002';
@@ -59,7 +65,6 @@ const { Administrator, BanMembers, KickMembers, ManageMessages, ModerateMembers 
 const day = 24 * 60 * 60 * 1000;
 
 let client: ReturnType<typeof createClient>;
-let command: ModCommand;
 let world: ReturnType<typeof makeWorld>;
 let nextInteraction = 0;
 
@@ -68,9 +73,6 @@ const makeWorld = makeModWorld;
 beforeAll(async () => {
   client = createClient(testEnv);
   await client.stores.load();
-  const piece = client.stores.get('commands').get('mod');
-  if (!piece) throw new Error('Sapphire did not load /mod');
-  command = piece as ModCommand;
 });
 
 beforeEach(() => {
@@ -95,8 +97,7 @@ function makeInteraction(
 ) {
   return {
     ...makeChatInput(client, {
-      commandName: 'mod',
-      subcommand: action,
+      commandName: action,
       userId: caller,
       guild: world.guild,
       guildId,
@@ -113,31 +114,31 @@ async function run(
   extras?: RunOptions,
 ): Promise<string> {
   const interaction = makeInteraction(action, options, extras);
-  await command.chatInputRun(interaction as never);
+  await moderationCommand(client, action).chatInputRun(interaction as never);
   expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
   expect(interaction.reply).not.toHaveBeenCalled();
   expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ content: expect.any(String), allowedMentions: { parse: [] } }),
+    expect.objectContaining({ allowedMentions: { parse: [] } }),
   );
-  lastComponents = interaction.editReply.mock.calls[0]?.[0].components ?? [];
-  return interaction.editReply.mock.calls[0]?.[0].content;
+  lastPayload = interaction.editReply.mock.calls[0]?.[0];
+  return cardText(lastPayload);
 }
 
-let lastComponents: unknown[] = [];
+let lastPayload: { content?: string | null; components?: readonly unknown[] } = {};
 
 /** The custom IDs of the last reply's buttons, enabled ones only. */
 function buttons(): string[] {
-  return JSON.parse(JSON.stringify(lastComponents))
-    .flatMap((row: { components: { custom_id: string; disabled?: boolean }[] }) => row.components)
-    .filter((button: { disabled?: boolean }) => !button.disabled)
-    .map((button: { custom_id: string }) => button.custom_id);
+  return cardButtons(lastPayload);
 }
 
 /** Presses a history button as `caller`, returning the updated text. */
 async function pressHistory(customId: string, caller = actorId): Promise<string> {
   const id = decodeHistoryId(customId);
   if (!id) throw new Error(`Not a history button: ${customId}`);
-  const editReply = vi.fn(async (_body: { content: string; components?: unknown[] }) => undefined);
+  const editReply = vi.fn(
+    async (_body: { content: string | null; components?: unknown[]; embeds?: unknown[] }) =>
+      undefined,
+  );
   const interaction = {
     id: String(++nextInteraction),
     guild: world.guild,
@@ -148,8 +149,9 @@ async function pressHistory(customId: string, caller = actorId): Promise<string>
   };
   await historyButton(interaction as never, container.db, id);
   expect(interaction.deferUpdate).toHaveBeenCalledOnce();
-  lastComponents = editReply.mock.calls[0]?.[0].components ?? [];
-  return editReply.mock.calls[0]?.[0].content ?? '';
+  expect(editReply).toHaveBeenCalledWith(expect.objectContaining({ content: null, embeds: [] }));
+  lastPayload = editReply.mock.calls[0]?.[0] ?? {};
+  return cardText(lastPayload);
 }
 
 function records(id = targetId) {
@@ -159,54 +161,38 @@ function records(id = targetId) {
 const user = makeUser(targetId);
 const who = userText(targetId);
 
-describe('/mod command permissions', () => {
-  it('registers /mod-channel hidden by default from members without Manage Messages', async () => {
-    const piece = client.stores.get('commands').get('mod-channel');
-    if (!piece) throw new Error('Sapphire did not load /mod-channel');
-    const builder = new SlashCommandBuilder();
-    piece.registerApplicationCommands?.({
-      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
-    } as never);
-    expect(builder.toJSON().default_member_permissions).toBe(ManageMessages.toString());
+describe('moderation command permissions', () => {
+  it('registers every moderation command with its own permission mask', () => {
+    const masks: Record<string, string> = {
+      warn: ManageMessages.toString(),
+      'revoke-warning': ManageMessages.toString(),
+      note: ManageMessages.toString(),
+      kick: KickMembers.toString(),
+      ban: BanMembers.toString(),
+      unban: BanMembers.toString(),
+      timeout: ModerateMembers.toString(),
+      untimeout: ModerateMembers.toString(),
+      case: ManageMessages.toString(),
+      history: ManageMessages.toString(),
+      purge: ManageMessages.toString(),
+      slowmode: PermissionFlagsBits.ManageChannels.toString(),
+      lock: PermissionFlagsBits.ManageRoles.toString(),
+      unlock: PermissionFlagsBits.ManageRoles.toString(),
+    };
+    for (const [name, mask] of Object.entries(masks)) {
+      const builder = new SlashCommandBuilder();
+      moderationCommand(client, name).registerApplicationCommands?.({
+        registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+        registerContextMenuCommand: () => undefined,
+      } as never);
+      const data = builder.toJSON();
+      expect(data.name, name).toBe(name);
+      expect(data.default_member_permissions, name).toBe(mask);
+    }
   });
 
-  it('offers ban message deletion as choices and names the revoked case `case`', () => {
-    const builder = new SlashCommandBuilder();
-    command.registerApplicationCommands({
-      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
-      registerContextMenuCommand: () => undefined,
-    } as never);
-    const subs = builder.toJSON().options as unknown as {
-      name: string;
-      options: { name: string; choices?: { name: string; value: number }[] }[];
-    }[];
-    const option = (sub: string, name: string) =>
-      subs.find((entry) => entry.name === sub)?.options.find((entry) => entry.name === name);
-    expect(option('ban', 'delete-hours')?.choices).toEqual([
-      { name: 'Don’t delete any', value: 0 },
-      { name: 'Last hour', value: 1 },
-      { name: 'Last 24 hours', value: 24 },
-      { name: 'Last 7 days', value: 168 },
-    ]);
-    expect(option('revoke-warning', 'case')).toBeDefined();
-    expect(option('revoke-warning', 'id')).toBeUndefined();
-    expect(option('case', 'id')).toBeDefined();
-  });
-
-  it('registers as slash-only and server-only, hidden by default from members without Manage Messages', () => {
-    const builder = new SlashCommandBuilder();
-    command.registerApplicationCommands({
-      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
-      registerContextMenuCommand: () => undefined,
-    } as never);
-    const data = builder.toJSON();
-    expect(command.messageRun).toBeUndefined();
-    expect(data.integration_types).toEqual(serverOnly.integrationTypes);
-    expect(data.contexts).toEqual(serverOnly.contexts);
-    // Deliberate: the list is hidden from ordinary members. Admins can widen it in Integrations,
-    // and every subcommand still checks its own permission at run time.
-    expect(data.default_member_permissions).toBe(ManageMessages.toString());
-    expect(data.options?.map((option) => option.name)).toEqual([
+  it('registers the staff commands as server-only slash commands with a prefix form', () => {
+    for (const name of [
       'warn',
       'revoke-warning',
       'note',
@@ -217,7 +203,61 @@ describe('/mod command permissions', () => {
       'untimeout',
       'case',
       'history',
+      'purge',
+      'slowmode',
+      'lock',
+      'unlock',
+    ]) {
+      const builder = new SlashCommandBuilder();
+      const command = moderationCommand(client, name);
+      command.registerApplicationCommands?.({
+        registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(builder),
+        registerContextMenuCommand: () => undefined,
+      } as never);
+      const data = builder.toJSON();
+      expect(data.integration_types, name).toEqual(serverOnly.integrationTypes);
+      expect(data.contexts, name).toEqual(serverOnly.contexts);
+      // Every one of them has a `?` form beside the slash command, and none of them is a group.
+      expect(command.messageRun, name).toBeTypeOf('function');
+      expect(
+        (data.options ?? []).some((option) => 'options' in option),
+        name,
+      ).toBe(false);
+    }
+  });
+
+  it('offers ban message deletion as choices and names the revoked case `case`', () => {
+    const ban = new SlashCommandBuilder();
+    moderationCommand(client, 'ban').registerApplicationCommands?.({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(ban),
+      registerContextMenuCommand: () => undefined,
+    } as never);
+    const banOptions = ban.toJSON().options as unknown as {
+      name: string;
+      choices?: { name: string; value: number }[];
+    }[];
+    expect(banOptions.find((entry) => entry.name === 'delete-hours')?.choices).toEqual([
+      { name: 'Don’t delete any', value: 0 },
+      { name: 'Last hour', value: 1 },
+      { name: 'Last 24 hours', value: 24 },
+      { name: 'Last 7 days', value: 168 },
     ]);
+
+    const revoke = new SlashCommandBuilder();
+    moderationCommand(client, 'revoke-warning').registerApplicationCommands?.({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(revoke),
+      registerContextMenuCommand: () => undefined,
+    } as never);
+    const revokeOptions = (revoke.toJSON().options ?? []) as unknown as { name: string }[];
+    expect(revokeOptions.map((entry) => entry.name)).toEqual(['case', 'reason']);
+
+    const one = new SlashCommandBuilder();
+    moderationCommand(client, 'case').registerApplicationCommands?.({
+      registerChatInputCommand: (build: (value: SlashCommandBuilder) => void) => build(one),
+      registerContextMenuCommand: () => undefined,
+    } as never);
+    const caseOptions = (one.toJSON().options ?? []) as unknown as { name: string }[];
+    expect(caseOptions.map((entry) => entry.name)).toEqual(['id']);
   });
 
   it('lets a Kick Members-only actor kick and uses fresh authority and target facts', async () => {
@@ -572,7 +612,7 @@ describe('/mod timed bans', () => {
     ]);
     const reason = world.target.ban.mock.calls[0]?.[0].reason;
     expect(row()).toMatchObject({ caseId: 1, expiresAt: now + 7 * day, banReason: reason });
-    expect(world.target.send.mock.calls[0]?.[0].content).toContain(
+    expect(cardText(world.target.send.mock.calls[0]?.[0])).toContain(
       `You are being banned from **Test Server** until ${at(now + 7 * day)}.`,
     );
     expect(await run('ban', { 'user-id': absentId, duration: '366d' })).toContain(
@@ -1022,22 +1062,24 @@ describe('/mod staff records', () => {
     });
     expect(await run('warn', { user, reason })).toContain('DM sent.');
     expect(world.target.send).toHaveBeenCalledExactlyOnceWith({
-      content: expect.stringContaining('staff warning in **Test Server**'),
+      components: expect.any(Array),
+      flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] },
     });
-    const content = world.target.send.mock.calls[0]?.[0].content ?? '';
+    const content = cardText(world.target.send.mock.calls[0]?.[0]);
+    expect(content).toContain('staff warning in **Test Server**');
     expect(content).toContain('**Reason:** Spamming ‹@&1> \\*\\*here\\*\\*');
     expect(content).toContain('Tincazz case #1');
   });
 
   it('leaves the reason out or skips the DM when staff say so, per action', async () => {
     await run('warn', { user, reason: 'private evidence', 'include-reason': false });
-    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain('private evidence');
+    expect(cardText(world.target.send.mock.calls[0]?.[0])).not.toContain('private evidence');
     await run('warn', { user, reason: 'Spam', notify: false });
     expect(world.target.send).toHaveBeenCalledOnce();
     // A missing reason is not spelled out as a placeholder.
     await run('timeout', { user, duration: '10m' });
-    const timeout = world.target.send.mock.calls[1]?.[0].content ?? '';
+    const timeout = cardText(world.target.send.mock.calls[1]?.[0]);
     expect(timeout).toMatch(/You were timed out in \*\*Test Server\*\* until <t:\d+:f>\./);
     expect(timeout).not.toContain('Reason');
   });
@@ -1074,9 +1116,9 @@ describe('/mod staff records', () => {
     expect(world.target.send).not.toHaveBeenCalled();
     setModerationDmDefaults(container.db, guildId, { notify: true, includeReason: false }, 2);
     await run('warn', { user, reason: 'Spam' });
-    expect(world.target.send.mock.calls[0]?.[0].content).not.toContain('Spam');
+    expect(cardText(world.target.send.mock.calls[0]?.[0])).not.toContain('Spam');
     await run('warn', { user, reason: 'Flood', 'include-reason': true });
-    expect(world.target.send.mock.calls[1]?.[0].content).toContain('Flood');
+    expect(cardText(world.target.send.mock.calls[1]?.[0])).toContain('Flood');
     setModerationDmDefaults(container.db, guildId, { notify: false }, 3);
     await run('warn', { user, reason: 'Spam', notify: true });
     expect(world.target.send).toHaveBeenCalledTimes(3);
@@ -1143,17 +1185,16 @@ describe('/mod staff records', () => {
       );
     });
 
-    const result = command.chatInputRun(interaction as never);
+    const result = moderationCommand(client, 'case').chatInputRun(interaction as never);
     await expect(result).rejects.toThrow(
       `Could not send private moderation reply for interaction ${interaction.id}`,
     );
     const error = await result.catch((error: unknown) => error);
     expect(error).not.toHaveProperty('requestBody');
     expect(error).not.toHaveProperty('cause');
-    expect(interaction.editReply).toHaveBeenCalledWith({
-      content: expect.stringContaining(text),
-      allowedMentions: { parse: [] },
-    });
+    const payload = interaction.editReply.mock.calls[0]?.[0];
+    expect(payload).toMatchObject({ allowedMentions: { parse: [] } });
+    expect(cardText(payload)).toContain(text);
   });
 
   it('keeps a revoked warning in history but hides it from active warnings', async () => {
@@ -1238,21 +1279,21 @@ describe('/mod staff records', () => {
       return interaction;
     };
     const staff = menu();
-    await command.contextMenuRun(staff as never);
+    await openHistoryMenu(client, staff);
     expect(staff.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
-    expect(staff.editReply.mock.calls[0]?.[0].content).toContain(`Moderation history for ${who}`);
-    expect(staff.editReply.mock.calls[0]?.[0].content).toContain('#1 · warn');
+    expect(cardText(staff.editReply.mock.calls[0]?.[0])).toContain(`Moderation history for ${who}`);
+    expect(cardText(staff.editReply.mock.calls[0]?.[0])).toContain('#1 · warn');
     world.actor.permissions = new PermissionsBitField(0n);
     const member = menu();
-    await command.contextMenuRun(member as never);
-    expect(member.editReply.mock.calls[0]?.[0].content).toContain('You need');
+    await openHistoryMenu(client, member);
+    expect(cardText(member.editReply.mock.calls[0]?.[0])).toContain('You need');
   });
 
   it('checks staff permissions again on every page press', async () => {
     await run('warn', { user, reason: 'Spam', notify: false });
     world.actor.permissions = new PermissionsBitField(0n);
     expect(await pressHistory(`mh:o:${targetId}:2:c`)).toContain('You need');
-    expect(lastComponents).toEqual([]);
+    expect(buttons()).toEqual([]);
   });
 
   it('shows who acted and a clipped reason, never note text, within one message', async () => {

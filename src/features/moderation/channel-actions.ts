@@ -332,7 +332,7 @@ export async function applyChannelAction(
     return (
       `The @everyone permissions in <#${targetId}> no longer match the lock. I didn't overwrite them. ` +
       `Saved states: ${describeLockPermissions(lock)}. ` +
-      'Restore those in Discord, then use `/mod-channel unlock` to clear the saved lock.'
+      'Restore those in Discord, then use `/unlock` to clear the saved lock.'
     );
   }
 

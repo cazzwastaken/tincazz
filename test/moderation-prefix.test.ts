@@ -1,0 +1,276 @@
+import { container } from '@sapphire/framework';
+import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { listCases } from '../src/features/moderation/cases.js';
+import {
+  parsePrefixChannel,
+  parsePrefixMember,
+  prefixUserId,
+  tokenizePrefix,
+} from '../src/features/moderation/prefix-args.js';
+import { cardText } from './support/card.js';
+import { testEnv } from './support/env.js';
+import { makeUser } from './support/interaction.js';
+import { makeModWorld, modIds } from './support/moderation.js';
+
+const { guildId, actorId, targetId, botId } = modIds;
+const absentId = '100000000000000006';
+
+let client: ReturnType<typeof createClient>;
+let world: ReturnType<typeof makeModWorld>;
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+});
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
+  world = makeModWorld();
+});
+
+afterEach(() => {
+  closeDatabase(container.db);
+});
+
+/** A message stub for a prefix command, with the replies it collects. */
+let nextMessage = 0;
+
+function makeMessage(content: string, sender = actorId) {
+  const replies: { content?: string; components?: unknown[] }[] = [];
+  const dms: { content?: string; components?: unknown[]; flags?: MessageFlags }[] = [];
+  const message = {
+    id: `m${++nextMessage}`,
+    content,
+    guild: world.guild,
+    guildId,
+    channelId: '3',
+    channel: { id: '3', type: 0 },
+    author: makeUser(sender),
+    member: { roles: { add: vi.fn(async () => undefined) } },
+    client: { user: makeUser(botId, true) },
+    reply: vi.fn(async (body: { content?: string; components?: unknown[] }) => {
+      replies.push(body);
+      return body;
+    }),
+  };
+  const senderStub = {
+    send: vi.fn(
+      async (body: { content?: string; components?: unknown[]; flags?: MessageFlags }) => {
+        dms.push(body);
+        return body;
+      },
+    ),
+  };
+  Object.defineProperty(message, 'author', { value: { ...message.author, send: senderStub.send } });
+  return { message, replies, dms, senderStub };
+}
+
+/** Runs a prefix command and returns what it answered. */
+async function prefix(name: string, raw: string, sender = actorId) {
+  const { message, replies, dms, senderStub } = makeMessage(`?${name} ${raw}`.trim(), sender);
+  const command = client.stores.get('commands').get(name);
+  if (!command) throw new Error(`Sapphire did not load ?${name}`);
+  const runnable = command as unknown as {
+    messageRun: (m: never, a: never) => Promise<unknown>;
+  };
+  await runnable.messageRun(
+    message as never,
+    {
+      commandContext: { commandPrefix: '?' },
+    } as never,
+  );
+  return { replies, dms, text: cardText(replies[0]), senderStub };
+}
+
+describe('the prefix parser', () => {
+  it('keeps a quoted reason together and splits the flags off', () => {
+    expect(tokenizePrefix('"too many caps" please')).toEqual(['too many caps', 'please']);
+    const parsed = parsePrefixMember('warn', '<@123> "too many caps" --notify');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.target).toBe('<@123>');
+    expect(parsed.value.text).toBe('too many caps');
+    expect(parsed.value.notify).toBe(true);
+  });
+
+  it('reads a mention and a plain ID as the same user', () => {
+    expect(prefixUserId('<@123456789012345678>')).toBe('123456789012345678');
+    expect(prefixUserId('123456789012345678')).toBe('123456789012345678');
+    expect(prefixUserId('not a user')).toBeUndefined();
+  });
+
+  it('refuses a case number that is not one', () => {
+    const parsed = parsePrefixMember('case', 'abc');
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.error).toContain('number of the case');
+  });
+
+  it('reads a purge count and a slowmode duration', () => {
+    const purge = parsePrefixChannel('purge', '50 some reason');
+    expect(purge.ok).toBe(true);
+    if (purge.ok) {
+      expect(purge.value.count).toBe(50);
+      expect(purge.value.reason).toBe('some reason');
+    }
+    const slowmode = parsePrefixChannel('slowmode', '10s');
+    expect(slowmode.ok).toBe(true);
+    if (slowmode.ok) expect(slowmode.value.duration).toBe('10s');
+    const bad = parsePrefixChannel('purge', 'many');
+    expect(bad.ok).toBe(false);
+  });
+});
+
+/** A text channel the world can check permissions on, for the channel commands. */
+function withChannel() {
+  const channel = {
+    id: '3',
+    guildId,
+    type: 0,
+    name: 'general',
+    rateLimitPerUser: 0,
+    permissionsFor: () => ({ has: () => true }),
+    setRateLimitPerUser: vi.fn(async (seconds: number) => {
+      channel.rateLimitPerUser = seconds;
+    }),
+  };
+  Object.assign(world.guild, {
+    available: true,
+    channels: {
+      cache: new Map([[channel.id, channel]]),
+      fetch: vi.fn(async (id: string) => (id === channel.id ? channel : null)),
+    },
+    members: {
+      ...world.guild.members,
+      cache: new Map([[actorId, { ...world.actor, isCommunicationDisabled: () => false }]]),
+      me: { ...world.bot, isCommunicationDisabled: () => false },
+      fetchMe: vi.fn(async () => ({ ...world.bot, isCommunicationDisabled: () => false })),
+    },
+  });
+  return channel;
+}
+
+describe('the prefix moderation commands', () => {
+  it('warns a member and records the case', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    const { text } = await prefix('warn', `<@${targetId}> Spam`);
+    expect(text).toContain(`Warned <@${targetId}>`);
+    expect(listCases(container.db, guildId, targetId)).toMatchObject([{ action: 'warn' }]);
+    // The warning goes to the member as a DM, and the channel only shows the outcome.
+    expect(cardText(world.target.send.mock.calls[0]?.[0])).toContain('staff warning');
+    expect(text).not.toContain('Spam');
+  });
+
+  it('refuses a moderator without the permission and says why', async () => {
+    world.actor.permissions = new PermissionsBitField(0n);
+    const { text } = await prefix('kick', `<@${targetId}>`);
+    expect(text).toContain('You need');
+    expect(listCases(container.db, guildId, targetId)).toEqual([]);
+  });
+
+  it('does not let a moderator act on the server owner', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.KickMembers);
+    const { text } = await prefix('kick', `<@${modIds.ownerId}>`);
+    expect(text).toContain("can't target");
+    expect(world.members.get(modIds.ownerId)?.kick).not.toHaveBeenCalled();
+  });
+
+  it('shows the usage when the arguments do not make sense', async () => {
+    const { text } = await prefix('warn', '');
+    expect(text).toContain('Usage: `?warn');
+    const slowmode = await prefix('slowmode', '');
+    expect(slowmode.text).toContain('Usage: `?slowmode');
+  });
+
+  it("sends a case to the moderator's DMs and keeps the channel free of it", async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    await prefix('note', `<@${targetId}> a private note`);
+    const { text, dms } = await prefix('case', '1');
+    expect(cardText(dms[0])).toContain('a private note');
+    expect(text).not.toContain('a private note');
+    expect(text).toContain('DMs');
+    expect(dms[0]?.flags).toBe(MessageFlags.IsComponentsV2);
+  });
+
+  it("sends a history to the moderator's DMs", async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    await prefix('note', `<@${targetId}> another private note`);
+    const { text, dms } = await prefix('history', `<@${targetId}>`);
+    expect(cardText(dms[0])).toContain('Moderation history');
+    expect(text).not.toContain('another private note');
+  });
+
+  it('answers in the channel when the moderator cannot be reached', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    await prefix('note', `<@${targetId}> a private note`);
+    const { message, replies } = makeMessage('?case 1');
+    const sender = { send: vi.fn(async () => Promise.reject(new Error('no DMs'))) };
+    Object.defineProperty(message, 'author', { value: { ...message.author, send: sender.send } });
+    const command = client.stores.get('commands').get('case');
+    const runnable = command as unknown as {
+      messageRun: (m: never, a: never) => Promise<unknown>;
+    };
+    await runnable.messageRun(
+      message as never,
+      { commandContext: { commandPrefix: '?' } } as never,
+    );
+    expect(cardText(replies[0])).toContain('could not DM');
+    expect(cardText(replies[0])).not.toContain('a private note');
+  });
+
+  it('warns someone who left, by their user ID', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    world.members.delete(absentId);
+    const { text, dms } = await prefix('warn', `${absentId} Spam`);
+    expect(text).toContain(`Warned <@${absentId}>`);
+    expect(dms).toEqual([]);
+  });
+
+  it('rejects a user ID that is not one', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ManageMessages);
+    const { text } = await prefix('warn', 'not-an-id');
+    expect(text).toContain('mention');
+    expect(listCases(container.db, guildId, absentId)).toEqual([]);
+  });
+
+  it('keeps a timed ban, a timeout and their durations', async () => {
+    world.actor.permissions = new PermissionsBitField(
+      PermissionFlagsBits.BanMembers | PermissionFlagsBits.ModerateMembers,
+    );
+    world.bot.permissions = new PermissionsBitField(
+      PermissionFlagsBits.BanMembers | PermissionFlagsBits.ModerateMembers,
+    );
+    const timeout = await prefix('timeout', `<@${targetId}> 30m being rude`);
+    expect(timeout.text).toContain('Timed out');
+    const ban = await prefix('ban', `<@${targetId}> --duration 1d`);
+    expect(ban.text).toContain('Banned');
+    const cases = listCases(container.db, guildId, targetId);
+    expect(cases.map((entry) => entry.action)).toEqual(['ban', 'timeout']);
+    expect(cases[0]?.expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it('refuses a duration that is out of bounds', async () => {
+    world.actor.permissions = new PermissionsBitField(PermissionFlagsBits.ModerateMembers);
+    const { text } = await prefix('timeout', `<@${targetId}> 29d`);
+    expect(text).toContain('28 days');
+    expect(listCases(container.db, guildId, targetId)).toEqual([]);
+  });
+});
+
+describe('the prefix channel commands', () => {
+  it('sets a slowmode and records the case', async () => {
+    withChannel();
+    const { text } = await prefix('slowmode', '10s');
+    expect(text).toContain('slowmode');
+    expect(listCases(container.db, guildId, '3')).toMatchObject([{ action: 'slowmode' }]);
+  });
+
+  it('refuses a purge without a count', async () => {
+    const { text } = await prefix('purge', '');
+    expect(text).toContain('Usage: `?purge');
+  });
+});

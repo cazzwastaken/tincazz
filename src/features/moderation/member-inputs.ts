@@ -1,7 +1,7 @@
 export const memberLimits = {
   textLength: 500,
   durationLength: 20,
-  /** The `/mod ban delete-hours` choices: how many hours of the user's messages Discord removes. */
+  /** The `/ban delete-hours` choices: how many hours of the user's messages Discord removes. */
   deleteHourChoices: [
     { name: 'Don’t delete any', value: 0 },
     { name: 'Last hour', value: 1 },

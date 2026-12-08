@@ -7,7 +7,6 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import type { ModCommand } from '../src/commands/admin/mod.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   endQuarantine,
@@ -18,15 +17,15 @@ import {
 } from '../src/features/antinuke/index.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
 import { signal, stubRoleDispatch } from './support/antinuke.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
-import { apiError, makeModWorld, member, modIds } from './support/moderation.js';
+import { apiError, makeModWorld, member, moderationCommand, modIds } from './support/moderation.js';
 
 const { guildId, actorId, botId, targetId } = modIds;
 const { BanMembers } = PermissionFlagsBits;
 
 let client: ReturnType<typeof createClient>;
-let command: ModCommand;
 let world: ReturnType<typeof makeModWorld>;
 let owner: { send: ReturnType<typeof vi.fn> };
 let removeRole: Mock<() => Promise<void>>;
@@ -36,7 +35,6 @@ let nextUser = 0;
 beforeAll(async () => {
   client = createClient(testEnv);
   await client.stores.load();
-  command = client.stores.get('commands').get('mod') as ModCommand;
   // Logged in, as far as anti-nuke can tell.
   Object.assign(client, { user: makeUser(botId, true) });
 });
@@ -84,8 +82,7 @@ afterEach(() => {
 async function run(action: string, options: Record<string, unknown>): Promise<string> {
   const interaction = {
     ...makeChatInput(client, {
-      commandName: 'mod',
-      subcommand: action,
+      commandName: action,
       userId: actorId,
       guild: world.guild,
       guildId,
@@ -94,9 +91,9 @@ async function run(action: string, options: Record<string, unknown>): Promise<st
     id: String(++nextInteraction),
     client: { user: makeUser(botId, true) },
   };
-  await command.chatInputRun(interaction as never);
+  await moderationCommand(client, action).chatInputRun(interaction as never);
   expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
-  return interaction.editReply.mock.calls[0]?.[0].content;
+  return cardText(interaction.editReply.mock.calls[0]?.[0]);
 }
 
 /** A new member to act on. */
@@ -122,8 +119,8 @@ describe('staff actions through the bot', () => {
     await noResponse();
     await banById();
     await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
-    expect(owner.send.mock.calls[0]?.[0].content).toContain('2 bans and 1 kick');
-    expect(owner.send.mock.calls[0]?.[0].content).toContain(`<@${actorId}>`);
+    expect(cardText(owner.send.mock.calls[0]?.[0])).toContain('2 bans and 1 kick');
+    expect(cardText(owner.send.mock.calls[0]?.[0])).toContain(`<@${actorId}>`);
     expect(removeRole).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ user: actorId, role: '100000000000000090' }),
     );
@@ -169,7 +166,9 @@ describe('staff actions through the bot', () => {
 
       await banById();
       await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
-      expect(owner.send.mock.calls[0]?.[0].content).toMatch(/2 bans and 1 kick|1 kick and 2 bans/u);
+      expect(cardText(owner.send.mock.calls[0]?.[0])).toMatch(
+        /2 bans and 1 kick|1 kick and 2 bans/u,
+      );
     },
   );
 
@@ -195,7 +194,7 @@ describe('staff actions through the bot', () => {
       delivered.resolve();
       expect(await kick).toContain('Kicked');
       await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
-      expect(owner.send.mock.calls[0]?.[0].content).toContain('2 bans and 1 kick');
+      expect(cardText(owner.send.mock.calls[0]?.[0])).toContain('2 bans and 1 kick');
     } finally {
       delivered.resolve();
       await kick;
@@ -207,7 +206,7 @@ describe('staff actions through the bot', () => {
     trust(container.db, guildId, actorId, 1);
     for (let i = 0; i < 3; i++) await banById();
     await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
-    expect(owner.send.mock.calls[0]?.[0].content).toContain('Trusted actor');
+    expect(cardText(owner.send.mock.calls[0]?.[0])).toContain('Trusted actor');
     expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
     expect(removeRole).not.toHaveBeenCalled();
   });
@@ -220,7 +219,7 @@ describe('staff actions through the bot', () => {
       ).toContain('Kicked');
     }
     await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
-    expect(owner.send.mock.calls[0]?.[0].content).toContain('3 kicks');
+    expect(cardText(owner.send.mock.calls[0]?.[0])).toContain('3 kicks');
   });
 
   it('refuse a quarantined staff member until restore, but still show cases', async () => {
@@ -233,7 +232,7 @@ describe('staff actions through the bot', () => {
       quarantinedStaffText,
     );
     expect(world.banById).toHaveBeenCalledTimes(bans);
-    expect(await run('case', { id: 1 })).toContain('**Case #1');
+    expect(await run('case', { id: 1 })).toContain('Case #1');
     endQuarantine(container.db, guildId, actorId);
     expect(await run('kick', { user: makeUser(newMember()) })).toContain('Kicked');
   });

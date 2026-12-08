@@ -6,7 +6,31 @@ import {
   RESTJSONErrorCodes,
 } from 'discord.js';
 import { vi } from 'vitest';
+import type { createClient } from '../../src/client.js';
+import type { ModerationCommand } from '../../src/features/moderation/index.js';
 import { makeUser } from './interaction.js';
+
+/** The moderation command piece for a command name, e.g. `warn` or `revoke-warning`. */
+export function moderationCommand(
+  client: ReturnType<typeof createClient>,
+  name: string,
+): ModerationCommand {
+  const piece = client.stores.get('commands').get(name);
+  if (!piece) throw new Error(`Sapphire did not load /${name}`);
+  return piece as ModerationCommand;
+}
+
+/** Opens the "Mod history" user menu, the same way the context menu command does. */
+export function openHistoryMenu(
+  client: ReturnType<typeof createClient>,
+  interaction: unknown,
+): Promise<unknown> {
+  const command = client.stores.get('commands').get('history') as {
+    contextMenuRun?: (interaction: never) => Promise<unknown>;
+  };
+  if (!command?.contextMenuRun) throw new Error('Sapphire did not load the Mod history menu');
+  return command.contextMenuRun(interaction as never);
+}
 
 /** The IDs of the `/mod` test server and its people. */
 export const modIds = {

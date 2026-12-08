@@ -481,15 +481,15 @@ describe('/setup', () => {
     expect(text).toContain('**Ban appeals:** off');
     expect(text).toContain('**Ban Members** is needed to accept and unban');
     expect(text).toContain('/settings escalation add');
-    expect(text).toContain('/mod ban duration');
+    expect(text).toContain('/ban duration');
     expect(text).toContain('**Moderate Members** blocks');
     expect(text).toContain('channel overrides can grant or deny them');
     expect(text).toContain(
-      '/mod-channel purge` needs **View Channel**, **Read Message History** and **Manage Messages**',
+      '/purge` needs **View Channel**, **Read Message History** and **Manage Messages**',
     );
-    expect(text).not.toContain('**Manage Messages** blocks `/mod-channel purge`');
-    expect(text).not.toContain('**Manage Channels** blocks `/mod-channel slowmode`');
-    expect(text).not.toContain('**Manage Roles** blocks `/mod-channel lock`');
+    expect(text).not.toContain('**Manage Messages** blocks `/purge`');
+    expect(text).not.toContain('**Manage Channels** blocks `/slowmode`');
+    expect(text).not.toContain('**Manage Roles** blocks `/lock`');
 
     const groups = customId(moderation.card, 'group');
     const protection = JSON.stringify((await press(guild, groups, ['protection'])).card);

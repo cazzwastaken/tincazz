@@ -152,7 +152,7 @@ export function hasImportedCases(db: DbOrTx, guildId: string, targetId: string):
   );
 }
 
-/** Cases per `/mod history` page; Older and Newer move by one page. */
+/** Cases per `/history` page; Older and Newer move by one page. */
 export const historyPageSize = 10;
 
 /** A case number anchors the page in recorded-time order, with IDs breaking ties. */
@@ -273,7 +273,7 @@ export function listActiveWarnings(db: DbOrTx, guildId: string, targetId: string
   return historyPage(db, guildId, targetId, { activeWarnings: true, cursor }).entries;
 }
 
-/** How many active warnings a user has: applied and not revoked, as `/mod history` shows them. */
+/** How many active warnings a user has: applied and not revoked, as `/history` shows them. */
 export function countActiveWarnings(db: DbOrTx, guildId: string, targetId: string): number {
   const row = db
     .select({ n: count() })

@@ -44,18 +44,26 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 
 ## Staff commands
 
-| Command                                    | Use it to                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/mod warn`                                | Record a warning with a reason. A warning punishes nothing by itself unless the server has a [warning escalation](#warning-escalation) rule for the new count. Pick the `user`, or give a `user-id` for someone who already left (they get no DM).                                                                                                                                                                                                                                                   |
-| `/mod revoke-warning`                      | Reverse a warning by its case number (`case`). The original warning and its reversal remain in the history.                                                                                                                                                                                                                                                                                                                                                                                          |
-| `/mod note`                                | Add an internal note. The note itself stays in the case. Works with `user` or `user-id`, so you can note someone who already left.                                                                                                                                                                                                                                                                                                                                                                   |
-| `/mod timeout`, `/mod untimeout`           | Apply or end a native Discord timeout. `duration` takes one number and unit, such as `30m`, `12h`, `7d` or `2w`, from 1 minute to 28 days. Discord handles expiry.                                                                                                                                                                                                                                                                                                                                   |
-| `/mod kick`                                | Remove a current member without banning them.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `/mod ban`, `/mod unban`                   | Add or remove a ban. An explicit `user-id` works for departed users. A ban keeps the user's messages unless you pick a `delete-hours` choice: the last hour, 24 hours or 7 days. A `duration` (such as `30m`, `12h`, `7d` or `2w`, 1 minute to 365 days) makes it a [timed ban](#timed-bans) that Tincazz lifts by itself; without one the ban is permanent.                                                                                                                                         |
-| `/mod case`, `/mod history`                | Read a case by number or browse a user's history, 10 cases a page, newest first, with **Older** and **Newer** buttons. Each line shows the action, its status, the moderator, the date and the start of the reason (a note only says it has text: open it with `/mod case`). Use `active-warnings:true` to see only unreversed warnings. Your staff permissions are checked again on every page. Right-click a user > **Apps** > **Mod history** opens the same private history.                     |
-| `/mod-channel purge`                       | Check the newest `count` messages (up to 100) in one channel, optionally from one `author`, and delete eligible messages after you press **Delete messages**. Pinned messages and messages about 14 days old or older are skipped. Only the moderator who ran the command can confirm or cancel, within 2 minutes. Permissions are checked again before deletion. A bulk request reports how many messages were submitted: Discord doesn't say how many still existed when it processed the request. |
-| `/mod-channel slowmode`                    | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                       |
-| `/mod-channel lock`, `/mod-channel unlock` | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Roles and members that the channel's own permissions allow to send messages or use threads, and anyone with Administrator, can still post: the reply says how many, so you can remove those allows. This is not a server lockdown.                                                                                                                               |
+| Command                  | Use it to                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/warn`                  | Record a warning with a reason. A warning punishes nothing by itself unless the server has a [warning escalation](#warning-escalation) rule for the new count. Pick the `user`, or give a `user-id` for someone who already left (they get no DM).                                                                                                                                                                                                                                                   |
+| `/revoke-warning`        | Reverse a warning by its case number (`case`). The original warning and its reversal remain in the history.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `/note`                  | Add an internal note. The note itself stays in the case. Works with `user` or `user-id`, so you can note someone who already left.                                                                                                                                                                                                                                                                                                                                                                   |
+| `/timeout`, `/untimeout` | Apply or end a native Discord timeout. `duration` takes one number and unit, such as `30m`, `12h`, `7d` or `2w`, from 1 minute to 28 days. Discord handles expiry.                                                                                                                                                                                                                                                                                                                                   |
+| `/kick`                  | Remove a current member without banning them.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `/ban`, `/unban`         | Add or remove a ban. An explicit `user-id` works for departed users. A ban keeps the user's messages unless you pick a `delete-hours` choice: the last hour, 24 hours or 7 days. A `duration` (such as `30m`, `12h`, `7d` or `2w`, 1 minute to 365 days) makes it a [timed ban](#timed-bans) that Tincazz lifts by itself; without one the ban is permanent.                                                                                                                                         |
+| `/case`, `/history`      | Read a case by number or browse a user's history, 10 cases a page, newest first, with **Older** and **Newer** buttons. Each line shows the action, its status, the moderator, the date and the start of the reason (a note only says it has text: open it with `/case`). Use `active-warnings:true` to see only unreversed warnings. Your staff permissions are checked again on every page. Right-click a user > **Apps** > **Mod history** opens the same private history.                         |
+| `/purge`                 | Check the newest `count` messages (up to 100) in one channel, optionally from one `author`, and delete eligible messages after you press **Delete messages**. Pinned messages and messages about 14 days old or older are skipped. Only the moderator who ran the command can confirm or cancel, within 2 minutes. Permissions are checked again before deletion. A bulk request reports how many messages were submitted: Discord doesn't say how many still existed when it processed the request. |
+| `/slowmode`              | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                       |
+| `/lock`, `/unlock`       | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Roles and members that the channel's own permissions allow to send messages or use threads, and anyone with Administrator, can still post: the reply says how many, so you can remove those allows. This is not a server lockdown.                                                                                                                               |
+
+Every staff command also works as a `?` command: `?warn <user> <reason>`, `?kick <user> [reason]`,
+`?ban <user> [reason] [--duration 7d] [--delete-hours 24]`, `?unban <user-id> [reason]`,
+`?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
+`?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
+`?purge <count> [reason] [--author <user>]`, `?slowmode <duration> [reason]`, `?lock [reason]` and
+`?unlock [reason]`. A prefix command answers in the channel, so it never shows a case or a
+history page: use `/case` and `/history` for those, since they are private.
 
 Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
 as `1h30m` aren't accepted.
@@ -63,7 +71,7 @@ as `1h30m` aren't accepted.
 ### Import Dyno history
 
 Run `/settings import dyno channel:#dyno-mod-log` to preview without saving. The server owner or
-staff with **Manage Server** and permission to open `/mod history` can run it. Both you and the
+staff with **Manage Server** and permission to open `/history` can run it. Both you and the
 bot need **View Channel** and **Read Message History** in the source text or announcement channel.
 
 The importer recognises the [published legacy format](https://github.com/Sinister-Auth/dyno-bot/blob/master/Dyno-moderation-master/src/ModUtils.ts#L201-L222)
@@ -104,7 +112,7 @@ they do.
 
 Actions that would change nothing are refused without a case: banning a user Discord already lists
 as banned without a `duration` when the ban has no end to remove (if Discord can't confirm either
-way, the ban is refused too) and removing a timeout from a member who isn't timed out. While the bot itself is timed out, every `/mod` and `/mod-channel`
+way, the ban is refused too) and removing a timeout from a member who isn't timed out. While the bot itself is timed out, every moderation command
 write is refused before a case is recorded or a DM is sent.
 
 ### Warning escalation
@@ -120,16 +128,16 @@ Warning escalation is off until a server adds a rule. With **Manage Server**:
 - `/settings escalation remove warnings:3` removes the rule. `/settings show section:Moderation`
   lists the rules, and the overview says whether escalation is on. Changes go to the config log.
 
-A rule applies when a new `/mod warn` brings the member's **active** warnings (those
-`/mod history active-warnings:true` lists: revoked ones don't count) to exactly its count. A count
+A rule applies when a new `/warn` brings the member's **active** warnings (those
+`/history active-warnings:true` lists: revoked ones don't count) to exactly its count. A count
 past every rule does nothing more, and a revoked warning lets the same rule apply again when the
 count comes back to it. Adding a rule does not apply it to members who already have that many warnings.
 
-The action is a case of its own, linked to the warning (**Related case**; `/mod case` on the warning shows **Escalated to** with that
+The action is a case of its own, linked to the warning (**Related case**; `/case` on the warning shows **Escalated to** with that
 case's status, such as applied or failed), recorded before Discord
 is asked and never sent twice. Its moderator is the staff member who warned, so Discord's audit
 reason names them, and its card says it was automatic. It runs right after the warning, under the
-same per-member guard as every `/mod` action, so two moderators warning the same member at once
+same per-member guard as every moderation action, so two moderators warning the same member at once
 can't both trigger it: the second is told another action is still running.
 
 The staff member who warned and the bot must both be allowed to take the action, exactly as if the
@@ -151,14 +159,14 @@ instead.
 
 ### Timed bans
 
-`/mod ban duration:7d` bans as usual and saves when the ban is due to end. The DM, case card,
-`/mod case` and `/mod history` show the requested end, and `/settings show section:Moderation`
+`/ban duration:7d` bans as usual and saves when the ban is due to end. The DM, case card,
+`/case` and `/history` show the requested end, and `/settings show section:Moderation`
 counts the timed bans still waiting. When the time comes, Tincazz checks that the ban still exists, records an
 **Unban** case whose moderator is the bot (the card says **automatic** and names the ban's case) and
 lifts the ban once. It keeps its own timer, so a ban ends within moments of its time, and it catches
 up on bans that ended while the bot was offline.
 
-Running `/mod ban` again for a user who is already banned changes only the end, with its own case
+Running `/ban` again for a user who is already banned changes only the end, with its own case
 and without sending a new ban (Discord already has one; sending it again would only add an audit
 entry). With a `duration` it sets a new end, and the reply says so when the ban was permanent until
 then, for example one made by someone else. Without a `duration` it removes the end, making the ban
@@ -166,13 +174,13 @@ permanent. `delete-hours` is refused for a user who is already banned: nothing w
 
 A timed ban stops being Tincazz's to lift when:
 
-- Staff lift it with `/mod unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
+- Staff lift it with `/unban`, or anyone bans or unbans the user outside Tincazz (in Discord or
   with another bot). Tincazz can see outside changes with **View Audit Log**. Changes it sees
   while sending the pre-ban DM don't cancel the new ban's end. If the audit log confirms a change
   after Tincazz's ban but before Discord answers, the reply tells staff no automatic unban is scheduled.
 - Discord holds a ban with a different reason from the one Tincazz recorded, or the audit log
   shows it was replaced. Tincazz leaves it in place and posts a **Timed ban not lifted** card.
-- Staff gave an existing ban an end with `/mod ban duration`, but Tincazz can't verify that it
+- Staff gave an existing ban an end with `/ban duration`, but Tincazz can't verify that it
   hasn't been replaced. The same reason can belong to a newer ban, even when it contains a Tincazz
   case number. Tincazz keeps the ban and tells staff if it can't read reliable audit history,
   the original end was set more than 45 days ago, or an older timer lacks reliable evidence
@@ -196,21 +204,21 @@ Every automatic card goes to the mod log, so while timed bans wait and no mod lo
 `/settings show` says so.
 If Discord refuses or rate-limits the unban, or its answer is lost, Tincazz never tries it again on
 its own: the case is **failed** or **unconfirmed** and the mod log card says it was automatic and
-how to finish it with `/mod unban`. A staff action on the same user waits for an
+how to finish it with `/unban`. A staff action on the same user waits for an
 expiry in progress, and the other way round. A honeypot softban (a ban and an immediate unban) uses
-the same per-member guard: while a `/mod` action or an expiry for that member is running, it does
+the same per-member guard: while a moderation action or an expiry for that member is running, it does
 not softban, deletes the message and posts a **Honeypot failed** card saying why, so its unban can
 never undo a ban staff are placing.
 
 Replies are private and name the member or channel acted on. Case numbers are scoped to the
-server. `/mod case` shows the target and the moderator as mentions with their IDs (readable even
+server. `/case` shows the target and the moderator as mentions with their IDs (readable even
 after someone leaves) and a status: **applied**, **failed** (Discord refused it), **unconfirmed**
 (Discord's answer was lost; check its audit log) or **in progress**. Each case posts one card to the mod log,
 titled with its number and action (such as **Case #12 · Ban**) and coloured by severity: red for kicks
 and bans, gold for timeouts, warnings and channel restrictions, green for reversals, blue for notes.
 It names the member (or channel) and the moderator as mentions with their IDs, and carries the reason,
 with Markdown, links and mentions shown as plain text. Note text never leaves the case: the card only
-says to open it with `/mod case`. Keep the mod log staff-only. Discord also stores the audit reason
+says to open it with `/case`. Keep the mod log staff-only. Discord also stores the audit reason
 for native actions in its audit log.
 Check the case and Discord's current state if a punishment has an unconfirmed outcome or if a
 command was interrupted. Discord and the case store are separate systems: Tincazz does not replay
@@ -243,7 +251,7 @@ turns appeals off too.
 
 While appeals are on:
 
-- **Every ban DM carries an Appeal button**: `/mod ban`, timed bans and bans from a
+- **Every ban DM carries an Appeal button**: `/ban`, timed bans and bans from a
   [warning escalation](#warning-escalation) rule. Ban DMs are sent by default, even when
   `/settings moderation dm` turned DMs off; `notify:false` on the ban (or on the warning that
   escalates) still skips it. A user banned by `user-id` after leaving gets no DM, so no button.
@@ -388,7 +396,7 @@ anything that stops it working on the overview.
 sliding window of the configured length. Each Discord audit entry counts once at the time Discord
 recorded it, even if delivered more than once. One prune counts as one operation, no matter how many
 members it removes. This is separate from the mod log: its rate limit never hides an action from
-anti-nuke. Bans and kicks through `/mod`, including a warning's [escalation](#warning-escalation),
+anti-nuke. Bans and kicks through the moderation commands, including a warning's [escalation](#warning-escalation),
 count against the staff member when Discord applies the action or its outcome can't be confirmed.
 They still count if Tincazz can't save that outcome locally. Never counted:
 
@@ -407,7 +415,7 @@ offline.
   Messages, Mention Everyone, Manage Webhooks, Moderate Members), but only those below its own
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
-  quarantined, their `/mod` and `/mod-channel` actions through Tincazz are refused (reading cases still
+  quarantined, their moderation actions through Tincazz are refused (reading cases still
   works), and auto-roles and always-roles never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
   Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
@@ -490,7 +498,7 @@ staff permissions minimal and `/antinuke status` free of warnings.
 A server moderation permission is one of **Manage Messages**, **Kick Members**, **Ban Members**,
 or **Moderate Members**, granted at the server level.
 
-`/mod`, `/mod-channel` and the **Mod history** menu are hidden by default from members without **Manage Messages** (Discord
+the moderation commands and the **Mod history** menu are hidden by default from members without **Manage Messages** (Discord
 applies one permission per command). Staff whose roles only have Kick Members, Ban Members, Moderate
 Members, Manage Channels or Manage Roles won't see them until an admin allows those roles or members
 under **Server Settings > Integrations > Tincazz**. That setting only controls who sees the commands;
@@ -574,7 +582,7 @@ destination. Only text and announcement channels and their public threads are su
 Message edits need a known text or attachment change. Discord's automatic link preview updates
 are skipped. Bulk deletions get one summary, with a transcript and available files in content mode.
 Messages the bot deletes itself (a purge, a
-`/mod ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
+`/ban` with `delete-hours`, a honeypot softban's wipe, its own honeypot card) are not logged;
 a ban Discord refuses wipes nothing, so later deletes by that user are logged as usual;
 for a ban's wipe that works when the author is known. A bulk deletion summary can count deletes
 with unknown authors. To avoid flooding Discord during a burst,
@@ -607,7 +615,7 @@ In a raid or nuke, Discord's own audit log is the complete record.
    `duration` (Tincazz then lifts them, and the reply says it took over a permanent ban). It also
    has [warning escalation](#warning-escalation): recreate each Dyno warning punishment with
    `/settings escalation add`, and turn Dyno's off at the same time so one warning isn't punished
-   twice. Tincazz counts only warnings given through `/mod warn`, so a member's Dyno warnings don't
+   twice. Tincazz counts only warnings given through `/warn`, so a member's Dyno warnings don't
    count toward its rules. Finish any open Dyno appeals there; Dyno bans do not get a Tincazz
    Appeal button. [Import supported cases](#import-dyno-history) for reference only; this does not
    transfer timers, active warnings, or appeals. Keep the original log available to staff.

@@ -320,7 +320,7 @@ function optionalCard(
       ...featureLine(
         'Timed bans',
         pending ? `${pending.toLocaleString('en-US')} waiting to be lifted` : 'none waiting',
-        '/mod ban duration',
+        '/ban duration',
         {
           description: 'Ban until a specified time; Tincazz lifts the ban when due.',
           warnings: [
@@ -341,9 +341,9 @@ function optionalCard(
       text.push('**Missing server-level bot permissions:**', ...serverBlockers);
     text.push(
       '**Channel moderation:** check the bot’s effective permissions in the target channel; channel overrides can grant or deny them.',
-      '-# `/mod-channel purge` needs **View Channel**, **Read Message History** and **Manage Messages**.',
-      '-# `/mod-channel slowmode` needs **View Channel** and **Manage Channels**.',
-      '-# `/mod-channel lock` and `unlock` need **View Channel** and **Manage Roles**.',
+      '-# `/purge` needs **View Channel**, **Read Message History** and **Manage Messages**.',
+      '-# `/slowmode` needs **View Channel** and **Manage Channels**.',
+      '-# `/lock` and `/unlock` need **View Channel** and **Manage Roles**.',
     );
   }
   if (!missing) text.push("-# ⚠️ I couldn't read my own permissions in this server.");

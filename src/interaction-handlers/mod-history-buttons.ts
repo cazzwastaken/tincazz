@@ -7,7 +7,7 @@ import {
   historyButton,
 } from '../features/moderation/index.js';
 
-/** Older and Newer on a `/mod history` page. */
+/** Older and Newer on a `/history` page. */
 export class ModHistoryButtonsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,

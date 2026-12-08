@@ -3,7 +3,7 @@ import type { ButtonInteraction } from 'discord.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 import { decodePurgeId, type PurgeButtonId, purgeButton } from '../features/moderation/index.js';
 
-/** Confirm and Cancel on a `/mod-channel purge` prompt. */
+/** Confirm and Cancel on a `/purge` prompt. */
 export class ModPurgeButtonsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
