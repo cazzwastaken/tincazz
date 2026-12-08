@@ -3,12 +3,14 @@ import {
   AuditLogEvent,
   type ClientEvents,
   ComponentType,
+  type ContainerBuilder,
   type Guild,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
 import { type LogKind, logKinds } from '../logs/config.js';
 import { logChannelId } from '../settings/store.js';
+import { accents, card } from '../ui/index.js';
 import { type MessageSnapshot, messageSnapshot } from './message-snapshots.js';
 import { plainText, staffText } from './staff-text.js';
 
@@ -17,16 +19,18 @@ export const logTamperLimits = {
   auditDelayMs: 2_000,
   /** How many audit entries to read for a match. */
   auditLimit: 50,
-  /** Entries already present before the wait are excluded; this covers gateway/audit clock skew. */
+  /** Audit entries may slightly predate their gateway event because the two clocks are independent. */
   auditSkewMs: 15_000,
-  /** The largest DM body Discord takes. */
-  maxDmLength: 2_000,
+  /** An entry already visible at event time is only this delete when it is almost simultaneous. */
+  auditBaselineSkewMs: 1_000,
+  /** The largest text display Discord takes. */
+  maxCardLength: 4_000,
   /** How many deleted messages a bulk alert lists. */
   maxBulkDetails: 5,
   /** How much of one message's text a bulk alert shows. */
   bulkDetailLength: 120,
   /** How much of one message's text a single alert shows. */
-  singleDetailLength: 400,
+  singleDetailLength: 3_200,
 };
 
 /** One configured log destination of a server. */
@@ -77,8 +81,8 @@ export interface LogTamperPorts {
   roster(guild: Guild): Promise<LogTamperMember[]>;
   /** The recent audit entries of the server. */
   audit(guild: Guild, type: AuditLogEvent): Promise<LogTamperAuditRead>;
-  /** Sends one DM. It must never ping. */
-  sendDm(userId: string, content: string): Promise<void>;
+  /** Sends one DM card. It must never ping. */
+  sendDm(userId: string, alert: ContainerBuilder): Promise<void>;
 }
 
 declare module '@sapphire/pieces' {
@@ -157,10 +161,10 @@ async function defaultAudit(guild: Guild, type: AuditLogEvent): Promise<LogTampe
   }
 }
 
-async function defaultSendDm(userId: string, content: string): Promise<void> {
+async function defaultSendDm(userId: string, alert: ContainerBuilder): Promise<void> {
   await container.client.users.send(userId, {
-    content,
-    flags: MessageFlags.SuppressEmbeds,
+    components: [alert],
+    flags: MessageFlags.IsComponentsV2 | MessageFlags.SuppressEmbeds,
     allowedMentions: { parse: [], repliedUser: false },
   });
 }
@@ -246,10 +250,13 @@ export function resolveDeleter(
     }
     return match.authorId === undefined || entry.targetId === match.authorId;
   };
-  const baselineMatches = match.baseline.entries.filter(candidate);
+  const baselineMatches = match.baseline.entries.filter(
+    (entry) =>
+      candidate(entry) && entry.at >= match.deletedAt - logTamperLimits.auditBaselineSkewMs,
+  );
   const freshMatches = read.entries.filter((entry) => candidate(entry) && !known.has(entry.id));
-  if (freshMatches.length === 0) return { reason: 'no-match' };
   const matching = [...baselineMatches, ...freshMatches];
+  if (matching.length === 0) return { reason: 'no-match' };
   const executors = new Set(matching.map((entry) => entry.executorId));
   if (executors.size === 1 && matching[0]?.executorId) {
     return { executorId: matching[0].executorId, reason: 'known' };
@@ -259,7 +266,7 @@ export function resolveDeleter(
   return { reason: 'no-match' };
 }
 
-const who = (userId: string) => `<@${userId}> · \`${userId}\``;
+const who = (userId: string) => `<@${userId}>`;
 
 function deleterText(fact: DeleterFact): string {
   switch (fact.reason) {
@@ -276,22 +283,15 @@ function deleterText(fact: DeleterFact): string {
   }
 }
 
-/**
- * The deleted text, made inert and bounded. Markdown of our own surrounds it, so the message's
- * own markers are neutralised. Mentions never ping and links are shown with previews suppressed.
- */
+/** The deleted text, bounded without escaping away the formatting staff need to read. */
 function excerpt(text: string, limit: number): string {
   const points = Array.from(plainText(text, limit + 1));
-  const clipped = points.length > limit ? `${points.slice(0, limit).join('')}…` : points.join('');
-  return staffText(clipped.replaceAll('@', '＠')).replace(
-    /^(?:#{1,3}\s|-#\s|>\s?|[-+]\s|\d+[.)]\s)/gmu,
-    '\\$&',
-  );
+  return points.length > limit ? `${points.slice(0, limit).join('')}…` : points.join('');
 }
 
 function clip(text: string): string {
-  if (text.length <= logTamperLimits.maxDmLength) return text;
-  const cutoff = logTamperLimits.maxDmLength - 1;
+  if (text.length <= logTamperLimits.maxCardLength) return text;
+  const cutoff = logTamperLimits.maxCardLength - 1;
   const last = text.charCodeAt(cutoff - 1);
   const end = last >= 0xd800 && last <= 0xdbff ? cutoff - 1 : cutoff;
   return `${text.slice(0, end)}…`;
@@ -304,6 +304,7 @@ interface AlertFacts {
   channelId: string;
   authorId?: string | undefined;
   deleter: DeleterFact;
+  deletedAt: number;
 }
 
 function header(facts: AlertFacts, title: string): string[] {
@@ -312,22 +313,21 @@ function header(facts: AlertFacts, title: string): string[] {
     .sort()
     .join(', ');
   return [
-    `**${title}**`,
-    `**Server:** ${staffText(facts.guildName)} · \`${facts.guildId}\``,
-    `**Log route:** ${kinds} — <#${facts.channelId}> · \`${facts.channelId}\``,
+    `### ${title}`,
+    `**Server:** ${staffText(facts.guildName)}`,
+    `**Log route:** ${kinds} — <#${facts.channelId}>`,
+    `**Deleted by:** ${deleterText(facts.deleter)}`,
+    `**Deleted at:** <t:${Math.floor(facts.deletedAt / 1000)}:F>`,
   ];
 }
 
-/** The DM for one deleted message. */
-export function singleAlertText(
-  facts: AlertFacts,
-  messageId: string,
-  content: DeletedText,
-): string {
+const channelLink = (facts: AlertFacts) =>
+  `[Open log channel](https://discord.com/channels/${facts.guildId}/${facts.channelId})`;
+
+/** The DM card for one deleted message. */
+export function singleAlertCard(facts: AlertFacts, content: DeletedText): ContainerBuilder {
   const lines = [
-    ...header(facts, 'A log channel message was deleted'),
-    `**Message ID:** \`${messageId}\``,
-    `**Deleted by:** ${deleterText(facts.deleter)}`,
+    ...header(facts, 'Log channel message deleted'),
     `**Original author:** ${facts.authorId ? who(facts.authorId) : 'Unknown (the message was not cached)'}`,
     '**Deleted content:**',
   ];
@@ -338,38 +338,35 @@ export function singleAlertText(
   } else {
     lines.push(excerpt(content.text, logTamperLimits.singleDetailLength));
   }
-  lines.push(
-    `**Context:** https://discord.com/channels/${facts.guildId}/${facts.channelId}/${messageId}`,
-  );
-  return clip(lines.join('\n'));
+  lines.push(channelLink(facts));
+  return card(accents.error, clip(lines.join('\n')));
 }
 
-/** The DM for a bulk deletion: one alert for the whole batch. */
-export function bulkAlertText(
+/** The DM card for a bulk deletion: one alert for the whole batch. */
+export function bulkAlertCard(
   facts: AlertFacts,
   count: number,
-  details: { messageId: string; authorId?: string | undefined; content: DeletedText }[],
-): string {
+  details: { authorId?: string | undefined; content: DeletedText }[],
+): ContainerBuilder {
   const lines = [
-    ...header(facts, 'Log channel messages were deleted'),
+    ...header(facts, 'Log channel messages deleted'),
     `**Messages deleted:** ${count}`,
-    `**Deleted by:** ${deleterText(facts.deleter)}`,
   ];
   const shown = details.slice(0, logTamperLimits.maxBulkDetails);
   if (shown.length > 0) {
-    lines.push(`**Details (showing ${shown.length} of ${count}):**`);
-    for (const detail of shown) {
+    lines.push(`**Deleted content (showing ${shown.length} of ${count}):**`);
+    for (const [index, detail] of shown.entries()) {
       const author = detail.authorId ? who(detail.authorId) : 'author unknown';
       const text = !detail.content.available
         ? 'not available'
         : detail.content.text
           ? excerpt(detail.content.text, logTamperLimits.bulkDetailLength)
           : '(no text)';
-      lines.push(`• \`${detail.messageId}\` — ${author} — ${text}`);
+      lines.push(`**${index + 1}.** ${author}\n${text}`);
     }
   }
-  lines.push(`**Context:** https://discord.com/channels/${facts.guildId}/${facts.channelId}`);
-  return clip(lines.join('\n'));
+  lines.push(channelLink(facts));
+  return card(accents.error, clip(lines.join('\n')));
 }
 
 /** The admins and the owner of the server: the people who can act on a deleted log. */
@@ -395,12 +392,16 @@ async function recipientsOf(ports: LogTamperPorts, guild: Guild): Promise<string
 }
 
 /** Sends the alert to every recipient. A DM that fails never stops the others. */
-async function deliver(ports: LogTamperPorts, guild: Guild, body: string): Promise<void> {
+async function deliver(
+  ports: LogTamperPorts,
+  guild: Guild,
+  alert: ContainerBuilder,
+): Promise<void> {
   const recipients = await recipientsOf(ports, guild);
   await Promise.all(
     recipients.map(async (userId) => {
       try {
-        await ports.sendDm(userId, body);
+        await ports.sendDm(userId, alert);
       } catch {
         // A closed DM is the recipient's business, not the alert's.
         container.logger.warn(`Could not DM a log deletion alert to ${userId}`);
@@ -447,12 +448,19 @@ export async function onLogMessageDelete(
       authorId,
       baseline,
     });
-    const body = singleAlertText(
-      { guildId: guild.id, guildName: guild.name, destinations, channelId, authorId, deleter },
-      message.id,
+    const alert = singleAlertCard(
+      {
+        guildId: guild.id,
+        guildName: guild.name,
+        destinations,
+        channelId,
+        authorId,
+        deleter,
+        deletedAt,
+      },
       content,
     );
-    await deliver(ports, guild, body);
+    await deliver(ports, guild, alert);
   } catch {
     // A failed alert never breaks the delete listener, and says nothing about the message.
     container.logger.warn('Could not send a log channel deletion alert');
@@ -486,7 +494,6 @@ export async function onLogMessageBulkDelete(
         content.text = snapshot.content;
       }
       return {
-        messageId: message.id,
         authorId: message.author?.id ?? snapshot?.authorId,
         content,
       };
@@ -500,12 +507,19 @@ export async function onLogMessageBulkDelete(
       count: details.length,
       baseline,
     });
-    const body = bulkAlertText(
-      { guildId: guild.id, guildName: guild.name, destinations, channelId, deleter },
+    const alert = bulkAlertCard(
+      {
+        guildId: guild.id,
+        guildName: guild.name,
+        destinations,
+        channelId,
+        deleter,
+        deletedAt,
+      },
       details.length,
       details,
     );
-    await deliver(ports, guild, body);
+    await deliver(ports, guild, alert);
   } catch {
     container.logger.warn('Could not send a log channel bulk deletion alert');
   }

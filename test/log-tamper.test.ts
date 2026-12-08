@@ -3,6 +3,8 @@ import {
   AuditLogEvent,
   Collection,
   ComponentType,
+  type ContainerBuilder,
+  MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
@@ -34,7 +36,7 @@ const ids = {
   authorId: '500000000000000012',
 } as const;
 
-let sendDm: Mock<(userId: string, content: string) => Promise<void>>;
+let sendDm: Mock<(userId: string, alert: ContainerBuilder) => Promise<void>>;
 let roster: LogTamperMember[];
 let audit: LogTamperAuditRead;
 let guild: Record<string, unknown>;
@@ -44,7 +46,7 @@ beforeEach(() => {
   container.db = openDatabase(':memory:');
   container.logger = { warn: vi.fn() } as unknown as typeof container.logger;
   container.client = { user: { id: ids.botId } } as never;
-  sendDm = vi.fn(async (_userId: string, _content: string) => undefined);
+  sendDm = vi.fn(async (_userId: string, _alert: ContainerBuilder) => undefined);
   roster = [
     { id: ids.ownerId, bot: false, administrator: true },
     { id: ids.adminId, bot: false, administrator: true },
@@ -97,7 +99,11 @@ function message(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const dmTexts = () => sendDm.mock.calls.map(([, content]) => content as string);
+const dmTexts = () =>
+  sendDm.mock.calls.map(([, alert]) => {
+    const component = alert.toJSON().components[0] as { content?: string };
+    return component.content ?? '';
+  });
 const dmUsers = () => sendDm.mock.calls.map(([userId]) => userId as string);
 
 function auditEntry(overrides: Partial<LogTamperAuditEntry> = {}): LogTamperAuditEntry {
@@ -150,18 +156,20 @@ it('alerts even when the message logging mode is off', async () => {
   expect(sendDm).toHaveBeenCalled();
 });
 
-it('names the guild, the log route, the message and the deleted text', async () => {
+it('shows a clean card with the guild, channel, people, time and deleted text', async () => {
   await onLogMessageDelete(message() as never);
   const text = dmTexts()[0] ?? '';
-  expect(text).toContain('Log Test Server');
-  expect(text).toContain(ids.guildId);
-  expect(text).toContain(ids.modLogId);
-  expect(text).toContain('mod');
-  expect(text).toContain(ids.messageId);
-  expect(text).toContain('the deleted log line');
-  expect(text).toContain(
-    `https://discord.com/channels/${ids.guildId}/${ids.modLogId}/${ids.messageId}`,
-  );
+  expect(text).toContain('### Log channel message deleted');
+  expect(text).toContain('**Server:** Log Test Server');
+  expect(text).toContain(`**Log route:** mod — <#${ids.modLogId}>`);
+  expect(text).toContain(`**Original author:** <@${ids.authorId}>`);
+  expect(text).toContain('**Deleted at:** <t:');
+  expect(text).toContain('**Deleted content:**\nthe deleted log line');
+  expect(text).toContain('[Open log channel]');
+  expect(text).not.toContain(`\`${ids.guildId}\``);
+  expect(text).not.toContain(`\`${ids.modLogId}\``);
+  expect(text).not.toContain(`\`${ids.messageId}\``);
+  expect(text).not.toContain(`\`${ids.authorId}\``);
 });
 
 it('says the text is unavailable when the deleted message was not cached', async () => {
@@ -238,8 +246,15 @@ it('does not name a deleter when the only matching audit entry predates this eve
   expect(dmTexts()[0] ?? '').toContain('Unknown');
 });
 
-it('does not attribute an audit entry already present in the baseline', async () => {
-  audit = { entries: [auditEntry()], readable: true };
+it('attributes an immediate audit entry already present before the wait', async () => {
+  audit = { entries: [auditEntry({ at: Date.now() - 100 })], readable: true };
+  ports.audit = vi.fn(async () => audit);
+  await onLogMessageDelete(message() as never);
+  expect(dmTexts()[0] ?? '').toContain(`**Deleted by:** <@${ids.adminId}>`);
+});
+
+it('does not attribute an old audit entry already present in the baseline', async () => {
+  audit = { entries: [auditEntry({ at: Date.now() - 30_000 })], readable: true };
   ports.audit = vi.fn(async () => audit);
   await onLogMessageDelete(message() as never);
   expect(dmTexts()[0] ?? '').toContain('Unknown');
@@ -362,30 +377,26 @@ it('ignores a bulk deletion in a channel that is not a log destination', async (
   expect(sendDm).not.toHaveBeenCalled();
 });
 
-it('keeps the alert inert: no ping, no markup from the deleted message', async () => {
+it('shows the deleted message with its original formatting and mentions', async () => {
   await onLogMessageDelete(
     message({
       content:
-        '@everyone <@123> **spoof** `code` https://example.test/secret\n# Heading\n-# subtext\n- list\n> quote',
+        '@everyone <@123> **bold** `code` https://example.test/secret\n# Heading\n-# subtext\n- list\n> quote',
     }) as never,
   );
   const text = dmTexts()[0] ?? '';
-  expect(text).not.toContain('@everyone');
-  expect(text).not.toContain('<@123>');
+  expect(text).toContain('@everyone <@123> **bold** `code`');
   expect(text).toContain('https://example.test/secret');
-  expect(text).not.toContain('**spoof**');
-  expect(text).toContain('\\# Heading');
-  expect(text).toContain('\\-# subtext');
-  expect(text).toContain('\\- list');
-  expect(text).toContain('\\> quote');
-  expect(text).toContain('＠everyone');
-  expect(text).toContain('‹＠123>');
+  expect(text).toContain('# Heading');
+  expect(text).toContain('-# subtext');
+  expect(text).toContain('- list');
+  expect(text).toContain('> quote');
 });
 
-it('bounds the alert to the size Discord takes', async () => {
+it('bounds the card to the size Discord takes', async () => {
   await onLogMessageDelete(message({ content: 'z'.repeat(5000) }) as never);
   const text = dmTexts()[0] ?? '';
-  expect(text.length).toBeLessThanOrEqual(2000);
+  expect(text.length).toBeLessThanOrEqual(logTamperLimits.maxCardLength);
   expect(text).toContain('…');
 });
 
@@ -405,6 +416,12 @@ it('sends the DM without any allowed mention', async () => {
   delete ports.sendDm;
   await onLogMessageDelete(message() as never);
   expect(userSend).toHaveBeenCalled();
-  const payload = userSend.mock.calls[0]?.[1] as { allowedMentions?: { parse: string[] } };
+  const payload = userSend.mock.calls[0]?.[1] as {
+    allowedMentions?: { parse: string[] };
+    components?: ContainerBuilder[];
+    flags?: number;
+  };
   expect(payload.allowedMentions?.parse).toEqual([]);
+  expect(payload.components).toHaveLength(1);
+  expect(payload.flags).toBe(MessageFlags.IsComponentsV2 | MessageFlags.SuppressEmbeds);
 });
