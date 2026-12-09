@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate"
   },

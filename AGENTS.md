@@ -23,6 +23,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 | `pnpm start`                    | Run the compiled bot                                                 |
 | `pnpm lint`                     | Biome: lint rules (TS, JSON) and a format check (TS, JSON, Markdown) |
 | `pnpm lint:fix`                 | Apply Biome's formatting and safe fixes                              |
+| `pnpm check`                    | The whole chain: lint, typecheck, test, build (what CI runs)         |
 | `pnpm typecheck`                | `tsc --noEmit` over `src/` and `test/`                               |
 | `pnpm test`                     | Run Vitest                                                           |
 | `pnpm test test/<name>.test.ts` | Run one test file                                                    |
@@ -73,8 +74,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 ## Before you finish
 
-1. `pnpm lint && pnpm typecheck && pnpm test && pnpm build` all pass. CI runs exactly these, plus a
-   check that `pnpm db:generate` leaves `drizzle/` unchanged.
+1. `pnpm check` (`pnpm lint && pnpm typecheck && pnpm test && pnpm build`) passes. CI runs exactly
+   these, plus a check that `pnpm db:generate` leaves `drizzle/` unchanged.
 2. New behavior and bug fixes have tests in `test/`; anything parsing user input has fast-check
    tests; anything moving coins is in `test/fuzz-economy.test.ts`.
 3. Docs match the change: the layout below, the README feature list, the `/help` topic,
@@ -234,6 +235,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - `CONTRIBUTING.md` is the human-facing summary of these rules. When a convention here changes,
   update it there too.
 - Use `.js` extensions in relative imports (NodeNext ESM), and `import type` for type-only imports.
+  `pnpm lint` enforces both (`useImportExtensions` with `forceJsExtensions`, `useImportType`).
 - Write erasable TypeScript only (`erasableSyntaxOnly` in `tsconfig.json`, so `pnpm typecheck`
   enforces it): no parameter properties (`constructor(private x: number)`), no `enum`, no
   `namespace`. Production runs the compiled JavaScript in `dist/` and `pnpm dev` runs through
@@ -254,7 +256,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and
   listeners stay thin and call into it. Game/feature config (emojis, odds, role IDs) lives in the
   feature folder.
-- Log through `this.container.logger` / `client.logger`, not `console`.
+- Log through `this.container.logger` / `client.logger`, not `console` (`pnpm lint` fails on any
+  `console.*`, Biome `noConsole`).
 - Keep logic that can be tested without Discord in plain functions and cover it with Vitest.
 - Add dependencies with `pnpm add` (no hand-edited versions). Keep `pnpm-lock.yaml` committed.
 
