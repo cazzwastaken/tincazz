@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { container } from '@sapphire/framework';
 import { type Client, Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,16 @@ describe('heartbeat', () => {
     expect(isHealthy(undefined, 1000)).toBe(false);
     expect(isHealthy(1000, 1000 + heartbeat.maxAgeMs)).toBe(true);
     expect(isHealthy(1000, 1001 + heartbeat.maxAgeMs)).toBe(false);
+  });
+
+  it("clears the previous run's file at start", () => {
+    vi.useFakeTimers();
+    const client = { ws: { status: Status.Connecting } } as unknown as Client<true>;
+    const file = heartbeatPath(path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '');
+    startHeartbeat(client)();
+    expect(heartbeatAge(file)).toBeUndefined();
   });
 
   it('writes only while the gateway is ready', () => {
