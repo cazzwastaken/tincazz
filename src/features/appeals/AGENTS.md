@@ -1,0 +1,20 @@
+# appeals: ban appeals
+
+The appeals channel is a `guild_settings` column, and there is one appeal per ban case
+(`moderation_appeals`: claimed before its card is posted, the first decision wins). `ap:*` custom
+IDs. Who may appeal which ban: the target, of an applied or unconfirmed ban no later unban lifted.
+The Appeal button every ban DM carries while appeals are on, the DM side (`submit.ts`), Accept (an
+unban case under `appeal:<ban case>`) and Deny (`decide.ts`), and the `/settings appeals` handlers
+(`settings.ts`, kept out of `commands/`).
+
+## Where to change things
+
+`config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`),
+`store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `settings.ts` for
+`/settings appeals`; the DM handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the
+`/help` page, `docs/moderation.md#ban-appeals`.
+
+## Discord notes
+
+The Appeal button and its form are used from a DM, so their handlers are listed in `dmHandlers`
+(see the root "Discord and Sapphire notes"). Imported Dyno cases never participate in appeals.

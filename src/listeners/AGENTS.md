@@ -1,0 +1,17 @@
+# listeners: Discord and Sapphire event listeners
+
+One file per listener, auto-loaded. Current groups:
+
+- Moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts` reads raw audit log events to forget
+  timed bans changed by hand).
+- Member join, leave, screening and always-role restoration (the member join listener runs the
+  gate's age kick first).
+- Channel and role delete cleanup, chat rewards.
+- The honeypot trigger and card re-post after a single or bulk delete (`honeypot.ts`,
+  `honeypot-card-delete.ts`, `honeypot-card-bulk-delete.ts`).
+- The join gate panel re-post (`gate-panel-delete.ts`, `gate-panel-bulk-delete.ts`).
+- Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`).
+- A generic ephemeral reply when a command or handler throws, and replies when a precondition
+  denies a command, such as a cooldown.
+- Giveaway reaction refreshes and deletion handling.
+- Hall of Fame reactions, edits and deletes from raw events (`halloffame-events.ts`).

@@ -1,0 +1,37 @@
+# antinuke: owner and highest-role-admin anti-nuke
+
+Settings, trusted IDs and quarantines are in `store.ts`. A per-executor sliding window runs over
+raw audit entries and applied or unconfirmed top-level moderation bans and kicks (`tracker.ts`,
+`detect.ts`; in memory, deduped by ID). The quarantine and alert are in `respond.ts` (trusted
+actors only alert; roles are saved before removal and never retried). Also `restore.ts`,
+`health.ts` (whether protection works), the alert text (`report.ts`) and `/antinuke`
+(`commands.ts`).
+
+## Where to change things
+
+`config.ts` (limits, the permissions it removes, the no-retry audit prefix), `tracker.ts` (what
+counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts` (`status` and
+`/settings show`), `commands.ts` for `/antinuke`; then `test/antinuke-*.test.ts`, the `/help` page,
+`docs/moderation.md`.
+
+## Discord notes
+
+- `/antinuke` is for the server owner or an administrator holding the guild's highest role,
+  checked at run time after fresh guild and member fetches.
+- It needs View Audit Log to count bans, kicks, prunes, channel deletes and role deletes outside
+  Tincazz (`GuildAuditLogEntryCreate`, already received through GuildModeration) and Manage Roles
+  to quarantine.
+- It counts raw audit entries in its own listener, never through the mod log budget, at each
+  entry's own time and once per entry ID (one operation per prune, not per member).
+- Bans and kicks through moderation commands (escalations included) count against the staff member
+  in `writeCheckedMember` only when Discord applied the write or might have, regardless of whether
+  the case outcome saved.
+- The owner and this bot are never counted (including automatic actions).
+- Trusted users and bots still count and alert, but their current trust or ownership is checked
+  before quarantine and between role removals.
+- The default 5 actions in 60 seconds can quarantine a non-owner admin responding to a raid.
+- Quarantine saves the roles before removing them, one request each with the `Tincazz anti-nuke`
+  audit prefix, which `moderation/rest.ts` never retries.
+- It removes the same `dangerousPermissions` auto-roles and always-roles refuse, and both also
+  skip a member's held-back roles, so nothing hands a quarantined role straight back.
+- Keep `test/antinuke-*.test.ts` passing, including the false-positive cases.
