@@ -15,6 +15,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  backupDatabase,
   backupDir,
   pendingMigrations,
   pruneSnapshots,
@@ -109,6 +110,31 @@ describe('snapshotDatabase and pruneSnapshots', () => {
       'pre-migrate-1.db',
     ]);
     expect(pruneSnapshots(join(dir, 'missing'), 'daily', 2)).toEqual([]);
+  });
+});
+
+describe('backupDatabase', () => {
+  it('writes a readable online copy and leaves no temporary file', async () => {
+    const path = join(dir, 'data', 'tincazz.db');
+    const db = openDatabase(path);
+    db.$client.exec("INSERT INTO job_runs (name, last_run_at) VALUES ('probe', 9)");
+    const file = await backupDatabase(db.$client, backupDir(path), 'daily', Date.UTC(2026, 0, 2));
+    const copy = new Database(file, { readonly: true });
+    expect(
+      copy.prepare('SELECT last_run_at AS t FROM job_runs WHERE name = ?').get('probe'),
+    ).toEqual({ t: 9 });
+    copy.close();
+    expect(readdirSync(backupDir(path)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    closeDatabase(db);
+  });
+
+  it('rejects when the backup folder cannot be created', async () => {
+    const path = join(dir, 'data', 'tincazz.db');
+    const db = openDatabase(path);
+    const bad = join(dir, 'file-not-folder');
+    writeFileSync(bad, '');
+    await expect(backupDatabase(db.$client, join(bad, 'sub'), 'daily', 1)).rejects.toThrow();
+    closeDatabase(db);
   });
 });
 

@@ -54,7 +54,39 @@ export function snapshotDatabase(
   const temporary = `${target}.tmp`;
   rmSync(temporary, { force: true });
   if (existsSync(target)) return target;
-  client.exec(`VACUUM INTO '${temporary.replaceAll("'", "''")}'`);
+  try {
+    client.exec(`VACUUM INTO '${temporary.replaceAll("'", "''")}'`);
+  } catch (error) {
+    // A full disk can leave a partial file; do not let it sit there.
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+  renameSync(temporary, target);
+  return target;
+}
+
+/**
+ * Like `snapshotDatabase`, for a running bot: better-sqlite3's online backup copies in chunks
+ * and yields to the event loop between them, where `VACUUM INTO` would stall the gateway for as
+ * long as the copy takes. Consistent while the bot keeps writing.
+ */
+export async function backupDatabase(
+  client: Database.Database,
+  dir: string,
+  prefix: string,
+  now: number,
+): Promise<string> {
+  mkdirSync(dir, { recursive: true });
+  const target = join(dir, `${prefix}-${stamp(now)}.db`);
+  const temporary = `${target}.tmp`;
+  rmSync(temporary, { force: true });
+  if (existsSync(target)) return target;
+  try {
+    await client.backup(temporary);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
   renameSync(temporary, target);
   return target;
 }
