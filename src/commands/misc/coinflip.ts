@@ -36,7 +36,7 @@ import { getOrCreateWallet } from '../../features/economy/index.js';
 import { parseBet } from '../../features/gamba/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
-import { cardReply, errorReply } from '../../features/ui/index.js';
+import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const challengeMenu = 'Coinflip challenge';
@@ -120,7 +120,7 @@ export class CoinflipCommand extends Command {
       message.channelId,
       message.channel,
     );
-    if (denied) return message.reply(denied);
+    if (denied) return message.reply(messageErrorReply(denied));
     const rest = (await args.restResult('string')).unwrapOr('');
     const surface = this.messageSurface(message);
     const parsed = parseFlipArgs(rest.split(/\s+/));

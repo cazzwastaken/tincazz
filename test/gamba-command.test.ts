@@ -7,6 +7,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
+import { addGameChannel } from '../src/features/settings/game-channels.js';
 import { setJackpotRole } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
@@ -148,10 +149,30 @@ describe('gamba', () => {
       expect(json(message.reply.mock.calls[0])).toContain('bet 10,000 → 0');
     });
 
-    it('replies with plain text for a bad bet', async () => {
+    it('replies with an error card for a bad bet', async () => {
       const message = await run('?gamba lol');
 
-      expect(message.reply.mock.calls[0]?.[0]).toEqual(expect.stringContaining("isn't a bet"));
+      const [options] = message.reply.mock.calls[0] as unknown as [Record<string, unknown>];
+      expect(cardText(options)).toContain("isn't a bet");
+      expect(options).toMatchObject({
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+      });
+      expect(options).not.toHaveProperty('content');
+      expect(container.db.select().from(spins).all()).toEqual([]);
+    });
+
+    it('refuses a prefix spin outside the game channels with an error card and no wager', async () => {
+      addGameChannel(container.db, '2', 'c1', 1);
+      const message = await run('?gamba 10');
+
+      const [options] = message.reply.mock.calls[0] as unknown as [Record<string, unknown>];
+      expect(cardText(options)).toContain('Games can only be played in <#c1>.');
+      expect(options).toMatchObject({
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+      });
+      expect(options).not.toHaveProperty('content');
       expect(container.db.select().from(spins).all()).toEqual([]);
     });
 

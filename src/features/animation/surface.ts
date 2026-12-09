@@ -3,7 +3,7 @@ import type {
   Message,
   UserContextMenuCommandInteraction,
 } from 'discord.js';
-import { errorReply } from '../ui/index.js';
+import { errorReply, messageErrorReply } from '../ui/index.js';
 import { messageDisplay, replyDisplay } from './displays.js';
 import type { Display } from './play.js';
 
@@ -14,7 +14,7 @@ export interface GameSurface {
   guildId: string;
   /** Shows the animated game: the first card, then edits of it. */
   display: Display;
-  /** Answers with an error: ephemeral for slash, plain text for prefix. */
+  /** Answers with an error: an ephemeral card for slash, an error card for prefix. */
   error(text: string): Promise<unknown>;
 }
 
@@ -36,6 +36,6 @@ export function messageSurface(message: Message): GameSurface {
     userId: message.author.id,
     guildId: message.guildId as string,
     display: messageDisplay(message),
-    error: (text) => message.reply(text),
+    error: (text) => message.reply(messageErrorReply(text)),
   };
 }

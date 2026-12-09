@@ -20,7 +20,7 @@ import {
 } from '../../features/dice/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
-import { errorReply } from '../../features/ui/index.js';
+import { errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The `on` choices: the label and the call code it stands for. */
 const callChoices = [
@@ -72,7 +72,7 @@ export class DiceCommand extends Command {
       message.channelId,
       message.channel,
     );
-    if (denied) return message.reply(denied);
+    if (denied) return message.reply(messageErrorReply(denied));
     const rest = (await args.restResult('string')).unwrapOr('');
     const surface = messageSurface(message);
     const parsed = parseDiceArgs(rest.split(/\s+/));

@@ -28,6 +28,7 @@ import {
 import { pot } from '../src/features/gamba/config.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardReply } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -306,6 +307,15 @@ describe('/dice and ?dice', () => {
     const firstReply = (message: ReturnType<typeof makeMessage>) =>
       message.reply.mock.calls[0]?.[0] as ReplyOptions;
 
+    /** An error card: Components V2, no mentions, no plain content. */
+    function expectErrorCard(options: ReplyOptions) {
+      expect(options).toMatchObject({
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+      });
+      expect(options).not.toHaveProperty('content');
+    }
+
     it('?dice =12 50 settles an exact 12 and edits the sent card to the result', async () => {
       mockRandomInt(5);
       const message = await run('?dice =12 50');
@@ -329,15 +339,19 @@ describe('/dice and ?dice', () => {
     it('?roll 10 20 replies with the usage', async () => {
       const message = await run('?roll 10 20');
 
-      expect(firstReply(message)).toBe(diceUsage);
+      expect(cardText(firstReply(message))).toBe(diceUsage);
+      expectErrorCard(firstReply(message));
       expect(rollRows()).toHaveLength(0);
     });
 
-    it('replies in plain text with the funds error', async () => {
+    it('replies with the funds error as a card', async () => {
       drain(author, 50);
       const message = await run('?dice 100 low');
 
-      expect(firstReply(message)).toBe(diceErrorText(new InsufficientFundsError(50, 100)));
+      expect(cardText(firstReply(message))).toBe(
+        diceErrorText(new InsufficientFundsError(50, 100)),
+      );
+      expectErrorCard(firstReply(message));
       expect(message.sent.edit).not.toHaveBeenCalled();
       expect(rollRows()).toHaveLength(0);
     });

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { container } from '@sapphire/framework';
-import { Events } from 'discord.js';
+import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -16,6 +16,7 @@ import {
   memberNotFound,
 } from '../src/features/coinflip/index.js';
 import { findWallet, startingBalance } from '../src/features/economy/index.js';
+import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
 // See gamba-command.test.ts: patch the real crypto.randomInt for natively loaded pieces.
@@ -121,6 +122,16 @@ describe('?coinflip', () => {
       .all()
       .map((row) => row.reason);
 
+  /** An error card: Components V2, no mentions, no plain content. */
+  function expectErrorCard(options: ReplyOptions, text: string) {
+    expect(options).toMatchObject({
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] },
+    });
+    expect(options).not.toHaveProperty('content');
+    expect(cardText(options)).toBe(text);
+  }
+
   /** A reply that pings nobody: plain text, or a card without mention opt-ins. */
   function expectNoPings(options: ReplyOptions) {
     if (typeof options === 'string') return;
@@ -163,10 +174,11 @@ describe('?coinflip', () => {
       expect(flipRows()).toMatchObject([{ mode: 'bot', bet: 10, challengerSide: 'heads' }]);
     });
 
-    it('replies in plain text to a bad bet', async () => {
+    it('replies with an error card to a bad bet', async () => {
       const message = await run('?cf lots');
 
-      expect(firstReply(message)).toEqual(expect.stringContaining("isn't a bet"));
+      expect(cardText(firstReply(message))).toContain("isn't a bet");
+      expect(firstReply(message)).toMatchObject({ flags: MessageFlags.IsComponentsV2 });
       expect(flipRows()).toHaveLength(0);
     });
   });
@@ -205,19 +217,19 @@ describe('?coinflip', () => {
     it('?cf @self is refused', async () => {
       const message = await run(`?cf <@${author}>`);
 
-      expect(firstReply(message)).toBe(cannotChallengeSelf);
+      expectErrorCard(firstReply(message), cannotChallengeSelf);
     });
 
     it('?cf @botUser is refused', async () => {
       const message = await run(`?cf <@${botUser}> 50`);
 
-      expect(firstReply(message)).toBe(cannotChallengeBot);
+      expectErrorCard(firstReply(message), cannotChallengeBot);
     });
 
     it('a mention of someone not in the guild is not found and pings nobody', async () => {
       const message = await run(`?cf <@${stranger}> 50`);
 
-      expect(firstReply(message)).toBe(memberNotFound);
+      expectErrorCard(firstReply(message), memberNotFound);
       expect(message.fetch).toHaveBeenCalledWith(stranger);
       expect(flipRows()).toHaveLength(0);
     });
@@ -229,7 +241,7 @@ describe('?coinflip', () => {
     ])('%s is never a challenge and pings nobody', async (_name, content) => {
       const message = await run(content);
 
-      expect(firstReply(message)).toBe(flipUsage);
+      expectErrorCard(firstReply(message), flipUsage);
       expect(message.fetch).not.toHaveBeenCalled();
       expect(flipRows()).toHaveLength(0);
     });
@@ -238,7 +250,7 @@ describe('?coinflip', () => {
   it('?cf 10 20 replies with the usage', async () => {
     const message = await run('?cf 10 20');
 
-    expect(firstReply(message)).toBe(flipUsage);
+    expectErrorCard(firstReply(message), flipUsage);
     expect(flipRows()).toHaveLength(0);
   });
 });

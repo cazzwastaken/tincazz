@@ -15,7 +15,7 @@ import { serverOnly } from '../../features/install/index.js';
 import { spinLogEvent } from '../../features/logs/economy.js';
 import { logEconomy } from '../../features/logs/send.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
-import { errorReply } from '../../features/ui/index.js';
+import { errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 export class GambaCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -48,7 +48,7 @@ export class GambaCommand extends Command {
       message.channelId,
       message.channel,
     );
-    if (denied) return message.reply(denied);
+    if (denied) return message.reply(messageErrorReply(denied));
     const bet = (await args.restResult('string')).unwrapOr(undefined);
     const userId = message.author.id;
     return runAnimatedGame({
@@ -60,7 +60,7 @@ export class GambaCommand extends Command {
           { assignJackpotRole: (roleId) => assignJackpotRole(message.member, userId, roleId) },
         ),
       errorText: spinErrorText,
-      reject: (text) => message.reply(text),
+      reject: (text) => message.reply(messageErrorReply(text)),
       show: async ({ played, roleAssigned, jackpotRoleId }) => {
         const sent = await message.reply({
           content: formatGambaReply(played),
