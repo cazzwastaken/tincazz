@@ -32,7 +32,7 @@ export function openHistoryMenu(
   return command.contextMenuRun(interaction as never);
 }
 
-/** The IDs of the `/mod` test server and its people. */
+/** The IDs of the moderation test server and its people. */
 export const modIds = {
   guildId: '100000000000000001',
   actorId: '100000000000000002',

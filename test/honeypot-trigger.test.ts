@@ -456,7 +456,7 @@ describe('handleHoneypotMessage', () => {
 
   it('skips the softban while a moderation write for the member is running', async () => {
     container.moderationMemberLocks = undefined;
-    // A /mod ban (or a timed ban ending) for this member is in flight.
+    // A /ban (or a timed ban ending) for this member is in flight.
     expect(lockMember('2', '5')).toBe(true);
     const m = makeMessage();
     expect(await handleHoneypotMessage(m, deps)).toBe('failed');

@@ -81,7 +81,7 @@ describe('timed bans and bans made outside Tincazz', () => {
   });
 
   it('keeps a timed ban set after the entry, which arrived late', () => {
-    // Someone lifted the old ban, then staff banned again with /mod before the event arrived.
+    // Someone lifted the old ban, then staff banned again with /ban before the event arrived.
     const ban = timedBan(t0 - hour + 1);
     audit(AuditLogEvent.MemberBanRemove, staffId, userId, t0 - hour);
     expect(row()).toMatchObject({ caseId: ban.id });

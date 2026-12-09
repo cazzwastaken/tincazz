@@ -85,7 +85,7 @@ describe('install types and contexts', () => {
     ]);
   });
 
-  it('hides the Mod history menu like /mod, from members without Manage Messages', () => {
+  it('hides the Mod history menu like /history, from members without Manage Messages', () => {
     expect(built.find((entry) => entry.data.name === 'Mod history')?.data).toMatchObject({
       integration_types: serverOnly.integrationTypes,
       contexts: serverOnly.contexts,

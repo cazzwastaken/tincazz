@@ -67,7 +67,7 @@ let stop: (() => void) | undefined;
 /** The reason Discord holds for each banned user. */
 let bans: Map<string, string | null>;
 
-/** A staff ban case with its expiry, as `/mod ban duration` saves them. */
+/** A staff ban case with its expiry, as `/ban duration` saves them. */
 function timedBan(target: string, expiresAt: number, createdAt = t0 - 2 * hour) {
   const { entry } = reserveCase(container.db, {
     guildId,
@@ -135,7 +135,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A ban someone else made, which staff gave an end with `/mod ban duration` at `createdAt`. */
+/** A ban someone else made, which staff gave an end with `/ban duration` at `createdAt`. */
 function takenOver(
   target: string,
   reason: string | null,

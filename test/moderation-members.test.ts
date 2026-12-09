@@ -319,7 +319,7 @@ describe('moderation command permissions', () => {
   });
 });
 
-describe('/mod native actions', () => {
+describe('staff native actions', () => {
   it.each([
     [
       'staff permission',
@@ -567,7 +567,7 @@ describe('/mod native actions', () => {
   });
 });
 
-describe('/mod timed bans', () => {
+describe('staff timed bans', () => {
   const now = 1_800_000_000_000;
   const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
   const row = (id = targetId) => getTempBan(container.db, guildId, id);
@@ -946,7 +946,7 @@ describe('/mod timed bans', () => {
   });
 });
 
-describe('/mod durable outcomes', () => {
+describe('staff durable outcomes', () => {
   it.each([
     [apiError(RESTJSONErrorCodes.MissingPermissions, 403), 'failed', 'failed'],
     [new HTTPError(503, 'Unavailable', 'DELETE', '/test', {}), 'unknown', 'unconfirmed'],
@@ -1053,7 +1053,7 @@ describe('/mod durable outcomes', () => {
   });
 });
 
-describe('/mod staff records', () => {
+describe('staff records', () => {
   it('DMs a warned member by default, with the reason, after recording the case', async () => {
     const reason = 'Spamming <@&1> **here**';
     world.target.send.mockImplementationOnce(async () => {

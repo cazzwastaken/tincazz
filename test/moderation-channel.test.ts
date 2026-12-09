@@ -261,7 +261,7 @@ function setup() {
   return { origin, target, guild, permissions, run, press, purge };
 }
 
-describe('/mod-channel authority', () => {
+describe('channel moderation authority', () => {
   it('uses fresh channel authority, including grants that are not server-wide', async () => {
     const h = setup();
     h.permissions.fresh = P.ViewChannel;
@@ -346,7 +346,7 @@ describe('/mod-channel authority', () => {
   );
 });
 
-describe('/mod-channel purge', () => {
+describe('channel moderation purge', () => {
   it.each([{ count: 0 }, { count: 101 }])(
     'does not prompt, delete or reserve a case for an out-of-bounds count',
     async (options) => {
@@ -636,7 +636,7 @@ describe('/mod-channel purge', () => {
   });
 });
 
-describe('/mod-channel slowmode', () => {
+describe('channel moderation slowmode', () => {
   it('accepts a duration, off and bare seconds, and replies in words', async () => {
     const h = setup();
     expect((await h.run('slowmode', { duration: '5m' })).text).toContain(
@@ -684,7 +684,7 @@ describe('/mod-channel slowmode', () => {
   });
 });
 
-describe('/mod-channel lock and unlock', () => {
+describe('channel moderation lock and unlock', () => {
   it('restores mixed tri-states without touching updated unrelated permissions or bypass overwrites', async () => {
     const h = setup();
     const { channel, overwrites } = h.target;
@@ -827,7 +827,7 @@ describe('/mod-channel lock and unlock', () => {
   });
 });
 
-describe('/mod-channel local storage failures', () => {
+describe('channel moderation local storage failures', () => {
   const reason = 'confidential channel reason';
   const fail = (table: string, when: 'INSERT' | 'UPDATE') =>
     db.$client.exec(`
