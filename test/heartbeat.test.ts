@@ -1,0 +1,49 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { container } from '@sapphire/framework';
+import { type Client, Status } from 'discord.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeDatabase, openDatabase } from '../src/db/index.js';
+import {
+  heartbeat,
+  heartbeatAge,
+  heartbeatPath,
+  isHealthy,
+  startHeartbeat,
+} from '../src/features/health/index.js';
+
+let dir: string;
+let path: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tincazz-health-'));
+  path = join(dir, 'data', 'tincazz.db');
+  container.db = openDatabase(path);
+  container.logger = { debug: vi.fn(), warn: vi.fn() } as unknown as typeof container.logger;
+});
+afterEach(() => {
+  closeDatabase(container.db);
+  rmSync(dir, { recursive: true, force: true });
+  vi.useRealTimers();
+});
+
+describe('heartbeat', () => {
+  it('judges health from the file age', () => {
+    expect(isHealthy(undefined, 1000)).toBe(false);
+    expect(isHealthy(1000, 1000 + heartbeat.maxAgeMs)).toBe(true);
+    expect(isHealthy(1000, 1001 + heartbeat.maxAgeMs)).toBe(false);
+  });
+
+  it('writes only while the gateway is ready', () => {
+    vi.useFakeTimers();
+    const client = { ws: { status: Status.Connecting } } as unknown as Client<true>;
+    const stop = startHeartbeat(client);
+    expect(heartbeatAge(heartbeatPath(path))).toBeUndefined();
+
+    client.ws.status = Status.Ready;
+    vi.advanceTimersByTime(heartbeat.everyMs);
+    expect(statSync(heartbeatPath(path)).isFile()).toBe(true);
+    stop();
+  });
+});

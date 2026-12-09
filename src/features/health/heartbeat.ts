@@ -1,0 +1,52 @@
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { container } from '@sapphire/framework';
+import { type Client, Status } from 'discord.js';
+
+export const heartbeat = { everyMs: 30_000, maxAgeMs: 120_000 } as const;
+
+/** The file the container healthcheck reads, next to the database on the writable volume. */
+export function heartbeatPath(databasePath: string): string {
+  return join(dirname(databasePath), 'heartbeat');
+}
+
+/** Healthy when the file was touched recently. A missing file (`undefined`) is unhealthy. */
+export function isHealthy(modifiedAtMs: number | undefined, now: number): boolean {
+  return modifiedAtMs !== undefined && now - modifiedAtMs <= heartbeat.maxAgeMs;
+}
+
+export function heartbeatAge(path: string): number | undefined {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Touches the heartbeat file every 30 seconds while the gateway is connected, so Docker's
+ * HEALTHCHECK (`dist/healthcheck.js`) reports a bot whose connection hung as unhealthy.
+ */
+export function startHeartbeat(client: Client<true>): () => void {
+  const { name } = container.db.$client;
+  if (container.db.$client.memory) return () => {};
+  const path = heartbeatPath(name);
+  const beat = (): void => {
+    if (client.ws.status !== Status.Ready) return;
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+      try {
+        const now = new Date();
+        utimesSync(path, now, now);
+      } catch {
+        writeFileSync(path, '');
+      }
+    } catch (error) {
+      container.logger.warn('heartbeat: could not write the file', error);
+    }
+  };
+  beat();
+  const timer = setInterval(beat, heartbeat.everyMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}

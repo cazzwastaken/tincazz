@@ -29,4 +29,7 @@ COPY --chown=node:node drizzle ./drizzle
 COPY --chown=node:node assets ./assets
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
+# The bot touches /app/data/heartbeat while connected (src/features/health).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+  CMD ["node", "dist/healthcheck.js"]
 CMD ["node", "dist/index.js"]
