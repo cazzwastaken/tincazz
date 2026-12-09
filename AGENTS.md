@@ -61,10 +61,15 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 ```
 src/
-  index.ts        entry point: parse env, create client, log in, handle shutdown
+  index.ts        entry point: parse env, create client, log in, handle shutdown and process errors
+                  (an unhandled rejection is logged; an uncaught exception shuts down and exits 1)
+  shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
+  healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
   config/env.ts   zod schema for environment variables
-  db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`
+  db/             SQLite schema (Drizzle) and `openDatabase`, exposed as `container.db`; `backup.ts`
+                  has the `VACUUM INTO` snapshots (`pre-migrate-*` before a migration, which refuses
+                  to start when it cannot be written, `daily-*` from the scheduler) and their pruning
   commands/       one file per command, grouped in folders by category
     admin/        top-level staff moderation commands (`/warn`, `/kick`, `/ban`, `/timeout`,
                   `/case`, `/history`, `/purge`, `/slowmode`, `/lock` and their counterparts), each
@@ -201,6 +206,9 @@ src/
     roles/        always-role store and role permission checks, enforcement for humans who passed
                   screening, restore limit, per-server bulk runner and hourly repair job.
                   `commands.ts` handles `/role` and `/settings alwaysrole`
+    backup/       the daily `database-backup` scheduler job (snapshots into `backups/`, newest 7 kept)
+    health/       the heartbeat file the container healthcheck reads (touched every 30 s while the
+                  gateway is ready), started from the ready listener
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store: log channels, auto-roles, game channels (unrestricted
                   by default; once restricted, an empty list pauses games until an admin allows
@@ -257,6 +265,10 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - Coin amounts and timestamps (epoch milliseconds, UTC) are integers.
 - Every table with a `guild_id` column is added to `guildTables`, so `purgeGuild` deletes it with the
   rest of a departed server's data (`test/guild-cleanup.test.ts` checks this).
+- `openDatabase` snapshots an existing database into `backups/` before applying pending migrations
+  and throws (the bot does not start) when it cannot. Migrations only move forward, and a push to
+  `main` deploys them, so keep each one safe to run once. `test/db-backup.test.ts` upgrades a
+  database from an old release.
 - Tests use `openDatabase(':memory:')` and assign `container.db`.
 - `better-sqlite3` must stay `true` in `allowBuilds` in `pnpm-workspace.yaml`, or its native binary
   is never built.
