@@ -89,8 +89,10 @@ CI runs the chain in AGENTS.md "Before you finish", and a pull request cannot be
 passes:
 
 ```sh
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm check
 ```
+
+`pnpm check` is shorthand for `pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
 
 `pnpm lint:fix` applies Biome's formatting and safe fixes (Markdown formatting included). CI also
 fails when `drizzle/` and the schema drift apart, and builds the Docker image for every pull
