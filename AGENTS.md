@@ -76,12 +76,13 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 1. `pnpm check` (`pnpm lint && pnpm typecheck && pnpm test && pnpm build`) passes. CI runs exactly
    these, plus a check that `pnpm db:generate` leaves `drizzle/` unchanged.
-2. New behavior and bug fixes have tests in `test/`; anything parsing user input has fast-check
+2. `test/repo-invariants.test.ts` (part of `pnpm test`) must pass: see "Tests".
+3. New behavior and bug fixes have tests in `test/`; anything parsing user input has fast-check
    tests; anything moving coins is in `test/fuzz-economy.test.ts`.
-3. Docs match the change: the layout below, the README feature list, the `/help` topic,
+4. Docs match the change: the layout below, the README feature list, the `/help` topic,
    `docs/games.md` for rule changes, `.env.example` for env vars, `CONTRIBUTING.md` when a
    convention changes.
-4. Commits are logical, conventional and each pass the checks (see "Git rules").
+5. Commits are logical, conventional and each pass the checks (see "Git rules").
 
 ## Layout
 
@@ -310,6 +311,11 @@ prose).
 - New behavior and bug fixes come with tests in `test/`. To test a command end to end, build the
   client with `createClient`, load the stores, emit `Events.MessageCreate` with a stubbed message
   and assert on the replies (see `test/ping.test.ts`). No network or real token is needed.
+- `test/repo-invariants.test.ts` guards this file's own promises: `process.env` read only in the entry
+  points, `.env.example` and the zod env schema in step, every `src/features/` folder in the Layout,
+  each nested `AGENTS.md` paired with a `CLAUDE.md` of `@AGENTS.md`, doc links that resolve, and only
+  loadable pieces in `commands/`, `listeners/`, `interaction-handlers/` and `preconditions/`. When it
+  fails, fix the code or doc it names; do not loosen the test.
 - Anything that parses user input (bet strings, custom IDs, option strings) also gets fast-check
   property tests next to the example tests (see `test/fuzz-*.test.ts`). Code that moves coins is
   covered by the model-based run in `test/fuzz-economy.test.ts`: extend it when adding a new way to
