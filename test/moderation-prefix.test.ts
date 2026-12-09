@@ -97,6 +97,45 @@ describe('the prefix parser', () => {
     expect(parsed.value.notify).toBe(true);
   });
 
+  it('closes a smart-quoted reason on its closing quote and still reads the flags', () => {
+    const ban = parsePrefixMember('ban', `${absentId} “raid” --duration 7d`);
+    expect(ban.ok && ban.value).toMatchObject({ text: 'raid', duration: '7d' });
+  });
+
+  it('keeps the quotes and line breaks of a reason as the moderator wrote them', () => {
+    const warn = parsePrefixMember(
+      'warn',
+      `${absentId} said "go away" in\n#general --no-notify later`,
+    );
+    expect(warn.ok && warn.value.text).toBe('said "go away" in\n#general later');
+    expect(warn.ok && warn.value.notify).toBe(false);
+  });
+
+  it('refuses a delete-hours value that is not one of the choices', () => {
+    expect(parsePrefixMember('ban', `${absentId} spam --delete-hours 12`).ok).toBe(false);
+    const ok = parsePrefixMember('ban', `${absentId} spam --delete-hours 24`);
+    expect(ok.ok && ok.value.deleteHours).toBe(24);
+  });
+
+  it('reads --channel for the channel commands and refuses one that is not a mention', () => {
+    const lock = parsePrefixChannel('lock', 'raid --channel <#100000000000000009>');
+    expect(lock.ok && lock.value).toMatchObject({
+      channelId: '100000000000000009',
+      reason: 'raid',
+    });
+    const slow = parsePrefixChannel('slowmode', '10s --channel <#100000000000000009> busy');
+    expect(slow.ok && slow.value).toMatchObject({
+      channelId: '100000000000000009',
+      reason: 'busy',
+    });
+    expect(parsePrefixChannel('lock', '--channel general').ok).toBe(false);
+  });
+
+  it('refuses a channel reason longer than the slash command allows', () => {
+    expect(parsePrefixChannel('lock', 'x'.repeat(301)).ok).toBe(false);
+    expect(parsePrefixChannel('lock', 'x '.repeat(100)).ok).toBe(true);
+  });
+
   it('reads a mention and a plain ID as the same user', () => {
     expect(prefixUserId('<@123456789012345678>')).toBe('123456789012345678');
     expect(prefixUserId('123456789012345678')).toBe('123456789012345678');
@@ -267,6 +306,13 @@ describe('the prefix channel commands', () => {
     const { text } = await prefix('slowmode', '10s');
     expect(text).toContain('slowmode');
     expect(listCases(container.db, guildId, '3')).toMatchObject([{ action: 'slowmode' }]);
+  });
+
+  it('refuses a named channel it cannot find instead of using the current one', async () => {
+    const channel = withChannel();
+    const { text } = await prefix('lock', '<#100000000000000009> raid');
+    expect(text).toContain('can’t find that channel');
+    expect(listCases(container.db, guildId, channel.id)).toEqual([]);
   });
 
   it('refuses a purge without a count', async () => {

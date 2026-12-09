@@ -62,7 +62,7 @@ Every staff command also works as a `?` command: `?warn <user> <reason>`, `?kick
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
 `?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
 `?purge <count> [reason] [--author <user>]`, `?slowmode <duration> [reason]`, `?lock [reason]` and
-`?unlock [reason]`. Add `--channel #channel` to a channel command to act on another channel.
+`?unlock [reason]`. Add `--channel #channel` (or put the mention right after the count or duration) to a channel command to act on another channel; a channel the bot cannot find is refused, never replaced by the current one. A reason keeps your wording, quotes and line breaks included; flags can sit before or after it, and `--delete-hours` must be 0, 1, 24 or 168. Channel command reasons stop at 300 characters. A `?purge` leaves its own line and its confirmation prompt alone.
 `?case` and `?history` DM the private card to the moderator, including any staff note text, and
 leave only a delivery acknowledgment in the channel. If Discord cannot deliver the DM, the channel
 reply says so without revealing the case or history. Other prefix answers are public cards.

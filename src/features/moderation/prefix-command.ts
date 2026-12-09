@@ -25,11 +25,14 @@ function channelCard(accent: number, text: string): MessageReplyOptions {
   };
 }
 
-/** The channel a prefix command acts on: the one staff named, or the one they ran it in. */
+/**
+ * The channel a prefix command acts on: the one staff named, or the one they ran it in. A named
+ * channel that cannot be found is refused (undefined), never swapped for the current one.
+ */
 async function targetChannel(message: Message, args: PrefixChannelArgs) {
   if (!args.channelId) return message.channelId;
   const channel = await message.guild?.channels.fetch(args.channelId).catch(() => null);
-  return channel?.id ?? message.channelId;
+  return channel?.id;
 }
 
 /**
@@ -111,6 +114,9 @@ export async function runChannelPrefix(
     return message.reply(channelCard(accents.error, parsed));
   }
   const targetId = await targetChannel(message, args);
+  if (!targetId) {
+    return message.reply(channelCard(accents.error, 'I can’t find that channel in this server.'));
+  }
   const result = await runChannelAction({
     db,
     guild,

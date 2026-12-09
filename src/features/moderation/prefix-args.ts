@@ -1,4 +1,5 @@
 import type { Guild } from 'discord.js';
+import { channelLimits } from './channel-actions.js';
 import type { MemberAction } from './member-authority.js';
 import { memberLimits, parseModerationUserId } from './member-inputs.js';
 import type { ModerationOptions } from './options.js';
@@ -39,41 +40,53 @@ export interface PrefixChannelArgs {
   channelId: string | undefined;
 }
 
-const openQuotes = new Set(['"', '“']);
-const closeQuotes = new Set(['"', '”']);
+/** The closing quote each opening quote needs. */
+const quotePairs = new Map([
+  ['"', '"'],
+  ['“', '”'],
+]);
 
-/** Splits a line into tokens, keeping quoted text together. */
-export function tokenizePrefix(text: string): string[] {
-  const tokens: string[] = [];
+/** A piece of a line and where it sits in it, quotes included. */
+export interface PrefixToken {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** Splits a line into tokens, keeping quoted text together and remembering where each sits. */
+export function scanPrefix(text: string): PrefixToken[] {
+  const tokens: PrefixToken[] = [];
   let current = '';
+  let start = -1;
   let quote: string | undefined;
-  for (const char of text) {
+  const flush = (end: number) => {
+    if (start >= 0 && current) tokens.push({ text: current, start, end });
+    current = '';
+    start = -1;
+  };
+  for (let index = 0; index < text.length; index++) {
+    const char = text.charAt(index);
     if (quote) {
-      if (char === quote) {
-        quote = undefined;
-        continue;
-      }
-      current += char;
-      continue;
-    }
-    if (openQuotes.has(char)) {
-      quote = char;
-      continue;
-    }
-    if (closeQuotes.has(char) && current) {
-      // A closing quote without an opening one is just a character.
-      current += char;
+      if (char === quote) quote = undefined;
+      else current += char;
       continue;
     }
     if (/\s/u.test(char)) {
-      if (current) tokens.push(current);
-      current = '';
+      flush(index);
       continue;
     }
-    current += char;
+    if (start < 0) start = index;
+    const closing = quotePairs.get(char);
+    if (closing) quote = closing;
+    else current += char;
   }
-  if (current) tokens.push(current);
+  flush(text.length);
   return tokens;
+}
+
+/** Splits a line into tokens, keeping quoted text together. */
+export function tokenizePrefix(text: string): string[] {
+  return scanPrefix(text).map((token) => token.text);
 }
 
 /** The user ID a mention or a plain ID token names, or undefined when it names nobody. */
@@ -95,6 +108,7 @@ const flags: Record<string, { key: string; value: boolean }> = {
   '--duration': { key: 'duration', value: true },
   '--delete-hours': { key: 'deleteHours', value: true },
   '--author': { key: 'authorId', value: true },
+  '--channel': { key: 'channel', value: true },
   '--notify': { key: 'notify', value: false },
   '--no-notify': { key: 'notify', value: false },
   '--include-reason': { key: 'includeReason', value: false },
@@ -104,27 +118,70 @@ const flags: Record<string, { key: string; value: boolean }> = {
 
 type FlagValues = Record<string, string | boolean>;
 
+/** The span of a line that a flag (and its value) took, so a reason can skip it. */
+interface Cut {
+  start: number;
+  end: number;
+}
+
 /** The flags of a line, and the tokens that are not flags. */
-function readFlags(tokens: string[]): PrefixParse<{ values: FlagValues; rest: string[] }> {
+function readFlags(
+  tokens: PrefixToken[],
+): PrefixParse<{ values: FlagValues; rest: PrefixToken[]; cuts: Cut[] }> {
   const values: FlagValues = {};
-  const rest: string[] = [];
+  const rest: PrefixToken[] = [];
+  const cuts: Cut[] = [];
   for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index] ?? '';
-    const flag = flags[token];
+    const token = tokens[index] as PrefixToken;
+    const flag = flags[token.text];
     if (!flag) {
       rest.push(token);
       continue;
     }
     if (!flag.value) {
-      values[flag.key] = !token.startsWith('--no-');
+      values[flag.key] = !token.text.startsWith('--no-');
+      cuts.push(token);
       continue;
     }
     const value = tokens[index + 1];
-    if (value === undefined) return { ok: false, error: `\`${token}\` needs a value.` };
-    values[flag.key] = value;
+    if (value === undefined) return { ok: false, error: `\`${token.text}\` needs a value.` };
+    values[flag.key] = value.text;
+    cuts.push({ start: token.start, end: value.end });
     index++;
   }
-  return { ok: true, value: { values, rest } };
+  return { ok: true, value: { values, rest, cuts } };
+}
+
+/**
+ * The reason that follows the first `skip` plain tokens, in the staff's own words: the line's own
+ * text, with the flags cut out, so quotes and line breaks inside it survive. A reason that is
+ * one quoted piece loses the quotes that wrapped it.
+ */
+function reasonText(
+  raw: string,
+  rest: PrefixToken[],
+  skip: number,
+  cuts: Cut[],
+): string | undefined {
+  const words = rest.slice(skip);
+  const first = words[0];
+  const last = words.at(-1);
+  if (!first || !last) return undefined;
+  if (words.length === 1) return first.text.trim() || undefined;
+  const pieces: string[] = [];
+  let cursor = first.start;
+  for (const cut of cuts) {
+    if (cut.start < first.start || cut.end > last.end) continue;
+    pieces.push(raw.slice(cursor, cut.start));
+    cursor = cut.end;
+  }
+  pieces.push(raw.slice(cursor, last.end));
+  return (
+    pieces
+      .map((piece) => piece.trim())
+      .filter(Boolean)
+      .join(' ') || undefined
+  );
 }
 
 /**
@@ -135,13 +192,12 @@ export function parsePrefixMember(
   action: MemberAction,
   raw: string,
 ): PrefixParse<PrefixMemberArgs> {
-  const tokens = tokenizePrefix(raw);
-  const flags = readFlags(tokens);
+  const flags = readFlags(scanPrefix(raw));
   if (!flags.ok) return flags;
-  const { values, rest } = flags.value;
+  const { values, rest, cuts } = flags.value;
   const args: PrefixMemberArgs = {
-    target: rest[0],
-    text: rest.slice(1).join(' ').trim() || undefined,
+    target: rest[0]?.text,
+    text: reasonText(raw, rest, 1, cuts),
     duration: typeof values.duration === 'string' ? values.duration : undefined,
     deleteHours: undefined,
     notify: typeof values.notify === 'boolean' ? values.notify : undefined,
@@ -151,13 +207,14 @@ export function parsePrefixMember(
   };
   if (values.deleteHours !== undefined) {
     const hours = Number(values.deleteHours);
-    if (!Number.isInteger(hours) || hours < 0) {
-      return { ok: false, error: '`--delete-hours` must be a whole number of hours.' };
+    if (!memberLimits.deleteHourChoices.some((choice) => choice.value === hours)) {
+      const choices = memberLimits.deleteHourChoices.map((choice) => choice.value).join(', ');
+      return { ok: false, error: `\`--delete-hours\` must be one of ${choices}.` };
     }
     args.deleteHours = hours;
   }
   if (action === 'revoke-warning' || action === 'case') {
-    const number = Number(rest[0]);
+    const number = Number(rest[0]?.text);
     if (!rest[0] || !Number.isInteger(number) || number < 1) {
       return {
         ok: false,
@@ -169,12 +226,12 @@ export function parsePrefixMember(
     }
     args.caseNumber = number;
     args.target = undefined;
-    args.text = rest.slice(1).join(' ').trim() || undefined;
+    args.text = reasonText(raw, rest, 1, cuts);
   }
   if (action === 'timeout' && args.duration === undefined) {
     // `?timeout <user> 30m <reason>`: the duration comes right after the member.
-    args.duration = rest[1];
-    args.text = rest.slice(2).join(' ').trim() || undefined;
+    args.duration = rest[1]?.text;
+    args.text = reasonText(raw, rest, 2, cuts);
   }
   if (action !== 'case' && action !== 'revoke-warning' && args.target === undefined) {
     return { ok: false, error: 'Name the member to act on.' };
@@ -187,10 +244,9 @@ export function parsePrefixChannel(
   action: 'purge' | 'slowmode' | 'lock' | 'unlock',
   raw: string,
 ): PrefixParse<PrefixChannelArgs> {
-  const tokens = tokenizePrefix(raw);
-  const flags = readFlags(tokens);
+  const flags = readFlags(scanPrefix(raw));
   if (!flags.ok) return flags;
-  const { values, rest } = flags.value;
+  const { values, rest, cuts } = flags.value;
   const args: PrefixChannelArgs = {
     count: undefined,
     duration: typeof values.duration === 'string' ? values.duration : undefined,
@@ -198,41 +254,34 @@ export function parsePrefixChannel(
     authorId: undefined,
     channelId: undefined,
   };
+  // Where the reason starts: after the count or duration, and after a channel mention if given.
+  let skip = 0;
   if (action === 'purge') {
-    const count = Number(rest[0]);
+    const count = Number(rest[0]?.text);
     if (!rest[0] || !Number.isInteger(count) || count < 1 || count > 100) {
       return { ok: false, error: 'Give how many messages to check: a number from 1 to 100.' };
     }
     args.count = count;
-    const named = prefixChannelId(rest[1]);
-    args.channelId = named;
-    args.reason =
-      rest
-        .slice(named ? 2 : 1)
-        .join(' ')
-        .trim() || undefined;
+    skip = 1;
   }
   if (action === 'slowmode') {
-    args.duration = rest[0];
+    args.duration = rest[0]?.text;
     if (!args.duration) {
       return { ok: false, error: 'Give how slow: `off`, a number of seconds, or a duration.' };
     }
-    const named = prefixChannelId(rest[1]);
-    args.channelId = named;
-    args.reason =
-      rest
-        .slice(named ? 2 : 1)
-        .join(' ')
-        .trim() || undefined;
+    skip = 1;
   }
-  if (action === 'lock' || action === 'unlock') {
-    const named = prefixChannelId(rest[0]);
-    args.channelId = named;
-    args.reason =
-      rest
-        .slice(named ? 1 : 0)
-        .join(' ')
-        .trim() || undefined;
+  const named = prefixChannelId(rest[skip]?.text);
+  if (named) skip++;
+  args.channelId = named;
+  if (typeof values.channel === 'string') {
+    const channel = prefixChannelId(values.channel);
+    if (!channel) return { ok: false, error: 'Give a channel mention after `--channel`.' };
+    args.channelId = channel;
+  }
+  args.reason = reasonText(raw, rest, skip, cuts);
+  if (args.reason && args.reason.length > channelLimits.maxReason) {
+    return { ok: false, error: `Keep the reason under ${channelLimits.maxReason} characters.` };
   }
   if (typeof values.authorId === 'string') {
     const author = prefixUserId(values.authorId);
@@ -240,14 +289,6 @@ export function parsePrefixChannel(
     args.authorId = author;
   }
   return { ok: true, value: args };
-}
-
-/** The delete-hours a prefix ban may ask for, checked against the slash choices. */
-export function prefixDeleteHours(hours: number | undefined): number | undefined {
-  if (hours === undefined) return undefined;
-  return memberLimits.deleteHourChoices.some((choice) => choice.value === hours)
-    ? hours
-    : undefined;
 }
 
 /** The actions whose slash form takes a user ID as well as a selected member. */
@@ -305,7 +346,7 @@ export async function prefixMemberOptions(
         }
       },
       getInteger: (name) => {
-        if (name === 'delete-hours') return prefixDeleteHours(args.deleteHours) ?? null;
+        if (name === 'delete-hours') return args.deleteHours ?? null;
         if (name === 'case') return args.caseNumber ?? null;
         if (name === 'id') return args.caseNumber ?? null;
         return null;
