@@ -1,5 +1,12 @@
 import { container } from '@sapphire/framework';
-import { Collection, ComponentType, Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import {
+  Collection,
+  ComponentType,
+  Events,
+  escapeMarkdown,
+  MessageFlags,
+  PermissionFlagsBits,
+} from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -10,6 +17,7 @@ import {
   honeypot,
   honeypotConfig,
   honeypotDm,
+  honeypotExemptDm,
   honeypotWarningCard,
   incrementKicks,
   onCardDeleted,
@@ -39,6 +47,18 @@ describe('honeypot copy', () => {
     const text = JSON.stringify(honeypotDm('Cazz'));
     for (const needle of ['**Cazz**', 'compromised', 'password', 'rejoin']) {
       expect(text).toContain(needle);
+    }
+  });
+  it('escapes markdown in the server name on every line of both DMs', () => {
+    const name = '*VIP* __Lounge__ ||x||';
+    const escaped = escapeMarkdown(name);
+    for (const dm of [honeypotDm(name), honeypotExemptDm(name)]) {
+      const texts = dm
+        .toJSON()
+        .components.map((component) => (component as { content: string }).content);
+      expect(texts.join('\n')).not.toContain(name);
+      expect(texts.at(-1)).toContain(`on behalf of ${escaped}.`);
+      expect(texts.at(1)).toContain(`**${escaped}**`);
     }
   });
   it('sends the DM as a card', () => {

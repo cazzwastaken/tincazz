@@ -19,7 +19,7 @@ function honeypotDmCard(guildName: string, description: string): ContainerBuilde
     accents.gold,
     `## ${emoji} Honeypot triggered`,
     description,
-    `-# Automated message sent on behalf of ${guildName}. Replies are not monitored.`,
+    `-# Automated message sent on behalf of ${escapeMarkdown(guildName)}. Replies are not monitored.`,
   );
 }
 

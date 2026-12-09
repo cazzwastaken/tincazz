@@ -30,15 +30,36 @@ describe('card', () => {
 });
 
 describe('longCard', () => {
-  it('bounds each display and the whole card without splitting a surrogate pair', () => {
-    const container = longCard(accents.error, `😀${'x'.repeat(5000)}`);
-    const displays = texts(container);
-    expect(displays.length).toBeGreaterThan(1);
-    expect(displays.every((text) => text.length <= 2000)).toBe(true);
-    expect(displays.join('').length).toBeLessThanOrEqual(4000);
-    expect(displays.join('')).not.toMatch(/[\uD800-\uDBFF]$/u);
-    expect(displays.at(-1)).toMatch(/…$/u);
+  it('is one display clipped to 4,000 characters with an ellipsis', () => {
+    const displays = texts(longCard(accents.error, 'x'.repeat(5000)));
+    expect(displays).toEqual([`${'x'.repeat(3999)}…`]);
   });
+
+  it('keeps short text whole, up to exactly 4,000 characters', () => {
+    expect(texts(longCard(accents.error, 'short'))).toEqual(['short']);
+    const exact = 'y'.repeat(4000);
+    expect(texts(longCard(accents.error, exact))).toEqual([exact]);
+  });
+
+  it('drops a high surrogate the clip would strand before the ellipsis', () => {
+    // The clip keeps 3,999 characters, so an emoji starting at index 3,998 would be cut in half.
+    // Without the guard the display would be `x…` with a lone `\uD83D` before the ellipsis.
+    const [display] = texts(longCard(accents.error, `${'x'.repeat(3998)}😀${'x'.repeat(10)}`));
+    expect(display).toBe(`${'x'.repeat(3998)}…`);
+    expect(display).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
+  });
+
+  it.each([3996, 3997, 3998, 3999, 4000])(
+    'never leaves a lone high surrogate when an emoji starts at index %i',
+    (index) => {
+      const text = `${'x'.repeat(index)}😀${'x'.repeat(10)}`;
+      const [display] = texts(longCard(accents.error, text));
+      expect(display).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
+      expect(display).not.toMatch(/[\uD800-\uDBFF]$/u);
+      expect(display?.length).toBeLessThanOrEqual(4000);
+      expect(display).toMatch(/…$/u);
+    },
+  );
 });
 
 describe('cardReply', () => {

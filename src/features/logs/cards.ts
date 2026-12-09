@@ -712,7 +712,7 @@ interface MessageCardInput {
   jumpLabel: string;
 }
 
-/** Keep each text display within Discord's 2,000-character component limit. */
+/** Keep the body well inside a text display (Discord allows 4,000 characters per display). */
 function clipMessageBody(text: string): string {
   if (text.length <= 2000) return text;
   const cutoff = 1999;
