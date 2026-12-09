@@ -312,8 +312,8 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
         config.reactorPageSize,
       );
       if (users.length >= config.reactorPageSize) truncated = true;
-      // Bots never count (the API flags them); this bot's own seeding reactions
-      // are left out by id too in case a user object ever came without the flag.
+      // Bots never count (the API flags them); this bot's own seeding reactions are left out by
+      // id too, in case a user object ever came without the flag.
       tally.add(
         reaction.emoji,
         users.filter((user) => user.id !== discord.botId),

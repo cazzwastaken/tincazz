@@ -124,7 +124,8 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
 3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
    - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
-     History** for its cards, the Hall of Fame and the log channels;
+     History** for its cards, the Hall of Fame and the log channels (giveaways need Add Reactions to post their
+     entry reaction);
    - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
      role, `/role`, `/lock` and anti-nuke's quarantine;
    - for the moderation suite: **Ban Members** (`/ban` and `/unban`, lifting timed bans, ban
