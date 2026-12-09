@@ -2,19 +2,33 @@ import { container } from '@sapphire/framework';
 import { createClient } from './client.js';
 import { parseEnv } from './config/env.js';
 import { closeDatabase, type Db, openDatabase } from './db/index.js';
+import { createShutdown } from './shutdown.js';
 
 const env = parseEnv(process.env);
 const client = createClient(env);
 let db: Db | undefined;
 
-const shutdown = async (signal: string) => {
-  client.logger.info(`Received ${signal}, shutting down`);
-  await client.destroy();
-  if (db) closeDatabase(db);
-  process.exit(0);
-};
-process.once('SIGINT', () => void shutdown('SIGINT'));
-process.once('SIGTERM', () => void shutdown('SIGTERM'));
+const shutdown = createShutdown({
+  logger: client.logger,
+  async stop() {
+    await client.destroy();
+    if (db) closeDatabase(db);
+  },
+  exit: (code) => process.exit(code),
+  timeoutMs: 10_000,
+});
+process.on('SIGINT', () => void shutdown('SIGINT', 0));
+process.on('SIGTERM', () => void shutdown('SIGTERM', 0));
+// A rejected promise nobody awaited is logged and the bot keeps running; node would exit.
+process.on('unhandledRejection', (reason) => {
+  client.logger.error('Unhandled promise rejection', reason);
+});
+// After an uncaught exception the process state is unknown: leave, and let the restart policy
+// bring the bot back.
+process.on('uncaughtException', (error) => {
+  client.logger.fatal('Uncaught exception', error);
+  void shutdown('uncaughtException', 1);
+});
 
 try {
   db = openDatabase(env.DATABASE_PATH);
