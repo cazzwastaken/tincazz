@@ -1,4 +1,4 @@
-import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { container } from '@sapphire/framework';
 import { type Client, Status } from 'discord.js';
@@ -31,6 +31,8 @@ export function startHeartbeat(client: Client<true>): () => void {
   const { name } = container.db.$client;
   if (container.db.$client.memory) return () => {};
   const path = heartbeatPath(name);
+  // The file outlives a restart: do not let the last run's heartbeat vouch for this one.
+  rmSync(path, { force: true });
   const beat = (): void => {
     if (client.ws.status !== Status.Ready) return;
     try {
