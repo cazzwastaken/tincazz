@@ -1,3 +1,6 @@
 allowBuilds:
   better-sqlite3: true
   esbuild: false
+# discord.js pins ws below the fix for GHSA-37g9-w4hg-h9qr; drop this once it ships a newer one.
+overrides:
+  ws: ">=8.23.0 <9"
