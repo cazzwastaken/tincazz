@@ -14,6 +14,7 @@ import type { MemberAction } from './member-authority.js';
 import { runMemberAction } from './member-command.js';
 import type { ModerationOptions } from './options.js';
 import type { PrefixChannelArgs, PrefixMemberArgs } from './prefix-args.js';
+import { skipPurgeMessage } from './purge-requests.js';
 
 /** A card reply in the channel: Components V2, with no mentions. */
 function channelCard(accent: number, text: string): MessageReplyOptions {
@@ -124,10 +125,14 @@ export async function runChannelPrefix(
       getBoolean: () => null,
     },
     commandId: message.id,
+    // The line and its prompt are posted in the channel too: neither is counted nor deleted.
+    skipIds: [message.id],
   });
   if ('prompt' in result) {
     // The confirmation keeps its buttons, so the moderator can press them.
-    return message.reply({ ...result.prompt, allowedMentions: { parse: [] } });
+    const prompt = await message.reply({ ...result.prompt, allowedMentions: { parse: [] } });
+    skipPurgeMessage(message.id, prompt.id);
+    return prompt;
   }
   return message.reply(channelCard(accents.brand, result.content));
 }

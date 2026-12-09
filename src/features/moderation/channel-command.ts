@@ -200,6 +200,8 @@ export interface ChannelActionRequest {
   options: ModerationOptions;
   /** The interaction or message ID: it keys the case, so a repeat never writes twice. */
   commandId: string;
+  /** Messages of the command itself that a purge must leave alone (a prefix line). */
+  skipIds?: string[];
 }
 
 /** What a channel action answers: a purge prompt with its buttons, or what happened. */
@@ -212,7 +214,7 @@ export type ChannelActionResult = { prompt: ChannelActionPrompt } | { content: s
 export async function runChannelAction(
   request: ChannelActionRequest,
 ): Promise<ChannelActionResult> {
-  const { db, guild, originId, targetId, actorId, action, options, commandId } = request;
+  const { db, guild, originId, targetId, actorId, action, options, commandId, skipIds } = request;
   if (action.type === 'purge') {
     // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
     const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
@@ -224,6 +226,7 @@ export async function runChannelAction(
       targetId,
       count: action.count,
       authorId: action.authorId,
+      skipIds,
       reason: reasonOf(options),
     };
     const expiresAt = holdPurge(commandId, pending, Date.now());
@@ -322,7 +325,12 @@ export async function purgeButton(interaction: ButtonInteraction, db: Db, id: Pu
     await interaction.deferUpdate();
     const authorize = () =>
       authorizeChannelAction(db, guild, request.actorId, request.originId, targetId, 'purge');
-    const action = { type: 'purge', count: request.count, authorId: request.authorId } as const;
+    const action = {
+      type: 'purge',
+      count: request.count,
+      authorId: request.authorId,
+      skipIds: request.skipIds,
+    } as const;
     return interaction.editReply(
       finish(
         await applyChannelAction(

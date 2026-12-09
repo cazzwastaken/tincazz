@@ -24,11 +24,15 @@ import {
 } from '../src/features/antinuke/store.js';
 import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
-import { modChannelCommand, purgeButton } from '../src/features/moderation/channel-command.js';
+import {
+  modChannelCommand,
+  purgeButton,
+  runChannelAction,
+} from '../src/features/moderation/channel-command.js';
 import type { ChannelCommandAction } from '../src/features/moderation/command-specs.js';
 import { decodePurgeId } from '../src/features/moderation/custom-ids.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
-import { purgeConfirmTtlMs } from '../src/features/moderation/purge-requests.js';
+import { purgeConfirmTtlMs, skipPurgeMessage } from '../src/features/moderation/purge-requests.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 
 vi.mock('../src/features/logs/index.js', () => ({ logMod: vi.fn(async () => undefined) }));
@@ -386,6 +390,33 @@ describe('channel moderation purge', () => {
     expect(db.select().from(moderationCases).all()).toMatchObject([
       { action: 'purge', status: 'applied', interactionId: prompt.id },
     ]);
+  });
+
+  it('leaves the messages of a prefix command out of the purge, so its prompt keeps its buttons', async () => {
+    const h = setup();
+    // 31 and 32 are older; 33 is the `?purge 2` line and 34 its prompt.
+    h.origin.show(message('34'), message('33'), message('32'), message('31'));
+    const prompt = await runChannelAction({
+      db,
+      guild: h.guild as never,
+      originId: '23',
+      targetId: '23',
+      actorId,
+      action: { type: 'purge', count: 2 },
+      options: {
+        getUser: () => null,
+        getString: () => null,
+        getInteger: () => null,
+        getBoolean: () => null,
+      },
+      commandId: '33',
+      skipIds: ['33'],
+    });
+    expect('prompt' in prompt).toBe(true);
+    skipPurgeMessage('33', '34');
+    const pressed = await h.press('33', 'confirm');
+    expect(pressed.text).toContain('Checked 2 messages');
+    expect([...h.origin.messages.keys()].sort()).toEqual(['33', '34']);
   });
 
   it('lets only the invoking moderator confirm, and Cancel deletes nothing', async () => {

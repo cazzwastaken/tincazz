@@ -41,7 +41,7 @@ export const channelLimits = { maxPurge: 100, maxDurationLength: 20, maxReason: 
 
 export type ModerationChannel = TextChannel | NewsChannel;
 export type ChannelAction =
-  | { type: 'purge'; count: number; authorId?: string }
+  | { type: 'purge'; count: number; authorId?: string; skipIds?: readonly string[] }
   | { type: 'slowmode'; seconds: number }
   | { type: 'lock' | 'unlock' };
 
@@ -70,13 +70,22 @@ function eligibleForPurge(message: Message<true>, now: number, authorId?: string
   );
 }
 
-async function purgeCandidates(channel: ModerationChannel, { count, authorId }: Purge) {
-  const recent = await channel.messages.fetch({ limit: count, cache: false });
+async function purgeCandidates(
+  channel: ModerationChannel,
+  { count, authorId, skipIds = [] }: Purge,
+) {
+  // Messages that are part of the command itself (a prefix line, its prompt) are neither
+  // counted nor deleted, so the prompt's own buttons survive the purge.
+  const recent = await channel.messages.fetch({
+    limit: Math.min(channelLimits.maxPurge, count + skipIds.length),
+    cache: false,
+  });
   const now = Date.now();
   const ids: string[] = [];
   let checked = 0;
   for (const message of recent.values()) {
     if (checked === count) break;
+    if (skipIds.includes(message.id)) continue;
     checked++;
     if (eligibleForPurge(message, now, authorId)) ids.push(message.id);
   }

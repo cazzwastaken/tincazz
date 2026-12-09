@@ -9,6 +9,8 @@ export interface PendingPurge {
   targetId: string;
   count: number;
   authorId?: string;
+  /** Messages of the command itself (a prefix line and its prompt) that a purge leaves alone. */
+  skipIds?: string[];
   reason: string;
   expiresAt: number;
 }
@@ -50,6 +52,11 @@ export function peekPurge(token: string, now = Date.now()): PendingPurge | undef
     return undefined;
   }
   return entry;
+}
+
+/** Leaves one more message (the prompt itself) out of a held purge. */
+export function skipPurgeMessage(token: string, messageId: string, now = Date.now()): void {
+  peekPurge(token, now)?.skipIds?.push(messageId);
 }
 
 /** Takes the request once: a second press finds nothing. */
