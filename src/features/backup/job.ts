@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { backupConfig, backupDir, pruneSnapshots, snapshotDatabase } from '../../db/backup.js';
+import { backupConfig, backupDatabase, backupDir, pruneSnapshots } from '../../db/backup.js';
 import type { Job } from '../scheduler/runner.js';
 
 /**
@@ -15,7 +15,7 @@ export function createDatabaseBackupJob(): Job {
       const client = container.db.$client;
       if (client.memory) return true;
       const dir = backupDir(client.name);
-      const file = snapshotDatabase(client, dir, 'daily', now);
+      const file = await backupDatabase(client, dir, 'daily', now);
       const removed = pruneSnapshots(dir, 'daily', backupConfig.keepDaily);
       container.logger.debug(`database backup: wrote ${file}, removed ${removed.length}`);
       return true;
