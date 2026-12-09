@@ -238,3 +238,9 @@ and retries hourly:
 Set the `image:` tag in `docker-compose.yml` to an earlier build (`sha-<commit>` or a `v*` version),
 then run `docker compose up -d`. Switch back to `latest` to follow `main` again. Database
 migrations only move forward, so restore a backup if a rollback crosses a schema change.
+
+Rolling back below the `feat(ui): use components for user-facing responses` commit has a second
+catch. Since that change, giveaway posts are edited into Components V2 messages, which Discord never
+lets be turned back. An older build edits posts with embeds, which Discord rejects with a 400, so
+giveaway posts already converted stay uneditable and their results cannot appear on them. Restoring
+a database backup does not help: that state lives on Discord.
