@@ -13,7 +13,7 @@ A message is inducted when **N different people** have reacted to it, where N is
 
 - One person who reacts with five different emoji counts once.
 - The author's own reactions never count.
-- Bots and apps never count, including this bot's own reactions (a poll's, for one).
+- Bots and apps never count, including this bot's own reactions.
 - Super reactions (the animated "burst" ones) never count.
 
 Only normal messages and replies are inducted (forwarded messages too, showing what was forwarded).
@@ -21,8 +21,8 @@ Joins, boosts, pins, command results and other system messages are not.
 
 **Messages from bots, apps and webhooks are never inducted**, however many people react to them.
 That covers bots and apps (including a user-installed app's replies to commands), webhooks,
-announcements followed into a channel, and Tincazz's own polls, giveaways, game results and Hall of
-Fame cards. It keeps poll cards, giveaway posts and reaction-role messages out of the hall. A
+announcements followed into a channel, and Tincazz's own giveaways, game results and Hall of
+Fame cards. It keeps giveaway posts and reaction-role messages out of the hall. A
 message that was inducted before and is now known to come from one of them is left as it is: it is
 not redrawn or recounted, and it is still removed when the original is deleted.
 
@@ -283,8 +283,8 @@ If a message does not show up, check in this order:
    or the hall allows a role by overwrite that a channel denying a role does not), age-restricted
    channels (while the hall is not), private threads, exempt channels and categories, the hall
    itself and the honeypot are never inducted.
-4. **Is the message eligible?** Messages by bots, apps and webhooks (including Tincazz's own polls,
-   giveaways and cards) and system messages are skipped.
+4. **Is the message eligible?** Messages by bots, apps and webhooks (including Tincazz's own giveaways
+   and cards) and system messages are skipped.
 5. **Permissions.** The bot needs View Channel and Read Message History in the source channel, and
    View Channel, Send Messages, Attach Files and Read Message History in the hall. A channel that refused the bot is
    skipped for 10 minutes. After fixing the hall's permissions, run `/settings halloffame set` for it

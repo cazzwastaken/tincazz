@@ -27,25 +27,24 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 
 ## Where to change things
 
-| Task                       | Touch                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a slash command        | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`, install types and contexts from `everywhere` or `serverOnly`; a utility also goes in `utilityCommands`), logic in `src/features/<name>/`, a test in `test/`                                                                                                                                                                       |
-| Add a prefix alias         | `aliases` in the command's constructor options                                                                                                                                                                                                                                                                                                                                                                         |
-| Add a game                 | `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one transactional settle using `settleStake`), a command and button handler in `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md`                                                                                              |
-| Change gamba or dice odds  | `src/features/gamba/config.ts` / `src/features/dice/config.ts`, then the `*-evaluate` tests, `docs/games.md`, the help cards                                                                                                                                                                                                                                                                                           |
-| Add a coin faucet          | `src/features/economy/` (config, claim function, ledger reason), `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page                                                                                                                                                                                                                                                                         |
-| Add an image source or op  | `src/features/imaging/` (`source.ts`, `render.ts`, `frames.ts`...), keep `urls.ts` allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`                                                                                                                                                                                                                                                             |
-| Add a help topic           | `src/features/help/topics.ts` (page, `topicInfo`, aliases), page in `cards.ts`, `test/help.test.ts` and `fuzz-help.test.ts`                                                                                                                                                                                                                                                                                            |
-| Add an env variable        | zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`                                                                                                                                                                                                                                                                                                                                                  |
-| Add a DB column or table   | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                                                                                                                            |
-| Change Hall of Fame rules  | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`                                                                                                            |
-| Add a poll option or limit | `src/features/poll/config.ts` (limits, emoji), `args.ts` for parsing, `cards.ts`/`bars.ts` for the card, then `test/poll-*.test.ts`, the `/help` page, `docs/polls.md`                                                                                                                                                                                                                                                 |
-| Change moderation          | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), the top-level moderation commands and their `?` equivalents, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                                                                  |
-| Change the join gate       | `src/features/gate/`: `config.ts` (limits, burst window, DM cap, `gateRoleForbiddenPermissions`, the stricter role mask), `checks.ts` (role, channel overwrite and channel rules, `gateRoleTaken` for the features that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings.ts` for `/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page, `docs/moderation.md#join-gate` |
-| Change ban appeals         | `src/features/appeals/`: `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`), `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `settings.ts` for `/settings appeals`; the DM handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the `/help` page, `docs/moderation.md#ban-appeals`                                             |
-| Change anti-nuke           | `src/features/antinuke/`: `config.ts` (limits, the permissions it removes, the no-retry audit prefix), `tracker.ts` (what counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts` (`status` and `/settings show`), `commands.ts` for `/antinuke`; then `test/antinuke-*.test.ts`, the `/help` page, `docs/moderation.md`                                                                      |
-| Add a log event            | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                                                                                                                    |
-| Add a listener or handler  | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler` (a utility one is in `utilityHandlers`, one used from a DM in `dmHandlers`)                                                                                                                                                                                          |
+| Task                      | Touch                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a slash command       | `src/commands/<category>/<name>.ts` (`registerApplicationCommands` + `chatInputRun`, install types and contexts from `everywhere` or `serverOnly`; a utility also goes in `utilityCommands`), logic in `src/features/<name>/`, a test in `test/`                                                                                                                                                                       |
+| Add a prefix alias        | `aliases` in the command's constructor options                                                                                                                                                                                                                                                                                                                                                                         |
+| Add a game                | `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one transactional settle using `settleStake`), a command and button handler in `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md`                                                                                              |
+| Change gamba or dice odds | `src/features/gamba/config.ts` / `src/features/dice/config.ts`, then the `*-evaluate` tests, `docs/games.md`, the help cards                                                                                                                                                                                                                                                                                           |
+| Add a coin faucet         | `src/features/economy/` (config, claim function, ledger reason), `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page                                                                                                                                                                                                                                                                         |
+| Add an image source or op | `src/features/imaging/` (`source.ts`, `render.ts`, `frames.ts`...), keep `urls.ts` allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`                                                                                                                                                                                                                                                             |
+| Add a help topic          | `src/features/help/topics.ts` (page, `topicInfo`, aliases), page in `cards.ts`, `test/help.test.ts` and `fuzz-help.test.ts`                                                                                                                                                                                                                                                                                            |
+| Add an env variable       | zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`                                                                                                                                                                                                                                                                                                                                                  |
+| Add a DB column or table  | `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`, `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it                                                                                                                                                                                                                                            |
+| Change Hall of Fame rules | `src/features/halloffame/`: `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`                                                                                                            |
+| Change moderation         | `src/features/moderation/` (reserve the case before any Discord write, never replay an uncertain one), the top-level moderation commands and their `?` equivalents, `test/moderation-*.test.ts`, `docs/moderation.md`                                                                                                                                                                                                  |
+| Change the join gate      | `src/features/gate/`: `config.ts` (limits, burst window, DM cap, `gateRoleForbiddenPermissions`, the stricter role mask), `checks.ts` (role, channel overwrite and channel rules, `gateRoleTaken` for the features that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings.ts` for `/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page, `docs/moderation.md#join-gate` |
+| Change ban appeals        | `src/features/appeals/`: `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`), `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `settings.ts` for `/settings appeals`; the DM handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the `/help` page, `docs/moderation.md#ban-appeals`                                             |
+| Change anti-nuke          | `src/features/antinuke/`: `config.ts` (limits, the permissions it removes, the no-retry audit prefix), `tracker.ts` (what counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts` (`status` and `/settings show`), `commands.ts` for `/antinuke`; then `test/antinuke-*.test.ts`, the `/help` page, `docs/moderation.md`                                                                      |
+| Add a log event           | pick the route (`logConfig`, `logMod` or `logEconomy`), event type in `src/features/logs/events.ts`, card in `cards.ts`, emit after the transaction                                                                                                                                                                                                                                                                    |
+| Add a listener or handler | one file in `src/listeners/` or `src/interaction-handlers/` (auto-loaded); a server component or modal handler extends `ServerInteractionHandler` (a utility one is in `utilityHandlers`, one used from a DM in `dmHandlers`)                                                                                                                                                                                          |
 
 ## Before you finish
 
@@ -92,8 +91,7 @@ src/
                   All image processing is in `features/imaging/`
     misc/         games: `?gamba` / `/gamba`, `?coinflip` / `/coinflip` (aliases `?cf`, `?flip`),
                   `?dice` / `/dice` (alias `?roll`); the "Coinflip challenge"
-                  user context menu sends a default-bet challenge; also `?poll` / `/poll` (not a game: no coins,
-                  no `gameChannelDenied`)
+                  user context menu sends a default-bet challenge
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
     antinuke/     owner-and-highest-role-admin anti-nuke: settings, trusted IDs and quarantines (`store.ts`), the
@@ -113,7 +111,7 @@ src/
                   single-transaction settle, `dc:*` custom IDs (Roll again, Double, Change call), the prefix
                   parser, cards, frames and the sharp-drawn dice pictures (`render.ts`, glyph fallback)
     duration/     the shared duration parser (`30m`, `12h`, `7d`, `2w`: one number and one unit,
-                  no combinations) used by polls, giveaways and moderation, each with its own units
+                  no combinations) used by giveaways and moderation, each with its own units
                   and bounds, and `durationText` for replies
     economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's wallets and ledger). Faucets: daily (with
                   cashback on yesterday's gambling losses), hourly collect, bailout, chat
@@ -122,10 +120,6 @@ src/
                   result cards and the shared `spin()` flow used by commands and buttons (every spin is a
                   wager, default 1, settled before the result is shown, with no animation). Button presses
                   update their card in place, with no lock, so one card can accept overlapping spins
-    poll/         reaction polls: argument parsing, bar and card rendering, the vote store (one vote
-                  per person, three open polls per host), the runner (debounced edits, expiry,
-                  recounts, restart recovery), `poll:close:*` custom IDs and `createPoll`, which
-                  posts and seeds a poll and frees the slot when that fails
     giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
     halloffame/   reaction-triggered Hall of Fame: config (threshold 2-50, caps, tiers, timings), the
                   store (settings, exempt channels and one entry per source message: a claim made
@@ -142,7 +136,7 @@ src/
     guilds/       data of departed servers: marks (`departed_guilds`), the daily cleanup job (30 day
                   grace; the job marks nothing while it can see none of the servers with data, or when too many
                   are missing at once; asks Discord over REST before purging), `guildTables` and `purgeGuild`
-    help/         the paged help card (home, games, images, coins, gamba, coinflip and dice, giveaways, polls, Hall of Fame), the
+    help/         the paged help card (home, games, images, coins, gamba, coinflip and dice, giveaways, Hall of Fame), the
                   topic menu and aliases, built from the economy and wager config so it cannot
                   drift; `hp:*` custom IDs
     moderation/   numbered cases (`cases.ts`), member and channel actions with their authority and
@@ -227,7 +221,7 @@ src/
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  one file per component or modal handler (gamba, coinflip, dice and help
                   buttons and menu, the dice Change call menu, leaderboard paging and category select, the caption modal,
-                  the poll Close poll button, the Hall of Fame exempt channel select, the
+                  the Hall of Fame exempt channel select, the
                   `/setup` controls, the `/settings show` section menu, the purge Confirm/Cancel buttons, the `/history`
                   Older/Newer buttons, the join gate Verify button, the ban appeal button and
                   form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and the
@@ -239,14 +233,13 @@ src/
                   `honeypot-card-bulk-delete.ts`), the join gate panel re-post (`gate-panel-delete.ts`,
                   `gate-panel-bulk-delete.ts`; the member join listener runs the age kick first), ready, server departure and return (`guild-leave.ts`,
                   `guild-return.ts`), a generic ephemeral reply
-                  when a command or handler throws, giveaway reaction refreshes and deletion handling, poll votes from raw reaction and
-                  delete events (`poll-events.ts`), Hall of Fame reactions, edits and deletes from raw
+                  when a command or handler throws, giveaway reaction refreshes and deletion handling, Hall of Fame reactions, edits and deletes from raw
                   events (`halloffame-events.ts`),
                   and replies when a precondition denies a command, such as a cooldown)
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `polls.md`, `halloffame.md`, `moderation.md` and
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md` and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
@@ -360,10 +353,6 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   It removes the same `dangerousPermissions` auto-roles and always-roles refuse, and both also skip
   a member's held-back roles, so nothing hands a quarantined role straight back. Keep
   `test/antinuke-*.test.ts` passing, including the false-positive cases.
-- **Polls** need View Channel, Send Messages, Add Reactions and Read Message History in the
-  channel; Manage Messages is optional and only lets the bot remove a voter's old reaction when they
-  switch (without it the latest vote still wins). Votes come from raw gateway events
-  (`poll-events.ts`), so they work for uncached messages.
 - **Hall of Fame** needs View Channel, Send Messages, Attach Files and Read Message History in the
   hall channel (`/settings halloffame set` checks all four and `/settings show` warns; the history
   permission is for finding an abandoned card again after a crash) and View Channel and Read
@@ -371,7 +360,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   remembered as unreadable for 10 minutes). Reactions, edits and deletes come from raw gateway
   events (`halloffame-events.ts`), so uncached messages work, and the message and its reactors are
   fetched over REST. It needs no new intent: Guilds, GuildMessages and GuildMessageReactions are
-  already on. Messages from bots, apps and webhooks (including this bot's own polls, giveaways and
+  already on. Messages from bots, apps and webhooks (including this bot's own giveaways and
   cards) are never inducted and bot reactions never count: `onReactionAdd` drops reactions whose
   `messageAuthorId` is a known bot (`HallDiscord.isKnownBotUser`, cached users only, best effort, plus the
   authors a fetch already showed to be bots), and the fetched message stays the source of truth

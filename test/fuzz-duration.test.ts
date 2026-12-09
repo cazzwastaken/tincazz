@@ -10,39 +10,12 @@ import {
 } from '../src/features/duration/index.js';
 import { giveaway } from '../src/features/giveaways/config.js';
 import { parseGiveawayDuration } from '../src/features/giveaways/inputs.js';
-import { parsePollDuration } from '../src/features/poll/args.js';
-import { poll } from '../src/features/poll/config.js';
 
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
 // The parsers as they were before they shared one core, kept to prove nothing changed.
-const oldPollUnits: Record<string, number> = {
-  m: minute,
-  min: minute,
-  mins: minute,
-  minute,
-  minutes: minute,
-  h: hour,
-  hr: hour,
-  hrs: hour,
-  hour,
-  hours: hour,
-  d: day,
-  day,
-  days: day,
-};
-function oldPoll(text: string | undefined | null): number | null | 'default' {
-  const value = (text ?? '').trim().toLowerCase();
-  if (value === '') return 'default';
-  const match = /^(\d{1,6})\s*([a-z]+)$/.exec(value);
-  const unit = match?.[2] === undefined ? undefined : oldPollUnits[match[2]];
-  if (!match?.[1] || unit === undefined) return null;
-  const ms = Number(match[1]) * unit;
-  if (ms < poll.minDurationMs || ms > poll.maxDurationMs) return null;
-  return ms;
-}
 const oldGiveawayMinutes = {
   m: 1,
   minute: 1,
@@ -110,20 +83,6 @@ const nearDuration = fc.oneof(
 );
 
 describe('shared duration parser', () => {
-  it('parses polls exactly as before', () => {
-    fc.assert(
-      fc.property(nearDuration, (text) => {
-        const before = oldPoll(text);
-        const after = parsePollDuration(text);
-        if (before === 'default')
-          expect(after).toEqual({ ok: true, value: poll.defaultDurationMs });
-        else if (before === null) expect(after.ok).toBe(false);
-        else expect(after).toEqual({ ok: true, value: before });
-      }),
-      { numRuns: 3000 },
-    );
-  });
-
   it('parses giveaways exactly as before', () => {
     fc.assert(
       fc.property(nearDuration, (text) => {

@@ -24,7 +24,6 @@ import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
-import { poll, pollDurationHint } from '../poll/config.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
 import { type HelpPage, topicInfo, topicPages } from './topics.js';
@@ -74,8 +73,6 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return 'Flip against the bot or a member, or call the roll of two dice';
     case 'giveaways':
       return 'Find current prize draws in this server';
-    case 'polls':
-      return `Ask a question, people vote with reactions and a live bar chart tracks the result`;
     case 'halloffame':
       return 'A message enough people react to is kept in the Hall of Fame channel';
     case 'moderation':
@@ -262,30 +259,6 @@ function giveawaysPage(): Page {
   };
 }
 
-function pollsPage(prefix: string): Page {
-  const days = poll.maxDurationMs / 86_400_000;
-  return {
-    title: '# 📊 Polls',
-    body: [
-      [
-        '### Ask',
-        `\`/poll question [options] [duration] [anonymous]\` or \`${prefix}poll <question>\` for a yes/no poll (👍 / 👎).`,
-        `For your own choices, give ${poll.minOptions} to ${poll.maxOptions} options: \`${prefix}poll "Dinner?" | Tacos | Pizza | Sushi\`.`,
-        `Add \`--anon\` to hide who voted and \`--for 2h\` to set the length (default ${poll.defaultDurationMs / 3_600_000} hours, up to ${days} days). ${pollDurationHint}`,
-      ].join('\n'),
-      [
-        '### Vote',
-        'React with an option emoji. You get one vote: your latest reaction wins, and removing it withdraws your vote. The bar chart updates within a few seconds.',
-        'When the bot has Manage Messages in the channel it also removes your old reaction when you switch.',
-      ].join('\n'),
-      [
-        '### Close',
-        `The host or anyone with Manage Messages can press **Close poll**. Polls close on their own when time is up. You can have ${poll.maxOpenPerHost} open polls per server.`,
-      ].join('\n'),
-    ],
-  };
-}
-
 /** The tier ladder as words, from the config: `⭐ at the threshold, 🌟 from 2x, ...`. */
 function tierLadder(): string {
   return hallTiers
@@ -312,7 +285,7 @@ function hallOfFamePage(): Page {
       [
         '### What it is',
         `When **${defaultThreshold}** or more different people react to a message (staff can set ${minThreshold} to ${maxThreshold}), Tincazz posts it in the server's Hall of Fame channel. Nothing to run: just react.`,
-        "It counts **people**, not reactions. Someone reacting with five emoji counts once, and the author, bots and super reactions never count. Messages from bots, apps and webhooks (this bot's own polls, giveaways and cards too) are never posted, whatever reacted to them.",
+        "It counts **people**, not reactions. Someone reacting with five emoji counts once, and the author, bots and super reactions never count. Messages from bots, apps and webhooks (this bot's own giveaways and cards too) are never posted, whatever reacted to them.",
       ].join('\n'),
       [
         '### The post',
@@ -361,7 +334,6 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   gamba: gambaPage,
   flipdice: flipDice,
   giveaways: giveawaysPage,
-  polls: pollsPage,
   halloffame: hallOfFamePage,
   moderation: moderationPage,
 };

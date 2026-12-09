@@ -6,7 +6,6 @@ export const helpPages = [
   'gamba',
   'flipdice',
   'giveaways',
-  'polls',
   'halloffame',
   'moderation',
 ] as const;
@@ -52,11 +51,6 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     label: 'Giveaways',
     description: 'Enter, host, and find current giveaways',
   },
-  polls: {
-    emoji: '📊',
-    label: 'Polls',
-    description: 'Ask a question and vote with reactions',
-  },
   halloffame: {
     emoji: '🏛️',
     label: 'Hall of Fame',
@@ -100,9 +94,6 @@ const aliases: Record<string, HelpPage> = {
   flipdice: 'flipdice',
   giveaway: 'giveaways',
   giveaways: 'giveaways',
-  poll: 'polls',
-  polls: 'polls',
-  vote: 'polls',
   halloffame: 'halloffame',
   'hall-of-fame': 'halloffame',
   hof: 'halloffame',

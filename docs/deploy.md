@@ -25,9 +25,6 @@ Bot permissions:
 - **View Channel**, **Send Messages**, **Read Message History** and **Add Reactions** in giveaway
   channels.
 
-- **View Channel**, **Send Messages**, **Add Reactions** and **Read Message History** in poll
-  channels, plus optional **Manage Messages** to remove a voter's old reaction when they switch.
-
 - **Kick Members**, **Moderate Members**, and channel-specific permissions: grant only the ones
   needed for the [moderation features](moderation.md#permissions) staff use.
 - **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log, and for

@@ -15,7 +15,6 @@ import {
   recoverPendingCases,
   startTempBanTimer,
 } from '../features/moderation/index.js';
-import { startPolls } from '../features/poll/index.js';
 import { startPresence } from '../features/presence/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
@@ -57,7 +56,6 @@ export class ReadyListener extends Listener {
     ]);
     restoreChallengeCards(client);
     startGiveaways(client);
-    startPolls(client);
     startHallOfFame(client);
     void ensureAllCards();
     void gatePanel.ensureAll();

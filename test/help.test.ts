@@ -15,7 +15,6 @@ import {
   topicInfo,
   topicPages,
 } from '../src/features/help/index.js';
-import { poll } from '../src/features/poll/config.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -165,16 +164,6 @@ describe('help pages', () => {
     expect(text).toContain('the warning stands');
   });
 
-  it('documents polls from the poll config', () => {
-    const text = page('polls', '!');
-    expect(text).toContain('!poll');
-    expect(text).toContain('/poll');
-    expect(text).toContain('--anon');
-    expect(text).toContain('Close poll');
-    expect(text).toContain(`${poll.maxOpenPerHost} open polls`);
-    expect(text).toContain(`${poll.minOptions} to ${poll.maxOptions}`);
-  });
-
   it('documents the Hall of Fame from its config and guard notes', () => {
     const text = page('halloffame');
     expect(text).toContain(`**${hallOfFame.defaultThreshold}** or more different people`);
@@ -320,8 +309,6 @@ describe('parseTopic', () => {
       ['coinflip', 'flipdice'],
       ['dice', 'flipdice'],
       ['cf', 'flipdice'],
-      ['poll', 'polls'],
-      ['?polls', 'polls'],
       ['Hall', 'halloffame'],
       ['/hof', 'halloffame'],
       ['?gamba', 'gamba'],

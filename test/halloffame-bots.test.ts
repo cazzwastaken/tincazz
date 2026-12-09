@@ -62,10 +62,10 @@ const nothingPosted = (h: Harness) => {
 };
 
 describe('hall of fame ignores bots, apps and itself', () => {
-  it('drops reactions on its own polls, giveaways and hall cards before any fetch', async () => {
+  it('drops reactions on its own giveaways and hall cards before any fetch', async () => {
     const h = harness(db, vi);
     popularMessage(h);
-    // A poll, a giveaway and a hall card all have this bot as their author.
+    // A giveaway and a hall card both have this bot as their author.
     for (const user of people(0, 8)) reactOn(h, user, botId);
     await h.settle();
     expect(h.fake.log.fetchMessage).toBe(0);
@@ -182,7 +182,7 @@ describe('hall of fame ignores bots, apps and itself', () => {
   it('does not let bots, or this bot itself, make up a human message', async () => {
     const h = harness(db, vi);
     h.fake.addMessage();
-    // Three people and a crowd of bots: the poll seeding reaction (this bot) and other apps.
+    // Three people and a crowd of bots: this bot's seeding reaction and other apps.
     h.fake.react(messageId, '⭐', people(0, 3), ['801', '802', '803', '804', '805', '806']);
     const seeded = h.fake.reactors.get(`${messageId}:⭐`) ?? [];
     // Even a user object that came without the bot flag is not counted when it is this bot.
