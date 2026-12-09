@@ -271,8 +271,6 @@ export const channelCommandSpecs = {
     action: 'purge',
     options: (builder) => {
       builder
-        .addChannelOption(textChannel)
-        .addStringOption(channelReason)
         .addIntegerOption((option) =>
           option
             .setName('count')
@@ -283,6 +281,8 @@ export const channelCommandSpecs = {
             .setMaxValue(channelLimits.maxPurge)
             .setRequired(true),
         )
+        .addChannelOption(postingChannel)
+        .addStringOption(channelReason)
         .addUserOption((option) =>
           option
             .setName('author')
@@ -299,15 +299,15 @@ export const channelCommandSpecs = {
     action: 'slowmode',
     options: (builder) => {
       builder
-        .addChannelOption(textChannel)
-        .addStringOption(channelReason)
         .addStringOption((option) =>
           option
             .setName('duration')
             .setDescription('Delay such as 10s, 5m or 1h (up to 6h); off or 0 turns it off')
             .setMaxLength(channelLimits.maxDurationLength)
             .setRequired(true),
-        );
+        )
+        .addChannelOption(textChannel)
+        .addStringOption(channelReason);
     },
   },
   lock: {
