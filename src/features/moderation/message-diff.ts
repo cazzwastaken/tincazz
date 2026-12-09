@@ -1,3 +1,4 @@
+import { escapeMarkdown } from 'discord.js';
 import { staffText } from './staff-text.js';
 
 export const excerptLimit = 240;
@@ -22,6 +23,20 @@ function sanitizeMessageExcerpt(raw: string): { text: string; empty: boolean } {
 /** Bounds and neutralizes untrusted message text before adding any Markdown of our own. */
 export function safeMessageExcerpt(raw: string): string {
   return sanitizeMessageExcerpt(raw).text;
+}
+
+/**
+ * A deleted message's text as plain literal text on a card: bounded and neutralized, then every
+ * Markdown construct escaped, including the ones only at a line start (headings, lists, subtext)
+ * and masked links, which would otherwise hide where a link really goes.
+ */
+export function deletedExcerpt(raw: string): string {
+  return escapeMarkdown(safeMessageExcerpt(raw), {
+    heading: true,
+    bulletedList: true,
+    numberedList: true,
+    maskedLink: true,
+  }).replace(/^-#/u, '\\-#');
 }
 
 interface DiffPart {

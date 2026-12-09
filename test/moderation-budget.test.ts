@@ -61,6 +61,30 @@ describe('noisy mod log budget', () => {
     expect(await logNoisyModEvent('a', notice, { bucket: 'audit' })).toBe(true);
   });
 
+  it('does not hold a send slot while a card waits on its slow preparation', async () => {
+    let finish: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const waiting: Promise<boolean>[] = [];
+    for (let i = 0; i < noisyLogLimits.maxInFlightPerGuild; i++) {
+      waiting.push(logNoisyModEvent('a', notice, { prepare: () => slow }));
+    }
+    // Every slot would be taken if the wait counted as a send in flight.
+    expect(await logNoisyModEvent('a', notice)).toBe(true);
+    finish();
+    expect(await Promise.all(waiting)).toEqual(waiting.map(() => true));
+  });
+
+  it('hands what preparation found to the card', async () => {
+    const build = vi.fn((deleter: string | undefined): ModEvent => {
+      expect(deleter).toBe('31');
+      return notice();
+    });
+    expect(await logNoisyModEvent('a', build, { prepare: async () => '31' })).toBe(true);
+    expect(build).toHaveBeenCalledOnce();
+  });
+
   it('keeps message, audit and AutoMod allowances independent', async () => {
     for (let i = 0; i < 20; i++) await logNoisyModEvent('a', notice);
     expect(sentTo()).toHaveLength(10);

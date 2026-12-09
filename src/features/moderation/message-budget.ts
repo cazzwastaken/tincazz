@@ -59,24 +59,37 @@ function admit(guildId: string, bucket: NoisyLogBucket, now: number): boolean {
   return true;
 }
 
-/** Drop excess events; never queue text or delay a checked audience. Resolves whether admitted. */
-export async function logNoisyModEvent(
+/**
+ * Drop excess events; never queue text or delay a checked audience. Resolves whether admitted.
+ *
+ * `prepare` is slow work the card needs first (an audit log lookup that waits for Discord). It
+ * runs once the card is admitted but before it takes a send slot, so waiting on it never makes
+ * the server's other cards look like a send backlog and get dropped.
+ */
+export async function logNoisyModEvent<P = undefined>(
   guildId: string,
-  build: () => ModEvent | Promise<ModEvent>,
+  build: (prepared: P) => ModEvent | Promise<ModEvent>,
   {
     bucket = 'message' as NoisyLogBucket,
     at = Date.now(),
     route,
-  }: { bucket?: NoisyLogBucket; at?: number; route?: SignalRoute } = {},
+    prepare,
+  }: {
+    bucket?: NoisyLogBucket;
+    at?: number;
+    route?: SignalRoute;
+    prepare?: () => Promise<P>;
+  } = {},
 ): Promise<boolean> {
   container.moderationLogBudgets ??= {};
   const active = container.moderationLogBudgets[bucket]?.active.get(guildId) ?? 0;
   if (active >= noisyLogLimits.maxInFlightPerGuild) return false;
   if (!admit(guildId, bucket, Date.now())) return false;
   const budget = container.moderationLogBudgets[bucket] as SignalBudget;
+  const prepared = prepare ? await prepare() : (undefined as P);
   budget.active.set(guildId, (budget.active.get(guildId) ?? 0) + 1);
   try {
-    const built = build();
+    const built = build(prepared);
     const event = built instanceof Promise ? await built : built;
     if (route) {
       await sendLog(

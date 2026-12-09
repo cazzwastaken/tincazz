@@ -28,6 +28,7 @@ import {
   onModAuditEntry,
   onModAutoModExecution,
 } from '../src/features/moderation/audit.js';
+import { deletedExcerpt } from '../src/features/moderation/message-diff.js';
 import { rememberMessageSnapshot } from '../src/features/moderation/message-snapshots.js';
 import {
   messageDeleteLogLimits,
@@ -345,6 +346,16 @@ it('logs stored delete snippets as plain content only when content mode is enabl
   await deleted();
   expect(card()).toContain('cached message text');
   expect(card()).not.toContain('`cached message text`');
+});
+
+it('shows deleted text as literal text: no headings, lists, subtext or masked links', () => {
+  expect(deletedExcerpt('# Free Nitro')).toBe('\\# Free Nitro');
+  expect(deletedExcerpt('- one')).toBe('\\- one');
+  expect(deletedExcerpt('1. one')).toBe('1\\. one');
+  expect(deletedExcerpt('-# small')).toBe('\\-# small');
+  expect(deletedExcerpt('[Appeal form](https://evil.example)')).toBe(
+    '\\[Appeal form](https://evil.example)',
+  );
 });
 
 it('reuploads a spoiler image from the raw snapshot even after the original disappears', async () => {

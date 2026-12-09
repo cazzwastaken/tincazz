@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
   type ClientEvents,
-  escapeMarkdown,
   type Guild,
   MessageType,
   PermissionFlagsBits,
@@ -18,7 +17,7 @@ import {
 } from './message-attachments.js';
 import { bindSignalRoute } from './message-audience.js';
 import { logNoisyModEvent } from './message-budget.js';
-import { excerptLimit, highlightMessageEdit, safeMessageExcerpt } from './message-diff.js';
+import { deletedExcerpt, excerptLimit, highlightMessageEdit } from './message-diff.js';
 import { type MessageSnapshot, messageSnapshot } from './message-snapshots.js';
 import { isOwnBanPurge, isOwnDelete } from './own-deletes.js';
 
@@ -172,8 +171,7 @@ export function onModMessageDelete(
   if (!destination) return;
   const { mode, route } = destination;
   const rawContent = (message.partial ? snapshot?.content : message.content) ?? '';
-  const text =
-    mode === 'content' && rawContent ? escapeMarkdown(safeMessageExcerpt(rawContent)) : undefined;
+  const text = mode === 'content' && rawContent ? deletedExcerpt(rawContent) : undefined;
   const deletedAt = Date.now();
   const canReadAudit = guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === true;
   const build = (deleterId?: string) =>
@@ -192,11 +190,11 @@ export function onModMessageDelete(
       rawContent.length > excerptLimit ? rawContent : undefined,
     );
   if (!canReadAudit) return logNoisyModEvent(guild.id, () => build(), { route });
-  return logNoisyModEvent(
-    guild.id,
-    async () => build(await thirdPartyDeleter(guild, channelId, author.id, deletedAt)),
-    { route },
-  );
+  return logNoisyModEvent(guild.id, build, {
+    route,
+    // The audit lookup waits on Discord, so it does not hold one of the server's send slots.
+    prepare: () => thirdPartyDeleter(guild, channelId, author.id, deletedAt),
+  });
 }
 
 export function onModMessageBulkDelete(...[messages, channel]: ClientEvents['messageDeleteBulk']) {
