@@ -183,6 +183,13 @@ Also note:
   **Message Content** and **Server Members** intents need approval. Apply early: without Server
   Members the bot cannot log in.
 
+### Polls removed
+
+**`/poll` and `?poll` are gone**, and the `polls` and `poll_votes` tables are dropped by migration
+`0035_remove_polls`. Poll messages already posted stay in Discord as plain messages; their Close
+poll button stops working. Use Discord's built-in polls. The migration deletes data, so the
+pre-migration snapshot (see Backups) is the way back.
+
 ### Jackpot role
 
 **The gamba jackpot role is no longer hard-coded.** It is now a per-guild setting, so after
@@ -193,7 +200,38 @@ Jackpots still pay the pot; only the role is skipped until it is set.
 ## Backups
 
 The SQLite database lives on the `tincazz-data` Docker volume, mounted at `/app/data` (the only
-writable path in the container). To back it up:
+writable path in the container). The bot protects it in two ways, both into `/app/data/backups/`
+(consistent copies made with `VACUUM INTO`, so the WAL is included):
+
+- **Before a migration.** When a start has pending migrations on an existing database, the bot
+  writes `pre-migrate-<time>.db` first (the newest 5 are kept). If that snapshot cannot be
+  written, for example because the disk is full, the bot **refuses to start** and the log says
+  `Not migrating`. Free some space and restart; nothing was changed. This is what makes an
+  automatic deploy of a bad migration recoverable.
+- **Daily.** The scheduler writes `daily-<time>.db` about once a day (the newest 7 are kept).
+
+Both live on the same volume as the database, so they do not survive losing the volume or the host.
+Copy them off the machine on a schedule, for example from the host's cron (replace the paths and
+destination):
+
+```sh
+docker compose cp bot:/app/data/backups ./tincazz-backups
+rsync -a --delete ./tincazz-backups/ <user>@<backup-host>:<path>/
+```
+
+To restore, stop the bot, put the snapshot in place of the database and start it again. Delete the
+`-wal` and `-shm` files next to the database first, or SQLite will replay old writes onto the copy
+(the volume is named `<project>_tincazz-data`, see `docker volume ls`; the `node` user in the image
+has ID 1000):
+
+```sh
+docker compose stop bot
+docker run --rm -v <project>_tincazz-data:/data alpine sh -c \
+  'rm -f /data/tincazz.db-wal /data/tincazz.db-shm && cp /data/backups/<snapshot>.db /data/tincazz.db && chown 1000:1000 /data/tincazz.db'
+docker compose up -d
+```
+
+A manual copy is still possible:
 
 ```sh
 docker compose exec bot node -e "require('better-sqlite3')('/app/data/tincazz.db').backup('/app/data/backup.db')"
@@ -201,6 +239,15 @@ docker compose cp bot:/app/data/backup.db .
 ```
 
 ## Troubleshooting
+
+**`docker ps` shows the bot as `unhealthy`.** The image's healthcheck (`dist/healthcheck.js`) fails
+when the bot has not touched `/app/data/heartbeat` for two minutes; it does so every 30 seconds
+while connected to Discord. Read the log: the bot is probably stuck reconnecting. Docker only marks
+the container. To restart it automatically run a tool such as `willfarrell/autoheal`, or use
+`docker compose restart bot`.
+
+**The log says `Not migrating: could not snapshot the database`.** The pre-migration snapshot
+failed, so nothing was changed. See Backups; the cause is usually a full disk.
 
 **The bot restarts in a loop with `SqliteError: unable to open database file`
 (`SQLITE_CANTOPEN`).** The container has no writable `/app/data`. The usual cause is an outdated
