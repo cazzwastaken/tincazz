@@ -92,10 +92,7 @@ export async function syncGiveaway(client: Client<true>, db: Db, row: Giveaway, 
       if (!closing) {
         // A post that is not this giveaway's card yet (an old embed, or the setup note) is
         // replaced by the card.
-        const legacy = message.embeds.some((embed) =>
-          embed.fields?.some((field) => field.name === 'Draws'),
-        );
-        if (row.entryCount !== entrants.length || !hasGiveawayCard(message, row.id) || legacy) {
+        if (row.entryCount !== entrants.length || !hasGiveawayCard(message, row.id)) {
           await editGiveawayMessage(client, { ...row, ...location }, entrants.length);
         }
         if (row.entryCount !== entrants.length || row.accessFailures > 0) {
