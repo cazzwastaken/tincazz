@@ -558,7 +558,10 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   seconds after the delete. An audit record never names more deletions than it covers, so a
   member deleting their own message just after a moderator did isn't blamed on the moderator.
   A card without **Deleted by** can still be a moderator's deletion: Discord's audit entry can be
-  missing, late or ambiguous, and Tincazz leaves the deleter unnamed rather than guess.
+  missing, late or ambiguous, and Tincazz leaves the deleter unnamed rather than guess. That
+  includes several deletes of one member's messages in a channel within about 2 seconds when the
+  audit entry covers fewer of them: one may be the member's own, which Discord never records,
+  and nothing says which, so none of them is named.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
 
 Separately, deleting one or more messages from any configured log channel sends a DM to every

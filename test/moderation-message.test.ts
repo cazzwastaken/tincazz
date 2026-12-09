@@ -84,6 +84,7 @@ beforeEach(() => {
   container.moderationLogQueues = undefined;
   container.moderationOwnDeletes = undefined;
   container.moderationDeleteClaims = undefined;
+  container.moderationRecentDeletes = undefined;
   container.moderationMessageSnapshots = undefined;
   container.moderationAttachmentCache = undefined;
   autoModLimits.collectMs = 5;
@@ -317,7 +318,7 @@ it('does not name a moderator when an older audit entry kept its count', async (
   expect(card()).not.toContain('Deleted by');
 });
 
-it('names one of two overlapping deletes for one count increase, never both', async () => {
+it('names neither of two overlapping deletes when one count increase cannot cover both', async () => {
   mode('metadata');
   const older = { createdTimestamp: Date.now() - 60_000 };
   const before = [deleteEntry({ ...older, count: 1 })];
@@ -326,7 +327,8 @@ it('names one of two overlapping deletes for one count increase, never both', as
   auditReads(before, before, after, after);
   await Promise.all([deleted(message({ id: '40' })), deleted(message({ id: '41' }))]);
   expect(cards()).toHaveLength(2);
-  expect(cards().filter((text) => text.includes('Deleted by'))).toHaveLength(1);
+  // One may be the author's own delete, which the audit log never records.
+  expect(cards().filter((text) => text.includes('Deleted by'))).toHaveLength(0);
 });
 
 it("does not name a moderator for the author's own delete right after theirs", async () => {

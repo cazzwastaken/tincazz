@@ -27,6 +27,10 @@ export const logTamperLimits = {
   claimTtlMs: 5 * 60_000,
   /** How many attributed audit entries one server remembers at once. */
   maxClaims: 200,
+  /** Deletes of one author's messages in a channel this close together share one audit entry. */
+  contentionWindowMs: 2_000,
+  /** How many recent deletes are remembered per server, channel and author. */
+  maxRecentDeletes: 100,
   /** The largest text display Discord takes. */
   maxCardLength: 4_000,
   /** How many deleted messages a bulk alert lists. */
@@ -99,6 +103,8 @@ declare module '@sapphire/pieces' {
     logTamperPorts?: Partial<LogTamperPorts>;
     /** Audit entries already attributed to a delete event, by server and entry ID. */
     moderationDeleteClaims?: Map<string, Map<string, DeleteClaim>>;
+    /** When recent deletes happened, by server, channel and author. */
+    moderationRecentDeletes?: Map<string, RecentDelete[]>;
   }
 }
 
@@ -110,7 +116,13 @@ export interface DeletedText {
 }
 
 /** Why the deleter is not named. */
-export type DeleterReason = 'known' | 'unreadable' | 'ambiguous' | 'no-match' | 'no-executor';
+export type DeleterReason =
+  | 'known'
+  | 'unreadable'
+  | 'ambiguous'
+  | 'contested'
+  | 'no-match'
+  | 'no-executor';
 
 export interface DeleterFact {
   executorId?: string | undefined;
@@ -246,6 +258,63 @@ interface DeleteClaim {
   until: number;
 }
 
+/** A delete seen recently, and whether its deleter has been looked up already. */
+interface RecentDelete {
+  at: number;
+  settled: boolean;
+}
+
+const deleteKey = (guildId: string, channelId: string, authorId: string | undefined) =>
+  `${guildId}:${channelId}:${authorId ?? ''}`;
+
+/**
+ * Notes that a message of this author was deleted in this channel. Call it as soon as the delete
+ * is seen, before any wait or budget check, so a delete that is never logged still counts: the
+ * audit log has one entry for a moderator's deletes and none for the author's own, and only the
+ * number of deletes close together says whether one entry can be this delete's.
+ *
+ * Returns what to call once the deleter has been looked up: a delete that is done no longer
+ * competes for an entry. One that is never settled (a card the budget dropped) keeps competing
+ * until it is too old to matter.
+ */
+export function recordDelete(
+  guildId: string,
+  channelId: string,
+  authorId: string | undefined,
+  at: number,
+): () => void {
+  container.moderationRecentDeletes ??= new Map();
+  const recent = container.moderationRecentDeletes;
+  const horizon = at - 2 * logTamperLimits.contentionWindowMs;
+  for (const [key, times] of recent) {
+    // Entries are in time order, so a stale key is one whose newest delete is stale.
+    if ((times.at(-1)?.at ?? 0) < horizon) recent.delete(key);
+  }
+  const key = deleteKey(guildId, channelId, authorId);
+  const times = (recent.get(key) ?? []).filter((time) => time.at >= horizon);
+  const recent_: RecentDelete = { at, settled: false };
+  times.push(recent_);
+  if (times.length > logTamperLimits.maxRecentDeletes) times.shift();
+  recent.set(key, times);
+  return () => {
+    recent_.settled = true;
+  };
+}
+
+/** How many deletes of this author's messages in this channel are being resolved around `at`, itself included. */
+function contenders(
+  guildId: string,
+  channelId: string,
+  authorId: string | undefined,
+  at: number,
+): number {
+  const times = container.moderationRecentDeletes?.get(deleteKey(guildId, channelId, authorId));
+  const near = (times ?? []).filter(
+    (time) => !time.settled && Math.abs(time.at - at) <= logTamperLimits.contentionWindowMs,
+  ).length;
+  return Math.max(1, near);
+}
+
 function claimedUpTo(guildId: string, entryId: string, now: number): number {
   const held = container.moderationDeleteClaims?.get(guildId)?.get(entryId);
   return held && held.until > now ? held.upTo : 0;
@@ -340,6 +409,17 @@ export function resolveDeleter(
   }
   const [first] = matching;
   if (!first) return { reason: 'no-match' };
+  // More deletes of this author's messages than the entries have deletes to give: one of them may
+  // be the author's own, which the audit log never records, and nothing says which. Take what
+  // there is, so the delete that resolves next is not handed it, and name nobody.
+  const available = matching.reduce((sum, { entry, taken }) => sum + deletes(entry) - taken, 0);
+  if (
+    match.action === AuditLogEvent.MessageDelete &&
+    contenders(guildId, match.channelId, match.authorId, deletedAt) > available
+  ) {
+    for (const { entry } of matching) claim(guildId, entry.id, deletes(entry), deletedAt);
+    return { reason: 'contested' };
+  }
   if (new Set(matching.map(({ entry }) => entry.executorId)).size > 1) {
     return { reason: 'ambiguous' };
   }
@@ -358,6 +438,8 @@ function deleterText(fact: DeleterFact): string {
       return "Unknown (Tincazz cannot read this server's audit log)";
     case 'ambiguous':
       return 'Unknown (the audit log names more than one person)';
+    case 'contested':
+      return 'Unknown (the audit log cannot tell this delete from another by the same author)';
     case 'no-executor':
       return 'Unknown (the audit log entry names nobody)';
     default:
@@ -519,18 +601,24 @@ export async function onLogMessageDelete(
       content.text = snapshot.content;
     }
     const deletedAt = Date.now();
-    const baseline = await ports.audit(guild, AuditLogEvent.MessageDelete);
-    // Discord writes the audit entry a moment after the delete reaches us.
-    await sleep(logTamperLimits.auditDelayMs);
-    const read = await ports.audit(guild, AuditLogEvent.MessageDelete);
-    const deleter = resolveDeleter(read, {
-      guildId: guild.id,
-      action: AuditLogEvent.MessageDelete,
-      channelId,
-      deletedAt,
-      authorId,
-      baseline,
-    });
+    const settle = recordDelete(guild.id, channelId, authorId, deletedAt);
+    let deleter: DeleterFact;
+    try {
+      const baseline = await ports.audit(guild, AuditLogEvent.MessageDelete);
+      // Discord writes the audit entry a moment after the delete reaches us.
+      await sleep(logTamperLimits.auditDelayMs);
+      const read = await ports.audit(guild, AuditLogEvent.MessageDelete);
+      deleter = resolveDeleter(read, {
+        guildId: guild.id,
+        action: AuditLogEvent.MessageDelete,
+        channelId,
+        deletedAt,
+        authorId,
+        baseline,
+      });
+    } finally {
+      settle();
+    }
     const alert = singleAlertCard(
       {
         guildId: guild.id,

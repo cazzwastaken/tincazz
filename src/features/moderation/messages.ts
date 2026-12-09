@@ -8,7 +8,7 @@ import {
 } from 'discord.js';
 import type { ModEvent } from '../logs/events.js';
 import { messageLogsMode } from '../settings/store.js';
-import { auditFacts, type LogTamperAuditRead, resolveDeleter } from './log-tamper.js';
+import { auditFacts, type LogTamperAuditRead, recordDelete, resolveDeleter } from './log-tamper.js';
 import {
   type LoggedAttachment,
   type MessageLogFile,
@@ -162,6 +162,8 @@ export function onModMessageDelete(
   const rawContent = (message.partial ? snapshot?.content : message.content) ?? '';
   const text = mode === 'content' && rawContent ? deletedExcerpt(rawContent) : undefined;
   const deletedAt = Date.now();
+  // Seen before the budget or any wait, so a delete that is never logged still counts.
+  const settle = recordDelete(guild.id, channelId, author.id, deletedAt);
   const canReadAudit = guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === true;
   const build = (deleterId?: string) =>
     withEvidence(
@@ -178,11 +180,20 @@ export function onModMessageDelete(
       attachmentsOf(message, snapshot),
       rawContent.length > excerptLimit ? rawContent : undefined,
     );
-  if (!canReadAudit) return logNoisyModEvent(guild.id, () => build(), { route });
+  if (!canReadAudit) {
+    settle();
+    return logNoisyModEvent(guild.id, () => build(), { route });
+  }
   return logNoisyModEvent(guild.id, build, {
     route,
     // The audit lookup waits on Discord, so it does not hold one of the server's send slots.
-    prepare: () => thirdPartyDeleter(guild, channelId, author.id, deletedAt),
+    prepare: async () => {
+      try {
+        return await thirdPartyDeleter(guild, channelId, author.id, deletedAt);
+      } finally {
+        settle();
+      }
+    },
   });
 }
 

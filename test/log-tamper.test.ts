@@ -9,7 +9,7 @@ import {
   PermissionsBitField,
 } from 'discord.js';
 import fc from 'fast-check';
-import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   type LogTamperAuditEntry,
@@ -19,6 +19,7 @@ import {
   logTamperLimits,
   onLogMessageBulkDelete,
   onLogMessageDelete,
+  recordDelete,
   resolveDeleter,
 } from '../src/features/moderation/log-tamper.js';
 import { setLogChannel } from '../src/features/settings/store.js';
@@ -78,6 +79,7 @@ beforeEach(() => {
   };
   container.logTamperPorts = ports;
   container.moderationDeleteClaims = undefined;
+  container.moderationRecentDeletes = undefined;
   setLogChannel(container.db, ids.guildId, 'mod', ids.modLogId, 1);
   setLogChannel(container.db, ids.guildId, 'config', ids.configLogId, 1);
   logTamperLimits.auditDelayMs = 1;
@@ -376,19 +378,20 @@ it.each([{ channelId: ids.ordinaryId }, { targetId: ids.plainId }])(
   },
 );
 
-it('names one of two overlapping deletes for one count increase, never both', async () => {
+it('names neither of two overlapping deletes when one count increase cannot cover both', async () => {
   roster = owner;
   const older = { at: Date.now() - 60_000 };
   const before = [auditEntry({ ...older, count: 1 })];
   const after = [auditEntry({ ...older, count: 2 })];
-  // Both deletes read the log before the increase and after it.
+  // Both deletes read the log before the increase and after it. One may be the author's own,
+  // which the audit log never records, and nothing says which.
   auditReads(before, before, after, after);
   await Promise.all([
     onLogMessageDelete(message() as never),
     onLogMessageDelete(message({ id: '500000000000000013' }) as never),
   ]);
   expect(dmTexts()).toHaveLength(2);
-  expect(dmTexts().filter(named)).toHaveLength(1);
+  expect(dmTexts().filter(named)).toHaveLength(0);
 });
 
 it('names a later delete for the next increase of the same entry', async () => {
@@ -651,4 +654,49 @@ it('sends the DM without any allowed mention', async () => {
   expect(payload.allowedMentions?.parse).toEqual([]);
   expect(payload.components).toHaveLength(1);
   expect(payload.flags).toBe(MessageFlags.IsComponentsV2 | MessageFlags.SuppressEmbeds);
+});
+
+describe('deletes of one author that overlap', () => {
+  const base = { count: 1, at: deletedAt - 60_000 };
+  const entry = (count: number) => [auditEntry({ id: 'e', ...base, count })];
+
+  it('name nobody when one count increase cannot cover them all', () => {
+    recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt);
+    recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt + 500);
+    const first = resolveAgain(ids.guildId, entry(1), entry(2), deletedAt);
+    // The entry is spent, so the delete that resolves next is not handed it either.
+    const second = resolveAgain(ids.guildId, entry(1), entry(2), deletedAt + 500);
+    expect([first.reason, second.reason]).toEqual(['contested', 'no-match']);
+    expect(first.executorId ?? second.executorId).toBeUndefined();
+  });
+
+  it('are all named when the count rose by as many as there are deletes', () => {
+    const settles = [deletedAt, deletedAt + 500].map((at) =>
+      recordDelete(ids.guildId, ids.modLogId, ids.authorId, at),
+    );
+    const reasons = [deletedAt, deletedAt + 500].map((at, index) => {
+      const { reason } = resolveAgain(ids.guildId, entry(1), entry(3), at);
+      settles[index]?.();
+      return reason;
+    });
+    expect(reasons).toEqual(['known', 'known']);
+  });
+
+  it('do not compete once they are far apart, are in another channel or are another author’s', () => {
+    recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt - 10_000);
+    recordDelete(ids.guildId, 'other-channel', ids.authorId, deletedAt);
+    recordDelete(ids.guildId, ids.modLogId, 'other-author', deletedAt);
+    expect(resolveAgain(ids.guildId, entry(1), entry(2)).reason).toBe('known');
+  });
+
+  it('stop competing once settled, but a delete that is never settled keeps competing', () => {
+    const settle = recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt - 100);
+    settle();
+    recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt);
+    expect(resolveAgain(ids.guildId, entry(1), entry(2)).reason).toBe('known');
+    container.moderationDeleteClaims = undefined;
+    // A card the budget dropped is never settled, yet may have been the moderator's delete.
+    recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt - 100);
+    expect(resolveAgain(ids.guildId, entry(1), entry(2)).reason).toBe('contested');
+  });
 });
