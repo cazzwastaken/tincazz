@@ -65,7 +65,10 @@ Every staff command also works as a `?` command: `?warn <user> <reason>`, `?kick
 `?unlock [reason]`. Add `--channel #channel` (or put the mention right after the count or duration) to a channel command to act on another channel; a channel the bot cannot find is refused, never replaced by the current one. A reason keeps your wording, quotes and line breaks included; flags can sit before or after it, and `--delete-hours` must be 0, 1, 24 or 168. Channel command reasons stop at 300 characters. A `?purge` leaves its own line and its confirmation prompt alone.
 `?case` and `?history` DM the private card to the moderator, including any staff note text, and
 leave only a delivery acknowledgment in the channel. If Discord cannot deliver the DM, the channel
-reply says so without revealing the case or history. Other prefix answers are public cards.
+reply says so without revealing the case or history. Other prefix answers are public cards, except
+the `?purge` confirmation: its prompt, with the **Delete messages** and **Cancel** buttons, and the
+result that replaces it once a button is pressed are plain messages, not cards. A refused `?purge`
+is still a card.
 
 Durations are one number and one unit (`s`, `m`, `h`, `d` or `w`, or the words); combinations such
 as `1h30m` aren't accepted.
@@ -487,6 +490,8 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Configure warning escalation           | Manage Server                                                      | None                                                                                   |
 | Log external kicks, bans, and timeouts | Configure a mod destination                                        | View Audit Log                                                                         |
 | Log native AutoMod actions             | Configure a mod destination and Discord AutoMod rules              | Manage Server to receive AutoMod events                                                |
+| Name who deleted a message             | Configure message logging                                          | View Audit Log (without it, cards leave the deleter out)                               |
+| Alert on a deleted log channel message | None (automatic)                                                   | None; View Audit Log names the deleter                                                 |
 | Configure ban appeals                  | Manage Server                                                      | View Channel, Send Messages and Read Message History in a channel @everyone can't read |
 | Appeal a ban                           | None (the banned user, from their ban DM)                          | Ban Members, to check that they are still banned                                       |
 | Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                                                   |
@@ -548,16 +553,24 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
   up to 10 files and 8 MiB total. A restart, a busy server, or an expired Discord attachment can
   make evidence unavailable. A single deletion with an unknown author is skipped.
+- With **View Audit Log**, a delete card also names the moderator who deleted someone else's
+  message (**Deleted by**), matched conservatively by action, channel, author and time about 2
+  seconds after the delete. An audit record never names more deletions than it covers, so a
+  member deleting their own message just after a moderator did isn't blamed on the moderator.
+  A card without **Deleted by** can still be a moderator's deletion: Discord's audit entry can be
+  missing, late or ambiguous, and Tincazz leaves the deleter unnamed rather than guess.
 - **Off**: do not create message-event logs. Existing log posts are not deleted.
 
 Separately, deleting one or more messages from any configured log channel sends a DM to every
 current human administrator and the server owner, even when message logging is off. The alert
-includes the deleted content and original author when cached, the message ID and channel context,
-and the deleter when a matching Discord audit entry identifies them. Audit entries do not contain
-a message ID, so Tincazz matches conservatively by action, channel, author and time; ambiguous or
-unavailable evidence is reported as **Unknown**, never guessed. Bulk deletions produce one alert
-per recipient. The bot needs **View Audit Log** to identify the deleter, and recipients must allow
-direct messages. These alerts are a tamper warning, not a complete evidence archive.
+shows the server, the log route and channel, the deletion time, the deleted content and original
+author when cached, and the deleter when a matching Discord audit entry identifies them. It ends
+with an **Open log channel** link and shows no message ID. Audit entries do not contain a message
+ID, so Tincazz matches conservatively by action, channel, author and time (a bulk deletion also by
+its message count); ambiguous or unavailable evidence is reported as **Unknown**, never guessed.
+Bulk deletions produce one alert per recipient, listing the count and the first five messages. The
+bot needs **View Audit Log** to identify the deleter, and recipients must allow direct messages.
+These alerts are a tamper warning, not a complete evidence archive.
 
 Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
 the mod log channel could already see the source channel and read its history, judged from the

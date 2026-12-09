@@ -23,6 +23,10 @@ export const logTamperLimits = {
   auditSkewMs: 15_000,
   /** An entry already visible at event time is only this delete when it is almost simultaneous. */
   auditBaselineSkewMs: 1_000,
+  /** How long an attributed audit entry is remembered, so a second delete cannot take it again. */
+  claimTtlMs: 5 * 60_000,
+  /** How many attributed audit entries one server remembers at once. */
+  maxClaims: 200,
   /** The largest text display Discord takes. */
   maxCardLength: 4_000,
   /** How many deleted messages a bulk alert lists. */
@@ -59,7 +63,11 @@ export interface LogTamperAuditEntry {
   channelId?: string | undefined;
   /** The author of the deleted message, for a single delete. */
   targetId?: string | null;
-  /** How many messages the entry covers, for a bulk delete. */
+  /**
+   * How many messages the entry covers: a bulk delete's size or, for a single delete, how many of
+   * one author's messages the executor has deleted in the channel so far. Discord raises that
+   * count on the same entry, keeping its ID and time, instead of writing a new entry.
+   */
   count?: number | undefined;
 }
 
@@ -89,6 +97,8 @@ declare module '@sapphire/pieces' {
   interface Container {
     /** The parts of the alert's Discord access a test replaces. */
     logTamperPorts?: Partial<LogTamperPorts>;
+    /** Audit entries already attributed to a delete event, by server and entry ID. */
+    moderationDeleteClaims?: Map<string, Map<string, DeleteClaim>>;
   }
 }
 
@@ -126,7 +136,7 @@ async function defaultRoster(guild: Guild): Promise<LogTamperMember[]> {
 }
 
 /** Maps a discord.js audit entry to the facts the alert matches on. */
-function auditFacts(entry: {
+export function auditFacts(entry: {
   id: string;
   action: AuditLogEvent;
   executorId: string | null;
@@ -220,14 +230,66 @@ export function deletedText(message: {
   return { available: true, text };
 }
 
+/** How many deletes of one author's messages an audit entry stands for. */
+function deletes(entry: LogTamperAuditEntry): number {
+  // Discord raises a message delete entry's count instead of writing a new entry; a bulk entry is one.
+  if (entry.action !== AuditLogEvent.MessageDelete) return 1;
+  const { count } = entry;
+  return count !== undefined && Number.isInteger(count) && count > 0 ? count : 1;
+}
+
+/** What delete events have already taken from one audit entry. */
+interface DeleteClaim {
+  /** The deletes of the entry up to this number are taken. */
+  upTo: number;
+  /** When the claim is forgotten, in epoch milliseconds. */
+  until: number;
+}
+
+function claimedUpTo(guildId: string, entryId: string, now: number): number {
+  const held = container.moderationDeleteClaims?.get(guildId)?.get(entryId);
+  return held && held.until > now ? held.upTo : 0;
+}
+
+/** Takes the deletes of an entry up to `upTo`. Claims expire, and each server keeps a bounded few. */
+function claim(guildId: string, entryId: string, upTo: number, now: number): void {
+  container.moderationDeleteClaims ??= new Map<string, Map<string, DeleteClaim>>();
+  const servers = container.moderationDeleteClaims;
+  // Claims are added in expiry order (one TTL), so pruning a server stops at its first live one.
+  for (const [serverId, claims] of servers) {
+    for (const [id, { until }] of claims) {
+      if (until > now) break;
+      claims.delete(id);
+    }
+    if (claims.size === 0) servers.delete(serverId);
+  }
+  const claims = servers.get(guildId) ?? new Map<string, DeleteClaim>();
+  servers.set(guildId, claims);
+  claims.delete(entryId);
+  claims.set(entryId, { upTo, until: now + logTamperLimits.claimTtlMs });
+  for (const id of claims.keys()) {
+    if (claims.size <= logTamperLimits.maxClaims) break;
+    claims.delete(id);
+  }
+}
+
 /**
  * Who deleted a message, when Discord's audit log says so. A single delete names the author of the
  * deleted message, so a known author must match it; a bulk delete names no message at all. Two
  * entries that disagree about the executor leave the deleter unknown.
+ *
+ * An entry is only evidence when it is fresh: written since the baseline read, visible at event
+ * time but written almost simultaneously, or raised since the baseline read. When the same
+ * moderator deletes more of one author's messages in a channel, Discord raises the count of the
+ * entry it already wrote and keeps its ID and time, so the entry's age says nothing about the
+ * delete. Each new entry or count increase names one delete at most (the claim is kept on the
+ * container, so every caller shares it), which keeps a moderator's entry from naming that author's
+ * own next delete. The bot's own entries are never evidence: it marks its own deletes and skips them.
  */
 export function resolveDeleter(
   read: LogTamperAuditRead,
   match: {
+    guildId: string;
     action: AuditLogEvent;
     channelId: string;
     deletedAt: number;
@@ -237,33 +299,53 @@ export function resolveDeleter(
   },
 ): DeleterFact {
   if (!read.readable || !match.baseline.readable) return { reason: 'unreadable' };
-  const known = new Set(match.baseline.entries.map((entry) => entry.id));
-  const candidate = (entry: LogTamperAuditEntry) => {
-    if (entry.action !== match.action) return false;
-    if (entry.channelId !== match.channelId) return false;
-    if (match.count !== undefined && entry.count !== match.count) return false;
+  const { guildId, deletedAt } = match;
+  const botId = container.client.user?.id;
+  const seen = new Map(match.baseline.entries.map((entry) => [entry.id, entry] as const));
+  // Each entry as the later read shows it, or as it was at event time when that read dropped it.
+  const current = new Map(seen);
+  for (const entry of read.entries) current.set(entry.id, entry);
+
+  /** How many deletes of the entry came before this one, or undefined when none can be this one. */
+  const deletesBefore = (entry: LogTamperAuditEntry): number | undefined => {
+    const before = seen.get(entry.id);
+    // The count grew while Discord's audit log was being waited on: a later delete of the entry.
+    if (before && deletes(entry) > deletes(before)) return deletes(before);
     if (
-      entry.at < match.deletedAt - logTamperLimits.auditSkewMs ||
-      entry.at > match.deletedAt + logTamperLimits.auditSkewMs
+      entry.at < deletedAt - logTamperLimits.auditSkewMs ||
+      entry.at > deletedAt + logTamperLimits.auditSkewMs
     ) {
-      return false;
+      return undefined;
     }
-    return match.authorId === undefined || entry.targetId === match.authorId;
+    // Written since the baseline read, or already there and written almost simultaneously.
+    return before && entry.at < deletedAt - logTamperLimits.auditBaselineSkewMs ? undefined : 0;
   };
-  const baselineMatches = match.baseline.entries.filter(
-    (entry) =>
-      candidate(entry) && entry.at >= match.deletedAt - logTamperLimits.auditBaselineSkewMs,
-  );
-  const freshMatches = read.entries.filter((entry) => candidate(entry) && !known.has(entry.id));
-  const matching = [...baselineMatches, ...freshMatches];
-  if (matching.length === 0) return { reason: 'no-match' };
-  const executors = new Set(matching.map((entry) => entry.executorId));
-  if (executors.size === 1 && matching[0]?.executorId) {
-    return { executorId: matching[0].executorId, reason: 'known' };
+
+  const matching: { entry: LogTamperAuditEntry; taken: number }[] = [];
+  for (const entry of current.values()) {
+    if (
+      entry.action !== match.action ||
+      entry.channelId !== match.channelId ||
+      entry.executorId === botId ||
+      (match.count !== undefined && entry.count !== match.count) ||
+      (match.authorId !== undefined && entry.targetId !== match.authorId)
+    ) {
+      continue;
+    }
+    const prior = deletesBefore(entry);
+    if (prior === undefined) continue;
+    // What an earlier delete already took is not this one's.
+    const taken = Math.max(prior, claimedUpTo(guildId, entry.id, deletedAt));
+    if (taken < deletes(entry)) matching.push({ entry, taken });
   }
-  if (executors.size > 1) return { reason: 'ambiguous' };
-  if (matching.length > 0) return { reason: 'no-executor' };
-  return { reason: 'no-match' };
+  const [first] = matching;
+  if (!first) return { reason: 'no-match' };
+  if (new Set(matching.map(({ entry }) => entry.executorId)).size > 1) {
+    return { reason: 'ambiguous' };
+  }
+  if (!first.entry.executorId) return { reason: 'no-executor' };
+  claim(guildId, first.entry.id, first.taken + 1, deletedAt);
+  return { executorId: first.entry.executorId, reason: 'known' };
 }
 
 const who = (userId: string) => `<@${userId}>`;
@@ -442,6 +524,7 @@ export async function onLogMessageDelete(
     await sleep(logTamperLimits.auditDelayMs);
     const read = await ports.audit(guild, AuditLogEvent.MessageDelete);
     const deleter = resolveDeleter(read, {
+      guildId: guild.id,
       action: AuditLogEvent.MessageDelete,
       channelId,
       deletedAt,
@@ -501,6 +584,7 @@ export async function onLogMessageBulkDelete(
     await sleep(logTamperLimits.auditDelayMs);
     const read = await ports.audit(guild, AuditLogEvent.MessageBulkDelete);
     const deleter = resolveDeleter(read, {
+      guildId: guild.id,
       action: AuditLogEvent.MessageBulkDelete,
       channelId,
       deletedAt,

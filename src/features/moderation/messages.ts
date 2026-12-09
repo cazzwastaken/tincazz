@@ -8,7 +8,7 @@ import {
 } from 'discord.js';
 import type { ModEvent } from '../logs/events.js';
 import { messageLogsMode } from '../settings/store.js';
-import { type LogTamperAuditRead, resolveDeleter } from './log-tamper.js';
+import { auditFacts, type LogTamperAuditRead, resolveDeleter } from './log-tamper.js';
 import {
   type LoggedAttachment,
   type MessageLogFile,
@@ -25,7 +25,8 @@ type DeletedMessage = ClientEvents['messageDelete'][0];
 
 export const messageDeleteLogLimits = {
   auditDelayMs: 2_000,
-  auditLimit: 10,
+  // An entry whose count Discord raises keeps its ID, so it sinks in the list as others are written.
+  auditLimit: 50,
 };
 
 async function deletionAudit(guild: Guild): Promise<LogTamperAuditRead> {
@@ -37,20 +38,7 @@ async function deletionAudit(guild: Guild): Promise<LogTamperAuditRead> {
       type: AuditLogEvent.MessageDelete,
       limit: messageDeleteLogLimits.auditLimit,
     });
-    return {
-      readable: true,
-      entries: [...entries.values()].map((entry) => {
-        const extra = entry.extra as { channel?: { id?: string } } | null;
-        return {
-          id: entry.id,
-          action: entry.action,
-          executorId: entry.executorId,
-          at: entry.createdTimestamp,
-          channelId: extra?.channel?.id,
-          targetId: entry.targetId,
-        };
-      }),
-    };
+    return { readable: true, entries: [...entries.values()].map(auditFacts) };
   } catch {
     return { entries: [], readable: false };
   }
@@ -69,6 +57,7 @@ async function thirdPartyDeleter(
   });
   const read = await deletionAudit(guild);
   const { executorId, reason } = resolveDeleter(read, {
+    guildId: guild.id,
     action: AuditLogEvent.MessageDelete,
     channelId,
     authorId,

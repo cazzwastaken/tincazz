@@ -83,6 +83,7 @@ beforeEach(() => {
   container.moderationAutoModRuleNames = undefined;
   container.moderationLogQueues = undefined;
   container.moderationOwnDeletes = undefined;
+  container.moderationDeleteClaims = undefined;
   container.moderationMessageSnapshots = undefined;
   container.moderationAttachmentCache = undefined;
   autoModLimits.collectMs = 5;
@@ -181,6 +182,53 @@ function auditDeleter(executorId: string) {
   return fetchAuditLogs;
 }
 
+/** A Discord audit entry, as discord.js hands it over. */
+interface DeleteEntry {
+  id: string;
+  action: AuditLogEvent;
+  createdTimestamp: number;
+  executorId: string;
+  targetId: string;
+  extra: { channel: { id: string }; count: number };
+}
+
+/** One moderator's deletes of the author's messages in the source channel. */
+function deleteEntry({
+  count = 1,
+  ...rest
+}: {
+  count?: number;
+  createdTimestamp?: number;
+  executorId?: string;
+} = {}): DeleteEntry {
+  return {
+    id: 'audit-delete',
+    action: AuditLogEvent.MessageDelete,
+    createdTimestamp: Date.now(),
+    executorId: '31',
+    targetId: authorId,
+    extra: { channel: { id: sourceId }, count },
+    ...rest,
+  };
+}
+
+/** The audit log as each read sees it in turn: before the wait, then after it, for every delete. */
+function auditReads(...reads: DeleteEntry[][]) {
+  Object.assign(guild.members, {
+    me: { permissions: new PermissionsBitField(PermissionFlagsBits.ViewAuditLog) },
+  });
+  const fetchAuditLogs = vi.fn();
+  for (const entries of reads) {
+    fetchAuditLogs.mockResolvedValueOnce({
+      entries: new Collection(entries.map((entry) => [entry.id, entry] as const)),
+    });
+  }
+  Object.assign(guild, { fetchAuditLogs });
+  return fetchAuditLogs;
+}
+
+const cards = () => send.mock.calls.map(([payload]) => JSON.stringify(payload));
+
 const edited = (before: Record<string, unknown>, after: Record<string, unknown>) =>
   onModMessageUpdate(before as never, after as never);
 const card = () => JSON.stringify(send.mock.lastCall?.[0]);
@@ -245,6 +293,57 @@ it('names both the author and a third-party deleter from the audit log', async (
 it('does not add a deleter when the author deleted their own message', async () => {
   mode('metadata');
   auditDeleter(authorId);
+  await deleted();
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).not.toContain('Deleted by');
+});
+
+it('names the moderator whose later delete only raised the count of an older audit entry', async () => {
+  mode('metadata');
+  // Discord keeps the entry's ID and time and raises its count for the same moderator and author.
+  const older = { createdTimestamp: Date.now() - 60_000 };
+  auditReads([deleteEntry({ ...older, count: 1 })], [deleteEntry({ ...older, count: 2 })]);
+  await deleted();
+  expect(card()).toContain('**Deleted by:** <@31>');
+  expect(card()).toContain('Deleter: `31`');
+});
+
+it('does not name a moderator when an older audit entry kept its count', async () => {
+  mode('metadata');
+  const kept = [deleteEntry({ createdTimestamp: Date.now() - 60_000, count: 2 })];
+  auditReads(kept, kept);
+  await deleted();
+  expect(card()).toContain('**From:** <@30>');
+  expect(card()).not.toContain('Deleted by');
+});
+
+it('names one of two overlapping deletes for one count increase, never both', async () => {
+  mode('metadata');
+  const older = { createdTimestamp: Date.now() - 60_000 };
+  const before = [deleteEntry({ ...older, count: 1 })];
+  const after = [deleteEntry({ ...older, count: 2 })];
+  // Both deletes read the log before the increase and after it.
+  auditReads(before, before, after, after);
+  await Promise.all([deleted(message({ id: '40' })), deleted(message({ id: '41' }))]);
+  expect(cards()).toHaveLength(2);
+  expect(cards().filter((text) => text.includes('Deleted by'))).toHaveLength(1);
+});
+
+it("does not name a moderator for the author's own delete right after theirs", async () => {
+  mode('metadata');
+  const entry = deleteEntry();
+  auditReads([], [entry], [entry], [entry]);
+  await deleted(message({ id: '40' }));
+  await deleted(message({ id: '41' }));
+  const [first, second] = cards();
+  expect(first).toContain('**Deleted by:** <@31>');
+  expect(second).toContain('**From:** <@30>');
+  expect(second).not.toContain('Deleted by');
+});
+
+it('never names the bot as the deleter', async () => {
+  mode('metadata');
+  auditReads([], [deleteEntry({ executorId: botId })]);
   await deleted();
   expect(card()).toContain('**From:** <@30>');
   expect(card()).not.toContain('Deleted by');

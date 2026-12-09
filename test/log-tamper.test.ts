@@ -8,6 +8,7 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
+import fc from 'fast-check';
 import { afterEach, beforeEach, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
@@ -18,6 +19,7 @@ import {
   logTamperLimits,
   onLogMessageBulkDelete,
   onLogMessageDelete,
+  resolveDeleter,
 } from '../src/features/moderation/log-tamper.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 
@@ -75,6 +77,7 @@ beforeEach(() => {
     sendDm,
   };
   container.logTamperPorts = ports;
+  container.moderationDeleteClaims = undefined;
   setLogChannel(container.db, ids.guildId, 'mod', ids.modLogId, 1);
   setLogChannel(container.db, ids.guildId, 'config', ids.configLogId, 1);
   logTamperLimits.auditDelayMs = 1;
@@ -116,6 +119,40 @@ function auditEntry(overrides: Partial<LogTamperAuditEntry> = {}): LogTamperAudi
     targetId: ids.authorId,
     ...overrides,
   };
+}
+
+/** The audit log as each read sees it in turn: before the wait, then after it, for every delete. */
+function auditReads(...reads: LogTamperAuditEntry[][]) {
+  const read = vi.fn<() => Promise<LogTamperAuditRead>>();
+  for (const entries of reads) read.mockResolvedValueOnce({ entries, readable: true });
+  ports.audit = read;
+}
+
+const named = (text: string | undefined) => text?.includes(`**Deleted by:** <@${ids.adminId}>`);
+const owner = [{ id: ids.ownerId, bot: false, administrator: true }];
+
+const deletedAt = 1_700_000_000_000;
+/** A delete entry that covers `count` deletes and was written `age` ms before the event. */
+const covering = (count: number, age: number): LogTamperAuditEntry =>
+  auditEntry({ id: 'covering', at: deletedAt - age, count });
+
+function resolveAgain(
+  guildId: string,
+  before: LogTamperAuditEntry[],
+  after: LogTamperAuditEntry[],
+  at = deletedAt,
+) {
+  return resolveDeleter(
+    { entries: after, readable: true },
+    {
+      guildId,
+      action: AuditLogEvent.MessageDelete,
+      channelId: ids.modLogId,
+      deletedAt: at,
+      authorId: ids.authorId,
+      baseline: { entries: before, readable: true },
+    },
+  );
 }
 
 it('tells the admins and the owner, but not bots, apps or ordinary members', async () => {
@@ -308,6 +345,196 @@ it('reads the audit log without View Audit Log and says so', async () => {
   await onLogMessageDelete(message() as never);
   expect(dmTexts()[0] ?? '').toContain('Unknown');
   expect(guild.fetchAuditLogs as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+});
+
+it('names the moderator whose later delete only raised the count of an older audit entry', async () => {
+  // Discord keeps the entry's ID and time and raises its count for the same moderator and author.
+  const older = { at: Date.now() - 60_000 };
+  auditReads([auditEntry({ ...older, count: 1 })], [auditEntry({ ...older, count: 2 })]);
+  await onLogMessageDelete(message() as never);
+  expect(named(dmTexts()[0])).toBe(true);
+});
+
+it.each([60_000, 5_000])(
+  'does not name a deleter when an audit entry %i ms old kept its count',
+  async (age) => {
+    const kept = [auditEntry({ at: Date.now() - age, count: 2 })];
+    auditReads(kept, kept);
+    await onLogMessageDelete(message() as never);
+    expect(dmTexts()[0] ?? '').toContain('Unknown');
+    expect(named(dmTexts()[0])).toBe(false);
+  },
+);
+
+it.each([{ channelId: ids.ordinaryId }, { targetId: ids.plainId }])(
+  'does not name a deleter for a raised count of another channel or author (%o)',
+  async (other) => {
+    const older = { at: Date.now() - 60_000, ...other };
+    auditReads([auditEntry({ ...older, count: 1 })], [auditEntry({ ...older, count: 2 })]);
+    await onLogMessageDelete(message() as never);
+    expect(named(dmTexts()[0])).toBe(false);
+  },
+);
+
+it('names one of two overlapping deletes for one count increase, never both', async () => {
+  roster = owner;
+  const older = { at: Date.now() - 60_000 };
+  const before = [auditEntry({ ...older, count: 1 })];
+  const after = [auditEntry({ ...older, count: 2 })];
+  // Both deletes read the log before the increase and after it.
+  auditReads(before, before, after, after);
+  await Promise.all([
+    onLogMessageDelete(message() as never),
+    onLogMessageDelete(message({ id: '500000000000000013' }) as never),
+  ]);
+  expect(dmTexts()).toHaveLength(2);
+  expect(dmTexts().filter(named)).toHaveLength(1);
+});
+
+it('names a later delete for the next increase of the same entry', async () => {
+  roster = owner;
+  const older = { at: Date.now() - 60_000 };
+  const counted = (count: number) => [auditEntry({ ...older, count })];
+  auditReads(counted(1), counted(2), counted(2), counted(3));
+  await onLogMessageDelete(message() as never);
+  await onLogMessageDelete(message({ id: '500000000000000013' }) as never);
+  expect(dmTexts().map(named)).toEqual([true, true]);
+});
+
+it.each([undefined, Number.NaN, 0])(
+  "does not name a moderator for the author's own delete right after theirs (count %s)",
+  async (count) => {
+    roster = owner;
+    const entry = auditEntry({ count });
+    auditReads([], [entry], [entry], [entry]);
+    await onLogMessageDelete(message() as never);
+    await onLogMessageDelete(message({ id: '500000000000000013' }) as never);
+    const [first, second] = dmTexts();
+    expect(named(first)).toBe(true);
+    expect(named(second)).toBe(false);
+    expect(second).toContain('Unknown');
+  },
+);
+
+it('never names the bot as the deleter', async () => {
+  auditReads([], [auditEntry({ executorId: ids.botId })]);
+  await onLogMessageDelete(message() as never);
+  const text = dmTexts()[0] ?? '';
+  expect(text).toContain('Unknown');
+  expect(text).not.toContain(`<@${ids.botId}>`);
+});
+
+it("does not let an audit entry of the bot's own make the moderator ambiguous", async () => {
+  const entries = [
+    auditEntry({ id: 'bot', executorId: ids.botId }),
+    auditEntry({ id: 'moderator' }),
+  ];
+  auditReads([], entries);
+  await onLogMessageDelete(message() as never);
+  expect(named(dmTexts()[0])).toBe(true);
+});
+
+it('names a bulk audit entry for one bulk deletion only', async () => {
+  roster = owner;
+  const entry = auditEntry({
+    action: AuditLogEvent.MessageBulkDelete,
+    targetId: null,
+    executorId: ids.secondAdminId,
+    count: 1,
+  });
+  auditReads([], [entry], [entry], [entry]);
+  const bulk = () =>
+    onLogMessageBulkDelete(
+      new Collection([[ids.messageId, message()]]) as never,
+      { id: ids.modLogId, guild } as never,
+    );
+  await bulk();
+  await bulk();
+  const [first, second] = dmTexts();
+  expect(first).toContain(`**Deleted by:** <@${ids.secondAdminId}>`);
+  expect(second).toContain('Unknown');
+});
+
+it('names no more deletes than an audit entry covers, however many deletes saw it', () => {
+  const cases = {
+    // Written after the baseline read: every delete it counts.
+    new: (count: number) => ({ before: [], after: [covering(count, 0)], covers: count }),
+    // Already there and raised during the wait: only the increase.
+    raised: (count: number, growth: number) => ({
+      before: [covering(count, 60_000)],
+      after: [covering(count + growth, 60_000)],
+      covers: growth,
+    }),
+    // Already there, written almost simultaneously.
+    recent: (count: number) => ({
+      before: [covering(count, 500)],
+      after: [covering(count, 500)],
+      covers: count,
+    }),
+    // Already there and old, with no increase.
+    old: (count: number) => ({
+      before: [covering(count, 60_000)],
+      after: [covering(count, 60_000)],
+      covers: 0,
+    }),
+  };
+  fc.assert(
+    fc.property(
+      fc.constantFrom('new', 'raised', 'recent', 'old'),
+      fc.integer({ min: 1, max: 5 }),
+      fc.integer({ min: 1, max: 5 }),
+      fc.integer({ min: 1, max: 8 }),
+      (kind, count, growth, deletes) => {
+        container.moderationDeleteClaims = undefined;
+        const { before, after, covers } = cases[kind](count, growth);
+        let attributed = 0;
+        for (let i = 0; i < deletes; i++) {
+          if (resolveAgain(ids.guildId, before, after).reason === 'known') attributed++;
+        }
+        expect(attributed).toBe(Math.min(deletes, covers));
+      },
+    ),
+    { numRuns: 300 },
+  );
+});
+
+it('names every delete whose own wait saw the count rise, and none that did not', () => {
+  fc.assert(
+    fc.property(
+      fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 12 }),
+      (rises) => {
+        container.moderationDeleteClaims = undefined;
+        let count = 1;
+        for (const rise of rises) {
+          const before = [covering(count, 60_000)];
+          count += rise;
+          const reason = resolveAgain(ids.guildId, before, [covering(count, 60_000)]).reason;
+          expect(reason === 'known').toBe(rise > 0);
+        }
+      },
+    ),
+    { numRuns: 200 },
+  );
+});
+
+it('keeps servers apart and remembers a bounded number of attributed entries for a while', () => {
+  const resolveNew = (guildId: string, id: string, at: number) =>
+    resolveAgain(guildId, [], [{ ...covering(1, 0), id, at }], at);
+  for (let i = 0; i <= logTamperLimits.maxClaims + 50; i++) {
+    expect(resolveNew(ids.guildId, `entry-${i}`, deletedAt).reason).toBe('known');
+  }
+  const held = (guildId: string) => container.moderationDeleteClaims?.get(guildId)?.size;
+  expect(held(ids.guildId)).toBe(logTamperLimits.maxClaims);
+
+  expect(resolveNew('other', 'other-entry', deletedAt).reason).toBe('known');
+  expect(held('other')).toBe(1);
+  expect(held(ids.guildId)).toBe(logTamperLimits.maxClaims);
+
+  // A claim outlives neither its time nor a quiet server.
+  const later = deletedAt + logTamperLimits.claimTtlMs + 1;
+  expect(resolveNew('other', 'later-entry', later).reason).toBe('known');
+  expect(held('other')).toBe(1);
+  expect(held(ids.guildId)).toBeUndefined();
 });
 
 it('sends one alert for a bulk deletion, with the count and the details', async () => {

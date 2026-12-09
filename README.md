@@ -133,7 +133,9 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
      Members** (`/timeout` and `/untimeout`, timeout escalation), **Manage
      Messages** (`/purge`, the honeypot), **Manage Channels** (`/slowmode`),
      **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, noticing a
-     timed ban lifted or replaced by hand, and anti-nuke) and **Manage
+     timed ban lifted or replaced by hand, anti-nuke, and naming the moderator on a delete card
+     when someone else's message was deleted; a delete card without **Deleted by** can still be a
+     moderator's, since audit entries can be missing or late) and **Manage
      Server** (only to receive AutoMod events for the mod log).
 
    Leave out the ones for features you won't use; `/settings show` lists the server-level
