@@ -1,0 +1,10 @@
+# help: the paged help card
+
+Pages: home, games, images, coins, gamba, coinflip and dice, giveaways, Hall of Fame. Also the
+topic menu and aliases, built from the economy and wager config so it cannot drift. `hp:*` custom
+IDs.
+
+## Where to change things
+
+Adding a topic: `topics.ts` (page, `topicInfo`, aliases), the page in `cards.ts`,
+`test/help.test.ts` and `fuzz-help.test.ts`.

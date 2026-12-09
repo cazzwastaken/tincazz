@@ -1,0 +1,9 @@
+# interaction-handlers: component and modal handlers
+
+One file per handler, auto-loaded. Handlers: gamba, coinflip, dice and help buttons and menu, the
+dice Change call menu, leaderboard paging and category select, the caption modal, the Hall of Fame
+exempt channel select, the `/setup` controls, the `/settings show` section menu, the purge
+Confirm/Cancel buttons, the `/history` Older/Newer buttons, the join gate Verify button, the ban
+appeal button and form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and
+the appeal card's Accept and Deny buttons and Deny form. Server handlers extend
+`ServerInteractionHandler` (see the root "Discord and Sapphire notes").
