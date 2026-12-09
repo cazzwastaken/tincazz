@@ -22,6 +22,7 @@ vi.mock('../src/features/gamba/index.js', () => ({
 vi.mock('../src/features/backup/index.js', () => ({
   createDatabaseBackupJob: record('createDatabaseBackupJob'),
 }));
+vi.mock('../src/features/health/index.js', () => ({ startHeartbeat: record('startHeartbeat') }));
 vi.mock('../src/features/giveaways/index.js', () => ({ startGiveaways: record('startGiveaways') }));
 vi.mock('../src/features/gate/index.js', () => ({
   gatePanel: { ensureAll: record('gatePanel.ensureAll', Promise.resolve()) },

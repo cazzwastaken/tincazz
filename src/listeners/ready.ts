@@ -8,6 +8,7 @@ import { gatePanel } from '../features/gate/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
 import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
+import { startHeartbeat } from '../features/health/index.js';
 import { ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
 import {
@@ -49,6 +50,7 @@ export class ReadyListener extends Listener {
     // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
     startTempBanTimer(client);
     startPresence(client);
+    startHeartbeat(client);
     startJobs(client, [
       createMemberReconcileJob(),
       screeningJob,
