@@ -25,7 +25,7 @@ import { decodeHistoryId } from '../src/features/moderation/custom-ids.js';
 import { type DynoMessage, parseDynoMessage } from '../src/features/moderation/dyno-parser.js';
 import { historyButton, historyMenu } from '../src/features/moderation/member-command.js';
 import { getTempBan } from '../src/features/moderation/temp-bans.js';
-import { cardText } from './support/card.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -362,10 +362,13 @@ describe('/settings import dyno', () => {
     w.perms.actor = P.ViewChannel;
     // A refusal is plain text: the first reply of a command, not an edit of a card.
     expect((await detail()).content).toBe(noCase);
-    expect(cardText(await history())).toContain('Native old');
+    const direct = await history();
+    expect(cardText(direct)).toContain('Native old');
+    expect(cardButtons(direct)).toEqual([]);
     const next = await turnHistoryPage(w, visible, 'Older');
     expect(cardText(next)).toContain(`#${older.id} ·`);
     expect(cardText(next)).not.toContain('Dyno import');
+    expect(cardButtons(next)).toEqual([]);
     w.perms.actor = historyRead;
     w.deleteChannel();
     expect((await detail()).content).toBe(noCase);
@@ -382,6 +385,7 @@ describe('/settings import dyno', () => {
     );
     expect(cardText(editReply.mock.lastCall?.[0])).toContain('Native old');
     expect(cardText(editReply.mock.lastCall?.[0])).not.toContain('Dyno import');
+    expect(cardButtons(editReply.mock.lastCall?.[0])).toEqual([]);
   });
 
   it('does not create active warnings, reversals, timers, or new appeal outcomes', async () => {
