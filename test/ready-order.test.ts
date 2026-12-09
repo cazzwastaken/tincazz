@@ -36,7 +36,6 @@ vi.mock('../src/features/honeypot/index.js', () => ({
 vi.mock('../src/features/members/job.js', () => ({
   createMemberReconcileJob: record('createMemberReconcileJob'),
 }));
-vi.mock('../src/features/poll/index.js', () => ({ startPolls: record('startPolls') }));
 vi.mock('../src/features/presence/index.js', () => ({ startPresence: record('startPresence') }));
 vi.mock('../src/features/roles/index.js', () => ({ alwaysRoleJob: {} }));
 vi.mock('../src/features/scheduler/index.js', () => ({ startJobs: record('startJobs') }));

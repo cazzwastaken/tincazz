@@ -261,7 +261,7 @@ export const guardNotes: readonly GuardNote[] = [
   {
     reason: 'bot-author',
     title: 'Bots and apps',
-    text: "Messages written by bots and apps are never inducted, this bot's own polls, giveaways and cards included, and bots never count as reactions.",
+    text: "Messages written by bots and apps are never inducted, this bot's own giveaways and cards included, and bots never count as reactions.",
   },
   {
     reason: 'webhook-author',

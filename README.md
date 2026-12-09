@@ -59,11 +59,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   replaying them. Staff need access to the original channel to see them in case history.
   See [import Dyno history](docs/moderation.md#import-dyno-history).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
-- `/poll` (or `?poll`): ask a question, members vote with reactions and a live bar chart shows the result. Yes/no or up to 9 options, optional anonymity and a timer up to 7 days. See [polls](docs/polls.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in
   a channel of your choice as a card with the author, the text, pictures (uploaded ones are copied, linked ones are shown through Discord's proxy) and a link back,
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
-  own polls, giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
+  own giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
 - `/setup`: a private guided setup for staff with Manage Server. Set log channels and message
   logging, then review optional features and the bot permissions they need. See [server setup](docs/moderation.md#guided-server-setup).
@@ -101,7 +100,7 @@ Tincazz can be added to a server or to your own Discord account.
 
 | Install                                                      | What works                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, polls, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                             |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                    |
 | **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
@@ -125,7 +124,7 @@ the bot back within the 30 days to keep it. Backups the operator has made are no
    `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
 3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
    - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
-     History** for its cards, polls, the Hall of Fame and the log channels;
+     History** for its cards, the Hall of Fame and the log channels;
    - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
      role, `/role`, `/lock` and anti-nuke's quarantine;
    - for the moderation suite: **Ban Members** (`/ban` and `/unban`, lifting timed bans, ban

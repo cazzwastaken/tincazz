@@ -312,7 +312,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
         config.reactorPageSize,
       );
       if (users.length >= config.reactorPageSize) truncated = true;
-      // Bots never count (the API flags them); this bot's own seeding reactions, such as a poll's,
+      // Bots never count (the API flags them); this bot's own seeding reactions
       // are left out by id too in case a user object ever came without the flag.
       tally.add(
         reaction.emoji,
@@ -879,8 +879,8 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     if (event.messageAuthorId !== undefined) {
       // Self-reactions never count.
       if (event.messageAuthorId === event.userId) return;
-      // Bots, apps and webhooks are never inducted, and neither is this bot's own polls,
-      // giveaways and cards. Judged from what is already known; an author not known yet is
+      // Bots, apps and webhooks are never inducted, and neither is this bot's own giveaways
+      // and cards. Judged from what is already known; an author not known yet is
       // found out by the first fetch and remembered (`botAuthors`).
       if (isKnownBot(event.messageAuthorId)) return;
     }

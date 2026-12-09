@@ -42,7 +42,7 @@ describe('hall of fame events', () => {
     emoji: { id: null, name: '⭐' },
     ...extra,
   });
-  /** The other raw listeners (polls) log into the same logger without a database here. */
+  /** The other raw listeners log into the same logger without a database here. */
   const hallErrors = () =>
     error.mock.calls.filter(([message]) => String(message).includes('hall of fame'));
   const flush = () => new Promise((resolve) => setImmediate(resolve));
