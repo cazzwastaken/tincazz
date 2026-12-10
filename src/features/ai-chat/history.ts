@@ -1,0 +1,89 @@
+import { eq, lt } from 'drizzle-orm';
+import type { DbOrTx } from '../../db/index.js';
+import { aiChatTurns } from '../../db/schema.js';
+import { aiChat } from './config.js';
+
+/** One earlier exchange: what was asked and what was answered. */
+export interface Turn {
+  question: string;
+  answer: string;
+}
+
+/** A finished exchange to remember, keyed by the ID of the answer message. */
+export interface Exchange extends Turn {
+  replyId: string;
+  guildId: string;
+  channelId: string;
+  userId: string;
+  /** The answer this question replied to, if the question was a follow-up. */
+  parentId: string | null;
+}
+
+/** The characters of earlier turns one prompt may carry. */
+export const memoryChars = aiChat.memory.maxTokens * aiChat.memory.charsPerToken;
+
+/**
+ * Keeps one exchange, and drops the turns that outlived the time to live. Nothing here throws for
+ * a duplicate reply ID: the same message is only ever recorded once, and a restart loses nothing.
+ */
+export function recordTurn(db: DbOrTx, exchange: Exchange, now: number = Date.now()): void {
+  db.transaction((tx) => {
+    tx.delete(aiChatTurns)
+      .where(lt(aiChatTurns.createdAt, now - aiChat.memory.ttlMs))
+      .run();
+    tx.insert(aiChatTurns)
+      .values({
+        replyId: exchange.replyId,
+        guildId: exchange.guildId,
+        channelId: exchange.channelId,
+        userId: exchange.userId,
+        parentId: exchange.parentId,
+        question: exchange.question,
+        answer: exchange.answer,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+  });
+}
+
+/**
+ * The conversation that ends at `replyId`, oldest turn first. Walks `parent_id` back until the
+ * character budget is spent, so a long chain sends only what fits. Empty when the message is not
+ * one of the bot's answers (a reply to a member, a message from before a restart of an old build).
+ */
+export function loadHistory(db: DbOrTx, replyId: string, maxChars: number = memoryChars): Turn[] {
+  const turns: Turn[] = [];
+  const seen = new Set<string>();
+  let chars = 0;
+  let id: string | null = replyId;
+  while (id !== null && !seen.has(id) && turns.length < aiChat.memory.maxTurns) {
+    seen.add(id);
+    const row = db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, id)).get();
+    if (!row) break;
+    // An exchange that alone fills the budget is still worth sending, if nothing else fits.
+    if (turns.length > 0 && chars + row.question.length + row.answer.length > maxChars) break;
+    turns.push({ question: row.question, answer: row.answer });
+    chars += row.question.length + row.answer.length;
+    id = row.parentId;
+  }
+  return turns.reverse();
+}
+
+/** Whether a message ID is one of the bot's remembered answers. */
+export function isTurn(db: DbOrTx, replyId: string): boolean {
+  return (
+    db
+      .select({ id: aiChatTurns.replyId })
+      .from(aiChatTurns)
+      .where(eq(aiChatTurns.replyId, replyId))
+      .get() !== undefined
+  );
+}
+
+/** Deletes every stored turn older than the time to live. */
+export function pruneTurns(db: DbOrTx, now: number = Date.now()): void {
+  db.delete(aiChatTurns)
+    .where(lt(aiChatTurns.createdAt, now - aiChat.memory.ttlMs))
+    .run();
+}

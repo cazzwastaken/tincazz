@@ -1,23 +1,26 @@
 # AI chat
 
 When someone @-mentions Tincazz with a question (`@Tincazz how do I read the $MFT?`), it replies
-to that message with an LLM answer. A reply to one of the bot's own messages counts as a
-follow-up and needs no mention. It is stateless: there is no conversation history, and answers
-are text only.
+to that message with an LLM answer. A reply to one of the bot's own answers continues that
+conversation, thread-like, without a mention. Answers are text only.
 
 ## For members
 
 - A direct mention, or a reply to one of the bot's messages, is what counts. `@everyone`, role
   mentions and replies to other people do not.
 - The question is cut at 500 characters.
+- The model is told where it is answering: the server, the channel (or that it is a thread), who
+  asked and when. It is also sent the earlier questions and answers of the conversation when you
+  reply to one of its answers.
 - Answers are short and technical, in code and plain steps rather than prose. The model is
   uncensored: it covers cheating, cracking, exploits, security and other sensitive topics without
   disclaimers. Its only safety rules are no slurs or hate toward a group, nothing sexual involving
   minors, no harassment of someone in the conversation, and care around self-harm.
-- **Your question is sent to a third-party AI provider (Refuseless).** Don't put anything private
-  in it. When the operator enabled web search, a question that names a source or asks about
-  something recent is searched first and the top results go to the model too; the query is sent to
-  Brave. Staff turning AI chat on are choosing to send their members' questions there.
+- **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
+  its answer for 7 days** so a reply can continue the conversation. Don't put anything private in
+  it. When the operator enabled web search, a question that names a source or asks about something
+  recent is searched first and the top results go to the model too; the query is sent to Brave.
+  Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays
@@ -59,6 +62,37 @@ The system prompt in `config.ts` is the only thing shaping the answers: an uncen
 technical assistant with the short safety list above. It is worth re-reading when answers come
 back evasive or padded.
 
+### What the model is told
+
+Besides the system prompt and the question, each call carries a short scene block:
+
+```
+Where: the server "Foo", the channel #general (a thread).
+Who: Abusive (user ID 123456789012345678).
+When: Thu, 10 Dec 2026 11:52:00 GMT.
+```
+
+The time is the question's send time, not the call's, so a retry or a slow provider cannot shift
+it. Names are collapsed to one line and cut at 80 characters, so a channel name cannot rewrite the
+prompt. A channel or server the bot cannot see is left out of the block.
+
+### Memory
+
+An answer is remembered by its message ID (`ai_chat_turns`), together with the question, who asked
+it and the answer it replied to. Replying to an answer walks that `parent_id` chain back and sends
+the earlier turns as a normal user/assistant exchange, so the model sees the conversation the way a
+thread reads.
+
+- The cap is 16,000 tokens, counted as four characters each. The newest turns that fit are sent,
+  and the oldest are dropped first; a single turn is always sent even if it fills the cap.
+- At most 40 turns are walked, so a corrupted chain cannot loop.
+- Rows older than 7 days are deleted on the next answer. A server that removes the bot loses its
+  rows with everything else (`purgeGuild`), and a channel the bot cannot read never sees them sent
+  anywhere else.
+- A failure reply is not remembered, and an answer the bot could not post is not remembered either.
+- A reply is recognised by the ping Discord adds (`mentions.repliedUser`), or by the answered
+  message still being in the table when that ping is missing.
+
 ### Web search
 
 Optional: set `BRAVE_SEARCH_API_KEY` (free tier: 2,000 queries a month). Only questions that look
@@ -76,9 +110,11 @@ rest. `safesearch` is off, since a game-hacking server is the audience. A failed
 
 ### How the budget works
 
-Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including search
-results, as input tokens plus 700 output tokens) in one atomic SQLite update, and refuses when
-that would pass the cap. After the call it settles to the `usage` the response reports: input,
+Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,
+the search results and the remembered turns, as input tokens plus 700 output tokens) in one atomic
+SQLite update, and refuses when that would pass the cap. A long conversation therefore reserves
+more than a first question: at the 16,000-token cap a call costs under $0.001, so the default
+$1 a day still allows well over a thousand of them. After the call it settles to the `usage` the response reports: input,
 cached input and completion tokens (reasoning tokens bill as completion). Money is stored as whole
 pico-USD in `ai_chat_budget`, one row per UTC day.
 

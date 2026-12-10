@@ -108,7 +108,8 @@ src/
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
-    ai-chat/      LLM answers to @-mentions, daily budget; details: ai-chat/AGENTS.md
+    ai-chat/      LLM answers to @-mentions, short per-conversation memory, daily budget and
+                  optional web search; details: ai-chat/AGENTS.md
     antinuke/     anti-nuke tracker, quarantine, alerts; details: antinuke/AGENTS.md
     animation/    shared game frame playback, `runAnimatedGame`; details: animation/AGENTS.md
     appeals/      ban appeals; details: appeals/AGENTS.md

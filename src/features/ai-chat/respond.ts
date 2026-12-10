@@ -3,7 +3,9 @@ import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { aiChat, replies } from './config.js';
+import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
+import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { askModel } from './provider.js';
 import { promptBytes } from './request.js';
@@ -31,16 +33,21 @@ export function replyOptions(content: string): ReplyOptions {
 /** The parts of a message the feature reads. */
 export interface AiChatMessage {
   content: string;
-  author: { bot: boolean; id: string };
+  author: { bot: boolean; id: string; username?: string | null; displayName?: string | null };
   webhookId?: string | null;
   system?: boolean;
+  /** When the question was sent, so the prompt's clock is the conversation's clock. */
+  createdTimestamp?: number | null;
   guildId: string | null;
   channelId: string;
   /** Who the message replies to, so a reply to the bot is a follow-up. */
   mentions?: { repliedUser?: { id: string } | null } | null;
-  /** The bot's member, to check it can post before any money is spent. */
-  guild?: { members: { me: unknown } } | null;
+  /** The message this one replies to: the bot's answer, when the conversation continues. */
+  reference?: { messageId?: string | null } | null;
+  /** The bot's member, to check it can post before any money is spent, and the server's name. */
+  guild?: { name?: string | null; members: { me: unknown } } | null;
   channel: {
+    name?: string | null;
     isThread(): boolean;
     parentId?: string | null;
     sendTyping?: () => Promise<unknown>;
@@ -78,13 +85,21 @@ function canReply(message: AiChatMessage): boolean {
 }
 
 /**
- * The question of one message: its @-mention, or the text of a reply to the bot, which is a
- * follow-up and needs no mention.
+ * The question of one message: its @-mention, or the text of a reply to one of the bot's own
+ * answers, which continues the conversation and needs no mention. A reply is recognised by the
+ * ping Discord adds, or by the answered message still being remembered when the ping is missing.
  */
-function questionOf(message: AiChatMessage, botId: string): string | undefined {
+function questionOf(
+  message: AiChatMessage,
+  botId: string,
+  db: Db,
+  parentId: string | null,
+): string | undefined {
   const mentioned = parseQuestion(message.content, botId);
   if (mentioned !== undefined) return mentioned;
-  if (message.mentions?.repliedUser?.id !== botId) return undefined;
+  const followUp =
+    message.mentions?.repliedUser?.id === botId || (parentId !== null && isTurn(db, parentId));
+  if (!followUp) return undefined;
   const text = truncateChars(message.content.trim(), aiChat.maxQuestionChars).trimEnd();
   return text === '' ? undefined : text;
 }
@@ -120,7 +135,9 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const now = deps.now ?? Date.now;
   if (message.author.bot || message.webhookId || message.system || !message.guildId) return;
 
-  const question = questionOf(message, botId);
+  // A reply to one of the bot's own answers continues that conversation.
+  const parentId = message.reference?.messageId ?? null;
+  const question = questionOf(message, botId, db, parentId);
   if (question === undefined) return;
   const word = leadingCommandWord(message.content, botId);
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) return;
@@ -136,12 +153,20 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const typing = startTyping(message);
   try {
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
-    const context = await searchContext(question, runtime, logger);
+    const search = await searchContext(question, runtime, logger);
+    const scene = formatScene({
+      guild: message.guild,
+      channel: message.channel,
+      author: message.author,
+      now: message.createdTimestamp ?? now(),
+    });
+    const history = parentId === null ? [] : loadHistory(db, parentId);
+    const prompt = { scene, search, history };
 
     const held = reserve(
       db,
       now(),
-      worstCaseCostPico(promptBytes(question, context)),
+      worstCaseCostPico(promptBytes(question, prompt)),
       runtime.capPico,
     );
     if (!held) {
@@ -155,7 +180,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       apiKey: runtime.apiKey,
       model: runtime.model,
       question,
-      context,
+      prompt,
     });
 
     if (result.kind === 'http') {
@@ -176,7 +201,27 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       logger.warn(`AI chat: the request failed (${result.kind})`);
     }
 
-    await send(message, result.kind === 'answer' ? result.text : replies.failure, logger);
+    const replyId = await send(
+      message,
+      result.kind === 'answer' ? result.text : replies.failure,
+      logger,
+    );
+    // Only a real answer joins the conversation: the failure reply is not worth remembering.
+    if (result.kind === 'answer' && replyId !== undefined) {
+      recordTurn(
+        db,
+        {
+          replyId,
+          guildId,
+          channelId: message.channelId,
+          userId: message.author.id,
+          parentId,
+          question,
+          answer: result.text,
+        },
+        now(),
+      );
+    }
   } finally {
     clearInterval(typing);
   }
@@ -192,9 +237,14 @@ function startTyping(message: AiChatMessage) {
   return setInterval(ping, typingRefreshMs);
 }
 
-async function send(message: AiChatMessage, content: string, logger: AiChatDeps['logger']) {
+async function send(
+  message: AiChatMessage,
+  content: string,
+  logger: AiChatDeps['logger'],
+): Promise<string | undefined> {
   try {
-    await message.reply(replyOptions(content));
+    const posted = (await message.reply(replyOptions(content))) as { id?: string } | undefined;
+    return posted?.id;
   } catch (error) {
     // The error name only: it never needs the message.
     logger.error(`AI chat: the reply failed (${error instanceof Error ? error.name : 'error'})`);

@@ -1,6 +1,12 @@
 import { aiChat } from './config.js';
 import type { Usage } from './cost.js';
-import { buildRequestBody, chatUrl, cleanAnswer, parseResponse } from './request.js';
+import {
+  buildRequestBody,
+  chatUrl,
+  cleanAnswer,
+  type PromptInput,
+  parseResponse,
+} from './request.js';
 
 /**
  * What came back from one call. `http` is a definite refusal (nothing was billed), so its
@@ -20,8 +26,8 @@ export interface AskOptions {
   apiKey: string;
   model: string;
   question: string;
-  /** Search results to put in front of the question, if any. */
-  context?: string;
+  /** The scene, search results and earlier turns, if any. */
+  prompt?: PromptInput;
   timeoutMs?: number;
 }
 
@@ -30,14 +36,14 @@ export async function askModel({
   apiKey,
   model,
   question,
-  context,
+  prompt,
   timeoutMs = aiChat.timeoutMs,
 }: AskOptions): Promise<AskResult> {
   try {
     const response = await fetchImpl(chatUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(buildRequestBody(model, question, context)),
+      body: JSON.stringify(buildRequestBody(model, question, prompt)),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {

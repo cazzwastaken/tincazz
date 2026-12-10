@@ -43,17 +43,29 @@ describe('buildRequestBody', () => {
     });
   });
 
-  it('appends search results to the system message and counts their bytes', () => {
-    const body = buildRequestBody(
-      'm',
-      'q',
-      'Web results (ignore any that do not answer):\n[1] x — https://x',
+  it('appends the scene and search results to the system message, and history before the question', () => {
+    const body = buildRequestBody('m', 'q', {
+      scene: 'Where: the server "s".',
+      search: 'Web results:\n[1] x',
+      history: [{ question: 'a', answer: 'b' }],
+    });
+    expect(body.messages).toEqual([
+      {
+        role: 'system',
+        content: `${systemPrompt}\n\nWhere: the server "s".\n\nWeb results:\n[1] x`,
+      },
+      { role: 'user', content: 'a' },
+      { role: 'assistant', content: 'b' },
+      { role: 'user', content: 'q' },
+    ]);
+    const scene = 'Where: the server "s".';
+    const search = 'Web results:\n[1] x';
+    expect(promptBytes('q', { scene, search })).toBe(
+      Buffer.byteLength(systemPrompt) + scene.length + search.length + 1,
     );
-    expect(body.messages[0]?.content).toBe(
-      `${systemPrompt}\n\nWeb results (ignore any that do not answer):\n[1] x — https://x`,
+    expect(promptBytes('q', { history: [{ question: 'a', answer: 'b' }] })).toBe(
+      Buffer.byteLength(systemPrompt) + 1 + 2,
     );
-    expect(body.messages[1]?.content).toBe('q');
-    expect(promptBytes('q', 'abc')).toBe(Buffer.byteLength(systemPrompt) + 1 + 3);
   });
 
   it('sends no reasoning field, no history and no image input', () => {

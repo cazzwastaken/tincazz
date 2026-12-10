@@ -3,6 +3,7 @@ import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatRuntime,
   addAiChatChannel,
@@ -11,6 +12,7 @@ import {
   claimBudgetNotice,
   costPico,
   createLimits,
+  formatScene,
   promptBytes,
   replies,
   replyOptions,
@@ -22,6 +24,8 @@ import { setHoneypot } from '../src/features/honeypot/index.js';
 import { testEnv } from './support/env.js';
 
 const BOT = '123456789012345678';
+/** A fixed send time, so the scene block (and the reservation) is the same in every test. */
+const CREATED = 1_700_000_000_000;
 const KEY = 'sk-super-secret-key';
 let client: ReturnType<typeof createClient>;
 
@@ -80,6 +84,7 @@ function makeMessage(content: string, overrides: Record<string, unknown> = {}) {
     guildId: '2',
     channelId: '3',
     client: { user: { id: BOT } },
+    createdTimestamp: CREATED,
     channel: { id: '3', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
     reply: vi.fn(async (_options: unknown) => ({})),
     ...overrides,
@@ -96,6 +101,18 @@ const ask = `<@${BOT}> what's a pointer?`;
 
 const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
   messages.flatMap((m) => m.reply.mock.calls.map((c) => (c[0] as { content: string }).content));
+
+/** What the feature reserves for the ask from `userId`: the whole prompt it would send. */
+const reservedFor = (userId: string) =>
+  worstCaseCostPico(
+    promptBytes("what's a pointer?", {
+      scene: formatScene({
+        channel: { isThread: () => false },
+        author: { id: userId },
+        now: CREATED,
+      }),
+    }),
+  );
 
 /** The JSON body of the first provider call. */
 function sentBody() {
@@ -291,6 +308,55 @@ describe('AI chat listener', () => {
     expect(logged).not.toContain('brave-key');
   });
 
+  it('tells the model where it is, who asked and when', async () => {
+    const message = makeMessage(ask, {
+      guild: { name: 'Hacking', members: { me: { id: BOT } } },
+      author: { bot: false, id: '7', username: 'abusive', displayName: 'Abusive' },
+      channel: { id: '3', name: 'reverse-engineering', isThread: () => false },
+    });
+    await emit(message);
+    const system = sentBody().messages[0].content as string;
+    expect(system).toContain('Where: the server "Hacking", the channel #reverse-engineering.');
+    expect(system).toContain('Who: Abusive (user ID 7).');
+    expect(system).toContain(`When: ${new Date(CREATED).toUTCString()}`);
+  });
+
+  it('remembers an answer and sends it back when a follow-up replies to it', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    const first = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await emit(first);
+    expect(container.db.select().from(aiChatTurns).all()).toHaveLength(1);
+
+    fetchMock.mockClear();
+    const followUp = makeMessage('and where does it live?', {
+      reference: { messageId: 'r1' },
+    });
+    await emit(followUp);
+    const body = sentBody();
+    expect(body.messages.slice(1, 3)).toEqual([
+      { role: 'user', content: "what's a pointer?" },
+      { role: 'assistant', content: 'A pointer is a variable that holds a memory address.' },
+    ]);
+    expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'and where does it live?' });
+  });
+
+  it('does not remember a failure reply', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await emit(message);
+    expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
+  });
+
+  it('does not remember a reply the bot could not post', async () => {
+    const message = makeMessage(ask, {
+      reply: vi.fn(async () => {
+        throw new Error('denied');
+      }),
+    });
+    await emit(message);
+    expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
+  });
+
   it('stays out of the honeypot channel', async () => {
     setHoneypot(container.db, '2', '3', 'card-1', 1);
     const message = makeMessage(ask);
@@ -423,9 +489,7 @@ describe('AI chat failures', () => {
     expect(message.reply).toHaveBeenCalledWith(
       expect.objectContaining({ content: replies.failure }),
     );
-    expect(spentToday(container.db, Date.now())).toBe(
-      worstCaseCostPico(promptBytes("what's a pointer?")),
-    );
+    expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
   });
 
@@ -463,13 +527,13 @@ describe('AI chat failures', () => {
 
 describe('AI chat budget', () => {
   const question = "what's a pointer?";
-  const worst = worstCaseCostPico(promptBytes(question));
+  const worst = reservedFor('u0');
 
   it('says it is out of budget once, then stays quiet', async () => {
     setRuntime({ capPico: worst - 1 });
-    const first = makeMessage(ask);
-    const second = makeMessage(ask, { author: { bot: false, id: '5' } });
-    const third = makeMessage(ask, { author: { bot: false, id: '6' } });
+    const first = makeMessage(ask, { author: { bot: false, id: 'u0' } });
+    const second = makeMessage(ask, { author: { bot: false, id: 'u1' } });
+    const third = makeMessage(ask, { author: { bot: false, id: 'u2' } });
     await emit(first);
     await emit(second);
     await emit(third);
@@ -543,7 +607,7 @@ describe('AI chat budget', () => {
     const dayTwo = Date.UTC(2026, 5, 2, 0, 1);
     const runtime = {
       ...container.aiChat,
-      capPico: worst + 1,
+      capPico: reservedFor('a') + 1,
       limits: createLimits(0, 1000),
     } as AiChatRuntime;
     const deps = (now: number) => ({

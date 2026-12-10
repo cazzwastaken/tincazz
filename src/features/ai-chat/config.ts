@@ -44,6 +44,18 @@ export const aiChat = {
     maxChars: 1200,
     timeoutMs: 4_000,
   },
+  /**
+   * Memory: the earlier turns of the conversation a reply continues. The cap is in tokens,
+   * counted as `charsPerToken` characters each, and only the newest turns that fit are sent.
+   */
+  memory: {
+    maxTokens: 16_000,
+    charsPerToken: 4,
+    /** Turns walked back from one message, so a corrupted chain cannot loop. */
+    maxTurns: 40,
+    /** A turn older than this is deleted on the next answer. */
+    ttlMs: 7 * 86_400_000,
+  },
   userCooldownMs: 10_000,
   globalPerMinute: 20,
   /**

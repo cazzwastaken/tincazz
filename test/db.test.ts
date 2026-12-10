@@ -56,6 +56,7 @@ describe('database', () => {
 
     expect((tables as string[]).sort()).toEqual([
       'ai_chat_budget',
+      'ai_chat_turns',
       'antinuke_quarantine_roles',
       'antinuke_quarantines',
       'antinuke_trusted',
