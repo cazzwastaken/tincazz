@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { moderationChannelLocks } from '../src/db/schema.js';
+import { addAiChatChannel, aiChatChannels } from '../src/features/ai-chat/index.js';
 import { appealsChannelId, setAppealsChannel } from '../src/features/appeals/index.js';
 import {
   addHallExempt,
@@ -195,4 +196,14 @@ describe('hall of fame channel deletes', () => {
     expect(hallSettings(container.db, '2').channelId).toBeUndefined();
     expect(hallSettings(container.db, '3').channelId).toBeUndefined();
   });
+});
+
+it('removes a deleted channel from the AI chat list and tells the config log', async () => {
+  setLogChannel(container.db, '2', 'config', '50', 1);
+  addAiChatChannel(container.db, '2', '80', 1);
+  addAiChatChannel(container.db, '2', '81', 1);
+  client.emit(Events.ChannelDelete, { id: '80', guildId: '2' } as never);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(aiChatChannels(container.db, '2')).toEqual(['81']);
+  expect(JSON.stringify(send.mock.calls)).toContain('AI chat channel');
 });
