@@ -82,6 +82,8 @@ describe('buildRequestBody', () => {
       'harassment',
       'self-harm',
       'Be direct',
+      'ransomware',
+      'do not actually know',
     ]) {
       expect(systemPrompt).toContain(word);
     }

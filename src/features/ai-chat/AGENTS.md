@@ -6,10 +6,15 @@ zod-checked response. Memory is one chain of stored turns, not a per-channel his
 is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settings aichat`.
 
 - `config.ts`: model id, prices, limits, search settings and the system prompt. The prompt is the
-  only safety layer (the model is uncensored and does not refuse), so change it with care: it
-  asks for direct, technical answers, allows sensitive topics and keeps only slurs, minors,
-  harassment and self-harm. `maxTokens` covers the model's own reasoning tokens, so a cap below
-  ~1000 cuts longer answers off.
+  only safety layer (the model is uncensored and does not refuse on its own), so change it with
+  care: it asks for direct, technical answers, allows sensitive topics (cracking, exploits,
+  security research) without disclaimers, and keeps hard limits only for slurs, minors, harassment,
+  self-harm, and building a real attack against a target the asker does not say is their own or an
+  authorised test (ransomware, wipers, bootkits, botnets, a live exploit against a named target); a
+  CTF, a declared pentest or lab, or patching software someone owns is not a hard limit. On a hard
+  limit, or when it genuinely does not know, the prompt asks for one short line saying so, with no
+  disclaimer and no partial description of the thing withheld. `maxTokens` covers the model's own
+  reasoning tokens, so a cap below ~1000 cuts longer answers off.
 - `cost.ts`, `budget.ts`: money is integer pico-USD (price in micro-USD per million tokens times
   tokens). A call reserves its worst case under the daily cap, then settles to the `usage` the
   response reports (reasoning tokens bill as completion). A provider error or a connection failure

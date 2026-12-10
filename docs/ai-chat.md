@@ -14,9 +14,13 @@ conversation, thread-like, without a mention. Answers are text only.
   asked (the nickname you have in the server) and when. It is also sent the earlier questions and answers of the conversation when you
   reply to one of its answers.
 - Answers are short and technical, in code and plain steps rather than prose. The model is
-  uncensored: it covers cheating, cracking, exploits, security and other sensitive topics without
-  disclaimers. Its only safety rules are no slurs or hate toward a group, nothing sexual involving
-  minors, no harassment of someone in the conversation, and care around self-harm. A hard-coded
+  uncensored: it covers cheating, cracking, exploits, security research and other sensitive topics
+  without disclaimers, for a CTF, a declared pentest or lab, or software you own. Its hard limits
+  are no slurs or hate toward a group, nothing sexual involving minors, no harassment of someone in
+  the conversation, care around self-harm, and no building a real attack meant to run against a
+  system you do not say is your own or an authorised test (ransomware, wipers, bootkits, botnets,
+  a live exploit against a named target). When a hard limit applies, or it genuinely does not know
+  something, it says so in one short line and does not describe what it withheld. A hard-coded
   word filter also blacks out common slurs (and their usual disguises) in every answer before it
   is posted, and the server's mod log gets a card with how many words were replaced, never the words.
 - The model is told it is a bot with administrator permissions in the server and is given the
