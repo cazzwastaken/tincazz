@@ -26,6 +26,7 @@ import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
+  AiChatDetail,
   AiChatFailure,
   AuditAction,
   AutoModActionFacts,
@@ -70,6 +71,28 @@ function aiChatFailureText(reason: AiChatFailure): string {
     case 'out_of_budget':
       return 'the daily AI budget is spent';
   }
+}
+
+/** The diagnostic line of a failed AI answer, as `key value` pairs. */
+function aiChatDetailText(detail: AiChatDetail): string {
+  const pairs: Array<[string, string | number | undefined]> = [
+    ['attempts', detail.attempts],
+    ['in flight', detail.inflight],
+    ['model', detail.model],
+    ['searched', detail.searched ? 'yes' : 'no'],
+    ['took', detail.elapsedMs === undefined ? undefined : `${detail.elapsedMs} ms`],
+    ['finish', detail.finishReason],
+    ['code', detail.code],
+    ['retry-after', detail.retryAfter],
+    ['prompt tokens', detail.promptTokens],
+    ['completion tokens', detail.completionTokens],
+    ['returned chars', detail.contentChars],
+    ['request id', detail.requestId],
+  ];
+  return pairs
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key} \`${value}\``)
+    .join(' · ');
 }
 
 const mention = (id: string) => `<@${id}>`;
@@ -1100,6 +1123,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         'AI chat could not answer',
         [
           `A question from ${mention(event.userId)} in <#${event.channelId}> got no answer: ${aiChatFailureText(event.reason)}`,
+          ...(event.reason.detail ? [aiChatDetailText(event.reason.detail)] : []),
         ],
         now,
       );

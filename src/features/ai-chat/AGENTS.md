@@ -72,7 +72,11 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   ended at the token cap (`finish_reason: length`) gets a trailing `…`.
 - Mod log (`logMod`): `ai_chat_failed` (provider
   error, network, timeout, empty or unreadable answer, reply not posted, budget spent). Failures
-  are throttled per server and reason by `limits.alert` (`aiChat.alertCooldownMs`).
+  are throttled per server and reason by `limits.alert` (`aiChat.alertCooldownMs`, one minute) and
+  carry `AiChatDetail` (attempts, in-flight count, timing, finish reason, provider error code and
+  request ID, tokens; never text or a body). `respond.ts` `ask` makes up to `aiChat.maxAttempts`
+  calls: a 429, 5xx, dropped connection or unreadable body is retried after `retryDelayMs`, an empty
+  answer is retried with `conciseInstruction`; a timeout is not. Only the last failure is alerted.
 - Never log message text, the API key or a provider response body; a search logs its failure kind
   or HTTP status only.
 

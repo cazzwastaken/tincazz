@@ -65,7 +65,11 @@ export const aiChat = {
     ttlMs: 6 * 3_600_000,
   },
   /** One failure alert per server and kind in this window, so an outage does not flood a log. */
-  alertCooldownMs: 600_000,
+  alertCooldownMs: 60_000,
+  /** Wait before the one retry of a rate limit, server error or dropped connection. */
+  retryDelayMs: 1_500,
+  /** Calls for one question: the first and one retry. */
+  maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
   /**
@@ -109,7 +113,15 @@ export const searchInstruction =
 export const searchRequestedInstruction =
   'The person asked you to search the web, so reply now with the `SEARCH: <query>` line, using what they mean (the earlier turns tell you what "that" refers to).';
 
+/** Added to the retry of a call that came back with no text (usually all reasoning). */
+export const conciseInstruction =
+  'Answer now, directly and briefly. If you cannot answer or do not know, say so in one short line instead of thinking at length.';
+
 export const replies = {
+  timeout:
+    'The AI provider took too long to answer that, so I gave up. Try again, or ask something narrower.',
+  noAnswer:
+    "I couldn't come up with an answer to that, even after a second try. Try rewording it or asking something narrower.",
   notFound: "I don't know that and couldn't find it with a web search.",
   failure: "Couldn't get an answer right now, try again in a bit.",
   outOfBudget: "I'm out of AI budget for today, so I'll be quiet until tomorrow (UTC).",

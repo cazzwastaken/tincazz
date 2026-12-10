@@ -66,6 +66,7 @@ function setRuntime(overrides: Partial<AiChatRuntime> = {}) {
     capPico: 1e12,
     fetch: fetchMock as unknown as typeof fetch,
     limits: createLimits(10_000, 20),
+    retryDelayMs: 0,
     ...overrides,
   };
 }
@@ -479,7 +480,7 @@ describe('AI chat listener', () => {
   });
 
   it('does not remember a failure reply', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    fetchMock.mockImplementation(async () => new Response('nope', { status: 500 }));
     const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
     await emit(message);
     expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
@@ -603,12 +604,15 @@ describe('AI chat listener', () => {
 describe('AI chat failures', () => {
   for (const status of [401, 402, 429, 500, 503]) {
     it(`sends a generic reply for HTTP ${status} and gives the reservation back`, async () => {
-      fetchMock.mockResolvedValueOnce(
-        new Response(`upstream said: bad key ${KEY} for "what's a pointer?"`, { status }),
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(`upstream said: bad key ${KEY} for "what's a pointer?"`, { status }),
       );
       const message = makeMessage(ask);
       await emit(message);
       expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.failure));
+      // A rate limit or a server error is tried once more; a refusal of the request is not.
+      expect(fetchMock).toHaveBeenCalledTimes(status === 429 || status >= 500 ? 2 : 1);
       expect(spentToday(container.db, Date.now())).toBe(0);
       const logged = JSON.stringify([logger.warn.mock.calls, logger.error.mock.calls]);
       expect(logged).toContain(String(status));
@@ -624,15 +628,13 @@ describe('AI chat failures', () => {
     );
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ content: replies.failure }),
-    );
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.timeout));
     expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
   });
 
   it('releases the reservation when the provider cannot be reached at all', async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     const message = makeMessage(ask);
     await emit(message);
     expect(message.reply).toHaveBeenCalledWith(
@@ -641,20 +643,113 @@ describe('AI chat failures', () => {
     expect(spentToday(container.db, Date.now())).toBe(0);
   });
 
-  it('gives the generic reply when the answer is only reasoning', async () => {
-    fetchMock.mockResolvedValueOnce(completion('<think>hmm</think>'));
+  it('retries an answer that is only reasoning, then admits it has none', async () => {
+    fetchMock.mockImplementation(async () => completion('<think>hmm</think>'));
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ content: replies.failure }),
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.noAnswer));
+    // The retry asks for a direct answer, or an honest "I do not know".
+    const second = JSON.parse(String(((fetchMock.mock.calls[1] ?? [])[1] as RequestInit).body));
+    expect(second.messages[0].content).toContain('say so in one short line instead of thinking');
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('attempt 2 failed (empty');
+    expect(logged).toContain('20 completion tokens');
+    // Both calls were billed.
+    expect(spentToday(container.db, Date.now())).toBe(
+      2 * costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
     );
-    expect(JSON.stringify(logger.warn.mock.calls)).toContain(
-      'answer was empty (20 completion tokens)',
-    );
-    // The tokens were still billed.
+  });
+
+  it('answers when the retry of an empty answer works', async () => {
+    fetchMock
+      .mockResolvedValueOnce(completion('<think>hmm</think>'))
+      .mockResolvedValueOnce(completion("I don't know that one."));
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions("I don't know that one."));
+    expect(vi.mocked(logMod).mock.calls.filter(([, e]) => e.type === 'ai_chat_failed')).toEqual([]);
+  });
+
+  it('retries a rate limit once and answers', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('slow down', { status: 429 }))
+      .mockResolvedValueOnce(completion('Here you go.'));
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Here you go.'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Only the second call is billed: the refused one was released.
     expect(spentToday(container.db, Date.now())).toBe(
       costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
     );
+  });
+
+  it('does not retry a timeout, and the mod log gets the diagnostics without any text', async () => {
+    fetchMock.mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    const message = makeMessage(ask);
+    await direct(message);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const failure = vi
+      .mocked(logMod)
+      .mock.calls.map(([, event]) => event)
+      .find((event) => event.type === 'ai_chat_failed');
+    expect(failure).toMatchObject({
+      reason: {
+        kind: 'timeout',
+        detail: { attempts: 1, inflight: 1, model: 'test-model', searched: false },
+      },
+    });
+    expect(JSON.stringify(failure)).not.toContain('pointer');
+  });
+
+  it('reports the provider error code and request id of an HTTP failure, never its message', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'rate_limit_exceeded', message: `bad key ${KEY}` } }),
+          { status: 429, headers: { 'x-request-id': 'req_abc123', 'retry-after': '3' } },
+        ),
+    );
+    await direct(makeMessage(ask));
+    const failure = vi
+      .mocked(logMod)
+      .mock.calls.map(([, event]) => event)
+      .find((event) => event.type === 'ai_chat_failed');
+    expect(failure).toMatchObject({
+      reason: {
+        kind: 'http',
+        status: 429,
+        detail: {
+          attempts: 2,
+          code: 'rate_limit_exceeded',
+          requestId: 'req_abc123',
+          retryAfter: '3',
+        },
+      },
+    });
+    expect(JSON.stringify(failure)).not.toContain(KEY);
+  });
+
+  it('counts the questions answered at once', async () => {
+    const releases: Array<() => void> = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(() => resolve(new Response('no', { status: 503 })));
+        }),
+    );
+    const first = direct(makeMessage(ask, { author: { bot: false, id: 'a' } }));
+    const second = direct(makeMessage(ask, { author: { bot: false, id: 'b' } }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fetchMock.mockImplementation(async () => new Response('no', { status: 503 }));
+    for (const release of releases) release();
+    await Promise.all([first, second]);
+    const inflight = vi
+      .mocked(logMod)
+      .mock.calls.map(([, event]) => event)
+      .flatMap((event) => (event.type === 'ai_chat_failed' ? [event.reason.detail?.inflight] : []));
+    expect(Math.max(...(inflight as number[]))).toBe(2);
   });
 
   it('never logs the question or the key when the reply itself fails', async () => {

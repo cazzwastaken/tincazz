@@ -11,6 +11,8 @@ export interface AiChatRuntime {
   capPico: number;
   fetch: typeof fetch;
   limits: Limits;
+  /** Wait before the retry of a transient failure (default `aiChat.retryDelayMs`). */
+  retryDelayMs?: number;
   /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
   searxngUrl?: string;
 }

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { aiChat, searchInstruction, searchRequestedInstruction, systemPrompt } from './config.js';
+import {
+  aiChat,
+  conciseInstruction,
+  searchInstruction,
+  searchRequestedInstruction,
+  systemPrompt,
+} from './config.js';
 import type { Usage } from './cost.js';
 import type { Turn } from './history.js';
 
@@ -13,6 +19,8 @@ export interface PromptInput {
   offerSearch?: boolean;
   /** The person explicitly asked for a search, so the model should reply with the SEARCH line. */
   searchRequested?: boolean;
+  /** A retry after an empty answer: ask for a direct reply instead of long deliberation. */
+  concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
 }
@@ -23,6 +31,7 @@ export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
   const system = [
     systemPrompt,
+    input.concise ? conciseInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,
     input.offerSearch && input.searchRequested ? searchRequestedInstruction : undefined,
     input.scene,
@@ -59,6 +68,7 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
   for (const part of [
     input.scene,
     input.search,
+    input.concise ? conciseInstruction : '',
     input.offerSearch ? searchInstruction : '',
     input.offerSearch && input.searchRequested ? searchRequestedInstruction : '',
   ]) {
@@ -97,6 +107,8 @@ export interface ParsedResponse {
   content: string;
   /** The answer stopped at the token cap, so it ends mid-thought. */
   truncated: boolean;
+  /** The provider's finish reason, e.g. `stop` or `length`. */
+  finishReason?: string;
   usage: Usage | undefined;
 }
 
@@ -108,6 +120,7 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
   return {
     content: choices[0]?.message.content ?? '',
     truncated: choices[0]?.finish_reason === 'length',
+    ...(choices[0]?.finish_reason ? { finishReason: choices[0].finish_reason } : {}),
     usage: usage
       ? {
           promptTokens: usage.prompt_tokens,

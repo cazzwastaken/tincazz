@@ -212,9 +212,32 @@ export type AutoModActionFacts =
   | { kind: 'timeout'; seconds: number | null }
   | { kind: 'block-interaction' };
 
-export type AiChatFailure =
+/** What helps diagnose a failed answer. Never message text, a key or a response body. */
+export interface AiChatDetail {
+  /** Model calls made for the question (a retry makes 2). */
+  attempts: number;
+  /** Questions being answered at once, this one included. */
+  inflight: number;
+  model: string;
+  /** Web results were put in front of the question. */
+  searched: boolean;
+  elapsedMs?: number;
+  finishReason?: string;
+  /** A short error code from the provider's error body. */
+  code?: string;
+  /** The provider's request ID, to look the call up in its dashboard. */
+  requestId?: string;
+  retryAfter?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  /** Characters returned before reasoning was stripped (0 = nothing at all). */
+  contentChars?: number;
+}
+
+export type AiChatFailure = (
   | { kind: 'http'; status: number }
-  | { kind: 'network' | 'timeout' | 'empty' | 'invalid' | 'reply_failed' | 'out_of_budget' };
+  | { kind: 'network' | 'timeout' | 'empty' | 'invalid' | 'reply_failed' | 'out_of_budget' }
+) & { detail?: AiChatDetail };
 
 export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
 

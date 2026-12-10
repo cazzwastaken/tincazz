@@ -9,7 +9,7 @@ import { costPico, worstCaseCostPico } from './cost.js';
 import { planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
-import { type AskResult, askModel } from './provider.js';
+import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
 import { parseSearchRequest, planSearch, searchWeb } from './search.js';
@@ -82,6 +82,44 @@ export interface AiChatDeps {
   prefix?: string | readonly string[] | null;
   logger: { warn(message: string): void; error(message: string): void };
   now?: () => number;
+}
+
+/** Questions being answered right now, so a failure card can show whether load was involved. */
+let inflight = 0;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A failure worth one more try: a rate limit, a server error or a dropped connection. */
+function retryable(result: AskResult): boolean {
+  if (result.kind === 'http') return result.status === 429 || result.status >= 500;
+  return result.kind === 'network' || result.kind === 'invalid';
+}
+
+/** The failure kinds of the mod log. Only called for a result that is not an answer. */
+function failureOf(result: AskResult): AiChatFailure {
+  return result.kind === 'http'
+    ? { kind: 'http', status: result.status }
+    : { kind: result.kind === 'answer' ? 'invalid' : result.kind };
+}
+
+/** What the channel sees when there is no answer: the honest reason, never provider details. */
+function failureReply(result: AskResult): string {
+  if (result.kind === 'empty') return replies.noAnswer;
+  if (result.kind === 'timeout') return replies.timeout;
+  return replies.failure;
+}
+
+/** One log line of a failed attempt: kinds and numbers only, never text or a body. */
+function describeFailure(result: AskResult, diag: AskDiagnostics): string {
+  const parts = [result.kind === 'http' ? `HTTP ${result.status}` : result.kind];
+  if (diag.code) parts.push(`code ${diag.code}`);
+  if (diag.elapsedMs !== undefined) parts.push(`${diag.elapsedMs} ms`);
+  if (diag.finishReason) parts.push(`finish ${diag.finishReason}`);
+  if (result.kind === 'empty' && result.usage)
+    parts.push(`${result.usage.completionTokens} completion tokens`);
+  if (diag.requestId) parts.push(`request ${diag.requestId}`);
+  parts.push(`${inflight} in flight`);
+  return parts.join(', ');
 }
 
 /** Discord shows a typing indicator for about 10 seconds. */
@@ -224,6 +262,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   }
 
   const typing = startTyping(message);
+  inflight++;
   try {
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
     const plan = planSearch(question);
@@ -240,59 +279,79 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
     const history = remembered ? loadHistory(db, parentId, undefined, { guildId, now: at }) : [];
     /**
-     * One reserved, settled model call. Undefined when the budget cannot cover it (the notice is
-     * sent here); otherwise what the provider returned, with its failures already alerted.
+     * One question's model call: reserved, settled, and retried once when that is likely to help.
+     * Undefined when the budget cannot cover the first call (the notice is sent here); otherwise
+     * the last thing the provider returned. A failure is alerted once, after the last attempt,
+     * with what an operator needs to diagnose it.
      */
     const ask = async (prompt: PromptInput): Promise<AskResult | undefined> => {
-      const held = reserve(
-        db,
-        now(),
-        worstCaseCostPico(promptBytes(question, prompt)),
-        runtime.capPico,
-      );
-      if (!held) {
-        // Say it once a day, then stay quiet until the next UTC day.
-        if (claimBudgetNotice(db, now())) {
-          alert({ kind: 'out_of_budget' });
-          await send(message, replies.outOfBudget, logger);
-        }
-        return undefined;
-      }
-
-      const result = await askModel({
-        fetch: runtime.fetch,
-        apiKey: runtime.apiKey,
-        model: runtime.model,
-        question,
-        prompt,
-      });
-
-      if (result.kind === 'http' || result.kind === 'network') {
-        // A refusal, or no connection at all, is not billed: an outage must not drain the day.
-        release(db, held);
-        alert(
-          result.kind === 'http' ? { kind: 'http', status: result.status } : { kind: 'network' },
+      let result: AskResult | undefined;
+      let diag: AskDiagnostics = {};
+      let attempts = 0;
+      let sent = prompt;
+      for (let attempt = 1; attempt <= aiChat.maxAttempts; attempt++) {
+        const held = reserve(
+          db,
+          now(),
+          worstCaseCostPico(promptBytes(question, sent)),
+          runtime.capPico,
         );
-        logger.warn(
-          result.kind === 'http'
-            ? `AI chat: the provider answered HTTP ${result.status}`
-            : 'AI chat: the request failed (network)',
-        );
-      } else if (result.kind === 'answer' || result.kind === 'empty') {
-        // Only reasoning came back: tell the operator, since every answer could fail this way.
-        if (result.kind === 'empty') {
-          alert({ kind: 'empty' });
-          logger.warn(
-            `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
-          );
+        if (!held) {
+          // Say it once a day, then stay quiet until the next UTC day.
+          if (result !== undefined) break;
+          if (claimBudgetNotice(db, now())) {
+            alert({ kind: 'out_of_budget' });
+            await send(message, replies.outOfBudget, logger);
+          }
+          return undefined;
         }
-        // Without a usage block the worst case stays held.
-        if (result.usage) settle(db, held, costPico(result.usage));
-      } else {
+        attempts = attempt;
+        diag = {};
+        result = await askModel({
+          fetch: runtime.fetch,
+          apiKey: runtime.apiKey,
+          model: runtime.model,
+          question,
+          prompt: sent,
+          diag,
+        });
+
+        if (result.kind === 'http' || result.kind === 'network') {
+          // A refusal, or no connection at all, is not billed: an outage must not drain the day.
+          release(db, held);
+        } else if (result.kind === 'answer' || result.kind === 'empty') {
+          // Without a usage block the worst case stays held.
+          if (result.usage) settle(db, held, costPico(result.usage));
+        }
         // A timeout may still have been billed, so its reservation stays.
-        alert({ kind: result.kind });
-        logger.warn(`AI chat: the request failed (${result.kind})`);
+
+        if (result.kind === 'answer') return result;
+        logger.warn(`AI chat: attempt ${attempt} failed (${describeFailure(result, diag)})`);
+        if (attempt === aiChat.maxAttempts) break;
+        if (result.kind === 'empty') {
+          // All reasoning and no text: ask again for a direct answer, or an honest "I don't know".
+          sent = { ...prompt, concise: true };
+        } else if (retryable(result)) {
+          await sleep(runtime.retryDelayMs ?? aiChat.retryDelayMs);
+        } else {
+          break;
+        }
       }
+      if (result === undefined) return undefined;
+      const usage = result.kind === 'empty' ? result.usage : undefined;
+      alert({
+        ...failureOf(result),
+        detail: {
+          attempts,
+          inflight,
+          model: runtime.model,
+          searched: prompt.search !== undefined,
+          ...diag,
+          ...(usage
+            ? { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens }
+            : {}),
+        },
+      });
       return result;
     };
 
@@ -344,7 +403,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
         : planned.embed
           ? embedReplyOptions(planned.body, planned.title)
           : replyOptions(planned.body)
-      : replyOptions(replies.failure);
+      : replyOptions(failureReply(result));
     const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
     // Only a real answer joins the conversation: the failure reply is not worth remembering.
     if (planned && replyId !== undefined && !notFound) {
@@ -363,6 +422,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       );
     }
   } finally {
+    inflight--;
     clearInterval(typing);
   }
 }

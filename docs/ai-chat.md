@@ -24,8 +24,15 @@ conversation, thread-like, without a mention. Answers are text only.
 - The model is told it is a bot with administrator permissions in the server and is given the
   server's guild ID, channel, asker and time. It cannot run commands or moderate from a chat answer.
 - When a question goes unanswered (the provider fails or times out, the reply cannot be posted,
-  the daily budget runs out) the server's mod log gets a card, at most one per reason every 10
-  minutes.
+  the daily budget runs out) the server's mod log gets a card, at most one per reason every
+  minute. It carries the diagnostics and never any text: the number of calls (a rate limit, server
+  error, dropped connection or an answer with no text is tried once more), questions in flight,
+  the model, whether it was searched, time taken, finish reason, the provider's short error code,
+  its request ID and `retry-after`, and the tokens used. The same goes to `docker compose logs bot`
+  (`attempt N failed (...)`). A timeout is not retried.
+- When the model returns no text twice (a reasoning model can spend the whole token cap thinking),
+  the reply says it could not come up with an answer instead of a generic error; the retry asks it
+  to answer directly or say it does not know.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
