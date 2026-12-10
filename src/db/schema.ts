@@ -625,3 +625,29 @@ export const aiChatBudget = sqliteTable(
   },
   (table) => [check('ai_chat_budget_spent_non_negative', sql`${table.spent} >= 0`)],
 );
+
+/**
+ * Recent AI chat turns, so a reply to the bot's answer continues that exchange. One row per
+ * answer, keyed by the answer's message ID: `parent_id` points at the answer the question replied
+ * to, which is how a chain is walked. Rows are pruned after `aiChat.memory.ttlMs`.
+ */
+export const aiChatTurns = sqliteTable(
+  'ai_chat_turns',
+  {
+    /** The bot's answer message ID. */
+    replyId: text('reply_id').primaryKey(),
+    guildId: text('guild_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    /** Who asked. */
+    userId: text('user_id').notNull(),
+    /** The answer this question replied to, or null for a question that started the chain. */
+    parentId: text('parent_id'),
+    question: text('question').notNull(),
+    answer: text('answer').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    index('ai_chat_turns_created_at_idx').on(table.createdAt),
+    index('ai_chat_turns_parent_idx').on(table.parentId),
+  ],
+);

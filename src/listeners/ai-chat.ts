@@ -20,6 +20,7 @@ export class AiChatListener extends Listener {
         runtime,
         botId,
         isCommand: (word) => commands.has(word) || commands.aliases.has(word),
+        prefix: this.container.client.options.defaultPrefix,
         logger,
       });
     } catch (error) {

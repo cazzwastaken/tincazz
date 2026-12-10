@@ -3,6 +3,7 @@ import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatRuntime,
   addAiChatChannel,
@@ -11,10 +12,13 @@ import {
   claimBudgetNotice,
   costPico,
   createLimits,
+  formatScene,
   promptBytes,
   replies,
   replyOptions,
+  reserve,
   setAiChatEnabled,
+  settle,
   spentToday,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
@@ -22,6 +26,8 @@ import { setHoneypot } from '../src/features/honeypot/index.js';
 import { testEnv } from './support/env.js';
 
 const BOT = '123456789012345678';
+/** A fixed send time, so the scene block (and the reservation) is the same in every test. */
+const CREATED = 1_700_000_000_000;
 const KEY = 'sk-super-secret-key';
 let client: ReturnType<typeof createClient>;
 
@@ -80,6 +86,7 @@ function makeMessage(content: string, overrides: Record<string, unknown> = {}) {
     guildId: '2',
     channelId: '3',
     client: { user: { id: BOT } },
+    createdTimestamp: CREATED,
     channel: { id: '3', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
     reply: vi.fn(async (_options: unknown) => ({})),
     ...overrides,
@@ -96,6 +103,18 @@ const ask = `<@${BOT}> what's a pointer?`;
 
 const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
   messages.flatMap((m) => m.reply.mock.calls.map((c) => (c[0] as { content: string }).content));
+
+/** What the feature reserves for the ask from `userId`: the whole prompt it would send. */
+const reservedFor = (userId: string) =>
+  worstCaseCostPico(
+    promptBytes("what's a pointer?", {
+      scene: formatScene({
+        channel: { isThread: () => false },
+        author: { id: userId },
+        now: CREATED,
+      }),
+    }),
+  );
 
 /** The JSON body of the first provider call. */
 function sentBody() {
@@ -196,6 +215,246 @@ describe('AI chat listener', () => {
     const alias = makeMessage(`<@${BOT}> Help me please`, { author: { bot: false, id: '8' } });
     await emit(alias);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a reply to a bot message that is not a remembered answer', async () => {
+    // Discord reports the replied-to author whether or not the reply pinged: a gamba card, a help
+    // card or a failure reply is not a conversation.
+    const message = makeMessage('nice win', {
+      mentions: { repliedUser: { id: BOT } },
+      reference: { messageId: 'gamba-card' },
+    });
+    await emit(message);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('does not answer a prefix command sent as a reply to an answer', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const command = makeMessage(`${testEnv.COMMAND_PREFIX}gamba 100`, {
+      reference: { messageId: 'r1' },
+    });
+    await emit(command);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a forward or any reference that is not a plain reply', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    await emit(makeMessage('and?', { reference: { messageId: 'r1', type: 1 } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not continue a conversation from another server', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    setAiChatEnabled(container.db, '9', true, 1);
+    await emit(makeMessage(ask, { guildId: '9', reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    await emit(makeMessage('and?', { reference: { messageId: 'r1' } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a follow-up to an answer past its time to live', async () => {
+    const deps = (at: number) => ({
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: () => false,
+      logger: logger as never,
+      now: () => at,
+    });
+    setRuntime({ limits: createLimits(0, 20) });
+    const first = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await answerMention(first as never, deps(CREATED));
+    fetchMock.mockClear();
+    const late = makeMessage('and?', {
+      createdTimestamp: CREATED + aiChat.memory.ttlMs + 1,
+      reference: { messageId: 'r1' },
+    });
+    await answerMention(late as never, deps(CREATED + aiChat.memory.ttlMs + 1));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const soon = makeMessage('and?', { reference: { messageId: 'r1' } });
+    await answerMention(soon as never, deps(CREATED + 1000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('spends no search once the day is out of budget', async () => {
+    setRuntime({ searchKey: 'brave-key', capPico: 1 });
+    const first = makeMessage(`<@${BOT}> latest cheat engine?`);
+    await emit(first);
+    expect(textsOf([first])).toEqual([replies.outOfBudget]);
+    fetchMock.mockClear();
+    const second = makeMessage(`<@${BOT}> latest cheat engine?`, {
+      author: { bot: false, id: '5' },
+    });
+    await emit(second);
+    expect(second.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('posts the notice without searching when the cap is already passed', async () => {
+    setRuntime({ searchKey: 'brave-key', capPico: 1000 });
+    // A call in flight settled above the cap, so nothing is left but the notice is not out yet.
+    const held = reserve(container.db, Date.now(), 500, 1000);
+    if (!held) throw new Error('reservation refused');
+    settle(container.db, held, 2000);
+    const first = makeMessage(`<@${BOT}> latest cheat engine?`);
+    await emit(first);
+    expect(textsOf([first])).toEqual([replies.outOfBudget]);
+    const second = makeMessage(`<@${BOT}> latest cheat engine?`, {
+      author: { bot: false, id: '5' },
+    });
+    await emit(second);
+    expect(second.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a follow-up that only starts with the prefix character', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const why = makeMessage(`${testEnv.COMMAND_PREFIX} why does that crash`, {
+      reference: { messageId: 'r1' },
+    });
+    await emit(why);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the model the nickname the asker goes by', async () => {
+    const message = makeMessage(ask, {
+      guild: { name: 'Hacking', members: { me: { id: BOT } } },
+      member: { displayName: 'Nick' },
+      author: { bot: false, id: '7', username: 'abusive', displayName: 'Global' },
+    });
+    await emit(message);
+    expect(sentBody().messages[0].content as string).toContain('Who: Nick (user ID 7).');
+  });
+
+  it('searches the web first when the question needs it, and sends the results to the model', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.startsWith('https://api.search.brave.com')) {
+        return new Response(
+          JSON.stringify({
+            web: {
+              results: [
+                {
+                  title: 'Cheat Engine',
+                  url: 'https://cheatengine.org/',
+                  description: 'A memory scanner.',
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return completion('Use Cheat Engine.');
+    });
+    setRuntime({ searchKey: 'brave-key' });
+    const message = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
+    await emit(message);
+
+    expect(calls).toHaveLength(2);
+    expect(decodeURIComponent(calls[0] ?? '').replaceAll('+', ' ')).toContain(
+      "what's the latest cheat engine?",
+    );
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body),
+    ) as { messages: { role: string; content: string }[] };
+    expect(body.messages[0]?.content).not.toContain('https://cheatengine.org/');
+    const last = body.messages.at(-1);
+    expect(last?.role).toBe('user');
+    expect(last?.content).toContain('https://cheatengine.org/');
+    expect(last?.content.endsWith("\n\nwhat's the latest cheat engine?")).toBe(true);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
+  });
+
+  it('answers without a search when no key is set, or the question needs none', async () => {
+    const noKey = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
+    await emit(noKey);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    setRuntime({ searchKey: 'brave-key' });
+    const conceptual = makeMessage(`<@${BOT}> what is a handle?`, {
+      author: { bot: false, id: '10' },
+    });
+    await emit(conceptual);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://api.refuseless.com/v1/chat/completions',
+    );
+  });
+
+  it('still answers when the search fails', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).startsWith('https://api.search.brave.com')) {
+        return new Response('upstream said: bad key brave-key', { status: 403 });
+      }
+      return completion('An answer without the web.');
+    });
+    setRuntime({ searchKey: 'brave-key' });
+    const message = makeMessage(`<@${BOT}> latest release of ida?`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('An answer without the web.'));
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('web search failed (http 403)');
+    expect(logged).not.toContain('brave-key');
+  });
+
+  it('tells the model where it is, who asked and when', async () => {
+    const message = makeMessage(ask, {
+      guild: { name: 'Hacking', members: { me: { id: BOT } } },
+      author: { bot: false, id: '7', username: 'abusive', displayName: 'Abusive' },
+      channel: { id: '3', name: 'reverse-engineering', isThread: () => false },
+    });
+    await emit(message);
+    const system = sentBody().messages[0].content as string;
+    expect(system).toContain('Where: the server "Hacking", the channel #reverse-engineering.');
+    expect(system).toContain('Who: Abusive (user ID 7).');
+    expect(system).toContain(`When: ${new Date(CREATED).toUTCString()}`);
+  });
+
+  it('remembers an answer and sends it back when a follow-up replies to it', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    const first = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await emit(first);
+    expect(container.db.select().from(aiChatTurns).all()).toHaveLength(1);
+
+    fetchMock.mockClear();
+    const followUp = makeMessage('and where does it live?', {
+      reference: { messageId: 'r1' },
+    });
+    await emit(followUp);
+    const body = sentBody();
+    expect(body.messages.slice(1, 3)).toEqual([
+      { role: 'user', content: "what's a pointer?" },
+      { role: 'assistant', content: 'A pointer is a variable that holds a memory address.' },
+    ]);
+    expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'and where does it live?' });
+  });
+
+  it('does not remember a failure reply', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await emit(message);
+    expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
+  });
+
+  it('does not remember a reply the bot could not post', async () => {
+    const message = makeMessage(ask, {
+      reply: vi.fn(async () => {
+        throw new Error('denied');
+      }),
+    });
+    await emit(message);
+    expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
   });
 
   it('stays out of the honeypot channel', async () => {
@@ -330,10 +589,18 @@ describe('AI chat failures', () => {
     expect(message.reply).toHaveBeenCalledWith(
       expect.objectContaining({ content: replies.failure }),
     );
-    expect(spentToday(container.db, Date.now())).toBe(
-      worstCaseCostPico(promptBytes("what's a pointer?")),
-    );
+    expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
+  });
+
+  it('releases the reservation when the provider cannot be reached at all', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ content: replies.failure }),
+    );
+    expect(spentToday(container.db, Date.now())).toBe(0);
   });
 
   it('gives the generic reply when the answer is only reasoning', async () => {
@@ -370,13 +637,13 @@ describe('AI chat failures', () => {
 
 describe('AI chat budget', () => {
   const question = "what's a pointer?";
-  const worst = worstCaseCostPico(promptBytes(question));
+  const worst = reservedFor('u0');
 
   it('says it is out of budget once, then stays quiet', async () => {
     setRuntime({ capPico: worst - 1 });
-    const first = makeMessage(ask);
-    const second = makeMessage(ask, { author: { bot: false, id: '5' } });
-    const third = makeMessage(ask, { author: { bot: false, id: '6' } });
+    const first = makeMessage(ask, { author: { bot: false, id: 'u0' } });
+    const second = makeMessage(ask, { author: { bot: false, id: 'u1' } });
+    const third = makeMessage(ask, { author: { bot: false, id: 'u2' } });
     await emit(first);
     await emit(second);
     await emit(third);
@@ -450,7 +717,7 @@ describe('AI chat budget', () => {
     const dayTwo = Date.UTC(2026, 5, 2, 0, 1);
     const runtime = {
       ...container.aiChat,
-      capPico: worst + 1,
+      capPico: reservedFor('a') + 1,
       limits: createLimits(0, 1000),
     } as AiChatRuntime;
     const deps = (now: number) => ({

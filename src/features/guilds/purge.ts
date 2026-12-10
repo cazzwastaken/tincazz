@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
+  aiChatTurns,
   antinukeQuarantineRoles,
   antinukeQuarantines,
   antinukeTrusted,
@@ -47,6 +48,7 @@ export const guildTables = [
   guildAlwaysRoles,
   guildGameChannels,
   guildAiChatChannels,
+  aiChatTurns,
   guildHallExemptChannels,
   hallOfFameEntries,
   pendingCoinflipChallenges,

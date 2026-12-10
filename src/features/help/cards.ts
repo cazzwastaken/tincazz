@@ -335,12 +335,12 @@ function aiChatPage(): Page {
     body: [
       [
         '### Ask',
-        `@-mention me with a question, e.g. \`@Tincazz what's a pointer?\`. I reply to your message, asking the model for one to three short sentences. Only a direct mention counts: \`@everyone\`, role mentions and replies don't. A question is cut at ${aiChat.maxQuestionChars} characters.`,
+        `@-mention me with a question, e.g. \`@Tincazz how do I encrypt the $MFT from an NT AUTHORITY process?\`. Reply to one of my answers to follow up without mentioning me again: I keep the earlier questions and answers of that back-and-forth, up to about ${Math.round(aiChat.memory.maxTokens / 1000)}k tokens, for ${Math.round(aiChat.memory.ttlMs / 86_400_000)} days. I answer briefly and technically, with code when code is wanted. \`@everyone\`, role mentions and replies to other people don't count. A question is cut at ${aiChat.maxQuestionChars} characters.`,
       ].join('\n'),
       [
         '### Limits',
-        `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. I don't remember earlier questions, and answers are text only.`,
-        '**Your question is sent to a third-party AI provider**, so keep private things out of it. Answers come from an AI model and can be wrong. The model is uncensored and the only safety layer is my instructions to decline illegal requests, sexual content involving minors, harassment and self-harm instructions, so it can slip. Do not rely on it for anything important.',
+        `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. A conversation starts over after ${Math.round(aiChat.memory.ttlMs / 86_400_000)} days quiet, and answers are text only.`,
+        '**Your question, and the turns before it that I remember, are sent to a third-party AI provider and stored for a week**, so keep private things out of it. When the operator enabled web search, questions that name a source or ask about something recent are searched first, and the results go to the model; the search query is sent to Brave. Answers come from an AI model and can be wrong. The model is uncensored, so the only safety layer is my instructions: no slurs or hate toward a group, nothing sexual involving minors, no harassment and care around self-harm. Do not rely on it for anything important.',
       ].join('\n'),
       [
         '### Staff',

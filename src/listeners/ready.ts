@@ -1,5 +1,6 @@
 import { Listener } from '@sapphire/framework';
 import type { Client } from 'discord.js';
+import { createAiChatPruneJob } from '../features/ai-chat/index.js';
 import { seedAntinukeProtection } from '../features/antinuke/index.js';
 import { createDatabaseBackupJob } from '../features/backup/index.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
@@ -57,6 +58,7 @@ export class ReadyListener extends Listener {
       createGuildCleanupJob(),
       alwaysRoleJob,
       createDatabaseBackupJob(),
+      createAiChatPruneJob(),
     ]);
     restoreChallengeCards(client);
     startGiveaways(client);

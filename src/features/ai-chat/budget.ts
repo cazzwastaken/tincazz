@@ -66,6 +66,21 @@ export function release(db: DbOrTx, reservation: Reservation): void {
   settle(db, reservation, 0);
 }
 
+/**
+ * Where today's budget stands, checked before anything is spent (even a web search): `open`,
+ * `spent` (the cap is reached but the day's notice is not out yet) or `quiet` (the notice is out).
+ */
+export function budgetState(db: DbOrTx, now: number, cap: number): 'open' | 'spent' | 'quiet' {
+  const row = db
+    .select({ spent: aiChatBudget.spent, noticeSent: aiChatBudget.noticeSent })
+    .from(aiChatBudget)
+    .where(eq(aiChatBudget.day, utcDay(now)))
+    .get();
+  if (!row) return 'open';
+  if (row.noticeSent) return 'quiet';
+  return row.spent >= cap ? 'spent' : 'open';
+}
+
 export function spentToday(db: DbOrTx, now: number): number {
   const row = db
     .select({ spent: aiChatBudget.spent })

@@ -53,10 +53,19 @@ describe('parseEnv', () => {
       REFUSELESS_API_KEY: 'key',
       AI_CHAT_MODEL: 'some-model',
       AI_CHAT_DAILY_BUDGET_USD: '0.25',
+      BRAVE_SEARCH_API_KEY: 'brave',
     });
     expect(env.REFUSELESS_API_KEY).toBe('key');
     expect(env.AI_CHAT_MODEL).toBe('some-model');
     expect(env.AI_CHAT_DAILY_BUDGET_USD).toBe(0.25);
+    expect(env.BRAVE_SEARCH_API_KEY).toBe('brave');
+  });
+
+  it('leaves the search key unset, including when it is empty', () => {
+    expect(parseEnv({ DISCORD_TOKEN: 'abc' }).BRAVE_SEARCH_API_KEY).toBeUndefined();
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', BRAVE_SEARCH_API_KEY: '' }).BRAVE_SEARCH_API_KEY).toBe(
+      undefined,
+    );
   });
 
   it.each(['abc', '-1', '0', '5000', 'NaN'])('rejects the AI chat budget %s', (value) => {

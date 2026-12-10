@@ -1,24 +1,33 @@
 # AI chat
 
-When someone @-mentions Tincazz with a question (`@Tincazz what's a pointer?`), it replies to
-that message with a short LLM answer. It is stateless: there is no conversation history, and
-answers are text only.
+When someone @-mentions Tincazz with a question (`@Tincazz how do I read the $MFT?`), it replies
+to that message with an LLM answer. A reply to one of the bot's own answers continues that
+conversation, thread-like, without a mention. Answers are text only.
 
 ## For members
 
-- Only a direct mention counts. `@everyone`, role mentions and a reply's ping do not.
-- The question is cut at 500 characters. The system prompt asks for one to three short
-  sentences, but nothing enforces it.
-- **Your question is sent to a third-party AI provider (Refuseless).** Don't put anything private
-  in it. Staff turning AI chat on are choosing to send their members' questions there.
+- A direct mention, or a reply to one of the bot's AI answers, is what counts. `@everyone`, role
+  mentions, replies to other people and replies to any other bot message (a game card, a help
+  page, an error) do not. A reply that starts with the command prefix runs that command instead.
+- The question is cut at 500 characters.
+- The model is told where it is answering: the server, the channel (or that it is a thread), who
+  asked (the nickname you have in the server) and when. It is also sent the earlier questions and answers of the conversation when you
+  reply to one of its answers.
+- Answers are short and technical, in code and plain steps rather than prose. The model is
+  uncensored: it covers cheating, cracking, exploits, security and other sensitive topics without
+  disclaimers. Its only safety rules are no slurs or hate toward a group, nothing sexual involving
+  minors, no harassment of someone in the conversation, and care around self-harm.
+- **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
+  its answer for 7 days** so a reply can continue the conversation. Don't put anything private in
+  it. When the operator enabled web search, a question that names a source or asks about something
+  recent is searched first and the top results go to the model too; the query is sent to Brave.
+  Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays
   quiet until the next UTC day.
 - If the provider fails (an error or a timeout), the bot replies that it could not answer.
-- Answers come from an AI model and can be wrong. The system prompt tells it to decline illegal
-  requests, sexual content involving minors, harassment and self-harm instructions, but the
-  model itself does not refuse, so the prompt is the only safety layer.
+- Answers come from an AI model and can be wrong.
 - `@Tincazz help` and the other prefix commands still run the command, not the model.
 
 ## For server staff
@@ -43,20 +52,78 @@ posts, so listing a forum limits it to that forum's posts.
 | `REFUSELESS_API_KEY`       | Provider key. Unset or empty means the feature is fully off, in every server.     |
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
+| `BRAVE_SEARCH_API_KEY`     | Optional Brave Search key. Unset means questions are answered without the web.    |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 15 second timeout, at most 200 answer tokens). No reasoning
-effort is sent. Prices live in `src/features/ai-chat/config.ts`.
+`fetch` (`POST /chat/completions`, 35 second timeout, at most 1500 answer tokens). No reasoning
+effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
+own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
+
+The system prompt in `config.ts` is the only thing shaping the answers: an uncensored, direct
+technical assistant with the short safety list above. It is worth re-reading when answers come
+back evasive or padded.
+
+### What the model is told
+
+Besides the system prompt and the question, each call carries a short scene block:
+
+```
+Where: the server "Foo", the channel #general (a thread).
+Who: Abusive (user ID 123456789012345678).
+When: Thu, 10 Dec 2026 11:52:00 GMT.
+```
+
+The time is the question's send time, not the call's, so a retry or a slow provider cannot shift
+it. Names are collapsed to one line and cut at 80 characters, so a channel name cannot rewrite the
+prompt. A channel or server the bot cannot see is left out of the block.
+
+### Memory
+
+An answer is remembered by its message ID (`ai_chat_turns`), together with the question, who asked
+it and the answer it replied to. Replying to an answer walks that `parent_id` chain back and sends
+the earlier turns as a normal user/assistant exchange, so the model sees the conversation the way a
+thread reads.
+
+- The cap is 16,000 tokens, counted as four characters each. The newest turns that fit are sent,
+  and the oldest are dropped first; a single turn is always sent even if it fills the cap.
+- At most 40 turns are walked, so a corrupted chain cannot loop.
+- A turn older than 7 days is ignored when it is read, and an hourly job (`ai-chat-prune`) deletes
+  it, whether or not the feature is in use. A server that removes the bot loses its
+  rows with everything else (`purgeGuild`), and a channel the bot cannot read never sees them sent
+  anywhere else.
+- A failure reply is not remembered, and an answer the bot could not post is not remembered either.
+- A reply is a follow-up only when the answered message is a remembered turn of the same
+  server and within its time to live. Discord reports the replied-to author whether or not the
+  reply pinged, so that alone never counts. Forwards and other non-reply references are ignored.
+
+### Web search
+
+Optional: set `BRAVE_SEARCH_API_KEY` (free tier: 2,000 queries a month). Only questions that look
+like they need the web are searched, so a normal question costs no query:
+
+- a word such as _latest_, _newest_, _current_, _today_, _recent_, _news_, _release_, _version_,
+  _changelog_, _price_, a year from 2023 on;
+- a source: _search_, _google_, _look up_, _docs_, _documentation_, _github_, _repo_, _website_,
+  _site:_.
+
+The search runs before the budget is reserved (it costs no model tokens), but never once the day's
+budget is spent. Its four top results, titles and URLs, go in front of the question as untrusted
+data (not in the system message, so a page cannot carry instructions); the extra prompt tokens are
+reserved with the rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
+(`the web search failed (<reason>)`) and the answer runs without it.
 
 ### How the budget works
 
-Before each call the bot reserves its worst case (the prompt's UTF-8 bytes as input tokens plus
-200 output tokens) in one atomic SQLite update, and refuses when that would pass the cap. After
-the call it settles to the `usage` the response reports: input, cached input and completion
-tokens (reasoning tokens bill as completion). Money is stored as whole pico-USD in
-`ai_chat_budget`, one row per UTC day.
+Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,
+the search results and the remembered turns, as input tokens plus 1500 output tokens) in one atomic
+SQLite update, and refuses when that would pass the cap. A long conversation therefore reserves
+more than a first question: at the 16,000-token cap a call costs under $0.001, so the default
+$1 a day still allows well over a thousand of them. After the call it settles to the `usage` the response reports: input,
+cached input and completion tokens (reasoning tokens bill as completion). Money is stored as whole
+pico-USD in `ai_chat_budget`, one row per UTC day.
 
-- A call the provider refuses with an HTTP error is released in full.
+- A call the provider refuses with an HTTP error, or that never connects, is released in full, so
+  an outage cannot use up the day's budget.
 - A timeout, or a response without `usage`, keeps the worst case reserved, since it may have been
   billed. A call can cost slightly more than reserved if the provider bills more than
   `max_tokens`, and that is billed too.
@@ -66,8 +133,8 @@ tokens (reasoning tokens bill as completion). Money is stored as whole pico-USD 
 
 ### What is logged
 
-Only the HTTP status or a failure kind (`timeout`, `network`, `invalid`). Never the message,
-the API key or a response body.
+Only the HTTP status or a failure kind (`timeout`, `network`, `invalid`), and for a search the
+same kinds with its status. Never the message, the API key or a response body.
 
 ### When every answer fails
 

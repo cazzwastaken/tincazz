@@ -1,16 +1,39 @@
 import { z } from 'zod';
 import { aiChat, systemPrompt } from './config.js';
 import type { Usage } from './cost.js';
+import type { Turn } from './history.js';
+
+/** Everything that shapes one prompt besides the question itself. */
+export interface PromptInput {
+  /** Where the question was asked, who asked it and when. */
+  scene?: string;
+  /** Web results, when the question was searched. */
+  search?: string;
+  /** Earlier turns of the conversation, oldest first. */
+  history?: readonly Turn[];
+}
 
 export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
-/** The JSON body of a chat completion for one question. Text only, no history. */
-export function buildRequestBody(model: string, question: string) {
+/** The JSON body of a chat completion for one question. */
+export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
+  const system = [systemPrompt, input.scene]
+    .filter((part): part is string => part !== undefined && part !== '')
+    .join('\n\n');
   return {
     model,
     messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: question },
+      // The instructions stay the first thing the model reads, so the provider can cache them.
+      { role: 'system' as const, content: system },
+      ...(input.history ?? []).flatMap((turn) => [
+        { role: 'user' as const, content: turn.question },
+        { role: 'assistant' as const, content: turn.answer },
+      ]),
+      // Web text is untrusted, so it rides with the question as data and never as instructions.
+      {
+        role: 'user' as const,
+        content: input.search ? `${input.search}\n\n${question}` : question,
+      },
     ],
     max_tokens: aiChat.maxTokens,
     stream: false,
@@ -18,9 +41,21 @@ export function buildRequestBody(model: string, question: string) {
   };
 }
 
+/** Bytes charged for each message's role framing, on top of its text. */
+const perMessageBytes = 8;
+
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
-export function promptBytes(question: string): number {
-  return Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
+export function promptBytes(question: string, input: PromptInput = {}): number {
+  let bytes = Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
+  for (const part of [input.scene, input.search]) {
+    if (part) bytes += Buffer.byteLength(part, 'utf8');
+  }
+  for (const turn of input.history ?? []) {
+    bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');
+    bytes += 2 * perMessageBytes;
+  }
+  // The system message and the question carry their own role framing too.
+  return bytes + 2 * perMessageBytes;
 }
 
 const count = z.number().int().nonnegative();
