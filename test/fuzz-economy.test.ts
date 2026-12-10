@@ -343,7 +343,7 @@ function isExpectedFailure(step: Op, error: unknown): boolean {
   return step.kind === 'admin' && error instanceof RangeError;
 }
 
-function expectInvariants(db: Db, removed: Removed): void {
+function expectInvariants(db: Db): void {
   expectLedgerConsistent(db);
   const allWallets = db.select().from(wallets).all();
   const allLedger = db.select().from(ledger).all();
@@ -351,17 +351,10 @@ function expectInvariants(db: Db, removed: Removed): void {
   expect(total(allWallets.map((w) => w.balance)), 'wallets sum to the ledger sum').toBe(
     total(allLedger.map((row) => row.delta)),
   );
-  for (const guildId of guilds) {
-    const coins = removed.get(guildId) ?? 0;
-    expect(
-      total(
-        allLedger
-          .filter((row) => row.guildId === guildId && row.reason === 'pruned')
-          .map((row) => row.delta),
-      ),
-      'pruned deltas equal minus the coins removed',
-    ).toBe(coins === 0 ? 0 : -coins);
-  }
+  expect(
+    allLedger.filter((row) => row.reason === 'pruned'),
+    'a purge deletes the ledger instead of writing to it',
+  ).toEqual([]);
   for (const wallet of allWallets.filter((w) => w.departedAt !== null)) {
     const { guildId, userId } = wallet;
     expect(
@@ -494,7 +487,7 @@ describe('economy fuzz', () => {
             }
             if (step.kind === 'purge' || step.kind === 'purgeGuild') {
               await apply(db, step, now, removed);
-              expectInvariants(db, removed);
+              expectInvariants(db);
               continue;
             }
             const before = snapshot(db);
@@ -518,7 +511,7 @@ describe('economy fuzz', () => {
               }
               expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
             }
-            expectInvariants(db, removed);
+            expectInvariants(db);
           }
           expectCooldownsHeld(db);
         },

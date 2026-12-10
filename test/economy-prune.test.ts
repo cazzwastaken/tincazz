@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
-import { ledger, playerStats, wallets } from '../src/db/schema.js';
+import { flips, ledger, playerStats, pots, rolls, spins, wallets } from '../src/db/schema.js';
 import { startingBalance } from '../src/features/economy/config.js';
 import { purgeWallet } from '../src/features/economy/prune.js';
 import { getOrCreateWallet } from '../src/features/economy/wallets.js';
@@ -12,48 +12,78 @@ beforeEach(() => {
   db = openDatabase(':memory:');
 });
 
-const rowsFor = (userId: string) =>
-  db
-    .select()
-    .from(ledger)
-    .all()
-    .filter((row) => row.userId === userId);
-
-it('removes the balance with a pruned row and deletes wallet and stats', () => {
-  getOrCreateWallet(db, '2', '1', 0);
-  db.update(wallets).set({ balance: 700 }).run();
-  db.delete(ledger).run();
-  db.insert(ledger)
+function seed(userId: string, guildId = '2') {
+  getOrCreateWallet(db, guildId, userId, 0);
+  db.insert(playerStats).values({ guildId, userId, spins: 3 }).run();
+  db.insert(spins)
+    .values({ guildId, userId, mode: 'free', reels: 'abc', result: 'none', createdAt: 1 })
+    .run();
+  db.insert(rolls)
     .values({
-      guildId: '2',
-      userId: '1',
-      delta: 700,
-      balanceAfter: 700,
-      reason: 'admin_grant',
-      createdAt: 0,
+      guildId,
+      userId,
+      bet: 1,
+      call: 'high',
+      die1: 1,
+      die2: 2,
+      won: 0,
+      payout: 0,
+      edge: 0,
+      createdAt: 1,
     })
     .run();
-  db.insert(playerStats).values({ guildId: '2', userId: '1', spins: 3 }).run();
+}
 
-  expect(purgeWallet(db, '2', '1', 50)).toBe(700);
+const flip = (guildId: string, challengerId: string, opponentId: string | null) =>
+  db
+    .insert(flips)
+    .values({
+      guildId,
+      mode: opponentId ? 'challenge' : 'bot',
+      challengerId,
+      opponentId,
+      bet: 1,
+      challengerSide: 'heads',
+      resultSide: 'heads',
+      winnerId: challengerId,
+      rake: 0,
+      createdAt: 1,
+    })
+    .run();
 
-  const pruned = rowsFor('1').find((row) => row.reason === 'pruned');
-  expect(pruned).toMatchObject({ delta: -700, balanceAfter: 0, createdAt: 50 });
-  expect(db.select().from(wallets).all()).toHaveLength(0);
-  expect(db.select().from(playerStats).all()).toHaveLength(0);
+it('returns the balance and deletes everything stored about the member in that server', () => {
+  seed('1');
+  seed('9');
+  seed('1', '3');
+  flip('2', '1', null);
+  flip('2', '9', '1');
+  flip('2', '9', null);
+  db.insert(pots).values({ guildId: '2', amount: 5, lastWinnerId: '1', lastWonAt: 7 }).run();
 
-  getOrCreateWallet(db, '2', '1', 60);
-  const sum = rowsFor('1').reduce((total, row) => total + row.delta, 0);
-  expect(sum).toBe(startingBalance);
+  expect(purgeWallet(db, '2', '1', 50)).toBe(startingBalance);
+
+  const keys = (rows: { guildId: string; userId: string }[]) =>
+    rows.map((r) => `${r.guildId}:${r.userId}`);
+  for (const rows of [
+    db.select().from(ledger).all(),
+    db.select().from(spins).all(),
+    db.select().from(rolls).all(),
+    db.select().from(playerStats).all(),
+    db.select().from(wallets).all(),
+  ]) {
+    expect(keys(rows)).not.toContain('2:1');
+    expect(keys(rows)).toContain('2:9');
+    expect(keys(rows)).toContain('3:1');
+  }
+  // Another server's rows for the same user, and other members', stay.
+  expect(db.select().from(wallets).all()).toHaveLength(2);
+  expect(db.select().from(flips).all()).toHaveLength(1);
+  expect(db.select().from(pots).get()).toMatchObject({ lastWinnerId: null, lastWonAt: null });
   expectLedgerConsistent(db);
 });
 
-it('writes no ledger row for a zero balance and returns 0 without a wallet', () => {
-  getOrCreateWallet(db, '2', '1', 0);
-  db.update(wallets).set({ balance: 0 }).run();
-  const before = rowsFor('1').length;
-  expect(purgeWallet(db, '2', '1', 5)).toBe(0);
-  expect(rowsFor('1')).toHaveLength(before);
-  expect(db.select().from(wallets).all()).toHaveLength(0);
+it('returns 0 without a wallet and keeps a pot another member won', () => {
+  db.insert(pots).values({ guildId: '2', amount: 5, lastWinnerId: '9', lastWonAt: 7 }).run();
   expect(purgeWallet(db, '2', '9', 5)).toBe(0);
+  expect(db.select().from(pots).get()?.lastWinnerId).toBe('9');
 });
