@@ -65,7 +65,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   own giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
 - AI chat: @-mention the bot with a question (`@Tincazz what's a pointer?`) and it replies with a
-  short LLM answer. Off until `REFUSELESS_API_KEY` is set and a server turns it on with
+  short LLM answer (the question is sent to a third-party AI provider). Off until `REFUSELESS_API_KEY` is set and a server turns it on with
   `/settings aichat`. A daily USD budget, a per-user cooldown and a global rate limit keep the
   cost bounded. See [AI chat](docs/ai-chat.md).
 - `/setup`: a private guided setup for staff with Manage Server. Set log channels and message

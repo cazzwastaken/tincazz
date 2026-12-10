@@ -23,6 +23,10 @@ plain `fetch` and a zod-checked response. Stateless: no history. The feature is 
   `runtime.ts` (`container.aiChat`: key, model, cap, fetch and limits; unset without
   `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in
   `channel-delete.ts`.
+- `respond.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
+  Message History) before reserving, so a channel it cannot answer in costs nothing. Every reply
+  goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer that
+  ended at the token cap (`finish_reason: length`) gets a trailing `…`.
 - Never log message text, the API key or a provider response body.
 
 ## Where to change things

@@ -26,7 +26,14 @@ export function promptBytes(question: string): number {
 const count = z.number().int().nonnegative();
 
 const responseSchema = z.object({
-  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),
+  choices: z
+    .array(
+      z.object({
+        message: z.object({ content: z.string().nullish() }),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .min(1),
   usage: z
     .object({
       prompt_tokens: count,
@@ -39,6 +46,8 @@ const responseSchema = z.object({
 
 export interface ParsedResponse {
   content: string;
+  /** The answer stopped at the token cap, so it ends mid-thought. */
+  truncated: boolean;
   usage: Usage | undefined;
 }
 
@@ -49,6 +58,7 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
   const { choices, usage } = result.data;
   return {
     content: choices[0]?.message.content ?? '',
+    truncated: choices[0]?.finish_reason === 'length',
     usage: usage
       ? {
           promptTokens: usage.prompt_tokens,

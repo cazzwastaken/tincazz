@@ -7,7 +7,10 @@ answers are text only.
 ## For members
 
 - Only a direct mention counts. `@everyone`, role mentions and a reply's ping do not.
-- The question is cut at 500 characters. The answer is one to three short sentences.
+- The question is cut at 500 characters. The system prompt asks for one to three short
+  sentences, but nothing enforces it.
+- **Your question is sent to a third-party AI provider (Refuseless).** Don't put anything private
+  in it. Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays
@@ -28,8 +31,10 @@ With Manage Server:
   off. With none listed it answers in every channel. A thread counts as its parent channel.
 - `/settings show` (Games and community) lists the state and warns when no API key is set.
 
-The bot needs View Channel and Send Messages in a channel to answer there. It stays out of the
-honeypot channel.
+The bot needs View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message
+History in a channel to answer there. Without them it says nothing and spends nothing. Answers
+are posted without link embeds. It stays out of the honeypot channel. A forum counts for its
+posts, so listing a forum limits it to that forum's posts.
 
 ## For the operator
 
@@ -64,7 +69,10 @@ tokens (reasoning tokens bill as completion). Money is stored as whole pico-USD 
 Only the HTTP status or a failure kind (`timeout`, `network`, `invalid`). Never the message,
 the API key or a response body.
 
-### Behind Cloudflare
+### When every answer fails
 
-If the provider's Cloudflare blocks the bot's IP, every call fails with an HTTP 403 and members
-get the generic failure reply. Check `docker logs` for `the provider answered HTTP 403`.
+Members then get the generic failure reply. Check `docker logs`: `the provider answered HTTP <n>`
+is a refusal by the provider (a 403 can be its firewall blocking the bot's IP, a 401 a wrong key),
+`the request failed (timeout|network|invalid)` is a transport problem, and `the answer was empty`
+means the model spent all `max_tokens` on reasoning. An answer that stopped at the token cap is
+posted with a trailing `…`.

@@ -1,3 +1,4 @@
+import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { claimBudgetNotice, release, reserve, settle } from './budget.js';
@@ -9,6 +10,23 @@ import { promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
 import { aiChatAllowed } from './store.js';
 
+/** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
+export interface ReplyOptions {
+  content: string;
+  allowedMentions: { parse: []; repliedUser: false };
+  flags: number;
+  failIfNotExists: false;
+}
+
+export function replyOptions(content: string): ReplyOptions {
+  return {
+    content,
+    allowedMentions: { parse: [], repliedUser: false },
+    flags: MessageFlags.SuppressEmbeds,
+    failIfNotExists: false,
+  };
+}
+
 /** The parts of a message the feature reads. */
 export interface AiChatMessage {
   content: string;
@@ -17,15 +35,15 @@ export interface AiChatMessage {
   system?: boolean;
   guildId: string | null;
   channelId: string;
+  /** The bot's member, to check it can post before any money is spent. */
+  guild?: { members: { me: unknown } } | null;
   channel: {
     isThread(): boolean;
     parentId?: string | null;
     sendTyping?: () => Promise<unknown>;
+    permissionsFor?: (member: never) => { has(permissions: bigint[]): boolean } | null;
   };
-  reply(options: {
-    content: string;
-    allowedMentions: { parse: []; repliedUser: false };
-  }): Promise<unknown>;
+  reply(options: ReplyOptions): Promise<unknown>;
 }
 
 export interface AiChatDeps {
@@ -42,8 +60,19 @@ export interface AiChatDeps {
 /** Discord shows a typing indicator for about 10 seconds. */
 const typingRefreshMs = 8_000;
 
-/** Never lets a mention in the model's answer ping anyone. */
-const quiet = { parse: [] as [], repliedUser: false as const };
+/** Whether the bot can post a reply here. Unknown permissions count as allowed. */
+function canReply(message: AiChatMessage): boolean {
+  const me = message.guild?.members.me;
+  if (!me || !message.channel.permissionsFor) return true;
+  const permissions = message.channel.permissionsFor(me as never);
+  if (!permissions) return true;
+  return permissions.has([
+    message.channel.isThread()
+      ? PermissionFlagsBits.SendMessagesInThreads
+      : PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.ReadMessageHistory,
+  ]);
+}
 
 /**
  * The whole path of one @-mention: checks, limits, budget reservation, the call, settlement and
@@ -62,6 +91,8 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const { guildId } = message;
   if (isHoneypotChannel(db, guildId, message.channelId)) return;
   if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return;
+  // Answering costs money, so do not call the model for a reply that cannot be posted.
+  if (!canReply(message)) return;
   // A message held back by a limit gets no reply: answering it would be a reply to spam.
   if (runtime.limits.check(message.author.id, now()) !== 'ok') return;
 
@@ -118,7 +149,7 @@ function startTyping(message: AiChatMessage) {
 
 async function send(message: AiChatMessage, content: string, logger: AiChatDeps['logger']) {
   try {
-    await message.reply({ content, allowedMentions: quiet });
+    await message.reply(replyOptions(content));
   } catch (error) {
     // The error name only: it never needs the message.
     logger.error(`AI chat: the reply failed (${error instanceof Error ? error.name : 'error'})`);

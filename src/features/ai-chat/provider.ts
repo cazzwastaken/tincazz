@@ -43,7 +43,9 @@ export async function askModel({
     }
     const parsed = parseResponse(await response.json());
     if (!parsed) return { kind: 'invalid' };
-    const text = cleanAnswer(parsed.content);
+    const cleaned = cleanAnswer(parsed.content);
+    // Mark an answer cut at the token cap instead of posting it as if it were finished.
+    const text = parsed.truncated && cleaned !== '' ? cleanAnswer(`${cleaned}…`) : cleaned;
     return text === ''
       ? { kind: 'empty', usage: parsed.usage }
       : { kind: 'answer', text, usage: parsed.usage };

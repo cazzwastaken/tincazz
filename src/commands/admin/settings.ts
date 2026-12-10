@@ -132,6 +132,19 @@ export class SettingsCommand extends Command {
         .setRequired(true)
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
 
+    const aiChatChannelOption = (o: import('discord.js').SlashCommandChannelOption) =>
+      o
+        .setName('channel')
+        .setDescription('The channel (a forum counts for its posts)')
+        .setRequired(true)
+        .addChannelTypes(
+          ChannelType.GuildText,
+          ChannelType.GuildAnnouncement,
+          ChannelType.GuildForum,
+          ChannelType.GuildVoice,
+          ChannelType.GuildStageVoice,
+        );
+
     const roleOption = (o: import('discord.js').SlashCommandRoleOption) =>
       o.setName('role').setDescription('The role').setRequired(true);
     const targetOption = (o: import('discord.js').SlashCommandStringOption) =>
@@ -385,13 +398,13 @@ export class SettingsCommand extends Command {
               sub
                 .setName('add')
                 .setDescription('Limit AI chat to a channel (with none listed: every channel)')
-                .addChannelOption(gameChannelOption),
+                .addChannelOption(aiChatChannelOption),
             )
             .addSubcommand((sub) =>
               sub
                 .setName('remove')
                 .setDescription('Remove a channel from the AI chat list')
-                .addChannelOption(gameChannelOption),
+                .addChannelOption(aiChatChannelOption),
             ),
         )
         .addSubcommandGroup((group) =>

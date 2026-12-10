@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { Events } from 'discord.js';
+import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -13,6 +13,7 @@ import {
   createLimits,
   promptBytes,
   replies,
+  replyOptions,
   setAiChatEnabled,
   spentToday,
   worstCaseCostPico,
@@ -93,6 +94,9 @@ async function emit(message: ReturnType<typeof makeMessage>) {
 
 const ask = `<@${BOT}> what's a pointer?`;
 
+const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
+  messages.flatMap((m) => m.reply.mock.calls.map((c) => (c[0] as { content: string }).content));
+
 /** The JSON body of the first provider call. */
 function sentBody() {
   const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
@@ -110,6 +114,8 @@ describe('AI chat listener', () => {
     expect(message.reply).toHaveBeenCalledWith({
       content: 'A pointer is a variable that holds a memory address.',
       allowedMentions: { parse: [], repliedUser: false },
+      flags: MessageFlags.SuppressEmbeds,
+      failIfNotExists: false,
     });
     expect(message.channel.sendTyping).toHaveBeenCalled();
   });
@@ -200,6 +206,87 @@ describe('AI chat listener', () => {
     expect(message.reply).not.toHaveBeenCalled();
   });
 
+  it('stays silent and spends nothing where it cannot post', async () => {
+    const permissionsFor = (allowed: bigint[]) => () => ({
+      has: (needed: bigint[]) => needed.every((flag) => allowed.includes(flag)),
+    });
+    const guild = { members: { me: { id: BOT } } };
+    const cases = [
+      [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+      [PermissionFlagsBits.SendMessages],
+    ];
+    for (const [i, allowed] of cases.entries()) {
+      const message = makeMessage(ask, {
+        author: { bot: false, id: `n${i}` },
+        guild,
+        channel: {
+          isThread: () => false,
+          sendTyping: vi.fn(async () => undefined),
+          permissionsFor: permissionsFor(allowed as bigint[]),
+        },
+      });
+      await emit(message);
+      expect(message.reply).not.toHaveBeenCalled();
+    }
+    // In a thread it is Send Messages in Threads that counts.
+    const thread = makeMessage(ask, {
+      author: { bot: false, id: 'nt' },
+      guild,
+      channel: {
+        isThread: () => true,
+        parentId: '3',
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: permissionsFor([
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
+        ]),
+      },
+    });
+    await emit(thread);
+    expect(thread.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(spentToday(container.db, Date.now())).toBe(0);
+
+    const allowed = makeMessage(ask, {
+      author: { bot: false, id: 'ok' },
+      guild,
+      channel: {
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: permissionsFor([
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
+        ]),
+      },
+    });
+    await emit(allowed);
+    expect(allowed.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks an answer that stopped at the token cap', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'A pointer is' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 10, completion_tokens: 200 },
+        }),
+        { status: 200 },
+      ),
+    );
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('A pointer is…'));
+  });
+
+  it('posts quietly, without embeds, even if the original was deleted', () => {
+    expect(replyOptions('hi')).toEqual({
+      content: 'hi',
+      allowedMentions: { parse: [], repliedUser: false },
+      flags: MessageFlags.SuppressEmbeds,
+      failIfNotExists: false,
+    });
+  });
+
   it('truncates a long question before sending it', async () => {
     await emit(makeMessage(`<@${BOT}> ${'a'.repeat(5000)}`));
     const body = sentBody();
@@ -224,10 +311,7 @@ describe('AI chat failures', () => {
       );
       const message = makeMessage(ask);
       await emit(message);
-      expect(message.reply).toHaveBeenCalledWith({
-        content: replies.failure,
-        allowedMentions: { parse: [], repliedUser: false },
-      });
+      expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.failure));
       expect(spentToday(container.db, Date.now())).toBe(0);
       const logged = JSON.stringify([logger.warn.mock.calls, logger.error.mock.calls]);
       expect(logged).toContain(String(status));
@@ -323,13 +407,12 @@ describe('AI chat budget', () => {
       makeMessage(ask, { author: { bot: false, id: `u${i}` } }),
     );
     for (const message of messages) client.emit(Events.MessageCreate, message as never);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // The calls are held open, so only the notice has been posted so far.
+    await vi.waitFor(() => expect(textsOf(messages)).toEqual([replies.outOfBudget]));
     expect(fetchMock).toHaveBeenCalledTimes(fits);
     release();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const replies_ = messages.flatMap((m) =>
-      m.reply.mock.calls.map((c) => (c[0] as { content: string }).content),
-    );
+    await vi.waitFor(() => expect(textsOf(messages)).toHaveLength(fits + 1));
+    const replies_ = textsOf(messages);
     expect(replies_.filter((text) => text === replies.outOfBudget)).toHaveLength(1);
     expect(replies_.filter((text) => text !== replies.outOfBudget)).toHaveLength(fits);
     expect(spentToday(container.db, Date.now())).toBeLessThanOrEqual(worst * fits + 5);
@@ -351,9 +434,9 @@ describe('AI chat budget', () => {
       makeMessage(ask, { author: { bot: false, id: `u${i}` } }),
     );
     for (const message of burst) client.emit(Events.MessageCreate, message as never);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => expect(textsOf(burst)).toEqual([replies.outOfBudget]));
     release();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => expect(textsOf(burst)).toHaveLength(fits + 1));
     expect(fetchMock).toHaveBeenCalledTimes(fits);
 
     const later = makeMessage(ask, { author: { bot: false, id: 'later' } });

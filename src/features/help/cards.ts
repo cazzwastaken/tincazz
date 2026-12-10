@@ -335,12 +335,12 @@ function aiChatPage(): Page {
     body: [
       [
         '### Ask',
-        `@-mention me with a question, e.g. \`@Tincazz what's a pointer?\`. I reply to your message with one to three short sentences. Only a direct mention counts: \`@everyone\`, role mentions and replies don't. A question is cut at ${aiChat.maxQuestionChars} characters.`,
+        `@-mention me with a question, e.g. \`@Tincazz what's a pointer?\`. I reply to your message, asking the model for one to three short sentences. Only a direct mention counts: \`@everyone\`, role mentions and replies don't. A question is cut at ${aiChat.maxQuestionChars} characters.`,
       ].join('\n'),
       [
         '### Limits',
         `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. I don't remember earlier questions, and answers are text only.`,
-        'Answers come from an AI model and can be wrong. I decline illegal requests, sexual content involving minors, harassment and self-harm instructions, but the model is not a perfect filter, so do not rely on it for anything important.',
+        '**Your question is sent to a third-party AI provider**, so keep private things out of it. Answers come from an AI model and can be wrong. The model is uncensored and the only safety layer is my instructions to decline illegal requests, sexual content involving minors, harassment and self-harm instructions, so it can slip. Do not rely on it for anything important.',
       ].join('\n'),
       [
         '### Staff',
@@ -348,7 +348,7 @@ function aiChatPage(): Page {
         '`/settings aichat set enabled:true` turns it on in every channel. `/settings aichat add channel:#ask` limits it to chosen channels (up to ' +
           aiChat.maxChannels +
           '), `remove` takes one off, and with none listed it answers everywhere. `/settings show` (Games and community) lists it.',
-        'I need View Channel and Send Messages in a channel to answer there.',
+        'I need View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message History in a channel to answer there; without them I stay silent.',
       ].join('\n'),
     ],
   };
