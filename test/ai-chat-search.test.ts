@@ -5,6 +5,7 @@ import {
   formatResults,
   parseSearchRequest,
   parseSearxngResults,
+  planSearch,
   searchWeb,
   shouldSearch,
 } from '../src/features/ai-chat/index.js';
@@ -215,6 +216,42 @@ describe('parseSearchRequest', () => {
         const expected = q.replace(/\s+/g, ' ').trim();
         if (expected === '') return;
         expect(parseSearchRequest(`SEARCH: ${q}`)).toBe(expected);
+      }),
+    );
+  });
+});
+
+describe('planSearch', () => {
+  it('searches what follows an explicit request, not the request itself', () => {
+    for (const [question, query] of [
+      ['search for cheat engine pointer scan', 'cheat engine pointer scan'],
+      ['Search the web for IDA 9 release notes', 'IDA 9 release notes'],
+      ['can you please google ntfs mft layout', 'ntfs mft layout'],
+      ['look up: rust edition 2024', 'rust edition 2024'],
+    ] as const) {
+      expect(planSearch(question), question).toEqual({ query, requested: true });
+    }
+  });
+
+  it('lets the model write the query when the request names nothing', () => {
+    for (const question of ['search for that', 'look it up', 'can you google this?', 'search']) {
+      expect(planSearch(question), question).toEqual({ requested: true });
+    }
+  });
+
+  it('searches the whole question when a source or fresh word is in it', () => {
+    expect(planSearch('latest version of ida?')).toEqual({ query: 'latest version of ida?' });
+    expect(planSearch('where are the docs for this')).toEqual({
+      query: 'where are the docs for this',
+    });
+    expect(planSearch('what is a handle?')).toEqual({});
+  });
+
+  it('never throws (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (question) => {
+        const plan = planSearch(question);
+        expect(plan.query === undefined || plan.query.trim() !== '').toBe(true);
       }),
     );
   });

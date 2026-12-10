@@ -38,7 +38,7 @@ describe('buildRequestBody', () => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'what is a pointer?' },
       ],
-      max_tokens: 1500,
+      max_tokens: 4000,
       stream: false,
     });
   });
@@ -181,7 +181,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(35_000);
+    expect(aiChat.timeoutMs).toBe(60_000);
   });
 });
 
@@ -196,9 +196,9 @@ describe('cleanAnswer', () => {
     expect(cleanAnswer('<think>never ends')).toBe('');
   });
 
-  it('cuts a long answer to the Discord limit', () => {
+  it('cuts a long answer to the embed limit', () => {
     const out = cleanAnswer('😀'.repeat(5000));
-    expect(Array.from(out)).toHaveLength(aiChat.maxReplyChars);
+    expect(Array.from(out)).toHaveLength(aiChat.maxAnswerChars);
     expect(out.endsWith('…')).toBe(true);
   });
 

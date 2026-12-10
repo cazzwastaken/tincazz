@@ -8,7 +8,7 @@ import { aiChat } from './config.js';
 const freshness =
   /\b(?:latest|newest|current(?:ly)?|today|nowadays|recent(?:ly)?|news|release[ds]?|versions?|changelog|prices?|costs?|this year|202[3-9])\b/i;
 const lookup =
-  /\b(?:search|google|look ?up|sources?|docs?|documentation|github|repo(?:sitory)?|websites?)\b|\bsite:/i;
+  /\b(?:search|google|look ?up|look (?:it|that|this|them) up|sources?|docs?|documentation|github|repo(?:sitory)?|websites?)\b|\bsite:/i;
 
 /**
  * The query when the model's whole answer is a `SEARCH: <query>` line, tolerating case, spaces,
@@ -21,6 +21,28 @@ export function parseSearchRequest(answer: string): string | undefined {
   const query = match?.[1]?.replace(/\s+/g, ' ').trim();
   if (!query) return undefined;
   return Array.from(query).slice(0, aiChat.search.maxQueryChars).join('');
+}
+
+/** Opening words of an explicit request, so "search for x" searches "x" and not the request. */
+const searchVerb =
+  /^\s*(?:(?:please|pls|hey)[ ,]+)?(?:(?:can|could|would) you (?:please )?)?(?:search|google|look ?up|look (?:it|that|this|them) up)(?: (?:the )?(?:web|internet|online))?(?: (?:for|up|about))?\b[ :,]*/i;
+const vague = /^(?:it|that|this|those|them|these|him|her)?\W*$/i;
+
+export interface SearchPlan {
+  /** The query to run before the model answers, when it is already clear. */
+  query?: string;
+  /** The person asked for a search without saying what for: the model writes the query. */
+  requested?: boolean;
+}
+
+/** What to search for a question, if anything. */
+export function planSearch(question: string): SearchPlan {
+  const match = searchVerb.exec(question);
+  if (match) {
+    const rest = question.slice(match[0].length).trim();
+    return vague.test(rest) ? { requested: true } : { query: rest, requested: true };
+  }
+  return shouldSearch(question) ? { query: question } : {};
 }
 
 export function shouldSearch(question: string): boolean {

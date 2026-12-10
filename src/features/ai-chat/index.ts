@@ -2,6 +2,7 @@ export * from './budget.js';
 export * from './config.js';
 export * from './context.js';
 export * from './cost.js';
+export * from './format.js';
 export * from './history.js';
 export * from './job.js';
 export * from './limits.js';

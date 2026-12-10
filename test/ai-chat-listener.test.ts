@@ -12,6 +12,7 @@ import {
   claimBudgetNotice,
   costPico,
   createLimits,
+  embedReplyOptions,
   formatScene,
   promptBytes,
   replies,
@@ -876,7 +877,9 @@ describe('the model asks for a search', () => {
 
   it('does not remember the not-found line', async () => {
     route(['SEARCH: foo'], () => searxng([]));
-    await emit(makeMessage(`<@${BOT}> what did foo add?`));
+    await emit(
+      makeMessage(`<@${BOT}> what did foo add?`, { reply: vi.fn(async () => ({ id: 'r1' })) }),
+    );
     const rows = container.db.select().from(aiChatTurns).all();
     expect(rows).toHaveLength(0);
   });
@@ -900,5 +903,80 @@ describe('the model asks for a search', () => {
     await emit(makeMessage(`<@${BOT}> latest foo version?`, { author: { bot: false, id: '55' } }));
     expect(modelBodies()).toHaveLength(1);
     expect(modelBodies()[0].messages[0].content).not.toContain('SEARCH:');
+  });
+});
+
+describe('how an answer is posted', () => {
+  it('posts an answer that starts with EMBED: as an embed, and remembers the body', async () => {
+    fetchMock.mockImplementation(async () => completion('EMBED: Compare\n**A**\n- one'));
+    setRuntime();
+    const message = makeMessage(`<@${BOT}> compare a and b`, {
+      reply: vi.fn(async () => ({ id: 'r1' })),
+    });
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions('**A**\n- one', 'Compare'));
+    const rows = container.db.select().from(aiChatTurns).all();
+    expect(rows[0]?.answer).toBe('**A**\n- one');
+  });
+
+  it('posts a long answer whole, as an embed, instead of cutting it at 2000', async () => {
+    const long = `${'word '.repeat(600)}end`;
+    fetchMock.mockImplementation(async () => completion(long));
+    setRuntime();
+    const message = makeMessage(`<@${BOT}> write a lot`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions(long.trim()));
+  });
+
+  it('writes the query itself for "search for x" and sends the results with the answer', async () => {
+    const urls: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      urls.push(String(input));
+      return String(input).startsWith('http://searxng')
+        ? new Response(JSON.stringify({ results: [{ title: 'T', url: 'https://t.example/' }] }), {
+            status: 200,
+          })
+        : completion('Found it.');
+    });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
+    await emit(makeMessage(`<@${BOT}> search for ntfs mft layout`));
+    const search = new URL(urls[0] ?? '');
+    expect(search.searchParams.get('q')).toBe('ntfs mft layout');
+  });
+
+  it('asks the model for the query when the request names nothing', async () => {
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).startsWith('http://searxng')
+        ? new Response(JSON.stringify({ results: [{ url: 'https://t.example/' }] }), {
+            status: 200,
+          })
+        : completion(fetchMock.mock.calls.length === 1 ? 'SEARCH: the thing' : 'Done.'),
+    );
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
+    await emit(makeMessage(`<@${BOT}> look that up`));
+    expect(sentBody().messages[0].content).toContain('asked you to search');
+  });
+});
+
+describe('embeds without permission', () => {
+  it('posts an embed answer as one plain message where Embed Links is missing', async () => {
+    fetchMock.mockImplementation(async () => completion('EMBED: Compare\n**A**\n- one'));
+    setRuntime();
+    const allowed = [
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+    ] as bigint[];
+    const message = makeMessage(`<@${BOT}> compare a and b`, {
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: () => ({
+          has: (needed: bigint[]) => needed.every((f) => allowed.includes(f)),
+        }),
+      },
+    });
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('**Compare**\n**A**\n- one'));
   });
 });

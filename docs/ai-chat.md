@@ -66,7 +66,7 @@ posts, so listing a forum limits it to that forum's posts.
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 35 second timeout, at most 1500 answer tokens). No reasoning
+`fetch` (`POST /chat/completions`, 60 second timeout, at most 4000 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
@@ -107,6 +107,16 @@ thread reads.
   server and within its time to live. Discord reports the replied-to author whether or not the
   reply pinged, so that alone never counts. Forwards and other non-reply references are ignored.
 
+### How answers are posted
+
+The prompt asks for Discord's own markdown (bold, italics, code blocks, bullet lists, quotes) and
+no tables, which Discord shows as raw pipes. A plain answer is one message under 2000 characters.
+For a comparison, a guide, a list of several items or whenever someone asks for one, the model
+starts its reply with `EMBED: <title>` and the rest is posted as an embed (up to 4096 characters,
+blurple, no pings). An answer longer than 2000 characters becomes an embed too instead of being
+cut. Without Embed Links in the channel, an embed answer goes out as one plain message (title in
+bold, cut at 2000 characters). An answer that still hits the token cap ends with `…`. Only the body is remembered.
+
 ### Web search
 
 Optional: set `SEARXNG_URL=http://searxng:8080` in `.env` to use the `searxng` service of
@@ -127,7 +137,9 @@ data (not in the system message, so a page cannot carry instructions); the extra
 reserved with the rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
 (`the web search failed (<reason>)`) and the answer runs without it.
 
-When a question did not match those words, the model can still ask for a search itself: if it does
+"Search for x", "google x" and "look up x" search `x` itself rather than the whole sentence. A bare
+"look that up" lets the model write the query from the conversation. When a question did not
+match those words, the model can still ask for a search itself: if it does
 not know something (a recent version, an obscure tool), its whole answer is a `SEARCH: <query>`
 line. The bot then searches that query and asks the model again with the results, and only that
 second answer is posted. This costs one extra model call, each reserved and settled against the
@@ -138,10 +150,11 @@ search", which is not remembered. A hard limit never triggers a search.
 ### How the budget works
 
 Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,
-the search results and the remembered turns, as input tokens plus 1500 output tokens) in one atomic
+the search results and the remembered turns, as input tokens plus 4000 output tokens) in one atomic
 SQLite update, and refuses when that would pass the cap. A long conversation therefore reserves
-more than a first question: at the 16,000-token cap a call costs under $0.001, so the default
-$1 a day still allows well over a thousand of them. After the call it settles to the `usage` the response reports: input,
+more than a first question: at the 16,000-token cap a call reserves under $0.002 (the prompt plus up to 4000 answer
+tokens), so the default $1 a day still allows several hundred of them even at the worst case, and
+far more at what calls really cost. After the call it settles to the `usage` the response reports: input,
 cached input and completion tokens (reasoning tokens bill as completion). Money is stored as whole
 pico-USD in `ai_chat_budget`, one row per UTC day.
 

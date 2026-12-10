@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiChat, searchInstruction, systemPrompt } from './config.js';
+import { aiChat, searchInstruction, searchRequestedInstruction, systemPrompt } from './config.js';
 import type { Usage } from './cost.js';
 import type { Turn } from './history.js';
 
@@ -11,6 +11,8 @@ export interface PromptInput {
   search?: string;
   /** Tell the model it may answer with a `SEARCH:` line to have the web searched. */
   offerSearch?: boolean;
+  /** The person explicitly asked for a search, so the model should reply with the SEARCH line. */
+  searchRequested?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
 }
@@ -19,7 +21,12 @@ export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
 /** The JSON body of a chat completion for one question. */
 export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
-  const system = [systemPrompt, input.offerSearch ? searchInstruction : undefined, input.scene]
+  const system = [
+    systemPrompt,
+    input.offerSearch ? searchInstruction : undefined,
+    input.offerSearch && input.searchRequested ? searchRequestedInstruction : undefined,
+    input.scene,
+  ]
     .filter((part): part is string => part !== undefined && part !== '')
     .join('\n\n');
   return {
@@ -49,7 +56,12 @@ const perMessageBytes = 8;
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
   let bytes = Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [input.scene, input.search, input.offerSearch ? searchInstruction : '']) {
+  for (const part of [
+    input.scene,
+    input.search,
+    input.offerSearch ? searchInstruction : '',
+    input.offerSearch && input.searchRequested ? searchRequestedInstruction : '',
+  ]) {
     if (part) bytes += Buffer.byteLength(part, 'utf8');
   }
   for (const turn of input.history ?? []) {
@@ -108,13 +120,13 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
 
 /**
  * The text to post: reasoning blocks removed (an unclosed one drops the rest), trimmed and cut to
- * Discord's message limit. Empty when nothing is left.
+ * the longest embed description. Empty when nothing is left.
  */
 export function cleanAnswer(content: string): string {
   const withoutThinking = content
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/i, '');
   const chars = Array.from(withoutThinking.trim());
-  if (chars.length <= aiChat.maxReplyChars) return chars.join('');
-  return `${chars.slice(0, aiChat.maxReplyChars - 1).join('')}…`;
+  if (chars.length <= aiChat.maxAnswerChars) return chars.join('');
+  return `${chars.slice(0, aiChat.maxAnswerChars - 1).join('')}…`;
 }

@@ -63,7 +63,12 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   `channel-delete.ts`.
 - `respond.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
   Message History) before reserving, so a channel it cannot answer in costs nothing. Every reply
-  goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer that
+  goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer starting with
+  `EMBED: <title>`, or over `maxReplyChars`, goes through `embedReplyOptions` instead (`format.ts`,
+  `planReply`; no `SuppressEmbeds` flag, or the embed would be hidden), and `cleanAnswer` cuts at
+  `maxAnswerChars` (4096, the embed description limit). The prompt asks for Discord markdown and no
+  tables. `planSearch` (`search.ts`) turns "search for x" into the query `x`, or lets the model
+  write it (`searchRequestedInstruction`) when the request names nothing. An answer that
   ended at the token cap (`finish_reason: length`) gets a trailing `…`.
 - `word-filter.ts`: `censor`, a hard-coded list of slur stems (plurals, leetspeak, stretched
   letters, separators, invisible characters; whole words only, so "raccoon" stays). `respond.ts`

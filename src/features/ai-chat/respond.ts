@@ -6,20 +6,22 @@ import { budgetState, claimBudgetNotice, release, reserve, settle } from './budg
 import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
+import { planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
-import { parseSearchRequest, searchWeb, shouldSearch } from './search.js';
+import { parseSearchRequest, planSearch, searchWeb } from './search.js';
 import { aiChatAllowed } from './store.js';
 import { censor } from './word-filter.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
-  content: string;
+  content?: string;
+  embeds?: { title?: string; description: string; color: number }[];
   allowedMentions: { parse: []; repliedUser: false };
-  flags: number;
+  flags?: number;
   failIfNotExists: false;
 }
 
@@ -28,6 +30,18 @@ export function replyOptions(content: string): ReplyOptions {
     content,
     allowedMentions: { parse: [], repliedUser: false },
     flags: MessageFlags.SuppressEmbeds,
+    failIfNotExists: false,
+  };
+}
+
+/**
+ * An answer as an embed. It has no `SuppressEmbeds` flag (that would hide the embed too), which is
+ * fine: an embed description never unfurls a link.
+ */
+export function embedReplyOptions(description: string, title?: string): ReplyOptions {
+  return {
+    embeds: [{ ...(title ? { title } : {}), description, color: aiChat.embedColor }],
+    allowedMentions: { parse: [], repliedUser: false },
     failIfNotExists: false,
   };
 }
@@ -88,6 +102,23 @@ function canReply(message: AiChatMessage): boolean {
   ]);
 }
 
+/** Whether the bot may attach embeds here; without it an embed-only reply is rejected. */
+function canEmbed(message: AiChatMessage): boolean {
+  const me = message.guild?.members.me;
+  if (!me || !message.channel.permissionsFor) return true;
+  const permissions = message.channel.permissionsFor(me as never);
+  return permissions ? permissions.has([PermissionFlagsBits.EmbedLinks]) : true;
+}
+
+/** An embed answer as one plain message: the title in bold, the text cut at the message limit. */
+function plainFallback(title: string | undefined, body: string): string {
+  const text = title ? `**${title}**\n${body}` : body;
+  const chars = Array.from(text);
+  return chars.length <= aiChat.maxReplyChars
+    ? text
+    : `${chars.slice(0, aiChat.maxReplyChars - 1).join('')}…`;
+}
+
 /** Whether a message is a prefix command the framework runs ("?gamba 100", not "? why"). */
 function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
   const prefixes = typeof deps.prefix === 'string' ? [deps.prefix] : [...(deps.prefix ?? [])];
@@ -125,15 +156,15 @@ function questionOf(
  * they need it are searched, and a failed search just means no results: the answer still runs.
  */
 async function searchContext(
-  question: string,
+  query: string | undefined,
   runtime: AiChatRuntime,
   logger: AiChatDeps['logger'],
 ): Promise<string | undefined> {
-  if (!runtime.searxngUrl || !shouldSearch(question)) return undefined;
+  if (!runtime.searxngUrl || query === undefined) return undefined;
   const result = await searchWeb({
     fetch: runtime.fetch,
     searxngUrl: runtime.searxngUrl,
-    question,
+    question: query,
   });
   if (result.kind === 'error') {
     logger.warn(`AI chat: the web search failed (${result.reason})`);
@@ -196,7 +227,8 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const typing = startTyping(message);
   try {
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
-    const search = await searchContext(question, runtime, logger);
+    const plan = planSearch(question);
+    const search = await searchContext(plan.query, runtime, logger);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -269,7 +301,13 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     // (`SEARCH: <query>`) because it does not know. That is one more call, so it is offered only
     // while a search backend exists and this turn has no results yet.
     const offerSearch = runtime.searxngUrl !== undefined && search === undefined;
-    let result = await ask({ scene, search, history, offerSearch });
+    let result = await ask({
+      scene,
+      search,
+      history,
+      offerSearch,
+      searchRequested: plan.requested === true && search === undefined,
+    });
     if (result === undefined) return;
 
     let notFound = false;
@@ -302,7 +340,14 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     // The model is uncensored, so every answer passes the word filter before it is posted or
     // remembered. The log carries a count, never the words.
     const censored = result.kind === 'answer' ? censor(result.text) : undefined;
-    const reply = censored?.text ?? replies.failure;
+    const planned = censored ? planReply(censored.text) : undefined;
+    const reply = planned
+      ? planned.embed && !canEmbed(message)
+        ? replyOptions(plainFallback(planned.title, planned.body))
+        : planned.embed
+          ? embedReplyOptions(planned.body, planned.title)
+          : replyOptions(planned.body)
+      : replyOptions(replies.failure);
     const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
     if (censored && censored.count > 0) {
       void logMod(guildId, {
@@ -323,7 +368,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           userId: message.author.id,
           parentId: remembered ? parentId : null,
           question,
-          answer: censored.text,
+          answer: planned?.body ?? censored.text,
         },
         now(),
       );
@@ -345,12 +390,14 @@ function startTyping(message: AiChatMessage) {
 
 async function send(
   message: AiChatMessage,
-  content: string,
+  options: ReplyOptions | string,
   logger: AiChatDeps['logger'],
   onFail?: () => void,
 ): Promise<string | undefined> {
   try {
-    const posted = (await message.reply(replyOptions(content))) as { id?: string } | undefined;
+    const posted = (await message.reply(
+      typeof options === 'string' ? replyOptions(options) : options,
+    )) as { id?: string } | undefined;
     return posted?.id;
   } catch (error) {
     // The error name only: it never needs the message.
