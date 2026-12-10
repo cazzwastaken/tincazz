@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { container } from '@sapphire/framework';
@@ -33,6 +33,19 @@ describe('database backup job', () => {
     const files = readdirSync(backupDir(path)).sort();
     expect(files).toHaveLength(7);
     expect(files[0]).toBe('daily-20260104T000000Z.db');
+  });
+
+  it('deletes pre-migration snapshots after a week, however few there are', async () => {
+    const now = Date.UTC(2026, 0, 20);
+    mkdirSync(backupDir(path), { recursive: true });
+    for (const name of ['pre-migrate-20260110T000000Z.db', 'pre-migrate-20260115T000000Z.db']) {
+      writeFileSync(join(backupDir(path), name), '');
+    }
+    await createDatabaseBackupJob().run({} as Client<true>, now);
+    expect(readdirSync(backupDir(path)).sort()).toEqual([
+      'daily-20260120T000000Z.db',
+      'pre-migrate-20260115T000000Z.db',
+    ]);
   });
 
   it('is a no-op for an in-memory database', async () => {

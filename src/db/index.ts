@@ -34,6 +34,8 @@ export function openDatabase(path: string): Db {
   client.pragma('journal_mode = WAL');
   client.pragma('foreign_keys = ON');
   client.pragma('busy_timeout = 5000');
+  // Deleted rows are overwritten with zeros, so a purge does not leave the data in free pages.
+  client.pragma('secure_delete = ON');
   // With WAL, NORMAL cannot corrupt the database; a power cut can only lose the last commits.
   client.pragma('synchronous = NORMAL');
   if (path !== ':memory:') snapshotBeforeMigrating(client, path);
@@ -59,6 +61,16 @@ function snapshotBeforeMigrating(client: Database.Database, path: string): void 
       `Not migrating: could not snapshot the database into ${dir} first (${pending} pending): ${reason}`,
     );
   }
+}
+
+/**
+ * Gives the space of deleted rows back and empties the write-ahead log, so a purge leaves no copy
+ * in the file. VACUUM blocks the process while it runs: use it after a purge, not on a timer.
+ */
+export function compactDatabase(db: Db): void {
+  if (db.$client.memory) return;
+  db.$client.exec('VACUUM');
+  db.$client.pragma('wal_checkpoint(TRUNCATE)');
 }
 
 export function closeDatabase(db: Db): void {

@@ -120,8 +120,14 @@ Tincazz can be added to a server or to your own Discord account.
 ### Your server's data
 
 Each server has its own coins, settings and history. When the bot is removed from a server, that
-data is kept for 30 days and then deleted, after Discord confirms the bot is no longer there. Add
-the bot back within the 30 days to keep it. Backups the operator has made are not touched.
+data is kept for 30 days and then deleted, after Discord confirms the bot is no longer there (if
+the bot is removed from every server it answers for while it cannot tell, it still drains that
+data after at most a week once it can see the cache is normal again, so nothing is kept forever by
+accident). Add the bot back within the 30 days to keep it. A departed member's own coins and stats
+are deleted the same way, 30 days after they leave. AI chat memory is dropped after 6 hours, and
+its daily spending record after 2 days. The operator's own database backups rotate out on their own
+schedule (the newest 7 daily copies, and a pre-migration copy for at most a week) and are not
+otherwise touched.
 
 ## Add it to your server
 

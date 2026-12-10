@@ -21,7 +21,7 @@ import {
   pruneSnapshots,
   snapshotDatabase,
 } from '../src/db/backup.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase, compactDatabase, openDatabase } from '../src/db/index.js';
 
 const realMigrations = join(import.meta.dirname, '..', 'drizzle');
 let dir: string;
@@ -179,5 +179,24 @@ describe('openDatabase snapshot before migrating', () => {
       n: 5,
     });
     untouched.close();
+  });
+});
+
+describe('deleted data', () => {
+  it('is overwritten and compacted away after a purge', () => {
+    const file = join(dir, 'secure', 'tincazz.db');
+    const db = openDatabase(file);
+    const marker = 'SECRET-MARKER-'.repeat(8);
+    db.$client.exec(
+      `INSERT INTO ai_chat_turns (reply_id, guild_id, channel_id, user_id, question, answer, created_at) VALUES ('r', 'g', 'c', 'u', '${marker}', 'a', 1)`,
+    );
+    db.$client.exec('DELETE FROM ai_chat_turns');
+    compactDatabase(db);
+    closeDatabase(db);
+    for (const name of ['', '-wal']) {
+      const path = `${file}${name}`;
+      const bytes = existsSync(path) ? readFileSync(path).toString('latin1') : '';
+      expect(bytes.includes('SECRET-MARKER')).toBe(false);
+    }
   });
 });
