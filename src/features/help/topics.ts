@@ -8,6 +8,7 @@ export const helpPages = [
   'giveaways',
   'halloffame',
   'moderation',
+  'aichat',
 ] as const;
 export type HelpPage = (typeof helpPages)[number];
 
@@ -60,6 +61,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     emoji: '🛡️',
     label: 'Moderation',
     description: 'Staff actions, case history, appeals, channel controls, the join gate and logs',
+  },
+  aichat: {
+    emoji: '💬',
+    label: 'AI chat',
+    description: 'Mention the bot with a question for a short answer',
   },
 };
 
@@ -115,6 +121,10 @@ const aliases: Record<string, HelpPage> = {
   nuke: 'moderation',
   verify: 'moderation',
   verification: 'moderation',
+  aichat: 'aichat',
+  ai: 'aichat',
+  ask: 'aichat',
+  chat: 'aichat',
 };
 
 /** A forgiving topic lookup for `?help <topic>`; anything unknown opens the home page. */

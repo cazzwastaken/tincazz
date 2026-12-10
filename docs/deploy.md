@@ -183,6 +183,12 @@ Also note:
   **Message Content** and **Server Members** intents need approval. Apply early: without Server
   Members the bot cannot log in.
 
+### AI chat
+
+Optional. Set `REFUSELESS_API_KEY` (and optionally `AI_CHAT_MODEL` and
+`AI_CHAT_DAILY_BUDGET_USD`) in the server's `.env`, then restart the bot. Deploys do not update
+`.env`. Each server also turns it on with `/settings aichat`. See [AI chat](ai-chat.md).
+
 ### Polls removed
 
 **`/poll` and `?poll` are gone**, and the `polls` and `poll_votes` tables are dropped by migration

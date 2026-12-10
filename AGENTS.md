@@ -63,6 +63,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
   `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it.
 - Change Hall of Fame rules: see `src/features/halloffame/AGENTS.md`.
 - Change moderation: see `src/features/moderation/AGENTS.md` and `src/commands/admin/AGENTS.md`.
+- Change AI chat (prompt, model, prices, budget): see `src/features/ai-chat/AGENTS.md`.
 - Change the join gate: see `src/features/gate/AGENTS.md`.
 - Change ban appeals: see `src/features/appeals/AGENTS.md`.
 - Change anti-nuke: see `src/features/antinuke/AGENTS.md`.
@@ -150,7 +151,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md` and
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md` and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```

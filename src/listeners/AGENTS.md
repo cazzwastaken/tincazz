@@ -14,4 +14,6 @@ One file per listener, auto-loaded. Current groups:
 - A generic ephemeral reply when a command or handler throws, and replies when a precondition
   denies a command, such as a cooldown.
 - Giveaway reaction refreshes and deletion handling.
+- AI chat (`ai-chat.ts`): a thin listener that hands a direct @-mention to
+  `features/ai-chat`; it returns at once when no API key is set.
 - Hall of Fame reactions, edits and deletes from raw events (`halloffame-events.ts`).
