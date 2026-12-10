@@ -13,6 +13,11 @@ import {
   gateAgeActions,
   messageLogsModes,
 } from '../../db/schema.js';
+import {
+  aiChatAddCommand,
+  aiChatRemoveCommand,
+  aiChatSetCommand,
+} from '../../features/ai-chat/settings-command.js';
 import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
 import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
@@ -126,6 +131,19 @@ export class SettingsCommand extends Command {
         .setDescription('The channel')
         .setRequired(true)
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
+
+    const aiChatChannelOption = (o: import('discord.js').SlashCommandChannelOption) =>
+      o
+        .setName('channel')
+        .setDescription('The channel (a forum counts for its posts)')
+        .setRequired(true)
+        .addChannelTypes(
+          ChannelType.GuildText,
+          ChannelType.GuildAnnouncement,
+          ChannelType.GuildForum,
+          ChannelType.GuildVoice,
+          ChannelType.GuildStageVoice,
+        );
 
     const roleOption = (o: import('discord.js').SlashCommandRoleOption) =>
       o.setName('role').setDescription('The role').setRequired(true);
@@ -366,6 +384,31 @@ export class SettingsCommand extends Command {
         )
         .addSubcommandGroup((group) =>
           group
+            .setName('aichat')
+            .setDescription('Answer questions when the bot is @-mentioned (off by default)')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Turn AI chat on or off for this server')
+                .addBooleanOption((o) =>
+                  o.setName('enabled').setDescription('On or off').setRequired(true),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('add')
+                .setDescription('Limit AI chat to a channel (with none listed: every channel)')
+                .addChannelOption(aiChatChannelOption),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('remove')
+                .setDescription('Remove a channel from the AI chat list')
+                .addChannelOption(aiChatChannelOption),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
             .setName('honeypot')
             .setDescription('The channel that softbans spam bots')
             .addSubcommand((sub) =>
@@ -528,6 +571,11 @@ export class SettingsCommand extends Command {
     if (group === 'games' && sub === 'add') return this.gamesAllow(interaction);
     if (group === 'games' && sub === 'remove') return this.gamesRemove(interaction);
     if (group === 'games' && sub === 'reset') return this.gamesReset(interaction);
+    if (group === 'aichat') {
+      if (sub === 'set') return aiChatSetCommand(interaction, this.container.db);
+      if (sub === 'add') return aiChatAddCommand(interaction, this.container.db);
+      if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
+    }
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);
     if (group === 'gate') {

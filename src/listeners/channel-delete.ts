@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { DMChannel, NonThreadGuildBasedChannel } from 'discord.js';
+import { removeAiChatChannelEverywhere } from '../features/ai-chat/store.js';
 import { clearAppealsChannelEverywhere } from '../features/appeals/index.js';
 import { clearGatePanelsUsing, gateClearedDetail } from '../features/gate/index.js';
 import {
@@ -23,6 +24,7 @@ export class ChannelDeleteListener extends Listener {
       const now = Date.now();
       const {
         removedGames,
+        removedAiChat,
         clearedLogs,
         clearedHoneypots,
         clearedHalls,
@@ -33,6 +35,7 @@ export class ChannelDeleteListener extends Listener {
         if ('guild' in channel) forgetChannelLock(tx, channel.guild.id, channel.id);
         return {
           removedGames: removeGameChannelEverywhere(tx, channel.id),
+          removedAiChat: removeAiChatChannelEverywhere(tx, channel.id),
           clearedLogs: clearChannelEverywhere(tx, channel.id, now),
           clearedHoneypots: clearHoneypotChannelEverywhere(tx, channel.id, now),
           // The runner removes the entries that pointed at it (raw event); the setting is cleared once, here.
@@ -50,6 +53,15 @@ export class ChannelDeleteListener extends Listener {
           detail: paused
             ? 'The last allowed channel was deleted. Games are paused until you add one with `/settings games add` or use `/settings games reset`.'
             : 'A game channel was deleted.',
+        });
+      }
+      for (const guildId of removedAiChat) {
+        void logConfig(guildId, {
+          type: 'setting_auto_cleared',
+          setting: 'ai_chat_channel',
+          id: channel.id,
+          detail:
+            'An AI chat channel was deleted. If it was the last one listed, AI chat now answers in every channel while it is on.',
         });
       }
       const routes = new Map<string, LogKind[]>();

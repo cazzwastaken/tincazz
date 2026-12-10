@@ -77,6 +77,12 @@ export type ConfigEvent =
   | { type: 'jackpot_role_cleared'; actorId: string; roleId: string }
   | { type: 'game_channel_allowed' | 'game_channel_removed'; actorId: string; channelId: string }
   | { type: 'game_channels_reset'; actorId: string }
+  | { type: 'ai_chat_toggled'; actorId: string; enabled: boolean }
+  | {
+      type: 'ai_chat_channel_added' | 'ai_chat_channel_removed';
+      actorId: string;
+      channelId: string;
+    }
   | {
       type: 'setting_auto_cleared';
       setting:
@@ -86,6 +92,7 @@ export type ConfigEvent =
         | 'log_channel'
         | 'honeypot'
         | 'game_channel'
+        | 'ai_chat_channel'
         | 'hall_of_fame'
         | 'hall_exempt'
         | 'join_gate'

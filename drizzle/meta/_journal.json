@@ -253,6 +253,20 @@
       "when": 1796815648788,
       "tag": "0035_remove_polls",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796893063315,
+      "tag": "0036_ai-chat-budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796893392670,
+      "tag": "0037_ai-chat-settings",
+      "breakpoints": true
     }
   ]
 }

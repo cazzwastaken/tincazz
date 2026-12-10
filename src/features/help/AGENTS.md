@@ -1,6 +1,6 @@
 # help: the paged help card
 
-Pages: home, games, images, coins, gamba, coinflip and dice, giveaways, Hall of Fame. Also the
+Pages: home, games, images, coins, gamba, coinflip and dice, giveaways, Hall of Fame, moderation, AI chat. Also the
 topic menu and aliases, built from the economy and wager config so it cannot drift. `hp:*` custom
 IDs.
 

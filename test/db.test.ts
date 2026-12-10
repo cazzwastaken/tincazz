@@ -55,12 +55,14 @@ describe('database', () => {
       .all();
 
     expect((tables as string[]).sort()).toEqual([
+      'ai_chat_budget',
       'antinuke_quarantine_roles',
       'antinuke_quarantines',
       'antinuke_trusted',
       'departed_guilds',
       'flips',
       'giveaways',
+      'guild_ai_chat_channels',
       'guild_always_roles',
       'guild_auto_roles',
       'guild_game_channels',

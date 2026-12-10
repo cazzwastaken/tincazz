@@ -311,6 +311,7 @@ const clearedSettingLabels = {
   log_channel: (id: string) => `Log channel <#${id}>`,
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
   game_channel: (id: string) => `Game channel <#${id}>`,
+  ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
@@ -503,6 +504,25 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         allowed ? 'Game channel allowed' : 'Game channel removed',
         [
           `${mention(event.actorId)} ${allowed ? 'added' : 'removed'} <#${event.channelId}> ${allowed ? 'to' : 'from'} the game channel list`,
+        ],
+        now,
+      );
+    }
+    case 'ai_chat_toggled':
+      return build(
+        accents.brand,
+        event.enabled ? 'AI chat turned on' : 'AI chat turned off',
+        [`${mention(event.actorId)} turned AI chat ${event.enabled ? 'on' : 'off'}`],
+        now,
+      );
+    case 'ai_chat_channel_added':
+    case 'ai_chat_channel_removed': {
+      const added = event.type === 'ai_chat_channel_added';
+      return build(
+        accents.brand,
+        added ? 'AI chat channel added' : 'AI chat channel removed',
+        [
+          `${mention(event.actorId)} ${added ? 'added' : 'removed'} <#${event.channelId}> ${added ? 'to' : 'from'} the AI chat channel list`,
         ],
         now,
       );

@@ -35,6 +35,36 @@ describe('parseEnv', () => {
     expect(env).not.toHaveProperty('GUILD_ID');
   });
 
+  it('leaves the AI chat variables unset by default and treats empty values as unset', () => {
+    const env = parseEnv({
+      DISCORD_TOKEN: 'abc',
+      REFUSELESS_API_KEY: '',
+      AI_CHAT_MODEL: '',
+      AI_CHAT_DAILY_BUDGET_USD: '',
+    });
+    expect(env.REFUSELESS_API_KEY).toBeUndefined();
+    expect(env.AI_CHAT_MODEL).toBeUndefined();
+    expect(env.AI_CHAT_DAILY_BUDGET_USD).toBeUndefined();
+  });
+
+  it('reads the AI chat variables', () => {
+    const env = parseEnv({
+      DISCORD_TOKEN: 'abc',
+      REFUSELESS_API_KEY: 'key',
+      AI_CHAT_MODEL: 'some-model',
+      AI_CHAT_DAILY_BUDGET_USD: '0.25',
+    });
+    expect(env.REFUSELESS_API_KEY).toBe('key');
+    expect(env.AI_CHAT_MODEL).toBe('some-model');
+    expect(env.AI_CHAT_DAILY_BUDGET_USD).toBe(0.25);
+  });
+
+  it.each(['abc', '-1', '0', '5000', 'NaN'])('rejects the AI chat budget %s', (value) => {
+    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_DAILY_BUDGET_USD: value })).toThrow(
+      /AI_CHAT_DAILY_BUDGET_USD/,
+    );
+  });
+
   it('rejects a missing token', () => {
     expect(() => parseEnv({})).toThrow(/DISCORD_TOKEN/);
   });

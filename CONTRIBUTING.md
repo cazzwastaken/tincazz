@@ -59,7 +59,7 @@ The SQLite database is created under `./data/` on first start.
 8. Games run through the shared animation flow (`runAnimatedGame`) and settle in one transaction
    with `settleStake`; do not hand-roll the bet and payout ledger steps (AGENTS.md "Where to
    change things" and `src/features/animation/AGENTS.md`).
-9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, the Hall of Fame
+9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, AI chat, the Hall of Fame
    channel and its exemptions) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and

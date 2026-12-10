@@ -10,6 +10,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { aiChatAllowed, aiChatChannels, aiChatEnabled } from '../src/features/ai-chat/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
@@ -578,6 +579,53 @@ describe('/settings games', () => {
     const denied = await run('games', 'add', { channel: fakeChannel('c2') }, { permissions: 0n });
     expect(denied.text).toContain(settingsNeedsManageServer);
     expect(gameChannels(container.db, '2')).toEqual([]);
+  });
+});
+
+describe('/settings aichat', () => {
+  it('is off by default, turns on for every channel and then limits to a channel', async () => {
+    const log = logAt('config', '60');
+    expect(aiChatEnabled(container.db, '2')).toBe(false);
+    expect(aiChatAllowed(container.db, '2', 'c1')).toBe(false);
+
+    const on = await run('aichat', 'set', { enabled: true });
+    expect(on.text).toContain('AI chat is on in every channel');
+    expect(aiChatAllowed(container.db, '2', 'c1')).toBe(true);
+    expect((await run('aichat', 'set', { enabled: true })).text).toContain('already on');
+
+    const channel = fakeChannel('c1');
+    expect((await run('aichat', 'add', { channel })).text).toContain('limited to <#c1>');
+    expect((await run('aichat', 'add', { channel })).text).toContain('already an AI chat channel');
+    expect(aiChatChannels(container.db, '2')).toEqual(['c1']);
+    expect(aiChatAllowed(container.db, '2', 'c1')).toBe(true);
+    expect(aiChatAllowed(container.db, '2', 'c2')).toBe(false);
+
+    const show = await run(undefined, 'show', { section: 'community' });
+    expect(show.text).toContain('**AI chat:** on in <#c1>');
+
+    const removed = await run('aichat', 'remove', { channel });
+    expect(removed.text).toContain('answers in every channel');
+    expect((await run('aichat', 'remove', { channel })).text).toContain("isn't an AI chat channel");
+
+    expect((await run('aichat', 'set', { enabled: false })).text).toContain('AI chat is off');
+    expect(aiChatAllowed(container.db, '2', 'c1')).toBe(false);
+    const sent = JSON.stringify(log.send.mock.calls);
+    expect(sent).toContain('AI chat turned on');
+    expect(sent).toContain('AI chat channel added');
+    expect(sent).toContain('AI chat channel removed');
+    expect(sent).toContain('AI chat turned off');
+  });
+
+  it('warns on the card when it is on but the bot has no API key', async () => {
+    await run('aichat', 'set', { enabled: true });
+    const show = await run(undefined, 'show', { section: 'community' });
+    expect(show.text).toContain('no API key is set');
+  });
+
+  it('needs Manage Server', async () => {
+    const denied = await run('aichat', 'set', { enabled: true }, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    expect(aiChatEnabled(container.db, '2')).toBe(false);
   });
 });
 
@@ -1188,6 +1236,7 @@ describe('/settings show names only real commands', () => {
       logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
       messageLogsMode: 'content',
       gameChannels: [],
+      aiChat: { enabled: true, channels: ['1'], available: false },
       honeypot: { channelId: '5', kicks: 1, problem: 'x' },
       gate: {
         channelId: '9',

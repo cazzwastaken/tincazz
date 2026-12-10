@@ -27,6 +27,8 @@ export interface SettingsView {
   messageLogsMode: MessageLogsMode;
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
+  /** AI chat: on for this server, the channels it is limited to (none: every channel) and whether this bot has an API key. */
+  aiChat: { enabled: boolean; channels: string[]; available: boolean };
   honeypot: { channelId?: string; kicks: number; problem?: string };
   gate: {
     channelId?: string;
@@ -515,7 +517,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'community',
     label: 'Games and community',
-    description: 'The jackpot role, game channels and the Hall of Fame',
+    description: 'The jackpot role, game channels, AI chat and the Hall of Fame',
     features: (view) => [
       {
         on: Boolean(view.jackpotRole.roleId),
@@ -533,6 +535,16 @@ export const settingsSections: readonly SectionSpec[] = [
               ? 'paused'
               : count(view.gameChannels.length, 'channel'),
         command: '/settings games add',
+      },
+      {
+        on: view.aiChat.enabled,
+        name: 'AI chat',
+        state: !view.aiChat.enabled
+          ? 'off'
+          : view.aiChat.channels.length === 0
+            ? 'every channel'
+            : count(view.aiChat.channels.length, 'channel'),
+        command: '/settings aichat set',
       },
       {
         on: Boolean(view.hallOfFame.channelId),
@@ -553,6 +565,11 @@ export const settingsSections: readonly SectionSpec[] = [
       if (view.gameChannels?.length === 0) {
         problems.push(`Games are paused: no channel is allowed${cmd('/settings games add')}`);
       }
+      if (view.aiChat.enabled && !view.aiChat.available) {
+        problems.push(
+          `AI chat is on but this bot has no API key, so it never answers${cmd('/settings aichat set')}`,
+        );
+      }
       const hall = view.hallOfFame;
       if (hall.channelId && hall.problem) {
         problems.push(
@@ -572,6 +589,8 @@ export const settingsSections: readonly SectionSpec[] = [
         `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
         `**Game channels:** ${gamesState(view, channelsShown)}`,
         '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
+        `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : channelList(view.aiChat.channels, channelsShown)}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,
+        '-# `/settings aichat add` or `remove` limits it to channels; with none listed it answers in every channel.',
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
         hallGuide,

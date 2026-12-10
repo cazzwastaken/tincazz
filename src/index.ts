@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import { createClient } from './client.js';
 import { parseEnv } from './config/env.js';
 import { closeDatabase, type Db, openDatabase } from './db/index.js';
+import { createAiChatRuntime } from './features/ai-chat/index.js';
 import { createShutdown } from './shutdown.js';
 
 const env = parseEnv(process.env);
@@ -33,6 +34,12 @@ process.on('uncaughtException', (error) => {
 try {
   db = openDatabase(env.DATABASE_PATH);
   container.db = db;
+  container.aiChat = createAiChatRuntime(env);
+  client.logger.info(
+    container.aiChat
+      ? `AI chat is on (model ${container.aiChat.model})`
+      : 'AI chat is off (no REFUSELESS_API_KEY)',
+  );
   client.logger.info(`Database ready at ${env.DATABASE_PATH}`);
   await client.login(env.DISCORD_TOKEN);
 } catch (error) {

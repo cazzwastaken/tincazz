@@ -52,6 +52,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     logs: { economy: log, mod: log, config: log },
     messageLogsMode: 'content',
     gameChannels: ids(25, 400),
+    aiChat: { enabled: true, channels: ids(25, 700), available: false },
     honeypot: {
       channelId: id(1),
       kicks: Number.MAX_SAFE_INTEGER,
@@ -119,6 +120,7 @@ function emptyView(): SettingsView {
     logs: { economy: unset, mod: unset, config: unset },
     messageLogsMode: 'off',
     gameChannels: undefined,
+    aiChat: { enabled: false, channels: [], available: false },
     honeypot: { kicks: 0 },
     gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
@@ -174,6 +176,7 @@ describe('settings sections length', () => {
       for (const [from, total] of [
         [400, 25],
         [500, 50],
+        [700, 25],
       ] as const) {
         const shown = ids(total, from).filter((c) => text.includes(`<#${c}>`)).length;
         if (shown < total) expect(text).toContain(`and ${total - shown} more`);

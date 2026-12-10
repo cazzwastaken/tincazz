@@ -213,6 +213,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   gameChannelsRestricted: integer('game_channels_restricted', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** Whether AI chat answers @-mentions here; off until an admin turns it on. */
+  aiChatEnabled: integer('ai_chat_enabled', { mode: 'boolean' }).notNull().default(false),
   /** Whether the moderation commands DM a warned, timed out, kicked or banned member unless told otherwise. */
   modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
   /** Whether those DMs carry the case reason unless told otherwise. */
@@ -262,6 +264,17 @@ export const guildAlwaysRoles = sqliteTable(
 /** Channels where games may be played when a guild restricts games. */
 export const guildGameChannels = sqliteTable(
   'guild_game_channels',
+  {
+    guildId: text('guild_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);
+
+/** The channels AI chat is limited to; empty means every channel while it is enabled. */
+export const guildAiChatChannels = sqliteTable(
+  'guild_ai_chat_channels',
   {
     guildId: text('guild_id').notNull(),
     channelId: text('channel_id').notNull(),
@@ -593,4 +606,22 @@ export const moderationAppeals = sqliteTable(
     primaryKey({ columns: [table.guildId, table.caseId] }),
     index('moderation_appeals_status_idx').on(table.guildId, table.status),
   ],
+);
+
+/**
+ * What AI chat has spent per UTC day, in pico-USD (1 USD = 1e12), so token counts times a price
+ * stay exact integers. One global row per day, not per server: the budget is the bot's, so there
+ * is no `guild_id` and the table is not in `guildTables`.
+ */
+export const aiChatBudget = sqliteTable(
+  'ai_chat_budget',
+  {
+    /** The UTC day, `YYYY-MM-DD`. */
+    day: text('day').primaryKey(),
+    /** Settled spend plus the worst case of calls still in flight. */
+    spent: integer('spent').notNull().default(0),
+    /** Whether the one "out of budget" reply of the day was claimed. */
+    noticeSent: integer('notice_sent', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [check('ai_chat_budget_spent_non_negative', sql`${table.spent} >= 0`)],
 );

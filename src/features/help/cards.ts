@@ -8,6 +8,7 @@ import {
   StringSelectMenuBuilder,
   TextDisplayBuilder,
 } from 'discord.js';
+import { aiChat } from '../ai-chat/config.js';
 import { antinukeLimits } from '../antinuke/config.js';
 import { coinflip, wager as flipWager } from '../coinflip/config.js';
 import { dice, wager as diceWager } from '../dice/config.js';
@@ -54,7 +55,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`. Admins: \`/setup\` (private guided setup), \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`. Admins: \`/setup\` (private guided setup), \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, AI chat, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }
@@ -77,6 +78,8 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return 'A message enough people react to is kept in the Hall of Fame channel';
     case 'moderation':
       return 'Staff actions, case history, channel controls, and logs';
+    case 'aichat':
+      return 'Mention me with a question and get a short answer';
   }
 }
 
@@ -326,6 +329,31 @@ function moderationPage(): Page {
   };
 }
 
+function aiChatPage(): Page {
+  return {
+    title: '# 💬 AI chat',
+    body: [
+      [
+        '### Ask',
+        `@-mention me with a question, e.g. \`@Tincazz what's a pointer?\`. I reply to your message, asking the model for one to three short sentences. Only a direct mention counts: \`@everyone\`, role mentions and replies don't. A question is cut at ${aiChat.maxQuestionChars} characters.`,
+      ].join('\n'),
+      [
+        '### Limits',
+        `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. I don't remember earlier questions, and answers are text only.`,
+        '**Your question is sent to a third-party AI provider**, so keep private things out of it. Answers come from an AI model and can be wrong. The model is uncensored and the only safety layer is my instructions to decline illegal requests, sexual content involving minors, harassment and self-harm instructions, so it can slip. Do not rely on it for anything important.',
+      ].join('\n'),
+      [
+        '### Staff',
+        'Off until a server turns it on, and only if the bot has an API key.',
+        '`/settings aichat set enabled:true` turns it on in every channel. `/settings aichat add channel:#ask` limits it to chosen channels (up to ' +
+          aiChat.maxChannels +
+          '), `remove` takes one off, and with none listed it answers everywhere. `/settings show` (Games and community) lists it.',
+        'I need View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message History in a channel to answer there; without them I stay silent.',
+      ].join('\n'),
+    ],
+  };
+}
+
 const builders: Record<HelpPage, (prefix: string) => Page> = {
   home,
   games,
@@ -336,6 +364,7 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   giveaways: giveawaysPage,
   halloffame: hallOfFamePage,
   moderation: moderationPage,
+  aichat: aiChatPage,
 };
 
 /**

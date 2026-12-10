@@ -1,6 +1,7 @@
 import { ComponentType, Events, MessageFlags } from 'discord.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { aiChat } from '../src/features/ai-chat/config.js';
 import { coinflip, wager as flipWager } from '../src/features/coinflip/config.js';
 import { dice, wager as diceWager } from '../src/features/dice/config.js';
 import { payoutBps as dicePayoutBps } from '../src/features/dice/rules.js';
@@ -122,6 +123,16 @@ describe('help pages', () => {
     expect(text).toContain('/settings logs messages');
     expect(text).toContain('shows coverage');
     expect(text).toContain('original links and available attachments');
+  });
+
+  it('explains AI chat from its config, and resolves its aliases', () => {
+    const text = page('aichat');
+    expect(text).toContain('@-mention me');
+    expect(text).toContain(`cut at ${aiChat.maxQuestionChars} characters`);
+    expect(text).toContain(`${aiChat.globalPerMinute} a minute`);
+    expect(text).toContain('/settings aichat set');
+    expect(page('home')).toContain('AI chat');
+    for (const word of ['ai', 'ask', 'chat', 'aichat']) expect(parseTopic(word)).toBe('aichat');
   });
 
   it('points admins to the private setup and documents anti-nuke access', () => {
