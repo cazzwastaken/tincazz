@@ -17,6 +17,19 @@ const envSchema = z.object({
       .regex(/^\d{17,20}$/, 'DEV_GUILD_ID must be a server ID')
       .optional(),
   ),
+  /** Refuseless API key. Unset means the AI chat feature is fully off. */
+  REFUSELESS_API_KEY: z.preprocess(emptyAsUnset, z.string().min(1).optional()),
+  /** Model id for AI chat; the default lives in `features/ai-chat/config.ts`. */
+  AI_CHAT_MODEL: z.preprocess(emptyAsUnset, z.string().min(1).max(200).optional()),
+  /** Daily AI chat spend cap in USD; the default lives in `features/ai-chat/config.ts`. */
+  AI_CHAT_DAILY_BUDGET_USD: z.preprocess(
+    emptyAsUnset,
+    z.coerce
+      .number({ error: 'AI_CHAT_DAILY_BUDGET_USD must be a number' })
+      .positive('AI_CHAT_DAILY_BUDGET_USD must be greater than 0')
+      .max(1000, 'AI_CHAT_DAILY_BUDGET_USD must be at most 1000')
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
