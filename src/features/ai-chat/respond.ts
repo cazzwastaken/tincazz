@@ -90,6 +90,12 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     release(db, held);
     logger.warn(`AI chat: the provider answered HTTP ${result.status}`);
   } else if (result.kind === 'answer' || result.kind === 'empty') {
+    // Only reasoning came back: tell the operator, since every answer could fail this way.
+    if (result.kind === 'empty') {
+      logger.warn(
+        `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
+      );
+    }
     // Without a usage block the worst case stays held.
     if (result.usage) settle(db, held, costPico(result.usage));
   } else {

@@ -56,6 +56,8 @@ tokens (reasoning tokens bill as completion). Money is stored as whole pico-USD 
   billed. A call can cost slightly more than reserved if the provider bills more than
   `max_tokens`, and that is billed too.
 - The "out of budget" reply is claimed once per day in the same table, so it survives restarts.
+  After it is posted, no more calls are reserved until the next UTC day, even if calls still in
+  flight settle for less than they held.
 
 ### What is logged
 

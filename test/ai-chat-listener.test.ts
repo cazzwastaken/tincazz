@@ -259,6 +259,9 @@ describe('AI chat failures', () => {
     expect(message.reply).toHaveBeenCalledWith(
       expect.objectContaining({ content: replies.failure }),
     );
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain(
+      'answer was empty (20 completion tokens)',
+    );
     // The tokens were still billed.
     expect(spentToday(container.db, Date.now())).toBe(
       costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
@@ -330,6 +333,33 @@ describe('AI chat budget', () => {
     expect(replies_.filter((text) => text === replies.outOfBudget)).toHaveLength(1);
     expect(replies_.filter((text) => text !== replies.outOfBudget)).toHaveLength(fits);
     expect(spentToday(container.db, Date.now())).toBeLessThanOrEqual(worst * fits + 5);
+  });
+
+  it('stays quiet after the notice even when in-flight calls settle for far less', async () => {
+    const fits = 2;
+    setRuntime({ capPico: worst * fits + 5, limits: createLimits(0, 1000) });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Real usage is tiny next to the reservation, so settling frees most of it.
+    fetchMock.mockImplementation(async () => {
+      await gate;
+      return completion('ok', { prompt_tokens: 10, completion_tokens: 5 });
+    });
+    const burst = Array.from({ length: 4 }, (_, i) =>
+      makeMessage(ask, { author: { bot: false, id: `u${i}` } }),
+    );
+    for (const message of burst) client.emit(Events.MessageCreate, message as never);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(fits);
+
+    const later = makeMessage(ask, { author: { bot: false, id: 'later' } });
+    await emit(later);
+    expect(fetchMock).toHaveBeenCalledTimes(fits);
+    expect(later.reply).not.toHaveBeenCalled();
   });
 
   it('has a fresh budget and a fresh notice on the next UTC day', async () => {

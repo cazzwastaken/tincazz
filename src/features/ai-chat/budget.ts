@@ -18,7 +18,8 @@ function ensureDay(db: DbOrTx, day: string) {
 }
 
 /**
- * Holds `amount` pico-USD for today when it fits under `cap`, else returns undefined. One
+ * Holds `amount` pico-USD for today when it fits under `cap` and the day's out-of-budget notice
+ * has not been posted, else returns undefined. One
  * conditional update, with no await between the check and the write, so concurrent messages
  * cannot overspend.
  */
@@ -34,7 +35,15 @@ export function reserve(
     const result = tx
       .update(aiChatBudget)
       .set({ spent: sql`${aiChatBudget.spent} + ${amount}` })
-      .where(and(eq(aiChatBudget.day, day), sql`${aiChatBudget.spent} + ${amount} <= ${cap}`))
+      .where(
+        and(
+          eq(aiChatBudget.day, day),
+          // Once the day's notice is out the bot stays quiet, even if calls still in flight settle
+          // for less than they held and free some room.
+          eq(aiChatBudget.noticeSent, false),
+          sql`${aiChatBudget.spent} + ${amount} <= ${cap}`,
+        ),
+      )
       .run();
     return result.changes === 1 ? { day, amount } : undefined;
   });

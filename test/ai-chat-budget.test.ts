@@ -100,6 +100,18 @@ describe('claimBudgetNotice', () => {
     expect(claimBudgetNotice(db, nextDay)).toBe(true);
   });
 
+  it('keeps every later reservation refused for the rest of the day', () => {
+    const held = reserve(db, noon, 800, 1000);
+    expect(reserve(db, noon, 800, 1000)).toBeUndefined();
+    expect(claimBudgetNotice(db, noon)).toBe(true);
+    // The first call settles for far less, which would leave room for a small one.
+    settle(db, held as never, 10);
+    expect(reserve(db, noon, 100, 1000)).toBeUndefined();
+    expect(spentToday(db, noon)).toBe(10);
+    // The next UTC day starts clean.
+    expect(reserve(db, nextDay, 100, 1000)).toBeDefined();
+  });
+
   it('survives a reservation on the same day', () => {
     reserve(db, noon, 10, 1000);
     expect(claimBudgetNotice(db, noon)).toBe(true);
