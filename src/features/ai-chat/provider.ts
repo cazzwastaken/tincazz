@@ -9,8 +9,8 @@ import {
 } from './request.js';
 
 /**
- * What came back from one call. `http` is a definite refusal (nothing was billed), so its
- * reservation is released; every other failure may have been billed and keeps it. Nothing here
+ * What came back from one call. `http` and `network` (no response at all) were not billed, so
+ * their reservation is released; a timeout or an invalid body may have been billed and keeps it. Nothing here
  * carries a response body or the key: only a kind and a status are ever logged.
  */
 export type AskResult =

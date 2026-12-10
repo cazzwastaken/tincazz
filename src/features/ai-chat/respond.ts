@@ -1,7 +1,7 @@
-import { MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
-import { claimBudgetNotice, release, reserve, settle } from './budget.js';
+import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
@@ -40,10 +40,10 @@ export interface AiChatMessage {
   createdTimestamp?: number | null;
   guildId: string | null;
   channelId: string;
-  /** Who the message replies to, so a reply to the bot is a follow-up. */
-  mentions?: { repliedUser?: { id: string } | null } | null;
+  /** The sender's server profile, whose display name is the nickname people see. */
+  member?: { displayName?: string | null } | null;
   /** The message this one replies to: the bot's answer, when the conversation continues. */
-  reference?: { messageId?: string | null } | null;
+  reference?: { messageId?: string | null; type?: number | null } | null;
   /** The bot's member, to check it can post before any money is spent, and the server's name. */
   guild?: { name?: string | null; members: { me: unknown } } | null;
   channel: {
@@ -63,6 +63,8 @@ export interface AiChatDeps {
   botId: string;
   /** Whether a word is a command name or alias, so "@bot help" stays the command. */
   isCommand(word: string): boolean;
+  /** The prefix of prefix commands: a follow-up that starts with it is a command, not a question. */
+  prefix?: string | readonly string[] | null;
   logger: { warn(message: string): void; error(message: string): void };
   now?: () => number;
 }
@@ -84,22 +86,34 @@ function canReply(message: AiChatMessage): boolean {
   ]);
 }
 
+/** Whether a message is a prefix command the framework runs ("?gamba 100", not "? why"). */
+function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
+  const prefixes = typeof deps.prefix === 'string' ? [deps.prefix] : [...(deps.prefix ?? [])];
+  const text = content.trimStart();
+  return prefixes.some((prefix) => {
+    if (prefix === '' || !text.startsWith(prefix)) return false;
+    const word = /^\S+/.exec(text.slice(prefix.length))?.[0];
+    return word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()));
+  });
+}
+
 /**
  * The question of one message: its @-mention, or the text of a reply to one of the bot's own
- * answers, which continues the conversation and needs no mention. A reply is recognised by the
- * ping Discord adds, or by the answered message still being remembered when the ping is missing.
+ * remembered answers, which continues the conversation and needs no mention. Discord marks any
+ * reply to a bot message as a reply to the bot, so only a stored answer counts as a follow-up.
  */
 function questionOf(
   message: AiChatMessage,
   botId: string,
-  db: Db,
+  deps: AiChatDeps,
   parentId: string | null,
+  at: number,
 ): string | undefined {
   const mentioned = parseQuestion(message.content, botId);
   if (mentioned !== undefined) return mentioned;
-  const followUp =
-    message.mentions?.repliedUser?.id === botId || (parentId !== null && isTurn(db, parentId));
-  if (!followUp) return undefined;
+  if (parentId === null || !message.guildId) return undefined;
+  if (!isTurn(deps.db, parentId, { guildId: message.guildId, now: at })) return undefined;
+  if (isPrefixCommand(message.content, deps)) return undefined;
   const text = truncateChars(message.content.trim(), aiChat.maxQuestionChars).trimEnd();
   return text === '' ? undefined : text;
 }
@@ -135,9 +149,16 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const now = deps.now ?? Date.now;
   if (message.author.bot || message.webhookId || message.system || !message.guildId) return;
 
-  // A reply to one of the bot's own answers continues that conversation.
-  const parentId = message.reference?.messageId ?? null;
-  const question = questionOf(message, botId, db, parentId);
+  // A reply to one of the bot's own answers continues that conversation. A forward or other
+  // reference kind names a message that is not the one being answered.
+  const reference = message.reference;
+  const parentId =
+    reference?.messageId &&
+    (reference.type ?? MessageReferenceType.Default) === MessageReferenceType.Default
+      ? reference.messageId
+      : null;
+  const at = message.createdTimestamp ?? now();
+  const question = questionOf(message, botId, deps, parentId, at);
   if (question === undefined) return;
   const word = leadingCommandWord(message.content, botId);
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) return;
@@ -149,6 +170,13 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   if (!canReply(message)) return;
   // A message held back by a limit gets no reply: answering it would be a reply to spam.
   if (runtime.limits.check(message.author.id, now()) !== 'ok') return;
+  // Once the day's budget is gone nothing is spent, not even a web search.
+  const budget = budgetState(db, now(), runtime.capPico);
+  if (budget === 'quiet') return;
+  if (budget === 'spent') {
+    if (claimBudgetNotice(db, now())) await send(message, replies.outOfBudget, logger);
+    return;
+  }
 
   const typing = startTyping(message);
   try {
@@ -157,10 +185,14 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     const scene = formatScene({
       guild: message.guild,
       channel: message.channel,
-      author: message.author,
+      author: {
+        ...message.author,
+        displayName: message.member?.displayName ?? message.author.displayName,
+      },
       now: message.createdTimestamp ?? now(),
     });
-    const history = parentId === null ? [] : loadHistory(db, parentId);
+    const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
+    const history = remembered ? loadHistory(db, parentId, undefined, { guildId, now: at }) : [];
     const prompt = { scene, search, history };
 
     const held = reserve(
@@ -183,10 +215,14 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       prompt,
     });
 
-    if (result.kind === 'http') {
-      // A refusal from the provider is not billed.
+    if (result.kind === 'http' || result.kind === 'network') {
+      // A refusal, or no connection at all, is not billed: an outage must not drain the day.
       release(db, held);
-      logger.warn(`AI chat: the provider answered HTTP ${result.status}`);
+      logger.warn(
+        result.kind === 'http'
+          ? `AI chat: the provider answered HTTP ${result.status}`
+          : 'AI chat: the request failed (network)',
+      );
     } else if (result.kind === 'answer' || result.kind === 'empty') {
       // Only reasoning came back: tell the operator, since every answer could fail this way.
       if (result.kind === 'empty') {
@@ -215,7 +251,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           guildId,
           channelId: message.channelId,
           userId: message.author.id,
-          parentId,
+          parentId: remembered ? parentId : null,
           question,
           answer: result.text,
         },

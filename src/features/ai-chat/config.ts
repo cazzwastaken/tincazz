@@ -21,14 +21,14 @@ export const aiChat = {
   maxQuestionChars: 500,
   /**
    * Answer token cap, which also bounds the worst-case cost of a call. The model reasons inside
-   * the same budget (reasoning tokens bill as completion), so a cap below ~500 tokens leaves most
-   * answers empty.
+   * the same budget (reasoning tokens bill as completion), so a cap below ~1000 tokens still cuts
+   * longer answers off after the reasoning.
    */
-  maxTokens: 700,
+  maxTokens: 1500,
   /** Tokens added to the reservation for the chat template around the messages. */
   templateOverheadTokens: 64,
   /** A reasoning model that is also given search results needs more than 15 seconds. */
-  timeoutMs: 25_000,
+  timeoutMs: 35_000,
   /** Channels one server can list as allowed. */
   maxChannels: 25,
   /** A reply is cut at Discord's message limit. */

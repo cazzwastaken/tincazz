@@ -1,4 +1,4 @@
-import { eq, lt } from 'drizzle-orm';
+import { and, eq, gte, lt } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { aiChatTurns } from '../../db/schema.js';
 import { aiChat } from './config.js';
@@ -47,19 +47,39 @@ export function recordTurn(db: DbOrTx, exchange: Exchange, now: number = Date.no
   });
 }
 
+/** Which turns count: one server's, and none past the time to live (rows are pruned lazily). */
+export interface TurnScope {
+  guildId?: string;
+  now?: number;
+}
+
+function turnWhere(replyId: string, { guildId, now = Date.now() }: TurnScope) {
+  return and(
+    eq(aiChatTurns.replyId, replyId),
+    gte(aiChatTurns.createdAt, now - aiChat.memory.ttlMs),
+    guildId === undefined ? undefined : eq(aiChatTurns.guildId, guildId),
+  );
+}
+
 /**
  * The conversation that ends at `replyId`, oldest turn first. Walks `parent_id` back until the
  * character budget is spent, so a long chain sends only what fits. Empty when the message is not
- * one of the bot's answers (a reply to a member, a message from before a restart of an old build).
+ * one of the bot's answers (a reply to a member, a message from before a restart of an old build),
+ * or when the turn outlived its time to live or belongs to another server.
  */
-export function loadHistory(db: DbOrTx, replyId: string, maxChars: number = memoryChars): Turn[] {
+export function loadHistory(
+  db: DbOrTx,
+  replyId: string,
+  maxChars: number = memoryChars,
+  scope: TurnScope = {},
+): Turn[] {
   const turns: Turn[] = [];
   const seen = new Set<string>();
   let chars = 0;
   let id: string | null = replyId;
   while (id !== null && !seen.has(id) && turns.length < aiChat.memory.maxTurns) {
     seen.add(id);
-    const row = db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, id)).get();
+    const row = db.select().from(aiChatTurns).where(turnWhere(id, scope)).get();
     if (!row) break;
     // An exchange that alone fills the budget is still worth sending, if nothing else fits.
     if (turns.length > 0 && chars + row.question.length + row.answer.length > maxChars) break;
@@ -70,20 +90,21 @@ export function loadHistory(db: DbOrTx, replyId: string, maxChars: number = memo
   return turns.reverse();
 }
 
-/** Whether a message ID is one of the bot's remembered answers. */
-export function isTurn(db: DbOrTx, replyId: string): boolean {
+/** Whether a message ID is one of the bot's remembered answers (in time, in this server). */
+export function isTurn(db: DbOrTx, replyId: string, scope: TurnScope = {}): boolean {
   return (
     db
       .select({ id: aiChatTurns.replyId })
       .from(aiChatTurns)
-      .where(eq(aiChatTurns.replyId, replyId))
+      .where(turnWhere(replyId, scope))
       .get() !== undefined
   );
 }
 
-/** Deletes every stored turn older than the time to live. */
-export function pruneTurns(db: DbOrTx, now: number = Date.now()): void {
-  db.delete(aiChatTurns)
+/** Deletes every stored turn older than the time to live; returns how many went. */
+export function pruneTurns(db: DbOrTx, now: number = Date.now()): number {
+  return db
+    .delete(aiChatTurns)
     .where(lt(aiChatTurns.createdAt, now - aiChat.memory.ttlMs))
-    .run();
+    .run().changes;
 }

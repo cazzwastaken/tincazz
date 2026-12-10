@@ -7,9 +7,15 @@ export interface Scene {
   now: number;
 }
 
-/** A name is data, never markup for the prompt: one line, no control characters, short. */
+/**
+ * A name is data, never markup for the prompt: one line, no control or invisible formatting
+ * characters (bidi overrides, zero-width joiners, which also splits emoji sequences), short.
+ */
 function name(value: string | null | undefined, max = 80): string | undefined {
-  const cleaned = value?.replace(/\s+/g, ' ').trim();
+  const cleaned = value
+    ?.replace(/\p{Cf}/gu, '')
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim();
   return cleaned ? Array.from(cleaned).slice(0, max).join('') : undefined;
 }
 

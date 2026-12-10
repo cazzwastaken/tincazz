@@ -16,7 +16,9 @@ import {
   promptBytes,
   replies,
   replyOptions,
+  reserve,
   setAiChatEnabled,
+  settle,
   spentToday,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
@@ -215,22 +217,120 @@ describe('AI chat listener', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('answers a reply to its own message without a mention', async () => {
-    const followUp = makeMessage('and how do I sign it?', {
+  it('ignores a reply to a bot message that is not a remembered answer', async () => {
+    // Discord reports the replied-to author whether or not the reply pinged: a gamba card, a help
+    // card or a failure reply is not a conversation.
+    const message = makeMessage('nice win', {
       mentions: { repliedUser: { id: BOT } },
-    });
-    await emit(followUp);
-    expect(followUp.reply).toHaveBeenCalledTimes(1);
-    expect(sentBody().messages.at(-1)).toEqual({ role: 'user', content: 'and how do I sign it?' });
-  });
-
-  it('ignores a reply to someone else', async () => {
-    const message = makeMessage('and how do I sign it?', {
-      mentions: { repliedUser: { id: '999999999999999999' } },
+      reference: { messageId: 'gamba-card' },
     });
     await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('does not answer a prefix command sent as a reply to an answer', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const command = makeMessage(`${testEnv.COMMAND_PREFIX}gamba 100`, {
+      reference: { messageId: 'r1' },
+    });
+    await emit(command);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a forward or any reference that is not a plain reply', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    await emit(makeMessage('and?', { reference: { messageId: 'r1', type: 1 } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not continue a conversation from another server', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    setAiChatEnabled(container.db, '9', true, 1);
+    await emit(makeMessage(ask, { guildId: '9', reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    await emit(makeMessage('and?', { reference: { messageId: 'r1' } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a follow-up to an answer past its time to live', async () => {
+    const deps = (at: number) => ({
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: () => false,
+      logger: logger as never,
+      now: () => at,
+    });
+    setRuntime({ limits: createLimits(0, 20) });
+    const first = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await answerMention(first as never, deps(CREATED));
+    fetchMock.mockClear();
+    const late = makeMessage('and?', {
+      createdTimestamp: CREATED + aiChat.memory.ttlMs + 1,
+      reference: { messageId: 'r1' },
+    });
+    await answerMention(late as never, deps(CREATED + aiChat.memory.ttlMs + 1));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const soon = makeMessage('and?', { reference: { messageId: 'r1' } });
+    await answerMention(soon as never, deps(CREATED + 1000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('spends no search once the day is out of budget', async () => {
+    setRuntime({ searchKey: 'brave-key', capPico: 1 });
+    const first = makeMessage(`<@${BOT}> latest cheat engine?`);
+    await emit(first);
+    expect(textsOf([first])).toEqual([replies.outOfBudget]);
+    fetchMock.mockClear();
+    const second = makeMessage(`<@${BOT}> latest cheat engine?`, {
+      author: { bot: false, id: '5' },
+    });
+    await emit(second);
+    expect(second.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('posts the notice without searching when the cap is already passed', async () => {
+    setRuntime({ searchKey: 'brave-key', capPico: 1000 });
+    // A call in flight settled above the cap, so nothing is left but the notice is not out yet.
+    const held = reserve(container.db, Date.now(), 500, 1000);
+    if (!held) throw new Error('reservation refused');
+    settle(container.db, held, 2000);
+    const first = makeMessage(`<@${BOT}> latest cheat engine?`);
+    await emit(first);
+    expect(textsOf([first])).toEqual([replies.outOfBudget]);
+    const second = makeMessage(`<@${BOT}> latest cheat engine?`, {
+      author: { bot: false, id: '5' },
+    });
+    await emit(second);
+    expect(second.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a follow-up that only starts with the prefix character', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const why = makeMessage(`${testEnv.COMMAND_PREFIX} why does that crash`, {
+      reference: { messageId: 'r1' },
+    });
+    await emit(why);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the model the nickname the asker goes by', async () => {
+    const message = makeMessage(ask, {
+      guild: { name: 'Hacking', members: { me: { id: BOT } } },
+      member: { displayName: 'Nick' },
+      author: { bot: false, id: '7', username: 'abusive', displayName: 'Global' },
+    });
+    await emit(message);
+    expect(sentBody().messages[0].content as string).toContain('Who: Nick (user ID 7).');
   });
 
   it('searches the web first when the question needs it, and sends the results to the model', async () => {
@@ -267,11 +367,11 @@ describe('AI chat listener', () => {
     const body = JSON.parse(
       String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body),
     ) as { messages: { role: string; content: string }[] };
-    expect(body.messages[0]?.content).toContain('https://cheatengine.org/');
-    expect(body.messages.at(-1)).toEqual({
-      role: 'user',
-      content: "what's the latest cheat engine?",
-    });
+    expect(body.messages[0]?.content).not.toContain('https://cheatengine.org/');
+    const last = body.messages.at(-1);
+    expect(last?.role).toBe('user');
+    expect(last?.content).toContain('https://cheatengine.org/');
+    expect(last?.content.endsWith("\n\nwhat's the latest cheat engine?")).toBe(true);
     expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
   });
 
@@ -491,6 +591,16 @@ describe('AI chat failures', () => {
     );
     expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
+  });
+
+  it('releases the reservation when the provider cannot be reached at all', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ content: replies.failure }),
+    );
+    expect(spentToday(container.db, Date.now())).toBe(0);
   });
 
   it('gives the generic reply when the answer is only reasoning', async () => {

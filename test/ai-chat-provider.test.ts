@@ -38,12 +38,12 @@ describe('buildRequestBody', () => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'what is a pointer?' },
       ],
-      max_tokens: 700,
+      max_tokens: 1500,
       stream: false,
     });
   });
 
-  it('appends the scene and search results to the system message, and history before the question', () => {
+  it('puts the scene in the system message, and search results with the question as data', () => {
     const body = buildRequestBody('m', 'q', {
       scene: 'Where: the server "s".',
       search: 'Web results:\n[1] x',
@@ -52,19 +52,19 @@ describe('buildRequestBody', () => {
     expect(body.messages).toEqual([
       {
         role: 'system',
-        content: `${systemPrompt}\n\nWhere: the server "s".\n\nWeb results:\n[1] x`,
+        content: `${systemPrompt}\n\nWhere: the server "s".`,
       },
       { role: 'user', content: 'a' },
       { role: 'assistant', content: 'b' },
-      { role: 'user', content: 'q' },
+      { role: 'user', content: 'Web results:\n[1] x\n\nq' },
     ]);
     const scene = 'Where: the server "s".';
     const search = 'Web results:\n[1] x';
     expect(promptBytes('q', { scene, search })).toBe(
-      Buffer.byteLength(systemPrompt) + scene.length + search.length + 1,
+      Buffer.byteLength(systemPrompt) + scene.length + search.length + 1 + 2 * 8,
     );
     expect(promptBytes('q', { history: [{ question: 'a', answer: 'b' }] })).toBe(
-      Buffer.byteLength(systemPrompt) + 1 + 2,
+      Buffer.byteLength(systemPrompt) + 1 + 2 + 4 * 8,
     );
   });
 
@@ -88,7 +88,7 @@ describe('buildRequestBody', () => {
   });
 
   it('counts the bytes of the prompt in UTF-8', () => {
-    expect(promptBytes('😀')).toBe(Buffer.byteLength(systemPrompt) + 4);
+    expect(promptBytes('😀')).toBe(Buffer.byteLength(systemPrompt) + 4 + 2 * 8);
   });
 });
 
@@ -179,7 +179,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(25_000);
+    expect(aiChat.timeoutMs).toBe(35_000);
   });
 });
 

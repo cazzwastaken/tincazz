@@ -3,6 +3,7 @@ export * from './config.js';
 export * from './context.js';
 export * from './cost.js';
 export * from './history.js';
+export * from './job.js';
 export * from './limits.js';
 export * from './mention.js';
 export * from './provider.js';

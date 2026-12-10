@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatScene } from '../src/features/ai-chat/index.js';
 
@@ -50,6 +51,16 @@ describe('formatScene', () => {
     ).toBe(scene);
   });
 
+  it('strips control, bidi and zero-width characters from a name', () => {
+    const scene = formatScene({
+      guild: { name: 'a\u202Eb\u200Bc\u0000d' },
+      channel: { name: 'x\ry', isThread: () => false },
+      author: { id: '1' },
+      now: at,
+    });
+    expect(scene.split('\n')[0]).toBe('Where: the server "abc d", the channel #x y.');
+  });
+
   it('keeps a name on one line and short', () => {
     const scene = formatScene({
       guild: { name: 'a\nb'.repeat(200) },
@@ -61,5 +72,26 @@ describe('formatScene', () => {
     expect(first).not.toContain('\n');
     expect(first).toContain('the channel #x.');
     expect(Array.from(first).length).toBeLessThan(200);
+  });
+});
+
+describe('formatScene names (property)', () => {
+  it('keeps every name on one short line without control or invisible characters', () => {
+    const text = fc.string({ unit: 'binary', maxLength: 300 });
+    fc.assert(
+      fc.property(text, text, text, (guild, channel, display) => {
+        const lines = formatScene({
+          guild: { name: guild },
+          channel: { name: channel, isThread: () => false },
+          author: { id: '1', displayName: display },
+          now: at,
+        }).split('\n');
+        expect(lines).toHaveLength(lines.filter((line) => /^(Where|Who|When): /.test(line)).length);
+        for (const line of lines) expect(line).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+        for (const line of lines.slice(0, 2)) {
+          expect(Array.from(line).length).toBeLessThanOrEqual(80 * 2 + 80);
+        }
+      }),
+    );
   });
 });

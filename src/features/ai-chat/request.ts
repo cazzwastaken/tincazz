@@ -17,7 +17,7 @@ export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
 /** The JSON body of a chat completion for one question. */
 export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
-  const system = [systemPrompt, input.scene, input.search]
+  const system = [systemPrompt, input.scene]
     .filter((part): part is string => part !== undefined && part !== '')
     .join('\n\n');
   return {
@@ -29,13 +29,20 @@ export function buildRequestBody(model: string, question: string, input: PromptI
         { role: 'user' as const, content: turn.question },
         { role: 'assistant' as const, content: turn.answer },
       ]),
-      { role: 'user' as const, content: question },
+      // Web text is untrusted, so it rides with the question as data and never as instructions.
+      {
+        role: 'user' as const,
+        content: input.search ? `${input.search}\n\n${question}` : question,
+      },
     ],
     max_tokens: aiChat.maxTokens,
     stream: false,
     // `aiChat.reasoningEffort` is deliberately not sent: see config.ts.
   };
 }
+
+/** Bytes charged for each message's role framing, on top of its text. */
+const perMessageBytes = 8;
 
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
@@ -45,8 +52,10 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
   }
   for (const turn of input.history ?? []) {
     bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');
+    bytes += 2 * perMessageBytes;
   }
-  return bytes;
+  // The system message and the question carry their own role framing too.
+  return bytes + 2 * perMessageBytes;
 }
 
 const count = z.number().int().nonnegative();

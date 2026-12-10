@@ -6,11 +6,12 @@ conversation, thread-like, without a mention. Answers are text only.
 
 ## For members
 
-- A direct mention, or a reply to one of the bot's messages, is what counts. `@everyone`, role
-  mentions and replies to other people do not.
+- A direct mention, or a reply to one of the bot's AI answers, is what counts. `@everyone`, role
+  mentions, replies to other people and replies to any other bot message (a game card, a help
+  page, an error) do not. A reply that starts with the command prefix runs that command instead.
 - The question is cut at 500 characters.
 - The model is told where it is answering: the server, the channel (or that it is a thread), who
-  asked and when. It is also sent the earlier questions and answers of the conversation when you
+  asked (the nickname you have in the server) and when. It is also sent the earlier questions and answers of the conversation when you
   reply to one of its answers.
 - Answers are short and technical, in code and plain steps rather than prose. The model is
   uncensored: it covers cheating, cracking, exploits, security and other sensitive topics without
@@ -54,7 +55,7 @@ posts, so listing a forum limits it to that forum's posts.
 | `BRAVE_SEARCH_API_KEY`     | Optional Brave Search key. Unset means questions are answered without the web.    |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 25 second timeout, at most 700 answer tokens). No reasoning
+`fetch` (`POST /chat/completions`, 35 second timeout, at most 1500 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
@@ -86,12 +87,14 @@ thread reads.
 - The cap is 16,000 tokens, counted as four characters each. The newest turns that fit are sent,
   and the oldest are dropped first; a single turn is always sent even if it fills the cap.
 - At most 40 turns are walked, so a corrupted chain cannot loop.
-- Rows older than 7 days are deleted on the next answer. A server that removes the bot loses its
+- A turn older than 7 days is ignored when it is read, and an hourly job (`ai-chat-prune`) deletes
+  it, whether or not the feature is in use. A server that removes the bot loses its
   rows with everything else (`purgeGuild`), and a channel the bot cannot read never sees them sent
   anywhere else.
 - A failure reply is not remembered, and an answer the bot could not post is not remembered either.
-- A reply is recognised by the ping Discord adds (`mentions.repliedUser`), or by the answered
-  message still being in the table when that ping is missing.
+- A reply is a follow-up only when the answered message is a remembered turn of the same
+  server and within its time to live. Discord reports the replied-to author whether or not the
+  reply pinged, so that alone never counts. Forwards and other non-reply references are ignored.
 
 ### Web search
 
@@ -99,26 +102,28 @@ Optional: set `BRAVE_SEARCH_API_KEY` (free tier: 2,000 queries a month). Only qu
 like they need the web are searched, so a normal question costs no query:
 
 - a word such as _latest_, _newest_, _current_, _today_, _recent_, _news_, _release_, _version_,
-  _update_, _changelog_, _download_, _price_, a year from 2023 on;
-- a source: _search_, _google_, _look up_, _docs_, _documentation_, _github_, _repo_, _link_,
-  _website_, _site:_.
+  _changelog_, _price_, a year from 2023 on;
+- a source: _search_, _google_, _look up_, _docs_, _documentation_, _github_, _repo_, _website_,
+  _site:_.
 
-The search runs before the budget is reserved (it costs no model tokens) and its four top results,
-titles and URLs, are appended to the system message; the extra prompt tokens are reserved with the
-rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
+The search runs before the budget is reserved (it costs no model tokens), but never once the day's
+budget is spent. Its four top results, titles and URLs, go in front of the question as untrusted
+data (not in the system message, so a page cannot carry instructions); the extra prompt tokens are
+reserved with the rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
 (`the web search failed (<reason>)`) and the answer runs without it.
 
 ### How the budget works
 
 Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,
-the search results and the remembered turns, as input tokens plus 700 output tokens) in one atomic
+the search results and the remembered turns, as input tokens plus 1500 output tokens) in one atomic
 SQLite update, and refuses when that would pass the cap. A long conversation therefore reserves
 more than a first question: at the 16,000-token cap a call costs under $0.001, so the default
 $1 a day still allows well over a thousand of them. After the call it settles to the `usage` the response reports: input,
 cached input and completion tokens (reasoning tokens bill as completion). Money is stored as whole
 pico-USD in `ai_chat_budget`, one row per UTC day.
 
-- A call the provider refuses with an HTTP error is released in full.
+- A call the provider refuses with an HTTP error, or that never connects, is released in full, so
+  an outage cannot use up the day's budget.
 - A timeout, or a response without `usage`, keeps the worst case reserved, since it may have been
   billed. A call can cost slightly more than reserved if the provider bills more than
   `max_tokens`, and that is billed too.
