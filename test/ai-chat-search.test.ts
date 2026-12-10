@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
   formatResults,
+  parseSearchRequest,
   parseSearxngResults,
   searchWeb,
   shouldSearch,
@@ -170,5 +171,51 @@ describe('searchWeb', () => {
         throw new TypeError('offline');
       }),
     ).toEqual({ kind: 'error', reason: 'network' });
+  });
+});
+
+describe('parseSearchRequest', () => {
+  it('reads a whole-answer SEARCH line', () => {
+    for (const [answer, query] of [
+      ['SEARCH: foo bar', 'foo bar'],
+      ['  search :foo   bar\n', 'foo bar'],
+      ['`SEARCH: foo`', 'foo'],
+      ['"SEARCH: foo"', 'foo'],
+    ] as const) {
+      expect(parseSearchRequest(answer), answer).toBe(query);
+    }
+  });
+
+  it('ignores an answer that merely mentions it', () => {
+    for (const answer of [
+      'I could SEARCH: foo but here is the answer',
+      'Sure.\nSEARCH: foo',
+      'SEARCH: foo\nand more',
+      'SEARCH:',
+      'SEARCH:   ',
+      'research: foo',
+      '',
+    ]) {
+      expect(parseSearchRequest(answer), answer).toBeUndefined();
+    }
+  });
+
+  it('never throws and keeps a one-line, bounded query (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 600 }), (answer) => {
+        const query = parseSearchRequest(answer);
+        if (query === undefined) return;
+        expect(query).not.toMatch(/[\n\r]/);
+        expect(Array.from(query).length).toBeLessThanOrEqual(aiChat.search.maxQueryChars);
+        expect(query.trim()).toBe(query);
+      }),
+    );
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z0-9 ]{1,60}$/), (q) => {
+        const expected = q.replace(/\s+/g, ' ').trim();
+        if (expected === '') return;
+        expect(parseSearchRequest(`SEARCH: ${q}`)).toBe(expected);
+      }),
+    );
   });
 });

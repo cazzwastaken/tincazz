@@ -45,6 +45,13 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   bytes are reserved with the rest of the prompt. `respond.ts` checks `budgetState` first, so a day
   that is out of budget spends no search either. A failed search is logged by kind and the answer runs
   without it.
+- Model-requested search (`respond.ts`, `parseSearchRequest`, `searchInstruction` in `config.ts`):
+  when a backend exists and the keyword gate found nothing, the system message (after the base
+  prompt, so the cached prefix stays stable) tells the model it may answer with exactly
+  `SEARCH: <query>`. The first call is settled, the query is searched (only while `budgetState` is
+  open), and a second call (own `reserve`) gets the results without the offer. A `SEARCH:` line is
+  never posted or remembered, a failed or empty search or a second request ends in
+  `replies.notFound` (not remembered). The instruction is for knowledge gaps only, never a hard limit.
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.

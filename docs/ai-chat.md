@@ -126,6 +126,14 @@ data (not in the system message, so a page cannot carry instructions); the extra
 reserved with the rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
 (`the web search failed (<reason>)`) and the answer runs without it.
 
+When a question did not match those words, the model can still ask for a search itself: if it does
+not know something (a recent version, an obscure tool), its whole answer is a `SEARCH: <query>`
+line. The bot then searches that query and asks the model again with the results, and only that
+second answer is posted. This costs one extra model call, each reserved and settled against the
+daily budget like any other; it is skipped once the day's budget is spent. When the search finds
+nothing, or the model asks again, the reply is "I don't know that and couldn't find it with a web
+search", which is not remembered. A hard limit never triggers a search.
+
 ### How the budget works
 
 Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,

@@ -10,6 +10,19 @@ const freshness =
 const lookup =
   /\b(?:search|google|look ?up|sources?|docs?|documentation|github|repo(?:sitory)?|websites?)\b|\bsite:/i;
 
+/**
+ * The query when the model's whole answer is a `SEARCH: <query>` line, tolerating case, spaces,
+ * quotes and backticks around it; undefined for anything else, including text that merely
+ * mentions it. The query is one line of at most `aiChat.search.maxQueryChars` characters.
+ */
+export function parseSearchRequest(answer: string): string | undefined {
+  const text = answer.trim().replace(/^[`"'\s]+|[`"'\s]+$/g, '');
+  const match = /^SEARCH\s*:\s*([^\n\r]+)$/i.exec(text);
+  const query = match?.[1]?.replace(/\s+/g, ' ').trim();
+  if (!query) return undefined;
+  return Array.from(query).slice(0, aiChat.search.maxQueryChars).join('');
+}
+
 export function shouldSearch(question: string): boolean {
   return freshness.test(question) || lookup.test(question);
 }

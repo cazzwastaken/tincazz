@@ -812,3 +812,93 @@ describe('AI chat global rate limit', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the model asks for a search', () => {
+  const searxng = (
+    results: unknown[] = [{ title: 'Doc', url: 'https://docs.example/', content: 'X' }],
+  ) => new Response(JSON.stringify({ results }), { status: 200 });
+
+  /** Routes the search to SearXNG and the model calls, in order, to the given completions. */
+  function route(answers: string[], search: () => Response = searxng) {
+    const queue = [...answers];
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).startsWith('http://searxng') ? search() : completion(queue.shift() ?? 'extra'),
+    );
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
+  }
+  const modelBodies = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => !String(url).startsWith('http://searxng'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  it('searches the query, asks again with the results and posts only the second answer', async () => {
+    route(['SEARCH: foo 2.0 changelog', 'Foo 2.0 added bars.']);
+    const message = makeMessage(`<@${BOT}> what did foo add?`);
+    await emit(message);
+
+    const [first, second] = modelBodies();
+    expect(first.messages[0].content).toContain('SEARCH:');
+    expect(second.messages[0].content).not.toContain('SEARCH:');
+    expect(second.messages.at(-1).content).toContain('https://docs.example/');
+    const searchUrl = String(fetchMock.mock.calls[1]?.[0]);
+    expect(decodeURIComponent(searchUrl).replaceAll('+', ' ')).toContain('foo 2.0 changelog');
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2.0 added bars.'));
+  });
+
+  it('tolerates quotes and case around the request', async () => {
+    route(['`search:  foo   bar `', 'Answer.']);
+    const message = makeMessage(`<@${BOT}> what did foo add?`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+  });
+
+  it('says it could not find it, and never posts the request, when the search fails or is empty', async () => {
+    for (const failing of [() => new Response('nope', { status: 500 }), () => searxng([])]) {
+      fetchMock.mockClear();
+      route(['SEARCH: foo'], failing);
+      const message = makeMessage(`<@${BOT}> what did foo add?`, {
+        author: { bot: false, id: String(Math.random()) },
+      });
+      await emit(message);
+      expect(modelBodies()).toHaveLength(1);
+      expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+    }
+  });
+
+  it('never posts a second request', async () => {
+    route(['SEARCH: foo', 'SEARCH: foo again']);
+    const message = makeMessage(`<@${BOT}> what did foo add?`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+  });
+
+  it('does not remember the not-found line', async () => {
+    route(['SEARCH: foo'], () => searxng([]));
+    await emit(makeMessage(`<@${BOT}> what did foo add?`));
+    const rows = container.db.select().from(aiChatTurns).all();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('settles both calls against the budget', async () => {
+    route(['SEARCH: foo', 'Done.']);
+    await emit(makeMessage(`<@${BOT}> what did foo add?`));
+    expect(spentToday(container.db, Date.now())).toBe(
+      2 * costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
+    );
+  });
+
+  it('offers no search without a backend, or when the keyword gate already searched', async () => {
+    fetchMock.mockImplementation(async () => completion('Plain answer.'));
+    setRuntime();
+    await emit(makeMessage(`<@${BOT}> what is a handle?`));
+    expect(modelBodies()[0].messages[0].content).not.toContain('SEARCH:');
+
+    fetchMock.mockClear();
+    route(['Answer with the web.']);
+    await emit(makeMessage(`<@${BOT}> latest foo version?`, { author: { bot: false, id: '55' } }));
+    expect(modelBodies()).toHaveLength(1);
+    expect(modelBodies()[0].messages[0].content).not.toContain('SEARCH:');
+  });
+});

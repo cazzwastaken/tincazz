@@ -8,10 +8,10 @@ import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
-import { askModel } from './provider.js';
-import { promptBytes } from './request.js';
+import { type AskResult, askModel } from './provider.js';
+import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
-import { searchWeb, shouldSearch } from './search.js';
+import { parseSearchRequest, searchWeb, shouldSearch } from './search.js';
 import { aiChatAllowed } from './store.js';
 import { censor } from './word-filter.js';
 
@@ -208,54 +208,95 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     });
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
     const history = remembered ? loadHistory(db, parentId, undefined, { guildId, now: at }) : [];
-    const prompt = { scene, search, history };
-
-    const held = reserve(
-      db,
-      now(),
-      worstCaseCostPico(promptBytes(question, prompt)),
-      runtime.capPico,
-    );
-    if (!held) {
-      // Say it once a day, then stay quiet until the next UTC day.
-      if (claimBudgetNotice(db, now())) {
-        alert({ kind: 'out_of_budget' });
-        await send(message, replies.outOfBudget, logger);
-      }
-      return;
-    }
-
-    const result = await askModel({
-      fetch: runtime.fetch,
-      apiKey: runtime.apiKey,
-      model: runtime.model,
-      question,
-      prompt,
-    });
-
-    if (result.kind === 'http' || result.kind === 'network') {
-      // A refusal, or no connection at all, is not billed: an outage must not drain the day.
-      release(db, held);
-      alert(result.kind === 'http' ? { kind: 'http', status: result.status } : { kind: 'network' });
-      logger.warn(
-        result.kind === 'http'
-          ? `AI chat: the provider answered HTTP ${result.status}`
-          : 'AI chat: the request failed (network)',
+    /**
+     * One reserved, settled model call. Undefined when the budget cannot cover it (the notice is
+     * sent here); otherwise what the provider returned, with its failures already alerted.
+     */
+    const ask = async (prompt: PromptInput): Promise<AskResult | undefined> => {
+      const held = reserve(
+        db,
+        now(),
+        worstCaseCostPico(promptBytes(question, prompt)),
+        runtime.capPico,
       );
-    } else if (result.kind === 'answer' || result.kind === 'empty') {
-      // Only reasoning came back: tell the operator, since every answer could fail this way.
-      if (result.kind === 'empty') {
-        alert({ kind: 'empty' });
-        logger.warn(
-          `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
-        );
+      if (!held) {
+        // Say it once a day, then stay quiet until the next UTC day.
+        if (claimBudgetNotice(db, now())) {
+          alert({ kind: 'out_of_budget' });
+          await send(message, replies.outOfBudget, logger);
+        }
+        return undefined;
       }
-      // Without a usage block the worst case stays held.
-      if (result.usage) settle(db, held, costPico(result.usage));
-    } else {
-      // A timeout may still have been billed, so its reservation stays.
-      alert({ kind: result.kind });
-      logger.warn(`AI chat: the request failed (${result.kind})`);
+
+      const result = await askModel({
+        fetch: runtime.fetch,
+        apiKey: runtime.apiKey,
+        model: runtime.model,
+        question,
+        prompt,
+      });
+
+      if (result.kind === 'http' || result.kind === 'network') {
+        // A refusal, or no connection at all, is not billed: an outage must not drain the day.
+        release(db, held);
+        alert(
+          result.kind === 'http' ? { kind: 'http', status: result.status } : { kind: 'network' },
+        );
+        logger.warn(
+          result.kind === 'http'
+            ? `AI chat: the provider answered HTTP ${result.status}`
+            : 'AI chat: the request failed (network)',
+        );
+      } else if (result.kind === 'answer' || result.kind === 'empty') {
+        // Only reasoning came back: tell the operator, since every answer could fail this way.
+        if (result.kind === 'empty') {
+          alert({ kind: 'empty' });
+          logger.warn(
+            `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
+          );
+        }
+        // Without a usage block the worst case stays held.
+        if (result.usage) settle(db, held, costPico(result.usage));
+      } else {
+        // A timeout may still have been billed, so its reservation stays.
+        alert({ kind: result.kind });
+        logger.warn(`AI chat: the request failed (${result.kind})`);
+      }
+      return result;
+    };
+
+    // When the keyword gate found nothing to search, the model may still ask for a search itself
+    // (`SEARCH: <query>`) because it does not know. That is one more call, so it is offered only
+    // while a search backend exists and this turn has no results yet.
+    const offerSearch = runtime.searxngUrl !== undefined && search === undefined;
+    let result = await ask({ scene, search, history, offerSearch });
+    if (result === undefined) return;
+
+    let notFound = false;
+    const query =
+      result.kind === 'answer' && offerSearch ? parseSearchRequest(result.text) : undefined;
+    if (query !== undefined && runtime.searxngUrl) {
+      // The first call is paid for. Only look anything up while the day still has budget.
+      const found =
+        budgetState(db, now(), runtime.capPico) === 'open'
+          ? await searchWeb({
+              fetch: runtime.fetch,
+              searxngUrl: runtime.searxngUrl,
+              question: query,
+            })
+          : undefined;
+      if (found?.kind === 'ok') {
+        result = await ask({ scene, search: found.text, history });
+        if (result === undefined) return;
+      } else {
+        if (found) logger.warn(`AI chat: the web search failed (${found.reason})`);
+        notFound = true;
+      }
+    }
+    // A `SEARCH:` line is a request, never an answer: it must not reach the channel or memory.
+    if (result.kind === 'answer' && (notFound || parseSearchRequest(result.text) !== undefined)) {
+      result = { kind: 'answer', text: replies.notFound, usage: undefined };
+      notFound = true;
     }
 
     // The model is uncensored, so every answer passes the word filter before it is posted or
@@ -272,7 +313,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       });
     }
     // Only a real answer joins the conversation: the failure reply is not worth remembering.
-    if (censored && replyId !== undefined) {
+    if (censored && replyId !== undefined && !notFound) {
       recordTurn(
         db,
         {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aiChat, systemPrompt } from './config.js';
+import { aiChat, searchInstruction, systemPrompt } from './config.js';
 import type { Usage } from './cost.js';
 import type { Turn } from './history.js';
 
@@ -9,6 +9,8 @@ export interface PromptInput {
   scene?: string;
   /** Web results, when the question was searched. */
   search?: string;
+  /** Tell the model it may answer with a `SEARCH:` line to have the web searched. */
+  offerSearch?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
 }
@@ -17,7 +19,7 @@ export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
 /** The JSON body of a chat completion for one question. */
 export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
-  const system = [systemPrompt, input.scene]
+  const system = [systemPrompt, input.offerSearch ? searchInstruction : undefined, input.scene]
     .filter((part): part is string => part !== undefined && part !== '')
     .join('\n\n');
   return {
@@ -47,7 +49,7 @@ const perMessageBytes = 8;
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
   let bytes = Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [input.scene, input.search]) {
+  for (const part of [input.scene, input.search, input.offerSearch ? searchInstruction : '']) {
     if (part) bytes += Buffer.byteLength(part, 'utf8');
   }
   for (const turn of input.history ?? []) {
