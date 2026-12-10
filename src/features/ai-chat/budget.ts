@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { aiChatBudget } from '../../db/schema.js';
 
@@ -102,4 +102,15 @@ export function claimBudgetNotice(db: DbOrTx, now: number): boolean {
       .run();
     return result.changes === 1;
   });
+}
+
+/**
+ * Deletes the budget of every UTC day before yesterday. Only today's row (and, for a call that
+ * runs past midnight, yesterday's) is ever read, so older days are history nothing needs.
+ */
+export function pruneBudget(db: DbOrTx, now: number): number {
+  return db
+    .delete(aiChatBudget)
+    .where(lt(aiChatBudget.day, utcDay(now - 86_400_000)))
+    .run().changes;
 }

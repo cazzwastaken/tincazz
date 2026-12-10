@@ -1,7 +1,7 @@
 import { container } from '@sapphire/framework';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
-import { aiChatTurns } from '../src/db/schema.js';
+import { aiChatBudget, aiChatTurns } from '../src/db/schema.js';
 import { aiChat, createAiChatPruneJob, recordTurn } from '../src/features/ai-chat/index.js';
 
 const now = 1_700_000_000_000;
@@ -38,6 +38,22 @@ describe('ai-chat-prune job', () => {
         .all()
         .map((row) => row.replyId),
     ).toEqual(['fresh']);
+  });
+
+  it('deletes budget days before yesterday and keeps yesterday and today', async () => {
+    for (const day of ['2023-11-01', '2023-11-12', '2023-11-13', '2023-11-14']) {
+      container.db.insert(aiChatBudget).values({ day }).run();
+    }
+    // `now` is 2023-11-14 22:13 UTC.
+    await createAiChatPruneJob().run(undefined as never, now);
+    expect(
+      container.db
+        .select()
+        .from(aiChatBudget)
+        .all()
+        .map((row) => row.day)
+        .sort(),
+    ).toEqual(['2023-11-13', '2023-11-14']);
   });
 
   it('runs at least hourly', () => {
