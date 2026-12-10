@@ -1,6 +1,7 @@
 import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
+import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { aiChat, replies } from './config.js';
@@ -9,10 +10,11 @@ import { costPico, worstCaseCostPico } from './cost.js';
 import { planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
-import { parseSearchRequest, planSearch, searchWeb } from './search.js';
+import { parseSearchRequest, planSearch, type SearchItem, searchWeb } from './search.js';
 import { aiChatAllowed } from './store.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
@@ -188,26 +190,61 @@ function questionOf(
   return text === '' ? undefined : text;
 }
 
-/**
- * Search results to put in front of the question, or undefined. Only questions that look like
- * they need it are searched, and a failed search just means no results: the answer still runs.
- */
-async function searchContext(
-  query: string | undefined,
+/** The text of pages as a prompt block; a failed page only costs a log line of its kind. */
+async function pagesContext(
+  userUrls: readonly string[],
+  resultUrls: readonly string[],
   runtime: AiChatRuntime,
   logger: AiChatDeps['logger'],
 ): Promise<string | undefined> {
-  if (!runtime.searxngUrl || query === undefined) return undefined;
-  const result = await searchWeb({
-    fetch: runtime.fetch,
-    searxngUrl: runtime.searxngUrl,
-    question: query,
+  if (userUrls.length === 0 && resultUrls.length === 0) return undefined;
+  const opened = await fetchPages({
+    userUrls,
+    resultUrls,
+    ...(runtime.pageTransport ? { transport: runtime.pageTransport } : {}),
   });
-  if (result.kind === 'error') {
-    logger.warn(`AI chat: the web search failed (${result.reason})`);
-    return undefined;
+  const failed = Object.entries(opened.failures)
+    .map(([reason, count]) => `${reason} x${count}`)
+    .join(', ');
+  if (failed !== '') logger.warn(`AI chat: pages not opened (${failed})`);
+  return formatPages(opened.pages);
+}
+
+/**
+ * What the web adds to a question: search results (when there is a query) and the text of pages,
+ * those linked in the question and the top search results. Only questions that look like they
+ * need it are searched, and anything that fails just means less context: the answer still runs.
+ * Only failure kinds and counts are logged, never a URL.
+ */
+async function webContext(
+  input: { query?: string; links?: string },
+  runtime: AiChatRuntime,
+  logger: AiChatDeps['logger'],
+): Promise<string | undefined> {
+  if (!runtime.searxngUrl) return undefined;
+  let results: string | undefined;
+  let items: SearchItem[] = [];
+  if (input.query !== undefined) {
+    const found = await searchWeb({
+      fetch: runtime.fetch,
+      searxngUrl: runtime.searxngUrl,
+      question: input.query,
+    });
+    if (found.kind === 'ok') {
+      results = found.text;
+      items = found.items;
+    } else {
+      logger.warn(`AI chat: the web search failed (${found.reason})`);
+    }
   }
-  return result.text;
+  const pages = await pagesContext(
+    input.links === undefined ? [] : extractUrls(input.links),
+    items.map((item) => item.url),
+    runtime,
+    logger,
+  );
+  const text = [results, pages].filter((part) => part !== undefined).join('\n\n');
+  return text === '' ? undefined : text;
 }
 
 /**
@@ -266,7 +303,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   try {
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
     const plan = planSearch(question);
-    const search = await searchContext(plan.query, runtime, logger);
+    const search = await webContext({ query: plan.query, links: question }, runtime, logger);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -382,7 +419,15 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
             })
           : undefined;
       if (found?.kind === 'ok') {
-        result = await ask({ scene, search: found.text, history });
+        // Pages from the results too; the question's own links were already tried.
+        const pages = await pagesContext(
+          [],
+          found.items.map((item) => item.url),
+          runtime,
+          logger,
+        );
+        const context = pages === undefined ? found.text : `${found.text}\n\n${pages}`;
+        result = await ask({ scene, search: context, history });
         if (result === undefined) return;
       } else {
         if (found) logger.warn(`AI chat: the web search failed (${found.reason})`);

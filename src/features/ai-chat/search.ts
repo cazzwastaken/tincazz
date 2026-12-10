@@ -127,7 +127,9 @@ export function formatResults(
   return chars.length <= maxChars ? text : `${chars.slice(0, maxChars - 1).join('')}…`;
 }
 
-export type SearchResult = { kind: 'ok'; text: string } | { kind: 'error'; reason: string };
+export type SearchResult =
+  | { kind: 'ok'; text: string; items: SearchItem[] }
+  | { kind: 'error'; reason: string };
 
 export interface SearchOptions {
   fetch: typeof fetch;
@@ -166,8 +168,9 @@ export async function searchWeb({
       await response.body?.cancel().catch(() => undefined);
       return { kind: 'error', reason: `http ${response.status}` };
     }
-    const text = formatResults(parseSearxngResults(await response.json()));
-    return text === undefined ? { kind: 'error', reason: 'empty' } : { kind: 'ok', text };
+    const items = parseSearxngResults(await response.json());
+    const text = formatResults(items);
+    return text === undefined ? { kind: 'error', reason: 'empty' } : { kind: 'ok', text, items };
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
     if (name === 'TimeoutError' || name === 'AbortError')

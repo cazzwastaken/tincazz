@@ -45,6 +45,16 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   bytes are reserved with the rest of the prompt. `respond.ts` checks `budgetState` first, so a day
   that is out of budget spends no search either. A failed search is logged by kind and the answer runs
   without it.
+- `pages.ts`: opening pages for the model, an SSRF boundary (see "Opening pages" in
+  `docs/ai-chat.md`). `isPublicIp`, `checkPageUrl` (no network: scheme, default port, credentials,
+  IP literals, local names), `guardedLookup` (the `lookup` of `http.request`: every resolved address
+  must be public, any shape `all: true` asks for), `createTransport` (`agent: false`, one socket per
+  request), `fetchPage` (manual redirects, each hop rechecked, one shared deadline, content type
+  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped) and
+  `fetchPages` (links in the question all kept, the first `keepResults` result pages that worked).
+  `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
+  when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace
+  `runtime.pageTransport`, so no test opens a connection.
 - Model-requested search (`respond.ts`, `parseSearchRequest`, `searchInstruction` in `config.ts`):
   when a backend exists and the keyword gate found nothing, the system message (after the base
   prompt, so the cached prefix stays stable) tells the model it may answer with exactly

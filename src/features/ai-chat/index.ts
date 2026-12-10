@@ -7,6 +7,7 @@ export * from './history.js';
 export * from './job.js';
 export * from './limits.js';
 export * from './mention.js';
+export * from './pages.js';
 export * from './provider.js';
 export * from './request.js';
 export * from './respond.js';

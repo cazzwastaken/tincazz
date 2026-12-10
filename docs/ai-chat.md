@@ -36,7 +36,7 @@ conversation, thread-like, without a mention. Answers are text only.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
-  recent is searched first, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
+  recent is searched first and the top pages are opened and read, a link in a question is opened too, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
@@ -151,6 +151,30 @@ second answer is posted. This costs one extra model call, each reserved and sett
 daily budget like any other; it is skipped once the day's budget is spent. When the search finds
 nothing, or the model asks again, the reply is "I don't know that and couldn't find it with a web
 search", which is not remembered. A hard limit never triggers a search.
+
+### Opening pages
+
+With `SEARXNG_URL` set, the bot also reads pages, so it is not limited to search snippets: the
+top search results (up to three are tried, the first two that work are kept) and any links in the
+question (up to two). The readable text of each (menus and scripts removed, at most 3000
+characters) goes after the search results as untrusted data, in the same message as the question.
+
+Opening pages is an SSRF boundary, so it lives in `src/features/ai-chat/pages.ts` and nothing else
+fetches those URLs. A page is only opened when:
+
+- the URL is http or https on the default port, with no credentials, and the host is not a private
+  IP literal (in any spelling: decimal, hex, IPv6, IPv4-mapped) or a local name such as
+  `localhost`, `searxng` or `*.local`;
+- every address its name resolves to is public (no loopback, private, link-local, CGNAT, multicast,
+  unique-local or special-purpose range), checked as the connection is made, so the socket goes to
+  the address that was checked and DNS rebinding cannot swap it afterwards;
+- every redirect hop passes the same checks, within one 6 second deadline and at most 3 hops.
+
+Only HTML, plain text, markdown and JSON are read, uncompressed, at most 600 KB. Pages that need
+JavaScript to show anything (little or no text) are dropped, and so are pages that block bots. The
+bot identifies itself honestly in its `User-Agent` (`TincazzBot/1.0`). A page that cannot be opened
+only costs a log line with the failure kind and a count (`pages not opened (network x1)`), never
+the address. The sites it visits see the VPS's IP.
 
 ### How the budget works
 

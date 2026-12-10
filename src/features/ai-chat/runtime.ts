@@ -2,6 +2,7 @@ import type { Env } from '../../config/env.js';
 import { aiChat } from './config.js';
 import { usdToPico } from './cost.js';
 import { createLimits, type Limits } from './limits.js';
+import type { Transport } from './pages.js';
 
 /** What AI chat needs at run time. It exists only when an API key is set. */
 export interface AiChatRuntime {
@@ -13,6 +14,8 @@ export interface AiChatRuntime {
   limits: Limits;
   /** Wait before the retry of a transient failure (default `aiChat.retryDelayMs`). */
   retryDelayMs?: number;
+  /** Opens pages for the model (replaceable in tests; the default is the guarded transport). */
+  pageTransport?: Transport;
   /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
   searxngUrl?: string;
 }

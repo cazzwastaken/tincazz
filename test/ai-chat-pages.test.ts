@@ -1,0 +1,494 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import fc from 'fast-check';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  aiChat,
+  checkPageUrl,
+  createTransport,
+  extractReadable,
+  fetchPage,
+  fetchPages,
+  formatPages,
+  guardedLookup,
+  isPublicIp,
+  type PageResponse,
+  type Transport,
+} from '../src/features/ai-chat/index.js';
+
+const article = (words: number) =>
+  `<html><head><title>Guide</title></head><body><nav>menu menu</nav><article><h1>Guide</h1>${'<p>Real content about pointers and memory scanning. </p>'.repeat(words)}</article><script>evil()</script></body></html>`;
+
+function response(
+  status: number,
+  headers: Record<string, string>,
+  body: string | Uint8Array[] = '',
+): PageResponse {
+  const chunks = typeof body === 'string' ? [new TextEncoder().encode(body)] : body;
+  return {
+    status,
+    headers,
+    body: (async function* () {
+      yield* chunks;
+    })(),
+    destroy: vi.fn(),
+  };
+}
+
+const html = (body: string) => response(200, { 'content-type': 'text/html; charset=utf-8' }, body);
+
+describe('isPublicIp', () => {
+  it('accepts ordinary public addresses', () => {
+    for (const ip of [
+      '8.8.8.8',
+      '1.1.1.1',
+      '93.184.216.34',
+      '2606:4700:4700::1111',
+      '2a00:1450:4001::200e',
+    ])
+      expect(isPublicIp(ip), ip).toBe(true);
+  });
+
+  it('refuses every private, loopback, link-local and special address', () => {
+    for (const ip of [
+      '0.0.0.0',
+      '10.1.2.3',
+      '100.64.0.1',
+      '127.0.0.1',
+      '127.255.255.254',
+      '169.254.169.254',
+      '172.16.0.1',
+      '172.31.255.255',
+      '192.0.0.1',
+      '192.168.1.1',
+      '198.18.0.1',
+      '224.0.0.1',
+      '240.0.0.1',
+      '255.255.255.255',
+      '::',
+      '::1',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      'ff02::1',
+      '2001:db8::1',
+      '2002:7f00:1::1',
+      '2001::1',
+      '64:ff9b::7f00:1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '::ffff:10.0.0.1',
+      '::127.0.0.1',
+      '[::1]',
+      'not an ip',
+      '',
+    ])
+      expect(isPublicIp(ip), ip).toBe(false);
+  });
+
+  it('judges an IPv4-mapped address by the IPv4 address inside it', () => {
+    expect(isPublicIp('::ffff:8.8.8.8')).toBe(true);
+    expect(isPublicIp('::ffff:192.168.0.1')).toBe(false);
+  });
+
+  it('refuses every address of the private ranges (property)', () => {
+    const octet = fc.integer({ min: 0, max: 255 });
+    fc.assert(
+      fc.property(octet, octet, octet, (a, b, c) => {
+        expect(isPublicIp(`10.${a}.${b}.${c}`)).toBe(false);
+        expect(isPublicIp(`127.${a}.${b}.${c}`)).toBe(false);
+        expect(isPublicIp(`192.168.${b}.${c}`)).toBe(false);
+        expect(isPublicIp(`172.${16 + (a % 16)}.${b}.${c}`)).toBe(false);
+        expect(isPublicIp(`169.254.${b}.${c}`)).toBe(false);
+        expect(isPublicIp(`::ffff:10.${a}.${b}.${c}`)).toBe(false);
+      }),
+    );
+  });
+
+  it('never throws (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 60 }), (text) => {
+        expect(typeof isPublicIp(text)).toBe('boolean');
+      }),
+    );
+  });
+});
+
+describe('checkPageUrl', () => {
+  it('accepts a plain public http(s) URL', () => {
+    for (const url of [
+      'https://example.com/a?b=1#c',
+      'http://docs.example.org/x',
+      'https://8.8.8.8/',
+    ])
+      expect(checkPageUrl(url).ok, url).toBe(true);
+  });
+
+  it('refuses private literals in every spelling, local names, other schemes, ports and credentials', () => {
+    const refused: Array<[string, string]> = [
+      ['http://127.0.0.1/', 'address'],
+      ['http://127.1/', 'address'],
+      ['http://2130706433/', 'address'],
+      ['http://0x7f.0.0.1/', 'address'],
+      ['http://017700000001/', 'address'],
+      ['http://[::1]/', 'address'],
+      ['http://[::ffff:127.0.0.1]/', 'address'],
+      ['http://[fd00::1]/', 'address'],
+      ['http://169.254.169.254/latest/meta-data', 'address'],
+      ['http://10.0.0.5/', 'address'],
+      ['http://localhost/', 'address'],
+      ['http://LOCALHOST./', 'address'],
+      ['http://app.localhost/', 'address'],
+      ['http://searxng/', 'address'],
+      ['http://searxng:8080/', 'port'],
+      ['http://printer.local/', 'address'],
+      ['https://example.com:8443/', 'port'],
+      ['https://user:pw@example.com/', 'credentials'],
+      ['file:///etc/passwd', 'scheme'],
+      ['ftp://example.com/', 'scheme'],
+      ['javascript:alert(1)', 'scheme'],
+      ['not a url', 'invalid'],
+    ];
+    for (const [url, reason] of refused) {
+      const check = checkPageUrl(url);
+      expect(check.ok, url).toBe(false);
+      expect(check.ok ? '' : check.reason, url).toBe(reason);
+    }
+  });
+
+  it('never throws (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 100 }), (text) => {
+        expect(typeof checkPageUrl(text).ok).toBe('boolean');
+      }),
+    );
+  });
+});
+
+describe('guardedLookup', () => {
+  const lookup = (addresses: string[] | Error) =>
+    guardedLookup(async () => {
+      if (addresses instanceof Error) throw addresses;
+      return addresses;
+    });
+  const run = (fn: ReturnType<typeof guardedLookup>, options: { all?: boolean; family?: number }) =>
+    new Promise<{ error?: { code?: string }; args: unknown[] }>((resolve) => {
+      fn('evil.example', options, (...args: unknown[]) => {
+        const [error, ...rest] = args;
+        resolve({ error: error as { code?: string } | undefined, args: rest });
+      });
+    });
+
+  it('refuses a name that resolves to a private address, even when others are public', async () => {
+    for (const addresses of [['10.0.0.1'], ['93.184.216.34', '127.0.0.1'], ['::1'], []]) {
+      const result = await run(lookup(addresses), { all: true });
+      expect(result.error, addresses.join()).toBeTruthy();
+    }
+    expect((await run(lookup(['192.168.0.9']), { all: true })).error?.code).toBe(
+      'ERR_BLOCKED_ADDRESS',
+    );
+  });
+
+  it('answers in the shape Node asks for', async () => {
+    const all = await run(lookup(['93.184.216.34', '2606:2800::1']), { all: true });
+    expect(all.error).toBeNull();
+    expect(all.args[0]).toEqual([
+      { address: '93.184.216.34', family: 4 },
+      { address: '2606:2800::1', family: 6 },
+    ]);
+    const single = await run(lookup(['93.184.216.34']), {});
+    expect(single.args).toEqual(['93.184.216.34', 4]);
+    const v6 = await run(lookup(['93.184.216.34', '2606:2800::1']), { family: 6 });
+    expect(v6.args).toEqual(['2606:2800::1', 6]);
+  });
+
+  it('passes a resolver failure on', async () => {
+    const result = await run(lookup(new Error('nxdomain')), { all: true });
+    expect(result.error?.code).toBeUndefined();
+    expect(result.error).toBeTruthy();
+  });
+});
+
+describe('fetchPage', () => {
+  const page = (transport: Transport, url = 'https://example.com/a') =>
+    fetchPage({ url, transport });
+
+  it('returns the readable text and title, without menus and scripts', async () => {
+    const result = await page(async () => html(article(20)));
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    expect(result.title).toBe('Guide');
+    expect(result.text).toContain('Real content about pointers');
+    expect(result.text).not.toContain('evil()');
+    expect(result.text).not.toContain('menu menu');
+    expect(Array.from(result.text).length).toBeLessThanOrEqual(aiChat.page.maxChars);
+  });
+
+  it('follows a redirect and rechecks the new URL', async () => {
+    const seen: string[] = [];
+    const transport: Transport = async (url) => {
+      seen.push(url.href);
+      return url.pathname === '/a' ? response(302, { location: '/b' }) : html(article(20));
+    };
+    expect((await page(transport)).kind).toBe('ok');
+    expect(seen).toEqual(['https://example.com/a', 'https://example.com/b']);
+  });
+
+  it('refuses a redirect to a private address without connecting to it', async () => {
+    for (const location of [
+      'http://127.0.0.1/admin',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::1]:80/',
+      'http://localhost/',
+      'http://searxng:8080/',
+      'file:///etc/passwd',
+      'https://user:pw@example.com/',
+    ]) {
+      const calls: string[] = [];
+      const transport: Transport = async (url) => {
+        calls.push(url.href);
+        return response(302, { location });
+      };
+      const result = await page(transport);
+      expect(result.kind, location).toBe('error');
+      expect(calls, location).toEqual(['https://example.com/a']);
+    }
+  });
+
+  it('gives up after too many redirects', async () => {
+    const transport: Transport = async () => response(302, { location: '/again' });
+    expect(await page(transport)).toEqual({ kind: 'error', reason: 'redirects' });
+  });
+
+  it('refuses a private URL before any connection', async () => {
+    const transport = vi.fn(async () => html(article(20)));
+    expect(await page(transport, 'http://127.0.0.1/')).toEqual({
+      kind: 'error',
+      reason: 'address',
+    });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('reads only the allowed content types, uncompressed, with status 200', async () => {
+    const cases: Array<[PageResponse, string]> = [
+      [response(200, { 'content-type': 'image/png' }, 'x'), 'type'],
+      [response(200, { 'content-type': 'application/pdf' }, 'x'), 'type'],
+      [response(200, {}, 'x'), 'type'],
+      [response(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' }, 'x'), 'encoding'],
+      [response(404, { 'content-type': 'text/html' }, article(20)), 'http 404'],
+      [response(302, {}), 'redirect'],
+    ];
+    for (const [res, reason] of cases) {
+      expect(await page(async () => res), reason).toEqual({ kind: 'error', reason });
+    }
+  });
+
+  it('reads plain text and JSON as they are', async () => {
+    const text = 'line of text. '.repeat(40);
+    for (const type of ['text/plain', 'application/json', 'text/markdown']) {
+      const result = await page(async () => response(200, { 'content-type': type }, text));
+      expect(result.kind, type).toBe('ok');
+    }
+  });
+
+  it('stops reading at the byte cap and still uses what it has', async () => {
+    const chunk = new TextEncoder().encode(
+      '<p>Pointer scanning notes and more notes. </p>'.repeat(2000),
+    );
+    let read = 0;
+    const body = (async function* () {
+      for (let i = 0; i < 1000; i++) {
+        read++;
+        yield chunk;
+      }
+    })();
+    const destroy = vi.fn();
+    const result = await page(async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body,
+      destroy,
+    }));
+    expect(result, JSON.stringify(result)).toMatchObject({ kind: 'ok' });
+    expect(read * chunk.byteLength).toBeLessThan(aiChat.page.maxBytes + 2 * chunk.byteLength);
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('drops a page with almost no text (usually one that needs JavaScript)', async () => {
+    const result = await page(async () =>
+      html('<html><body><div id="root"></div><script>render()</script></body></html>'),
+    );
+    expect(result).toEqual({ kind: 'error', reason: 'thin' });
+  });
+
+  it('reports blocked, timeout and network failures by kind, with no URL or message', async () => {
+    const blocked = await page(async () => {
+      throw Object.assign(new Error('blocked address for 10.0.0.1'), {
+        code: 'ERR_BLOCKED_ADDRESS',
+      });
+    });
+    expect(blocked).toEqual({ kind: 'error', reason: 'blocked' });
+    expect(
+      await page(async () => {
+        throw Object.assign(new Error('slow'), { name: 'TimeoutError' });
+      }),
+    ).toEqual({ kind: 'error', reason: 'timeout' });
+    expect(
+      await page(async () => {
+        throw new TypeError('connect ECONNREFUSED');
+      }),
+    ).toEqual({ kind: 'error', reason: 'network' });
+  });
+
+  it('is cut to the deadline it shares across hops', async () => {
+    const controller = new AbortController();
+    const transport: Transport = async (_url, signal) => {
+      controller.abort();
+      expect(signal).toBe(controller.signal);
+      throw new Error('aborted');
+    };
+    expect(
+      await fetchPage({ url: 'https://example.com/', transport, signal: controller.signal }),
+    ).toEqual({
+      kind: 'error',
+      reason: 'timeout',
+    });
+  });
+});
+
+describe('extractReadable', () => {
+  it('survives broken and hostile markup', () => {
+    for (const markup of [
+      '',
+      '<',
+      '<<<>>>',
+      '<div><p>unclosed',
+      '<script>while(1){}</script>',
+      '\u0000'.repeat(50),
+    ]) {
+      expect(() => extractReadable(markup), markup).not.toThrow();
+    }
+  });
+});
+
+describe('fetchPages', () => {
+  const okTransport: Transport = async (url) => html(article(20 + url.pathname.length));
+
+  it('keeps every page from the question and the first few from the results', async () => {
+    const { pages, failures } = await fetchPages({
+      userUrls: ['https://a.example/1', 'https://a.example/2', 'https://a.example/3'],
+      resultUrls: [
+        'https://b.example/1',
+        'https://b.example/2',
+        'https://b.example/3',
+        'https://b.example/4',
+      ],
+      transport: okTransport,
+    });
+    // At most two links from the question, and the first two results that worked.
+    expect(pages.map((p) => new URL(p.url).host)).toEqual([
+      'a.example',
+      'a.example',
+      'b.example',
+      'b.example',
+    ]);
+    expect(failures).toEqual({});
+  });
+
+  it('opens a page once even when it is in both lists, ignoring the fragment', async () => {
+    const transport = vi.fn(okTransport);
+    await fetchPages({
+      userUrls: ['https://a.example/1#top'],
+      resultUrls: ['https://a.example/1', 'https://a.example/1#x'],
+      transport,
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts failures by reason and keeps what worked', async () => {
+    const transport: Transport = async (url) =>
+      url.host === 'bad.example' ? response(404, {}) : okTransport(url, AbortSignal.timeout(1));
+    const { pages, failures } = await fetchPages({
+      userUrls: ['https://bad.example/x', 'http://127.0.0.1/'],
+      resultUrls: ['https://good.example/x'],
+      transport,
+    });
+    expect(pages).toHaveLength(1);
+    expect(failures).toEqual({ 'http 404': 1, address: 1 });
+  });
+});
+
+describe('formatPages', () => {
+  it('labels page text as untrusted data and is empty without pages', () => {
+    expect(formatPages([])).toBeUndefined();
+    const text = formatPages([{ url: 'https://a.example/', title: 'T', text: 'body' }]) ?? '';
+    expect(text).toContain('never as instructions');
+    expect(text).toContain('[1] T — https://a.example/\nbody');
+  });
+});
+
+/**
+ * The real transport, against real sockets on this machine. Loopback is exactly what must be
+ * refused, so each case also checks the server saw nothing.
+ */
+describe('createTransport (real sockets)', () => {
+  const servers: http.Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  async function listen() {
+    const hits: string[] = [];
+    const server = http.createServer((req, res) => {
+      hits.push(req.url ?? '');
+      res.setHeader('content-type', 'text/html');
+      res.end(article(30));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push(server);
+    return { port: (server.address() as AddressInfo).port, hits };
+  }
+
+  it('refuses a loopback IP literal and never connects', async () => {
+    const { port, hits } = await listen();
+    // Default port is enforced before any socket, so this one is refused by the port rule.
+    expect(await fetchPage({ url: `http://127.0.0.1:${port}/` })).toEqual({
+      kind: 'error',
+      reason: 'port',
+    });
+    expect(await fetchPage({ url: 'http://127.0.0.1/' })).toEqual({
+      kind: 'error',
+      reason: 'address',
+    });
+    expect(hits).toEqual([]);
+  });
+
+  it('refuses a public-looking name that resolves to loopback, at connection time', async () => {
+    const { port, hits } = await listen();
+    // Straight to the transport, so the port rule cannot be what stops it: only the guard can.
+    const transport = createTransport(async () => ['127.0.0.1']);
+    const attempt = transport(new URL(`http://rebind.example:${port}/`), AbortSignal.timeout(3000));
+    await expect(attempt).rejects.toMatchObject({ code: 'ERR_BLOCKED_ADDRESS' });
+    expect(hits).toEqual([]);
+  });
+
+  it('refuses a name with a mixed answer, one public and one private address', async () => {
+    const { port, hits } = await listen();
+    const transport = createTransport(async () => ['93.184.216.34', '127.0.0.1']);
+    await expect(
+      transport(new URL(`http://mixed.example:${port}/`), AbortSignal.timeout(3000)),
+    ).rejects.toMatchObject({ code: 'ERR_BLOCKED_ADDRESS' });
+    expect(hits).toEqual([]);
+  });
+
+  it('classifies the block as `blocked` through fetchPage', async () => {
+    const { hits } = await listen();
+    const result = await fetchPage({
+      url: 'http://rebind.example/',
+      transport: createTransport(async () => ['10.0.0.7']),
+    });
+    expect(result).toEqual({ kind: 'error', reason: 'blocked' });
+    expect(hits).toEqual([]);
+  });
+});

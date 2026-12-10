@@ -120,7 +120,9 @@ The economy is balanced deliberately. Changes here get extra review:
 - A new coin faucet needs its own ledger reason, a claim function in `src/features/economy/` that
   writes in one transaction, and coverage in `test/fuzz-economy.test.ts`.
 - Image commands fetch sources only from the allowlist in `src/features/imaging/urls.ts`; never
-  widen it to arbitrary hosts (SSRF).
+  widen it to arbitrary hosts (SSRF). AI chat opens pages only through `fetchPage` in
+  `src/features/ai-chat/pages.ts`, which refuses non-public addresses; never fetch a URL from a
+  message or a search result any other way.
 - Add fonts to `assets/fonts/` only if they are OFL (or similarly licensed), with their licence
   file. The runtime image needs `fontconfig` and `assets/` to render captions, message
   screenshots and quotes.

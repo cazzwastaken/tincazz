@@ -67,6 +67,10 @@ function setRuntime(overrides: Partial<AiChatRuntime> = {}) {
     fetch: fetchMock as unknown as typeof fetch,
     limits: createLimits(10_000, 20),
     retryDelayMs: 0,
+    // No test opens a real connection: pages fail unless a test sets its own transport.
+    pageTransport: async () => {
+      throw new TypeError('no network in tests');
+    },
     ...overrides,
   };
 }
@@ -1056,5 +1060,119 @@ describe('embeds without permission', () => {
     });
     await emit(message);
     expect(message.reply).toHaveBeenCalledWith(replyOptions('**Compare**\n**A**\n- one'));
+  });
+});
+
+describe('opening pages', () => {
+  const pageHtml = (marker: string) =>
+    `<html><head><title>${marker} title</title></head><body><article>${`<p>${marker} explains the thing in detail for readers. </p>`.repeat(20)}</article></body></html>`;
+  const pageTransport =
+    (opened: string[], failing: string[] = []) =>
+    async (url: URL) => {
+      opened.push(url.href);
+      if (failing.includes(url.host)) throw new TypeError('down');
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        body: (async function* () {
+          yield new TextEncoder().encode(pageHtml(url.host));
+        })(),
+        destroy: () => undefined,
+      };
+    };
+  const searxng = (urls: string[]) =>
+    new Response(
+      JSON.stringify({ results: urls.map((url) => ({ title: url, url, content: 'snippet' })) }),
+      { status: 200 },
+    );
+  const lastUser = () => {
+    const body = JSON.parse(
+      String((fetchMock.mock.calls.at(-1)?.[1] as RequestInit | undefined)?.body),
+    ) as { messages: { role: string; content: string }[] };
+    return body.messages.at(-1)?.content ?? '';
+  };
+
+  it('puts the text of the top result pages in front of the question', async () => {
+    const opened: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).startsWith('http://searxng')
+        ? searxng(['https://one.example/a', 'https://two.example/b', 'https://three.example/c'])
+        : completion('Done.'),
+    );
+    setRuntime({ searxngUrl: 'http://searxng:8080', pageTransport: pageTransport(opened) });
+    await emit(makeMessage(`<@${BOT}> latest foo version?`));
+    expect(opened.sort()).toEqual([
+      'https://one.example/a',
+      'https://three.example/c',
+      'https://two.example/b',
+    ]);
+    const content = lastUser();
+    expect(content).toContain('Page text (text from the internet');
+    // Only the first two that worked are kept.
+    expect(content).toContain('one.example explains the thing');
+    expect(content).toContain('two.example explains the thing');
+    expect(content).not.toContain('three.example explains');
+    expect(content.endsWith('latest foo version?')).toBe(true);
+  });
+
+  it('opens a link in the question even when nothing is searched', async () => {
+    const opened: string[] = [];
+    fetchMock.mockImplementation(async () => completion('It says things.'));
+    setRuntime({ searxngUrl: 'http://searxng:8080', pageTransport: pageTransport(opened) });
+    await emit(makeMessage(`<@${BOT}> what does https://blog.example/post say?`));
+    expect(opened).toEqual(['https://blog.example/post']);
+    expect(lastUser()).toContain('blog.example explains the thing');
+  });
+
+  it('opens nothing without a search backend', async () => {
+    const opened: string[] = [];
+    setRuntime({ pageTransport: pageTransport(opened) });
+    await emit(makeMessage(`<@${BOT}> what does https://blog.example/post say?`));
+    expect(opened).toEqual([]);
+  });
+
+  it('answers without a page that failed and logs only the kind', async () => {
+    const opened: string[] = [];
+    fetchMock.mockImplementation(async () => completion('Answer.'));
+    setRuntime({
+      searxngUrl: 'http://searxng:8080',
+      pageTransport: pageTransport(opened, ['secret-host.example']),
+    });
+    const message = makeMessage(`<@${BOT}> read https://secret-host.example/private-path please`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('pages not opened (network x1)');
+    expect(logged).not.toContain('secret-host');
+    expect(logged).not.toContain('private-path');
+  });
+
+  it('never opens a private address from a message', async () => {
+    const opened: string[] = [];
+    fetchMock.mockImplementation(async () => completion('Answer.'));
+    setRuntime({ searxngUrl: 'http://searxng:8080', pageTransport: pageTransport(opened) });
+    await emit(
+      makeMessage(
+        `<@${BOT}> look at http://169.254.169.254/latest/meta-data and http://searxng:8080/`,
+      ),
+    );
+    expect(opened).toEqual([]);
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('address x1, port x1');
+  });
+
+  it('also opens the result pages of a search the model asked for', async () => {
+    const opened: string[] = [];
+    const queue = ['SEARCH: foo release', 'Foo 2 is out.'];
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).startsWith('http://searxng')
+        ? searxng(['https://news.example/foo'])
+        : completion(queue.shift() ?? 'extra'),
+    );
+    setRuntime({ searxngUrl: 'http://searxng:8080', pageTransport: pageTransport(opened) });
+    const message = makeMessage(`<@${BOT}> what did foo add?`);
+    await emit(message);
+    expect(opened).toEqual(['https://news.example/foo']);
+    expect(lastUser()).toContain('news.example explains the thing');
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2 is out.'));
   });
 });

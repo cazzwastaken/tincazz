@@ -52,6 +52,24 @@ export const aiChat = {
     /** Longest query the model may ask for. */
     maxQueryChars: 200,
   },
+  /** Opening pages found by a search or linked in the question (see `pages.ts`). */
+  page: {
+    /** Result pages tried for one question, and how many of them are kept. */
+    tryResults: 3,
+    keepResults: 2,
+    /** Links in the question that are opened. */
+    maxUserUrls: 2,
+    /** Characters of readable text kept from one page. */
+    maxChars: 3_000,
+    /** A page with less text than this (usually one that needs JavaScript) is dropped. */
+    minChars: 200,
+    /** Bytes read from one response; the rest is ignored. */
+    maxBytes: 600_000,
+    /** One deadline for a page, redirects included. */
+    timeoutMs: 6_000,
+    maxRedirects: 3,
+    userAgent: 'TincazzBot/1.0 (Discord bot; +https://github.com/cazzwastaken/tincazz)',
+  },
   /**
    * Memory: the earlier turns of the conversation a reply continues. The cap is in tokens,
    * counted as `charsPerToken` characters each, and only the newest turns that fit are sent.
