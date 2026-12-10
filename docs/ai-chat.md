@@ -31,7 +31,7 @@ conversation, thread-like, without a mention. Answers are text only.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
-  recent is searched first and the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
+  recent is searched first, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
@@ -111,9 +111,10 @@ thread reads.
 
 Optional: set `SEARXNG_URL=http://searxng:8080` in `.env` to use the `searxng` service of
 `docker-compose.yml` (a [SearXNG](https://docs.searxng.org) metasearch instance with no key and no
-quota, published on no port, so only the bot reaches it; it needs `SEARXNG_SECRET` in `.env`, see
-[deploy](deploy.md#ai-chat)). Only questions that look
-like they need the web are searched, so a normal question costs no query:
+quota, published on no port, so only the bot reaches it; see [deploy](deploy.md#ai-chat)). It asks
+public search engines (Google, Bing, DuckDuckGo and others) from the server's IP, so a search can
+occasionally come back empty when one blocks it. Questions that look
+like they need the web are searched, are searched directly:
 
 - a word such as _latest_, _newest_, _current_, _today_, _recent_, _news_, _release_, _version_,
   _changelog_, _price_, a year from 2023 on;

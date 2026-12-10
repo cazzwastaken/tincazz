@@ -190,9 +190,12 @@ Optional. Set `REFUSELESS_API_KEY` (and optionally `AI_CHAT_MODEL` and
 `.env`. Each server also turns it on with `/settings aichat`. See [AI chat](ai-chat.md).
 
 Web search runs in the `searxng` container of `docker-compose.yml`, which is a manual step like any
-compose change: fetch the new file, add `SEARXNG_SECRET=$(openssl rand -hex 32)` and
-`SEARXNG_URL=http://searxng:8080` to `.env`, then run `docker compose up -d` (compose refuses to
-start without the secret). The container publishes no port. Check it with
+compose change: fetch the new file (it needs Docker Compose 2.23.1 or newer, for the inline
+`configs` content; an older one rejects the whole file), add `SEARXNG_URL=http://searxng:8080` to
+`.env`, then run `docker compose up -d`. Until you do, the bot runs but answers without the web.
+`BRAVE_SEARCH_API_KEY` is gone and now ignored: remove it from `.env`. The container publishes no
+port and makes its own secret key at each start, so there is nothing to configure. The image tag is
+pinned; bump it by hand to update SearXNG. Check it with
 `docker compose exec searxng wget -qO- 'http://127.0.0.1:8080/search?q=test&format=json'`.
 
 ### Polls removed

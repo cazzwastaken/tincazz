@@ -20,13 +20,15 @@ services:
         max-file: "3"
 
   # Web search for AI chat: set SEARXNG_URL=http://searxng:8080 in .env to use it. It publishes no
-  # port, so only the bot can reach it. Its only secret is the key below, set in .env.
+  # port, so only the bot can reach it. It refuses to start with its default secret key, so the
+  # entrypoint makes a random one at every start (it only signs the instance's own cookies).
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.6-410179429
     restart: unless-stopped
-    environment:
-      # Signs the instance's own cookies and links: any long random string (`openssl rand -hex 32`).
-      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env (openssl rand -hex 32)}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - export SEARXNG_SECRET=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n') && exec /usr/local/searxng/entrypoint.sh
     configs:
       - source: searxng-settings
         target: /etc/searxng/settings.yml

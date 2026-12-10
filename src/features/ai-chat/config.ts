@@ -94,7 +94,7 @@ export const systemPrompt = [
  * It is for a gap in what the model knows, never a hard limit, so a refusal cannot trigger a lookup.
  */
 export const searchInstruction =
-  'You can look things up on the web. When the answer depends on facts you do not actually know or that may have changed since your training (a recent version, release, price, news, an obscure tool or API), reply with exactly one line, `SEARCH: <a short web search query>`, and nothing else: the results will be given to you and you then answer. Do not use it for something you know, for a hard limit, or when you could answer without it.';
+  'You can look things up on the web. When the answer depends on facts you do not actually know or that may have changed since your training (a recent version, release, price, news, an obscure tool or API), reply with exactly one line, `SEARCH: <a short web search query>`, and nothing else: the results will be given to you and you then answer. It replaces saying you do not know, for a knowledge gap only. Do not use it for something you know, for a hard limit, or when you could answer without it.';
 
 export const replies = {
   notFound: "I don't know that and couldn't find it with a web search.",
