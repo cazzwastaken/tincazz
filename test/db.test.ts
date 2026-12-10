@@ -62,6 +62,7 @@ describe('database', () => {
       'departed_guilds',
       'flips',
       'giveaways',
+      'guild_ai_chat_channels',
       'guild_always_roles',
       'guild_auto_roles',
       'guild_game_channels',

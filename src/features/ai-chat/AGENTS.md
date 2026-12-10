@@ -17,6 +17,11 @@ plain `fetch` and a zod-checked response. Stateless: no history. The feature is 
   `provider.ts` (`askModel`: one fetch, a result union that never carries a body), `limits.ts`
   (per-user cooldown and global per-minute window, in memory).
 - The reasoning-effort field is not sent (unverified support); see `config.ts`.
+- `store.ts`: the per-server setting (off by default; the allowlist of channels, where an empty
+  list means every channel; `aiChatAllowed`), `settings-command.ts` (`/settings aichat`), and
+  `runtime.ts` (`container.aiChat`: key, model, cap, fetch and limits; unset without
+  `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in
+  `channel-delete.ts`.
 - Never log message text, the API key or a provider response body.
 
 ## Where to change things

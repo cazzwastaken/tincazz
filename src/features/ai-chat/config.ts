@@ -24,6 +24,8 @@ export const aiChat = {
   /** Tokens added to the reservation for the chat template around the messages. */
   templateOverheadTokens: 64,
   timeoutMs: 15_000,
+  /** Channels one server can list as allowed. */
+  maxChannels: 25,
   /** A reply is cut at Discord's message limit. */
   maxReplyChars: 2000,
   userCooldownMs: 10_000,

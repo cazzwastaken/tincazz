@@ -1,0 +1,33 @@
+import type { Env } from '../../config/env.js';
+import { aiChat } from './config.js';
+import { usdToPico } from './cost.js';
+import { createLimits, type Limits } from './limits.js';
+
+/** What AI chat needs at run time. It exists only when an API key is set. */
+export interface AiChatRuntime {
+  apiKey: string;
+  model: string;
+  /** The daily cap in pico-USD. */
+  capPico: number;
+  fetch: typeof fetch;
+  limits: Limits;
+}
+
+declare module '@sapphire/pieces' {
+  interface Container {
+    /** Unset means AI chat is fully off. */
+    aiChat?: AiChatRuntime;
+  }
+}
+
+/** The runtime for this environment, or undefined (feature off) without `REFUSELESS_API_KEY`. */
+export function createAiChatRuntime(env: Env, fetchImpl: typeof fetch = fetch) {
+  if (!env.REFUSELESS_API_KEY) return undefined;
+  return {
+    apiKey: env.REFUSELESS_API_KEY,
+    model: env.AI_CHAT_MODEL ?? aiChat.defaultModel,
+    capPico: usdToPico(env.AI_CHAT_DAILY_BUDGET_USD ?? aiChat.defaultDailyBudgetUsd),
+    fetch: fetchImpl,
+    limits: createLimits(),
+  } satisfies AiChatRuntime;
+}

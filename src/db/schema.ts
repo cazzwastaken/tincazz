@@ -213,6 +213,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   gameChannelsRestricted: integer('game_channels_restricted', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** Whether AI chat answers @-mentions here; off until an admin turns it on. */
+  aiChatEnabled: integer('ai_chat_enabled', { mode: 'boolean' }).notNull().default(false),
   /** Whether the moderation commands DM a warned, timed out, kicked or banned member unless told otherwise. */
   modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
   /** Whether those DMs carry the case reason unless told otherwise. */
@@ -262,6 +264,17 @@ export const guildAlwaysRoles = sqliteTable(
 /** Channels where games may be played when a guild restricts games. */
 export const guildGameChannels = sqliteTable(
   'guild_game_channels',
+  {
+    guildId: text('guild_id').notNull(),
+    channelId: text('channel_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);
+
+/** The channels AI chat is limited to; empty means every channel while it is enabled. */
+export const guildAiChatChannels = sqliteTable(
+  'guild_ai_chat_channels',
   {
     guildId: text('guild_id').notNull(),
     channelId: text('channel_id').notNull(),
