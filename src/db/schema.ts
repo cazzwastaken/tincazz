@@ -594,3 +594,21 @@ export const moderationAppeals = sqliteTable(
     index('moderation_appeals_status_idx').on(table.guildId, table.status),
   ],
 );
+
+/**
+ * What AI chat has spent per UTC day, in pico-USD (1 USD = 1e12), so token counts times a price
+ * stay exact integers. One global row per day, not per server: the budget is the bot's, so there
+ * is no `guild_id` and the table is not in `guildTables`.
+ */
+export const aiChatBudget = sqliteTable(
+  'ai_chat_budget',
+  {
+    /** The UTC day, `YYYY-MM-DD`. */
+    day: text('day').primaryKey(),
+    /** Settled spend plus the worst case of calls still in flight. */
+    spent: integer('spent').notNull().default(0),
+    /** Whether the one "out of budget" reply of the day was claimed. */
+    noticeSent: integer('notice_sent', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [check('ai_chat_budget_spent_non_negative', sql`${table.spent} >= 0`)],
+);

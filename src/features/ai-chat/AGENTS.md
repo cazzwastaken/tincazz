@@ -1,0 +1,19 @@
+# ai-chat: answers when the bot is @-mentioned
+
+A short LLM answer to a direct @-mention, through an OpenAI-compatible provider (Refuseless) with
+plain `fetch` and a zod-checked response. Stateless: no history. The feature is fully off without
+`REFUSELESS_API_KEY`, and each server opts in with `/settings aichat`.
+
+- `config.ts`: model id, prices, limits and the system prompt. The prompt is the only safety
+  layer (the model does not refuse), so change it with care.
+- `cost.ts`, `budget.ts`: money is integer pico-USD (price in micro-USD per million tokens times
+  tokens). A call reserves its worst case under the daily cap, then settles to the `usage` the
+  response reports (reasoning tokens bill as completion). A provider error releases the
+  reservation; a timeout or a response without `usage` keeps it. The budget is global per UTC day
+  (table `ai_chat_budget`, no `guild_id`, so it is not in `guildTables`), and the "out of budget"
+  reply is claimed once a day in the same table.
+- Never log message text, the API key or a provider response body.
+
+## Where to change things
+
+Prices or the model: `config.ts` and `test/ai-chat-cost.test.ts`.
