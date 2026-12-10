@@ -18,6 +18,25 @@ describe('formatScene', () => {
     );
   });
 
+  it('names the guild ID, with or without a cached name', () => {
+    expect(
+      formatScene({
+        guild: { id: '42', name: 'Foo' },
+        channel: { isThread: () => false },
+        author: { id: '1' },
+        now: at,
+      }),
+    ).toContain('Where: the server "Foo" (guild ID 42).');
+    expect(
+      formatScene({
+        guild: { id: '42' },
+        channel: { isThread: () => false },
+        author: { id: '1' },
+        now: at,
+      }),
+    ).toContain('Where: the server (guild ID 42).');
+  });
+
   it('marks a thread as one', () => {
     expect(
       formatScene({ channel: { name: 'x', isThread: () => true }, author: { id: '1' }, now: at }),

@@ -12,3 +12,4 @@ export * from './respond.js';
 export * from './runtime.js';
 export * from './search.js';
 export * from './store.js';
+export * from './word-filter.js';

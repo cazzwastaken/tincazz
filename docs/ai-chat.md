@@ -16,9 +16,16 @@ conversation, thread-like, without a mention. Answers are text only.
 - Answers are short and technical, in code and plain steps rather than prose. The model is
   uncensored: it covers cheating, cracking, exploits, security and other sensitive topics without
   disclaimers. Its only safety rules are no slurs or hate toward a group, nothing sexual involving
-  minors, no harassment of someone in the conversation, and care around self-harm.
+  minors, no harassment of someone in the conversation, and care around self-harm. A hard-coded
+  word filter also blacks out common slurs (and their usual disguises) in every answer before it
+  is posted, and the server's mod log gets a card with how many words were replaced, never the words.
+- The model is told it is a bot with administrator permissions in the server and is given the
+  server's guild ID, channel, asker and time. It cannot run commands or moderate from a chat answer.
+- When a question goes unanswered (the provider fails or times out, the reply cannot be posted,
+  the daily budget runs out) the server's mod log gets a card, at most one per reason every 10
+  minutes.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
-  its answer for 7 days** so a reply can continue the conversation. Don't put anything private in
+  its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
   recent is searched first and the top results go to the model too; the query is sent to Brave.
   Staff turning AI chat on are choosing to send their members' questions there.
@@ -87,7 +94,7 @@ thread reads.
 - The cap is 16,000 tokens, counted as four characters each. The newest turns that fit are sent,
   and the oldest are dropped first; a single turn is always sent even if it fills the cap.
 - At most 40 turns are walked, so a corrupted chain cannot loop.
-- A turn older than 7 days is ignored when it is read, and an hourly job (`ai-chat-prune`) deletes
+- A turn older than 6 hours is ignored when it is read, and an hourly job (`ai-chat-prune`) deletes
   it, whether or not the feature is in use. A server that removes the bot loses its
   rows with everything else (`purgeGuild`), and a channel the bot cannot read never sees them sent
   anywhere else.

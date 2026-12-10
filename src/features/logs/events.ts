@@ -212,6 +212,10 @@ export type AutoModActionFacts =
   | { kind: 'timeout'; seconds: number | null }
   | { kind: 'block-interaction' };
 
+export type AiChatFailure =
+  | { kind: 'http'; status: number }
+  | { kind: 'network' | 'timeout' | 'empty' | 'invalid' | 'reply_failed' | 'out_of_budget' };
+
 export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
 
 export type ModEvent =
@@ -344,4 +348,8 @@ export type ModEvent =
       roleId: string;
     }
   | { type: 'alwaysrole_restored'; userId: string; roleIds: string[] }
-  | { type: 'alwaysrole_swept'; changed: number; failed: number };
+  | { type: 'alwaysrole_swept'; changed: number; failed: number }
+  /** The word filter replaced words in an AI chat answer. The words themselves are never logged. */
+  | { type: 'ai_chat_censored'; userId: string; channelId: string; count: number }
+  /** An @-mention got no answer because something went wrong. Once per server and reason per window. */
+  | { type: 'ai_chat_failed'; userId: string; channelId: string; reason: AiChatFailure };

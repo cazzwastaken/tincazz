@@ -1,6 +1,7 @@
 import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
+import { type AiChatFailure, logMod } from '../logs/index.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
@@ -12,6 +13,7 @@ import { promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
 import { searchWeb, shouldSearch } from './search.js';
 import { aiChatAllowed } from './store.js';
+import { censor } from './word-filter.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -164,6 +166,16 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) return;
 
   const { guildId } = message;
+  /** Tells the server's mod log that a question went unanswered, at most once per reason per window. */
+  const alert = (reason: AiChatFailure) => {
+    if (!runtime.limits.alert(guildId, reason.kind, now())) return;
+    void logMod(guildId, {
+      type: 'ai_chat_failed',
+      userId: message.author.id,
+      channelId: message.channelId,
+      reason,
+    });
+  };
   if (isHoneypotChannel(db, guildId, message.channelId)) return;
   if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return;
   // Answering costs money, so do not call the model for a reply that cannot be posted.
@@ -174,7 +186,10 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const budget = budgetState(db, now(), runtime.capPico);
   if (budget === 'quiet') return;
   if (budget === 'spent') {
-    if (claimBudgetNotice(db, now())) await send(message, replies.outOfBudget, logger);
+    if (claimBudgetNotice(db, now())) {
+      alert({ kind: 'out_of_budget' });
+      await send(message, replies.outOfBudget, logger);
+    }
     return;
   }
 
@@ -183,7 +198,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
     const search = await searchContext(question, runtime, logger);
     const scene = formatScene({
-      guild: message.guild,
+      guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
       author: {
         ...message.author,
@@ -203,7 +218,10 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     );
     if (!held) {
       // Say it once a day, then stay quiet until the next UTC day.
-      if (claimBudgetNotice(db, now())) await send(message, replies.outOfBudget, logger);
+      if (claimBudgetNotice(db, now())) {
+        alert({ kind: 'out_of_budget' });
+        await send(message, replies.outOfBudget, logger);
+      }
       return;
     }
 
@@ -218,6 +236,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     if (result.kind === 'http' || result.kind === 'network') {
       // A refusal, or no connection at all, is not billed: an outage must not drain the day.
       release(db, held);
+      alert(result.kind === 'http' ? { kind: 'http', status: result.status } : { kind: 'network' });
       logger.warn(
         result.kind === 'http'
           ? `AI chat: the provider answered HTTP ${result.status}`
@@ -226,6 +245,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     } else if (result.kind === 'answer' || result.kind === 'empty') {
       // Only reasoning came back: tell the operator, since every answer could fail this way.
       if (result.kind === 'empty') {
+        alert({ kind: 'empty' });
         logger.warn(
           `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
         );
@@ -234,16 +254,25 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       if (result.usage) settle(db, held, costPico(result.usage));
     } else {
       // A timeout may still have been billed, so its reservation stays.
+      alert({ kind: result.kind });
       logger.warn(`AI chat: the request failed (${result.kind})`);
     }
 
-    const replyId = await send(
-      message,
-      result.kind === 'answer' ? result.text : replies.failure,
-      logger,
-    );
+    // The model is uncensored, so every answer passes the word filter before it is posted or
+    // remembered. The log carries a count, never the words.
+    const censored = result.kind === 'answer' ? censor(result.text) : undefined;
+    const reply = censored?.text ?? replies.failure;
+    const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
+    if (censored && censored.count > 0) {
+      void logMod(guildId, {
+        type: 'ai_chat_censored',
+        userId: message.author.id,
+        channelId: message.channelId,
+        count: censored.count,
+      });
+    }
     // Only a real answer joins the conversation: the failure reply is not worth remembering.
-    if (result.kind === 'answer' && replyId !== undefined) {
+    if (censored && replyId !== undefined) {
       recordTurn(
         db,
         {
@@ -253,7 +282,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           userId: message.author.id,
           parentId: remembered ? parentId : null,
           question,
-          answer: result.text,
+          answer: censored.text,
         },
         now(),
       );
@@ -277,12 +306,14 @@ async function send(
   message: AiChatMessage,
   content: string,
   logger: AiChatDeps['logger'],
+  onFail?: () => void,
 ): Promise<string | undefined> {
   try {
     const posted = (await message.reply(replyOptions(content))) as { id?: string } | undefined;
     return posted?.id;
   } catch (error) {
     // The error name only: it never needs the message.
+    onFail?.();
     logger.error(`AI chat: the reply failed (${error instanceof Error ? error.name : 'error'})`);
   }
 }

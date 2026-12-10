@@ -1,6 +1,6 @@
 /** The parts of a message that describe where a question was asked. */
 export interface Scene {
-  guild?: { name?: string | null } | null;
+  guild?: { id?: string | null; name?: string | null } | null;
   channel: { name?: string | null; isThread(): boolean };
   author: { id: string; username?: string | null; displayName?: string | null };
   /** Epoch milliseconds. */
@@ -26,10 +26,13 @@ function name(value: string | null | undefined, max = 80): string | undefined {
 export function formatScene(scene: Scene): string {
   const lines: string[] = [];
   const guild = name(scene.guild?.name);
+  const guildId = name(scene.guild?.id);
   const channel = name(scene.channel.name);
-  if (guild || channel) {
+  if (guild || guildId || channel) {
     const where = [
-      guild ? `the server "${guild}"` : undefined,
+      guild || guildId
+        ? `the server${guild ? ` "${guild}"` : ''}${guildId ? ` (guild ID ${guildId})` : ''}`
+        : undefined,
       channel
         ? `the channel #${channel}${scene.channel.isThread() ? ' (a thread)' : ''}`
         : undefined,

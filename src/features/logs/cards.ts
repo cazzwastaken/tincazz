@@ -26,6 +26,7 @@ import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
+  AiChatFailure,
   AuditAction,
   AutoModActionFacts,
   CaseDetail,
@@ -50,6 +51,25 @@ function build(
   // Don't cut a surrogate pair in half.
   const end = last >= 0xd800 && last <= 0xdbff ? cutoff - 1 : cutoff;
   return card(accent, `${text.slice(0, end)}…\n${time}`);
+}
+
+function aiChatFailureText(reason: AiChatFailure): string {
+  switch (reason.kind) {
+    case 'http':
+      return `the AI provider answered HTTP ${reason.status}`;
+    case 'network':
+      return 'the AI provider could not be reached';
+    case 'timeout':
+      return 'the AI provider timed out';
+    case 'empty':
+      return 'the model returned no text';
+    case 'invalid':
+      return 'the AI provider sent a response the bot could not read';
+    case 'reply_failed':
+      return 'the reply could not be posted (check the bot can send messages and read history there)';
+    case 'out_of_budget':
+      return 'the daily AI budget is spent';
+  }
 }
 
 const mention = (id: string) => `<@${id}>`;
@@ -1072,6 +1092,24 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         event.failed > 0 ? accents.loss : accents.brand,
         'Always-role hourly pass',
         [`Changed: ${event.changed}, failed: ${event.failed}`],
+        now,
+      );
+    case 'ai_chat_censored':
+      return build(
+        accents.loss,
+        'AI chat answer censored',
+        [
+          `The word filter replaced ${plural(event.count, 'word')} in an answer to ${mention(event.userId)} in <#${event.channelId}>`,
+        ],
+        now,
+      );
+    case 'ai_chat_failed':
+      return build(
+        accents.error,
+        'AI chat could not answer',
+        [
+          `A question from ${mention(event.userId)} in <#${event.channelId}> got no answer: ${aiChatFailureText(event.reason)}`,
+        ],
         now,
       );
   }

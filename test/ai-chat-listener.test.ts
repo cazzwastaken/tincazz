@@ -23,7 +23,13 @@ import {
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
+import { logMod } from '../src/features/logs/send.js';
 import { testEnv } from './support/env.js';
+
+vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/features/logs/send.js')>()),
+  logMod: vi.fn(async () => true),
+}));
 
 const BOT = '123456789012345678';
 /** A fixed send time, so the scene block (and the reservation) is the same in every test. */
@@ -65,6 +71,7 @@ function setRuntime(overrides: Partial<AiChatRuntime> = {}) {
 
 beforeEach(() => {
   container.db = openDatabase(':memory:');
+  vi.mocked(logMod).mockClear();
   logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() };
   container.logger = logger as never;
   fetchMock = vi.fn(async () => completion('A pointer is a variable that holds a memory address.'));
@@ -109,6 +116,7 @@ const reservedFor = (userId: string) =>
   worstCaseCostPico(
     promptBytes("what's a pointer?", {
       scene: formatScene({
+        guild: { id: '2' },
         channel: { isThread: () => false },
         author: { id: userId },
         now: CREATED,
@@ -121,6 +129,17 @@ function sentBody() {
   const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
   return JSON.parse(String(init?.body));
 }
+
+/** Runs the feature directly, so the mocked log route is the one it calls. */
+const direct = (message: ReturnType<typeof makeMessage>) =>
+  answerMention(message as never, {
+    db: container.db,
+    runtime: container.aiChat as AiChatRuntime,
+    botId: BOT,
+    isCommand: () => false,
+    logger: logger as never,
+    now: () => CREATED,
+  });
 
 describe('AI chat listener', () => {
   it('answers a direct mention as a quiet reply with a typing indicator', async () => {
@@ -416,9 +435,46 @@ describe('AI chat listener', () => {
     });
     await emit(message);
     const system = sentBody().messages[0].content as string;
-    expect(system).toContain('Where: the server "Hacking", the channel #reverse-engineering.');
+    expect(system).toContain(
+      'Where: the server "Hacking" (guild ID 2), the channel #reverse-engineering.',
+    );
     expect(system).toContain('Who: Abusive (user ID 7).');
     expect(system).toContain(`When: ${new Date(CREATED).toUTCString()}`);
+  });
+
+  it('tells the model it is a bot with admin permissions in this server', async () => {
+    await emit(makeMessage(ask));
+    const system = sentBody().messages[0].content as string;
+    expect(system).toContain('administrator permissions');
+    expect(system).toContain('guild ID 2');
+  });
+
+  it('censors filtered words before posting and remembering, and logs a count only', async () => {
+    fetchMock.mockImplementation(async () => completion('you are a f4ggot and a N-I-G-G-E-R'));
+    const spy = vi.mocked(logMod);
+    const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
+    await direct(message);
+    const [posted] = textsOf([message]);
+    expect(posted).not.toMatch(/f4ggot|n-i-g/i);
+    expect(posted).toContain('█');
+    expect(container.db.select().from(aiChatTurns).get()?.answer).toBe(posted);
+    expect(spy).toHaveBeenCalledWith('2', {
+      type: 'ai_chat_censored',
+      userId: '1',
+      channelId: '3',
+      count: 2,
+    });
+  });
+
+  it('logs a provider failure to the server once per window', async () => {
+    fetchMock.mockImplementation(async () => new Response('no', { status: 503 }));
+    setRuntime({ limits: createLimits(0, 20) });
+    const spy = vi.mocked(logMod);
+    await direct(makeMessage(ask));
+    await direct(makeMessage(ask));
+    const failures = spy.mock.calls.filter(([, event]) => event.type === 'ai_chat_failed');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.[1]).toMatchObject({ reason: { kind: 'http', status: 503 } });
   });
 
   it('remembers an answer and sends it back when a follow-up replies to it', async () => {

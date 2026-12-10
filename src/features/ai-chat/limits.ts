@@ -5,6 +5,8 @@ export type LimitVerdict = 'ok' | 'cooldown' | 'rate';
 export interface Limits {
   /** Counts a request when it is allowed; a refused one counts for nothing. */
   check(userId: string, now: number): LimitVerdict;
+  /** Whether a failure alert for this server and kind may be sent now; counts it when it may. */
+  alert(guildId: string, kind: string, now: number): boolean;
 }
 
 /** A per-user cooldown plus a global requests-per-minute window, both in memory. */
@@ -14,7 +16,19 @@ export function createLimits(
 ): Limits {
   const lastByUser = new Map<string, number>();
   let recent: number[] = [];
+  const lastAlert = new Map<string, number>();
   return {
+    alert(guildId, kind, now) {
+      const key = `${guildId}:${kind}`;
+      const last = lastAlert.get(key);
+      if (last !== undefined && now - last < aiChat.alertCooldownMs) return false;
+      lastAlert.set(key, now);
+      if (lastAlert.size > 1_000) {
+        for (const [id, at] of lastAlert)
+          if (now - at >= aiChat.alertCooldownMs) lastAlert.delete(id);
+      }
+      return true;
+    },
     check(userId, now) {
       const last = lastByUser.get(userId);
       if (last !== undefined && now - last < userCooldownMs) return 'cooldown';
