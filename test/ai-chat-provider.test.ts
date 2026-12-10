@@ -181,7 +181,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(60_000);
+    expect(aiChat.timeoutMs).toBe(120_000);
   });
 });
 

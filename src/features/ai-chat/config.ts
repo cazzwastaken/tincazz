@@ -28,7 +28,7 @@ export const aiChat = {
   /** Tokens added to the reservation for the chat template around the messages. */
   templateOverheadTokens: 64,
   /** A reasoning model that is also given search results needs more than 15 seconds. */
-  timeoutMs: 60_000,
+  timeoutMs: 120_000,
   /** Channels one server can list as allowed. */
   maxChannels: 25,
   /** A reply is cut at Discord's message limit. */
@@ -52,6 +52,13 @@ export const aiChat = {
     /** Longest query the model may ask for. */
     maxQueryChars: 200,
   },
+  /** The message a mention replies to (any message, not only the bot's own) is given to the model. */
+  quoted: {
+    /** Characters of its text kept. */
+    maxChars: 1_500,
+    /** Characters of it kept in the stored turn, so a follow-up still knows what it was about. */
+    memoryChars: 400,
+  },
   /** Opening pages found by a search or linked in the question (see `pages.ts`). */
   page: {
     /** Result pages tried for one question, and how many of them are kept. */
@@ -68,6 +75,9 @@ export const aiChat = {
     /** One deadline for a page, redirects included. */
     timeoutMs: 6_000,
     maxRedirects: 3,
+    /** Markup nested deeper, or with more tags, is read as plain text: Readability would stall. */
+    maxDepth: 100,
+    maxTags: 20_000,
     userAgent: 'TincazzBot/1.0 (Discord bot; +https://github.com/cazzwastaken/tincazz)',
   },
   /**
@@ -125,7 +135,11 @@ export const systemPrompt = [
  * It is for a gap in what the model knows, never a hard limit, so a refusal cannot trigger a lookup.
  */
 export const searchInstruction =
-  'You can look things up on the web. When the answer depends on facts you do not actually know or that may have changed since your training (a recent version, release, price, news, an obscure tool or API), reply with exactly one line, `SEARCH: <a short web search query>`, and nothing else: the results will be given to you and you then answer. It replaces saying you do not know, for a knowledge gap only. Do not use it for something you know, for a hard limit, or when you could answer without it.';
+  'You can look things up on the web. When the answer depends on facts you do not actually know or that may have changed since your training (a recent version, release, price, news, an obscure tool or API), reply with exactly one line, `SEARCH: <a short web search query>`, and nothing else: the results will be given to you and you then answer. It replaces saying you do not know, for a knowledge gap only. Do not use it for something you know, for a hard limit, for an estimate, a guess, an opinion, maths or a follow-up about this conversation, or when you could answer without it.';
+
+/** Added when a search was made and found nothing: answer anyway, honestly, instead of giving up. */
+export const searchFailedInstruction =
+  'A web search for this found nothing useful. Answer from what you know and say plainly what you are unsure of. If asked to estimate or guess, give a concrete estimate with the assumptions behind it. Do not reply with a SEARCH line.';
 
 /** Added with `searchInstruction` when the person asked for a search but gave no query to run. */
 export const searchRequestedInstruction =

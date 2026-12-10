@@ -71,7 +71,7 @@ posts, so listing a forum limits it to that forum's posts.
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 60 second timeout, at most 4000 answer tokens). No reasoning
+`fetch` (`POST /chat/completions`, 120 second timeout, at most 4000 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
@@ -112,6 +112,22 @@ thread reads.
   server and within its time to live. Discord reports the replied-to author whether or not the
   reply pinged, so that alone never counts. Forwards and other non-reply references are ignored.
 
+### Replying to another message
+
+Reply to any message and @-mention the bot with what you want done ("@bot fact check this",
+"@bot explain", "@bot translate"): the replied-to message is fetched and given to the model ahead
+of the question, as data (its text, the text of its embeds and the names of its attachments, since
+the model cannot see images; at most 1500 characters), with who wrote it. "This" and "that" in the
+question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
+searched, and links in it are opened like links in the question. The stored turn keeps a short
+excerpt of the message (400 characters), so a follow-up still knows what it was about. A message
+that was deleted or cannot be read is skipped and the question is answered without it. This does
+not apply when you reply to one of the bot's own remembered answers: that is a follow-up and uses
+the stored conversation.
+
+Every reply the bot posts is remembered, failures and "couldn't find it" lines included, so
+replying to one ("try again", "estimate it") continues the conversation instead of being ignored.
+
 ### How answers are posted
 
 The prompt asks for Discord's own markdown (bold, italics, code blocks, bullet lists, quotes) and
@@ -149,8 +165,8 @@ not know something (a recent version, an obscure tool), its whole answer is a `S
 line. The bot then searches that query and asks the model again with the results, and only that
 second answer is posted. This costs one extra model call, each reserved and settled against the
 daily budget like any other; it is skipped once the day's budget is spent. When the search finds
-nothing, or the model asks again, the reply is "I don't know that and couldn't find it with a web
-search", which is not remembered. A hard limit never triggers a search.
+nothing, the model is asked again without the search and told so: it answers from what it knows and says what it is unsure of, and gives a concrete estimate when asked to guess. Only when it asks for a search again does the reply read "I don't know that and couldn't find it with a web
+search", which is remembered like any reply. A hard limit never triggers a search.
 
 ### Opening pages
 
@@ -170,7 +186,7 @@ fetches those URLs. A page is only opened when:
   the address that was checked and DNS rebinding cannot swap it afterwards;
 - every redirect hop passes the same checks, within one 6 second deadline and at most 3 hops.
 
-Only HTML, plain text, markdown and JSON are read, uncompressed, at most 600 KB. Pages that need
+Only HTML, plain text, markdown and JSON are read, uncompressed, at most 600 KB. HTML nested deeper than 100 levels or with more than 20,000 tags is read as plain text without Readability, which can stall the whole bot for minutes on such input. Pages that need
 JavaScript to show anything (little or no text) are dropped, and so are pages that block bots. The
 bot identifies itself honestly in its `User-Agent` (`TincazzBot/1.0`). A page that cannot be opened
 only costs a log line with the failure kind and a count (`pages not opened (network x1)`), never

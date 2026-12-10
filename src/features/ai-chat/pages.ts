@@ -117,7 +117,7 @@ export function checkPageUrl(input: string | URL): PageUrlCheck {
   const host = url.hostname
     .toLowerCase()
     .replace(/^\[|\]$/g, '')
-    .replace(/\.$/, '');
+    .replace(/\.+$/, '');
   if (host === '') return { ok: false, reason: 'invalid' };
   if (isIP(host) !== 0)
     return isPublicIp(host) ? { ok: true, url } : { ok: false, reason: 'address' };
@@ -275,10 +275,67 @@ const tidy = (text: string) =>
     .trim();
 
 /** Readable text and title of an HTML document. */
+const voidTags = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+/**
+ * Whether markup is too deeply nested or too big in tags for Readability, whose running time
+ * grows far faster than the size of the page (10 KB of nested divs takes it 15 seconds, on the
+ * one thread the whole bot runs on). A cheap single pass with no recursion and no DOM.
+ */
+export function tooComplex(html: string): boolean {
+  let depth = 0;
+  let tags = 0;
+  for (const match of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)[^>]*?(\/?)>/gi)) {
+    if (++tags > aiChat.page.maxTags) return true;
+    const name = (match[2] ?? '').toLowerCase();
+    if (match[1] === '/') depth = Math.max(0, depth - 1);
+    else if (match[3] !== '/' && !voidTags.has(name) && ++depth > aiChat.page.maxDepth) return true;
+  }
+  return false;
+}
+
+/** Text of markup without building a tree: linear time, for pages `tooComplex` rejects. */
+function stripTags(html: string): { title: string; text: string } {
+  const decode = (text: string) =>
+    text
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#0?39;|&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '';
+  const text = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(
+      /<\/?(?:p|div|br|li|tr|h[1-6]|section|article|ul|ol|table|blockquote|pre)\b[^>]*>/gi,
+      '\n',
+    )
+    .replace(/<[^>]*>/g, ' ');
+  return { title: tidy(decode(title)).replace(/\s+/g, ' '), text: tidy(decode(text)) };
+}
+
 export function extractReadable(html: string): { title: string; text: string } {
   try {
     // A fragment without a root (or a body cut at the byte cap) still needs a document around it.
     const source = /<(?:html|body)[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`;
+    if (tooComplex(source)) return stripTags(source);
     const { document } = parseHTML(source);
     for (const element of document.querySelectorAll(
       'script, style, noscript, svg, template, iframe, form',

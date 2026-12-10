@@ -14,6 +14,7 @@ import {
   isPublicIp,
   type PageResponse,
   type Transport,
+  tooComplex,
 } from '../src/features/ai-chat/index.js';
 
 const article = (words: number) =>
@@ -370,6 +371,29 @@ describe('extractReadable', () => {
       expect(() => extractReadable(markup), markup).not.toThrow();
     }
   });
+});
+
+describe('hostile markup', () => {
+  const nested = (depth: number) =>
+    `<html><body>${'<div>'.repeat(depth)}${'deep text about pointers and memory scanning, long enough to keep. '.repeat(10)}${'</div>'.repeat(depth)}</body></html>`;
+
+  it('recognises markup that is too deep or has too many tags', () => {
+    expect(tooComplex(nested(10))).toBe(false);
+    expect(tooComplex(nested(aiChat.page.maxDepth + 1))).toBe(true);
+    expect(tooComplex(`<ul>${'<li>x</li>'.repeat(aiChat.page.maxTags)}</ul>`)).toBe(true);
+    // Void tags and self-closing ones never deepen the tree.
+    expect(tooComplex(`<p>${'<br><img src=x><hr/>'.repeat(500)}</p>`)).toBe(false);
+  });
+
+  it('reads very deep pages in bounded time instead of stalling the process', () => {
+    // 100,000 nested divs took Readability 139 s; 2,000 took 15 s.
+    for (const depth of [2_000, 100_000]) {
+      const started = Date.now();
+      const { text } = extractReadable(nested(depth));
+      expect(Date.now() - started, `depth ${depth}`).toBeLessThan(3_000);
+      expect(text).toContain('deep text about pointers');
+    }
+  }, 20_000);
 });
 
 describe('fetchPages', () => {

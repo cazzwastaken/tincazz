@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   aiChat,
   conciseInstruction,
+  searchFailedInstruction,
   searchInstruction,
   searchRequestedInstruction,
   systemPrompt,
@@ -19,6 +20,10 @@ export interface PromptInput {
   offerSearch?: boolean;
   /** The person explicitly asked for a search, so the model should reply with the SEARCH line. */
   searchRequested?: boolean;
+  /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
+  searchFailed?: boolean;
+  /** The message being replied to, as a data block; goes right before the question. */
+  quoted?: string;
   /** A retry after an empty answer: ask for a direct reply instead of long deliberation. */
   concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
@@ -32,6 +37,7 @@ export function buildRequestBody(model: string, question: string, input: PromptI
   const system = [
     systemPrompt,
     input.concise ? conciseInstruction : undefined,
+    input.searchFailed ? searchFailedInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,
     input.offerSearch && input.searchRequested ? searchRequestedInstruction : undefined,
     input.scene,
@@ -50,7 +56,9 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       // Web text is untrusted, so it rides with the question as data and never as instructions.
       {
         role: 'user' as const,
-        content: input.search ? `${input.search}\n\n${question}` : question,
+        content: [input.search, input.quoted, question]
+          .filter((part): part is string => part !== undefined && part !== '')
+          .join('\n\n'),
       },
     ],
     max_tokens: aiChat.maxTokens,
@@ -69,6 +77,8 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
     input.scene,
     input.search,
     input.concise ? conciseInstruction : '',
+    input.searchFailed ? searchFailedInstruction : '',
+    input.quoted ?? '',
     input.offerSearch ? searchInstruction : '',
     input.offerSearch && input.searchRequested ? searchRequestedInstruction : '',
   ]) {

@@ -96,7 +96,8 @@ export async function askModel({
     if (!parsed) return { kind: 'invalid' };
     if (diag) {
       diag.contentChars = parsed.content.length;
-      if (parsed.finishReason) diag.finishReason = parsed.finishReason;
+      const finish = token(parsed.finishReason);
+      if (finish) diag.finishReason = finish;
     }
     const cleaned = cleanAnswer(parsed.content);
     // Mark an answer cut at the token cap instead of posting it as if it were finished.

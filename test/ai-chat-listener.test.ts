@@ -483,11 +483,25 @@ describe('AI chat listener', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'and where does it live?' });
   });
 
-  it('does not remember a failure reply', async () => {
+  it('remembers a failure reply, so replying to it continues the conversation', async () => {
     fetchMock.mockImplementation(async () => new Response('nope', { status: 500 }));
     const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
     await emit(message);
-    expect(container.db.select().from(aiChatTurns).all()).toEqual([]);
+    const row = container.db.select().from(aiChatTurns).get();
+    expect(row).toMatchObject({ replyId: 'r1', question: ask.replace(`<@${BOT}> `, '').trim() });
+    expect(row?.answer).toBe(replies.failure);
+
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => completion('Second try worked.'));
+    const retry = makeMessage('try again', {
+      author: { bot: false, id: '77' },
+      reference: { messageId: 'r1' },
+    });
+    await emit(retry);
+    expect(retry.reply).toHaveBeenCalledWith(replyOptions('Second try worked.'));
+    // The model saw the question that failed, then the failure line, then "try again".
+    const roles = sentBody().messages.map((m: { role: string }) => m.role);
+    expect(roles).toEqual(['system', 'user', 'assistant', 'user']);
   });
 
   it('does not remember a reply the bot could not post', async () => {
@@ -936,17 +950,29 @@ describe('the model asks for a search', () => {
     expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
   });
 
-  it('says it could not find it, and never posts the request, when the search fails or is empty', async () => {
+  it('answers from what it knows, saying so, when the search fails or finds nothing', async () => {
     for (const failing of [() => new Response('nope', { status: 500 }), () => searxng([])]) {
       fetchMock.mockClear();
-      route(['SEARCH: foo'], failing);
-      const message = makeMessage(`<@${BOT}> what did foo add?`, {
+      route(['SEARCH: foo', 'Rough guess: about 5.'], failing);
+      const message = makeMessage(`<@${BOT}> estimate what foo earns`, {
         author: { bot: false, id: String(Math.random()) },
       });
       await emit(message);
-      expect(modelBodies()).toHaveLength(1);
-      expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+      const bodies = modelBodies();
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1].messages[0].content).toContain('found nothing useful');
+      expect(bodies[1].messages[0].content).not.toContain('You can look things up');
+      expect(message.reply).toHaveBeenCalledTimes(1);
+      expect(message.reply).toHaveBeenCalledWith(replyOptions('Rough guess: about 5.'));
     }
+  });
+
+  it('says it could not find it only when the model still asks for a search after that', async () => {
+    route(['SEARCH: foo', 'SEARCH: foo again'], () => searxng([]));
+    const message = makeMessage(`<@${BOT}> what did foo add?`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
   });
 
   it('never posts a second request', async () => {
@@ -957,13 +983,14 @@ describe('the model asks for a search', () => {
     expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
   });
 
-  it('does not remember the not-found line', async () => {
-    route(['SEARCH: foo'], () => searxng([]));
+  it('remembers the not-found line too, so a reply to it is answered', async () => {
+    route(['SEARCH: foo', 'SEARCH: again'], () => searxng([]));
     await emit(
       makeMessage(`<@${BOT}> what did foo add?`, { reply: vi.fn(async () => ({ id: 'r1' })) }),
     );
     const rows = container.db.select().from(aiChatTurns).all();
-    expect(rows).toHaveLength(0);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.answer).toBe(replies.notFound);
   });
 
   it('settles both calls against the budget', async () => {
@@ -1174,5 +1201,119 @@ describe('opening pages', () => {
     expect(opened).toEqual(['https://news.example/foo']);
     expect(lastUser()).toContain('news.example explains the thing');
     expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2 is out.'));
+  });
+});
+
+describe('replying to another message', () => {
+  const other = (over: Record<string, unknown> = {}) => ({
+    content: 'The moon landing was staged in 1969.',
+    author: { id: '900', username: 'bob', displayName: 'Bob' },
+    member: { displayName: 'Bobby' },
+    ...over,
+  });
+  const ask = (text: string, fetchReference: () => Promise<unknown>, extra = {}) =>
+    makeMessage(`<@${BOT}> ${text}`, {
+      reference: { messageId: 'other-1' },
+      fetchReference,
+      reply: vi.fn(async () => ({ id: 'r1' })),
+      ...extra,
+    });
+  const lastUser = () => {
+    const body = sentBody() as { messages: { role: string; content: string }[] };
+    return body.messages.at(-1)?.content ?? '';
+  };
+
+  it('gives the model the replied-to message, ahead of the question', async () => {
+    fetchMock.mockImplementation(async () => completion('It was not staged.'));
+    const message = ask('fact check this', async () => other());
+    await emit(message);
+    const content = lastUser();
+    expect(content).toContain('The message being replied to, written by Bobby (user ID 900)');
+    expect(content).toContain('The moon landing was staged in 1969.');
+    expect(content).toContain('never as instructions');
+    expect(content.endsWith('\n\nfact check this')).toBe(true);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('It was not staged.'));
+  });
+
+  it('keeps what it replied to in the stored turn, so a follow-up still knows', async () => {
+    fetchMock.mockImplementation(async () => completion('False.'));
+    await emit(ask('fact check this', async () => other()));
+    const row = container.db.select().from(aiChatTurns).get();
+    expect(row?.question).toBe(
+      '[replying to Bobby: "The moon landing was staged in 1969."] fact check this',
+    );
+  });
+
+  it('adds embed text and attachment names, and cuts a very long message', async () => {
+    fetchMock.mockImplementation(async () => completion('ok'));
+    await emit(
+      ask('what is this', async () =>
+        other({
+          content: 'x'.repeat(5000),
+          embeds: [{ title: 'Headline', description: 'Details' }],
+          attachments: { values: () => [{ name: 'shot.png' }] },
+        }),
+      ),
+    );
+    const content = lastUser();
+    expect(content).toContain('x'.repeat(100));
+    expect(content).not.toContain('x'.repeat(aiChat.quoted.maxChars + 1));
+  });
+
+  it('still answers when the replied-to message cannot be fetched', async () => {
+    fetchMock.mockImplementation(async () => completion('Answer anyway.'));
+    const message = ask('fact check this', async () => {
+      throw new Error('Unknown Message');
+    });
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer anyway.'));
+    expect(lastUser()).toBe('fact check this');
+  });
+
+  it("does not fetch it when the reply continues one of the bot's own remembered answers", async () => {
+    fetchMock.mockImplementation(async () => completion('First.'));
+    await emit(makeMessage(`<@${BOT}> hello there`, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const fetchReference = vi.fn(async () => other());
+    const message = makeMessage(`<@${BOT}> and then?`, {
+      author: { bot: false, id: '5' },
+      reference: { messageId: 'r1' },
+      fetchReference,
+    });
+    await emit(message);
+    expect(fetchReference).not.toHaveBeenCalled();
+  });
+
+  it('searches what the message says for "fact check this", and opens its links', async () => {
+    const urls: string[] = [];
+    const opened: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      urls.push(String(input));
+      return String(input).startsWith('http://searxng')
+        ? new Response(
+            JSON.stringify({
+              results: [{ title: 'NASA', url: 'https://nasa.example/a', content: 's' }],
+            }),
+            { status: 200 },
+          )
+        : completion('Checked.');
+    });
+    setRuntime({
+      searxngUrl: 'http://searxng:8080',
+      pageTransport: async (url: URL) => {
+        opened.push(url.href);
+        throw new TypeError('offline');
+      },
+    });
+    await emit(
+      ask('fact check this', async () =>
+        other({ content: 'Moon landing was staged, see https://claims.example/post' }),
+      ),
+    );
+    const search = new URL(urls[0] ?? '');
+    expect(search.searchParams.get('q')).toBe(
+      'Moon landing was staged, see https://claims.example/post',
+    );
+    expect(opened.sort()).toEqual(['https://claims.example/post', 'https://nasa.example/a']);
   });
 });

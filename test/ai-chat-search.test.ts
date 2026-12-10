@@ -8,6 +8,7 @@ import {
   planSearch,
   searchWeb,
   shouldSearch,
+  wantsVerification,
 } from '../src/features/ai-chat/index.js';
 
 const ok = (body: unknown) =>
@@ -253,6 +254,34 @@ describe('planSearch', () => {
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (question) => {
         const plan = planSearch(question);
         expect(plan.query === undefined || plan.query.trim() !== '').toBe(true);
+      }),
+    );
+  });
+});
+
+describe('wantsVerification', () => {
+  it('recognises asking to check the message replied to', () => {
+    for (const q of [
+      'fact check this',
+      'Fact-check that please',
+      'is this true?',
+      'is that real',
+      'verify it',
+      'true or false',
+      'source for this?',
+    ])
+      expect(wantsVerification(q), q).toBe(true);
+  });
+
+  it('leaves ordinary questions alone', () => {
+    for (const q of ['what is a pointer', 'explain this', 'summarize', 'is it raining'])
+      expect(wantsVerification(q), q).toBe(false);
+  });
+
+  it('never throws (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (q) => {
+        expect(typeof wantsVerification(q)).toBe('boolean');
       }),
     );
   });

@@ -45,6 +45,14 @@ export function planSearch(question: string): SearchPlan {
   return shouldSearch(question) ? { query: question } : {};
 }
 
+/** "Fact check this", "is that true": the thing to look up is the message being replied to. */
+const verification =
+  /\b(?:fact[- ]?check|verify|debunk|validate|(?:is|are|was|were) (?:this|that|it|they|he|she) (?:true|real|correct|accurate|legit|fake)|true or (?:false|fake)|source for (?:this|that))\b/i;
+
+export function wantsVerification(question: string): boolean {
+  return verification.test(question);
+}
+
 export function shouldSearch(question: string): boolean {
   return freshness.test(question) || lookup.test(question);
 }

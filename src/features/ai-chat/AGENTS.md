@@ -50,11 +50,17 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   IP literals, local names), `guardedLookup` (the `lookup` of `http.request`: every resolved address
   must be public, any shape `all: true` asks for), `createTransport` (`agent: false`, one socket per
   request), `fetchPage` (manual redirects, each hop rechecked, one shared deadline, content type
-  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped) and
+  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped; `tooComplex` sends deep or huge markup to plain text, since Readability stalls the event loop on it) and
   `fetchPages` (links in the question all kept, the first `keepResults` result pages that worked).
   `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
   when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace
   `runtime.pageTransport`, so no test opens a connection.
+- Reply context (`respond.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
+  that is not a remembered turn gets that message (`Message#fetchReference`) as a data block right
+  before the question (`PromptInput.quoted`); `wantsVerification` ("fact check this") searches its
+  text, and its links are opened. The stored question carries a short excerpt. Every posted reply,
+  failures included, is recorded as a turn (answer = the failure line), so a reply to an error
+  continues. A search that finds nothing re-asks with `searchFailedInstruction` instead of giving up.
 - Model-requested search (`respond.ts`, `parseSearchRequest`, `searchInstruction` in `config.ts`):
   when a backend exists and the keyword gate found nothing, the system message (after the base
   prompt, so the cached prefix stays stable) tells the model it may answer with exactly
