@@ -1,7 +1,8 @@
 import { container } from '@sapphire/framework';
 import { type Client, RESTJSONErrorCodes } from 'discord.js';
 import { eq, lte } from 'drizzle-orm';
-import { departedGuilds } from '../../db/schema.js';
+import { compactDatabase } from '../../db/index.js';
+import { departedGuilds, jobRuns } from '../../db/schema.js';
 import type { Job } from '../scheduler/runner.js';
 import { guildCleanup } from './config.js';
 import {
@@ -11,6 +12,9 @@ import {
   markGuildPresent,
 } from './departures.js';
 import { purgeGuild } from './purge.js';
+
+/** The `job_runs` row holding when the marking guards first blocked a run (its time). */
+const blockedMarker = 'guild-cleanup:blocked';
 
 /** The answers that confirm the bot is not in a server: it is gone, or the bot cannot see it. */
 const absentCodes: ReadonlySet<unknown> = new Set([
@@ -36,10 +40,6 @@ export function createGuildCleanupJob(): Job {
     async run(client: Client<true>, now: number): Promise<boolean> {
       const { db, logger } = container;
       const cache = client.guilds.cache;
-      if (cache.size === 0) {
-        logger.warn('guild cleanup: the guild cache is empty, skipping');
-        return false;
-      }
 
       clearCachedMarks(db, cache);
       const marked = new Set(
@@ -54,23 +54,40 @@ export function createGuildCleanupJob(): Job {
       const known = knownGuildIds(db);
       const unmarked = known.filter((id) => !marked.has(id));
       const candidates = unmarked.filter((id) => !cache.has(id));
-      if (candidates.length > 0 && !known.some((id) => cache.has(id))) {
-        logger.warn(
-          `guild cleanup: none of ${known.length} known servers is in the cache; marking none`,
-        );
-        ok = false;
+      // Missing servers are only marked when that looks like real removals and not a wrong token,
+      // a wrong database or a half-filled cache. A block that lasts `guardMs` is taken as real
+      // (the bot was removed while it was offline, or from every server), so the data still drains.
+      let blocked: string | undefined;
+      if (candidates.length > 0 && cache.size === 0) {
+        blocked = `the guild cache is empty and ${known.length} servers have data`;
+      } else if (candidates.length > 0 && !known.some((id) => cache.has(id))) {
+        blocked = `none of ${known.length} known servers is in the cache`;
       } else if (
         candidates.length > guildCleanup.safeMarks &&
         candidates.length > guildCleanup.maxMarkRatio * unmarked.length
       ) {
-        logger.warn(
-          `guild cleanup: ${candidates.length} of ${unmarked.length} known servers are missing from the cache; marking none`,
-        );
-        ok = false;
-      } else {
-        for (const id of candidates) markGuildDeparted(db, id, now);
+        blocked = `${candidates.length} of ${unmarked.length} known servers are missing from the cache`;
       }
+      let mark = candidates;
+      if (blocked === undefined) {
+        db.delete(jobRuns).where(eq(jobRuns.name, blockedMarker)).run();
+      } else {
+        const since = db.select().from(jobRuns).where(eq(jobRuns.name, blockedMarker)).get();
+        if (!since) {
+          db.insert(jobRuns).values({ name: blockedMarker, lastRunAt: now }).run();
+        }
+        if (since && now - since.lastRunAt >= guildCleanup.guardMs) {
+          logger.warn(`guild cleanup: ${blocked} for over a week; marking them as removed`);
+          db.delete(jobRuns).where(eq(jobRuns.name, blockedMarker)).run();
+        } else {
+          logger.warn(`guild cleanup: ${blocked}; marking none`);
+          ok = false;
+          mark = [];
+        }
+      }
+      for (const id of mark) markGuildDeparted(db, id, now);
 
+      let purged = false;
       const cutoff = now - guildCleanup.graceMs;
       const due = db
         .select()
@@ -100,10 +117,12 @@ export function createGuildCleanupJob(): Job {
           .get();
         if (!mark || mark.departedAt > cutoff) continue;
         purgeGuild(db, guildId);
+        purged = true;
         logger.info(
           `guild cleanup: deleted the data of server ${guildId}, removed since ${new Date(mark.departedAt).toISOString()}`,
         );
       }
+      if (purged) compactDatabase(db);
       return ok;
     },
   };

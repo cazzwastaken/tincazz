@@ -352,14 +352,41 @@ describe('guild cleanup job', () => {
     expect(walletGuilds()).toEqual(['a', 'b']);
   });
 
-  it('marks and purges nothing when the cache is empty', async () => {
+  it('marks nothing on an empty cache at first, but still purges what a live removal marked', async () => {
     seedWallet('a');
     seedWallet('b');
     markGuildDeparted(container.db, 'a', start);
-    expect(await run(client([]), start + 2 * guildCleanup.graceMs)).toBe(false);
-    expect(marks()).toEqual({ a: start });
-    expect(walletGuilds()).toEqual(['a', 'b']);
-    expect(warn).toHaveBeenCalled();
+    expect(await run(client([]), start + guildCleanup.graceMs)).toBe(false);
+    expect(marks()).toEqual({});
+    expect(walletGuilds()).toEqual(['b']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('marking none'));
+  });
+
+  it('drains everything after the bot was removed from every server while offline', async () => {
+    seedWallet('a');
+    seedWallet('b');
+    expect(await run(client([]), start)).toBe(false);
+    expect(marks()).toEqual({});
+    // Still held back a day before the guard time, then let through.
+    expect(await run(client([]), start + guildCleanup.guardMs - 1)).toBe(false);
+    expect(marks()).toEqual({});
+    expect(await run(client([]), start + guildCleanup.guardMs)).toBe(true);
+    expect(marks()).toEqual({ a: start + guildCleanup.guardMs, b: start + guildCleanup.guardMs });
+    const gone = start + guildCleanup.guardMs + guildCleanup.graceMs;
+    expect(await run(client([]), gone)).toBe(true);
+    expect(walletGuilds()).toEqual([]);
+    expect(marks()).toEqual({});
+    expect(container.db.select().from(jobRuns).all()).toEqual([]);
+  });
+
+  it('forgets a held-back run once the cache looks normal again', async () => {
+    seedWallet('a');
+    await run(client([]), start);
+    await run(client(['a']), start + day);
+    expect(container.db.select().from(jobRuns).all()).toEqual([]);
+    // A new block starts its own clock.
+    await run(client([]), start + 2 * day);
+    expect(await run(client([]), start + 2 * day + guildCleanup.guardMs - 1)).toBe(false);
   });
 
   it('marks nothing when 4 of 5 guilds are missing', async () => {
@@ -401,8 +428,9 @@ describe('guild cleanup job', () => {
     markGuildDeparted(container.db, 'a', start);
     expect(await run(client(['x']), start + 1)).toBe(false);
     expect(marks()).toEqual({ a: start });
-    expect(await run(client(['x']), start + guildCleanup.graceMs)).toBe(false);
-    expect(marks()).toEqual({});
+    expect(await run(client(['x']), start + guildCleanup.graceMs)).toBe(true);
+    // 'a' is purged, and the block has lasted long enough to mark 'b' too.
+    expect(marks()).toEqual({ b: start + guildCleanup.graceMs });
     expect(walletGuilds()).toEqual(['b']);
   });
 
