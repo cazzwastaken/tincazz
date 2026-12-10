@@ -1094,15 +1094,6 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [`Changed: ${event.changed}, failed: ${event.failed}`],
         now,
       );
-    case 'ai_chat_censored':
-      return build(
-        accents.loss,
-        'AI chat answer censored',
-        [
-          `The word filter replaced ${plural(event.count, 'word')} in an answer to ${mention(event.userId)} in <#${event.channelId}>`,
-        ],
-        now,
-      );
     case 'ai_chat_failed':
       return build(
         accents.error,

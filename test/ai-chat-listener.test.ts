@@ -448,23 +448,6 @@ describe('AI chat listener', () => {
     expect(system).toContain('guild ID 2');
   });
 
-  it('censors filtered words before posting and remembering, and logs a count only', async () => {
-    fetchMock.mockImplementation(async () => completion('you are a f4ggot and a N-I-G-G-E-R'));
-    const spy = vi.mocked(logMod);
-    const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
-    await direct(message);
-    const [posted] = textsOf([message]);
-    expect(posted).not.toMatch(/f4ggot|n-i-g/i);
-    expect(posted).toContain('█');
-    expect(container.db.select().from(aiChatTurns).get()?.answer).toBe(posted);
-    expect(spy).toHaveBeenCalledWith('2', {
-      type: 'ai_chat_censored',
-      userId: '1',
-      channelId: '3',
-      count: 2,
-    });
-  });
-
   it('logs a provider failure to the server once per window', async () => {
     fetchMock.mockImplementation(async () => new Response('no', { status: 503 }));
     setRuntime({ limits: createLimits(0, 20) });

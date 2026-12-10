@@ -20,9 +20,7 @@ conversation, thread-like, without a mention. Answers are text only.
   the conversation, care around self-harm, and no building a real attack meant to run against a
   system you do not say is your own or an authorised test (ransomware, wipers, bootkits, botnets,
   a live exploit against a named target). When a hard limit applies, or it genuinely does not know
-  something, it says so in one short line and does not describe what it withheld. A hard-coded
-  word filter also blacks out common slurs (and their usual disguises) in every answer before it
-  is posted, and the server's mod log gets a card with how many words were replaced, never the words.
+  something, it says so in one short line and does not describe what it withheld.
 - The model is told it is a bot with administrator permissions in the server and is given the
   server's guild ID, channel, asker and time. It cannot run commands or moderate from a chat answer.
 - When a question goes unanswered (the provider fails or times out, the reply cannot be posted,

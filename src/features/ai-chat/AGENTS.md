@@ -70,11 +70,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   tables. `planSearch` (`search.ts`) turns "search for x" into the query `x`, or lets the model
   write it (`searchRequestedInstruction`) when the request names nothing. An answer that
   ended at the token cap (`finish_reason: length`) gets a trailing `…`.
-- `word-filter.ts`: `censor`, a hard-coded list of slur stems (plurals, leetspeak, stretched
-  letters, separators, invisible characters; whole words only, so "raccoon" stays). `respond.ts`
-  runs every answer through it before posting and `recordTurn`, so memory never holds the original.
-  It is a floor and not exhaustive: add a stem to `stems` and a case to `test/ai-chat-word-filter.test.ts`.
-- Mod log (`logMod`): `ai_chat_censored` (a count, never the words) and `ai_chat_failed` (provider
+- Mod log (`logMod`): `ai_chat_failed` (provider
   error, network, timeout, empty or unreadable answer, reply not posted, budget spent). Failures
   are throttled per server and reason by `limits.alert` (`aiChat.alertCooldownMs`).
 - Never log message text, the API key or a provider response body; a search logs its failure kind

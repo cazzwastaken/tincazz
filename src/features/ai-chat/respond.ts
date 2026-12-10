@@ -14,7 +14,6 @@ import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
 import { parseSearchRequest, planSearch, searchWeb } from './search.js';
 import { aiChatAllowed } from './store.js';
-import { censor } from './word-filter.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -337,10 +336,8 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       notFound = true;
     }
 
-    // The model is uncensored, so every answer passes the word filter before it is posted or
-    // remembered. The log carries a count, never the words.
-    const censored = result.kind === 'answer' ? censor(result.text) : undefined;
-    const planned = censored ? planReply(censored.text) : undefined;
+    const answer = result.kind === 'answer' ? result.text : undefined;
+    const planned = answer === undefined ? undefined : planReply(answer);
     const reply = planned
       ? planned.embed && !canEmbed(message)
         ? replyOptions(plainFallback(planned.title, planned.body))
@@ -349,16 +346,8 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           : replyOptions(planned.body)
       : replyOptions(replies.failure);
     const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
-    if (censored && censored.count > 0) {
-      void logMod(guildId, {
-        type: 'ai_chat_censored',
-        userId: message.author.id,
-        channelId: message.channelId,
-        count: censored.count,
-      });
-    }
     // Only a real answer joins the conversation: the failure reply is not worth remembering.
-    if (censored && replyId !== undefined && !notFound) {
+    if (planned && replyId !== undefined && !notFound) {
       recordTurn(
         db,
         {
@@ -368,7 +357,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           userId: message.author.id,
           parentId: remembered ? parentId : null,
           question,
-          answer: planned?.body ?? censored.text,
+          answer: planned.body,
         },
         now(),
       );
