@@ -38,7 +38,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   server does not exist for them. Expired rows are deleted on the next answer (`recordTurn`) and hourly by the `ai-chat-prune`
   job (`job.ts`, registered in the ready listener), so retention holds when the bot is quiet. Table
   `ai_chat_turns`, in `guildTables`.
-- `search.ts`: the optional Brave web search (`BRAVE_SEARCH_API_KEY`). `shouldSearch` gates it to
+- `search.ts`: the optional web search through our own SearXNG container (`SEARXNG_URL`, the `searxng` service in
+  `docker-compose.yml` with its JSON format enabled by an inline config; no key, no quota). `shouldSearch` gates it to
   questions that name a source or ask about something recent, so a plain question costs no query;
   the four top results, titles and URLs, go in front of the question, never in the system message, and their
   bytes are reserved with the rest of the prompt. `respond.ts` checks `budgetState` first, so a day

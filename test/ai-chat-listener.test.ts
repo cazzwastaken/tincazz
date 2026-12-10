@@ -301,7 +301,7 @@ describe('AI chat listener', () => {
   });
 
   it('spends no search once the day is out of budget', async () => {
-    setRuntime({ searchKey: 'brave-key', capPico: 1 });
+    setRuntime({ searxngUrl: 'http://searxng:8080', capPico: 1 });
     const first = makeMessage(`<@${BOT}> latest cheat engine?`);
     await emit(first);
     expect(textsOf([first])).toEqual([replies.outOfBudget]);
@@ -315,7 +315,7 @@ describe('AI chat listener', () => {
   });
 
   it('posts the notice without searching when the cap is already passed', async () => {
-    setRuntime({ searchKey: 'brave-key', capPico: 1000 });
+    setRuntime({ searxngUrl: 'http://searxng:8080', capPico: 1000 });
     // A call in flight settled above the cap, so nothing is left but the notice is not out yet.
     const held = reserve(container.db, Date.now(), 500, 1000);
     if (!held) throw new Error('reservation refused');
@@ -357,25 +357,23 @@ describe('AI chat listener', () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
       calls.push(url);
-      if (url.startsWith('https://api.search.brave.com')) {
+      if (url.startsWith('http://searxng')) {
         return new Response(
           JSON.stringify({
-            web: {
-              results: [
-                {
-                  title: 'Cheat Engine',
-                  url: 'https://cheatengine.org/',
-                  description: 'A memory scanner.',
-                },
-              ],
-            },
+            results: [
+              {
+                title: 'Cheat Engine',
+                url: 'https://cheatengine.org/',
+                content: 'A memory scanner.',
+              },
+            ],
           }),
           { status: 200 },
         );
       }
       return completion('Use Cheat Engine.');
     });
-    setRuntime({ searchKey: 'brave-key' });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
     const message = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
     await emit(message);
 
@@ -394,13 +392,13 @@ describe('AI chat listener', () => {
     expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
   });
 
-  it('answers without a search when no key is set, or the question needs none', async () => {
+  it('answers without a search when no search URL is set, or the question needs none', async () => {
     const noKey = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
     await emit(noKey);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     fetchMock.mockClear();
-    setRuntime({ searchKey: 'brave-key' });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
     const conceptual = makeMessage(`<@${BOT}> what is a handle?`, {
       author: { bot: false, id: '10' },
     });
@@ -413,18 +411,18 @@ describe('AI chat listener', () => {
 
   it('still answers when the search fails', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {
-      if (String(input).startsWith('https://api.search.brave.com')) {
-        return new Response('upstream said: bad key brave-key', { status: 403 });
+      if (String(input).startsWith('http://searxng')) {
+        return new Response('upstream said: secret-token', { status: 403 });
       }
       return completion('An answer without the web.');
     });
-    setRuntime({ searchKey: 'brave-key' });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
     const message = makeMessage(`<@${BOT}> latest release of ida?`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledWith(replyOptions('An answer without the web.'));
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('web search failed (http 403)');
-    expect(logged).not.toContain('brave-key');
+    expect(logged).not.toContain('secret-token');
   });
 
   it('tells the model where it is, who asked and when', async () => {

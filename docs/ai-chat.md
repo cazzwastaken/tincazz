@@ -31,7 +31,7 @@ conversation, thread-like, without a mention. Answers are text only.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
-  recent is searched first and the top results go to the model too; the query is sent to Brave.
+  recent is searched first and the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
   back by a limit gets no reply.
@@ -63,7 +63,7 @@ posts, so listing a forum limits it to that forum's posts.
 | `REFUSELESS_API_KEY`       | Provider key. Unset or empty means the feature is fully off, in every server.     |
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
-| `BRAVE_SEARCH_API_KEY`     | Optional Brave Search key. Unset means questions are answered without the web.    |
+| `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
 `fetch` (`POST /chat/completions`, 35 second timeout, at most 1500 answer tokens). No reasoning
@@ -109,7 +109,10 @@ thread reads.
 
 ### Web search
 
-Optional: set `BRAVE_SEARCH_API_KEY` (free tier: 2,000 queries a month). Only questions that look
+Optional: set `SEARXNG_URL=http://searxng:8080` in `.env` to use the `searxng` service of
+`docker-compose.yml` (a [SearXNG](https://docs.searxng.org) metasearch instance with no key and no
+quota, published on no port, so only the bot reaches it; it needs `SEARXNG_SECRET` in `.env`, see
+[deploy](deploy.md#ai-chat)). Only questions that look
 like they need the web are searched, so a normal question costs no query:
 
 - a word such as _latest_, _newest_, _current_, _today_, _recent_, _news_, _release_, _version_,

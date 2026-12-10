@@ -11,8 +11,8 @@ export interface AiChatRuntime {
   capPico: number;
   fetch: typeof fetch;
   limits: Limits;
-  /** A Brave Search key. Unset means questions are answered without the web. */
-  searchKey?: string;
+  /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
+  searxngUrl?: string;
 }
 
 declare module '@sapphire/pieces' {
@@ -31,6 +31,6 @@ export function createAiChatRuntime(env: Env, fetchImpl: typeof fetch = fetch) {
     capPico: usdToPico(env.AI_CHAT_DAILY_BUDGET_USD ?? aiChat.defaultDailyBudgetUsd),
     fetch: fetchImpl,
     limits: createLimits(),
-    ...(env.BRAVE_SEARCH_API_KEY ? { searchKey: env.BRAVE_SEARCH_API_KEY } : {}),
+    ...(env.SEARXNG_URL ? { searxngUrl: env.SEARXNG_URL } : {}),
   } satisfies AiChatRuntime;
 }

@@ -30,8 +30,8 @@ const envSchema = z.object({
       .max(1000, 'AI_CHAT_DAILY_BUDGET_USD must be at most 1000')
       .optional(),
   ),
-  /** Brave Search key. Unset means AI chat answers without searching the web. */
-  BRAVE_SEARCH_API_KEY: z.preprocess(emptyAsUnset, z.string().min(1).optional()),
+  /** Base URL of a SearXNG instance (JSON format enabled). Unset means AI chat answers without searching the web. */
+  SEARXNG_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,9 +1,6 @@
 import { z } from 'zod';
 import { aiChat } from './config.js';
 
-/** Brave's web endpoint; a free key covers 2,000 queries a month. */
-export const searchUrl = 'https://api.search.brave.com/res/v1/web/search';
-
 /**
  * A question that names a source, or asks about something that changes, is worth a search. Every
  * other question is answered from what the model knows, so a lookup costs nothing.
@@ -17,19 +14,15 @@ export function shouldSearch(question: string): boolean {
   return freshness.test(question) || lookup.test(question);
 }
 
-const responseSchema = z.object({
-  web: z
-    .object({
-      results: z
-        .array(
-          z.object({
-            title: z.string().nullish(),
-            url: z.string().nullish(),
-            description: z.string().nullish(),
-          }),
-        )
-        .nullish(),
-    })
+const searxngSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        title: z.string().nullish(),
+        url: z.string().nullish(),
+        content: z.string().nullish(),
+      }),
+    )
     .nullish(),
 });
 
@@ -53,21 +46,29 @@ function plainText(html: string): string {
     .trim();
 }
 
-/** The results of a response body; empty when it does not have the expected shape. */
-export function parseSearchResults(json: unknown): SearchItem[] {
-  const result = responseSchema.safeParse(json);
+function toItem(item: {
+  title?: string | null | undefined;
+  url?: string | null | undefined;
+  description?: string | null | undefined;
+}): SearchItem[] {
+  const url = item.url?.trim();
+  if (!url) return [];
+  return [
+    {
+      title: plainText(item.title ?? '') || url,
+      url,
+      description: plainText(item.description ?? ''),
+    },
+  ];
+}
+
+/** The results of a SearXNG response body; empty when it does not have the expected shape. */
+export function parseSearxngResults(json: unknown): SearchItem[] {
+  const result = searxngSchema.safeParse(json);
   if (!result.success) return [];
-  return (result.data.web?.results ?? []).flatMap((item) => {
-    const url = item.url?.trim();
-    if (!url) return [];
-    return [
-      {
-        title: plainText(item.title ?? '') || url,
-        url,
-        description: plainText(item.description ?? ''),
-      },
-    ];
-  });
+  return (result.data.results ?? []).flatMap((item) =>
+    toItem({ title: item.title, url: item.url, description: item.content }),
+  );
 }
 
 /**
@@ -95,36 +96,42 @@ export type SearchResult = { kind: 'ok'; text: string } | { kind: 'error'; reaso
 
 export interface SearchOptions {
   fetch: typeof fetch;
-  apiKey: string;
+  /** Base URL of the SearXNG instance (its JSON format must be enabled). */
+  searxngUrl: string;
   question: string;
   timeoutMs?: number;
 }
 
+/** The instance's JSON search endpoint for one query. */
+export function searxngRequest(base: string, question: string): URL {
+  const url = new URL('search', base.endsWith('/') ? base : `${base}/`);
+  url.searchParams.set('q', question);
+  url.searchParams.set('format', 'json');
+  // The server is about game hacking and cracking: filtered results are the useful ones.
+  url.searchParams.set('safesearch', '0');
+  return url;
+}
+
 /**
  * One search, never throwing: a failed search simply means the answer is written without it.
- * Only the query is sent, and only a failure kind ever reaches a log.
+ * Only the query is sent (to our own instance), and only a failure kind ever reaches a log.
  */
 export async function searchWeb({
   fetch: fetchImpl,
-  apiKey,
+  searxngUrl,
   question,
   timeoutMs = aiChat.search.timeoutMs,
 }: SearchOptions): Promise<SearchResult> {
-  const url = new URL(searchUrl);
-  url.searchParams.set('q', question);
-  url.searchParams.set('count', String(aiChat.search.maxResults));
-  // The server is about game hacking and cracking: filtered results are the useful ones.
-  url.searchParams.set('safesearch', 'off');
   try {
-    const response = await fetchImpl(url, {
-      headers: { accept: 'application/json', 'x-subscription-token': apiKey },
+    const response = await fetchImpl(searxngRequest(searxngUrl, question), {
+      headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       return { kind: 'error', reason: `http ${response.status}` };
     }
-    const text = formatResults(parseSearchResults(await response.json()));
+    const text = formatResults(parseSearxngResults(await response.json()));
     return text === undefined ? { kind: 'error', reason: 'empty' } : { kind: 'ok', text };
   } catch (error) {
     const name = error instanceof Error ? error.name : '';

@@ -28,13 +28,13 @@ describe('createAiChatRuntime', () => {
       }),
     );
     expect(runtime).toMatchObject({ model: 'other', capPico: 2.5e11 });
-    expect(runtime).not.toHaveProperty('searchKey');
+    expect(runtime).not.toHaveProperty('searxngUrl');
   });
 
-  it('searches the web only when a search key is set', () => {
+  it('searches the web only when a SearXNG URL is set', () => {
     const runtime = createAiChatRuntime(
-      parseEnv({ DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: 'k', BRAVE_SEARCH_API_KEY: 'b' }),
+      parseEnv({ DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: 'k', SEARXNG_URL: 'http://searxng:8080' }),
     );
-    expect(runtime?.searchKey).toBe('b');
+    expect(runtime?.searxngUrl).toBe('http://searxng:8080');
   });
 });

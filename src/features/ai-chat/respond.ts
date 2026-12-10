@@ -129,10 +129,10 @@ async function searchContext(
   runtime: AiChatRuntime,
   logger: AiChatDeps['logger'],
 ): Promise<string | undefined> {
-  if (!runtime.searchKey || !shouldSearch(question)) return undefined;
+  if (!runtime.searxngUrl || !shouldSearch(question)) return undefined;
   const result = await searchWeb({
     fetch: runtime.fetch,
-    apiKey: runtime.searchKey,
+    searxngUrl: runtime.searxngUrl,
     question,
   });
   if (result.kind === 'error') {

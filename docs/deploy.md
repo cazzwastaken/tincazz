@@ -189,6 +189,12 @@ Optional. Set `REFUSELESS_API_KEY` (and optionally `AI_CHAT_MODEL` and
 `AI_CHAT_DAILY_BUDGET_USD`) in the server's `.env`, then restart the bot. Deploys do not update
 `.env`. Each server also turns it on with `/settings aichat`. See [AI chat](ai-chat.md).
 
+Web search runs in the `searxng` container of `docker-compose.yml`, which is a manual step like any
+compose change: fetch the new file, add `SEARXNG_SECRET=$(openssl rand -hex 32)` and
+`SEARXNG_URL=http://searxng:8080` to `.env`, then run `docker compose up -d` (compose refuses to
+start without the secret). The container publishes no port. Check it with
+`docker compose exec searxng wget -qO- 'http://127.0.0.1:8080/search?q=test&format=json'`.
+
 ### Polls removed
 
 **`/poll` and `?poll` are gone**, and the `polls` and `poll_votes` tables are dropped by migration

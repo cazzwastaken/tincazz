@@ -5,7 +5,8 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
-    # The bot only makes outbound connections to Discord, so no ports are published.
+    # The bot only makes outbound connections (Discord, the AI provider, the search below), so no
+    # ports are published.
     # /app/data is the only writable path; it holds the SQLite database.
     read_only: true
     volumes:
@@ -17,6 +18,39 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+  # Web search for AI chat: set SEARXNG_URL=http://searxng:8080 in .env to use it. It publishes no
+  # port, so only the bot can reach it. Its only secret is the key below, set in .env.
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      # Signs the instance's own cookies and links: any long random string (`openssl rand -hex 32`).
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env (openssl rand -hex 32)}
+    configs:
+      - source: searxng-settings
+        target: /etc/searxng/settings.yml
+    # The image starts as root and drops to its own user, so those three capabilities are needed.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+# Inline, so deploying this one file is enough. The JSON format is off in SearXNG by default and
+# the bot needs it; the limiter wants a Valkey/Redis and only guards public instances.
+configs:
+  searxng-settings:
+    content: |
+      use_default_settings: true
+      server:
+        limiter: false
+        image_proxy: false
+      search:
+        formats: [html, json]
 
 volumes:
   tincazz-data: {}

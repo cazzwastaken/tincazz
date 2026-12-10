@@ -35,14 +35,14 @@ export const aiChat = {
   maxReplyChars: 2000,
   /**
    * Web search, used for questions that look like they need something newer than the model or a
-   * source. It costs no model tokens when unused and one Brave query when used.
+   * source. It costs no model tokens when unused and one SearXNG query when used.
    */
   search: {
     /** Results kept in the prompt. */
     maxResults: 4,
     /** Characters of the formatted results kept in the prompt. */
     maxChars: 1200,
-    timeoutMs: 4_000,
+    timeoutMs: 8_000,
   },
   /**
    * Memory: the earlier turns of the conversation a reply continues. The cap is in tokens,
