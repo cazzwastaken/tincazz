@@ -12,6 +12,11 @@ plain `fetch` and a zod-checked response. Stateless: no history. The feature is 
   reservation; a timeout or a response without `usage` keeps it. The budget is global per UTC day
   (table `ai_chat_budget`, no `guild_id`, so it is not in `guildTables`), and the "out of budget"
   reply is claimed once a day in the same table.
+- `mention.ts` (the trigger is the literal `<@id>` in the content, so `@everyone`, role mentions and
+  reply pings never count), `request.ts` (body, zod response, reasoning-block stripping),
+  `provider.ts` (`askModel`: one fetch, a result union that never carries a body), `limits.ts`
+  (per-user cooldown and global per-minute window, in memory).
+- The reasoning-effort field is not sent (unverified support); see `config.ts`.
 - Never log message text, the API key or a provider response body.
 
 ## Where to change things
