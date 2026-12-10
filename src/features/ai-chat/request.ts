@@ -5,11 +5,12 @@ import type { Usage } from './cost.js';
 export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
 /** The JSON body of a chat completion for one question. Text only, no history. */
-export function buildRequestBody(model: string, question: string) {
+export function buildRequestBody(model: string, question: string, context?: string) {
   return {
     model,
     messages: [
-      { role: 'system', content: systemPrompt },
+      // Appended, so the instructions stay a stable prefix the provider can cache.
+      { role: 'system', content: context ? `${systemPrompt}\n\n${context}` : systemPrompt },
       { role: 'user', content: question },
     ],
     max_tokens: aiChat.maxTokens,
@@ -19,8 +20,12 @@ export function buildRequestBody(model: string, question: string) {
 }
 
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
-export function promptBytes(question: string): number {
-  return Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
+export function promptBytes(question: string, context?: string): number {
+  return (
+    Buffer.byteLength(systemPrompt, 'utf8') +
+    (context ? Buffer.byteLength(context, 'utf8') : 0) +
+    Buffer.byteLength(question, 'utf8')
+  );
 }
 
 const count = z.number().int().nonnegative();

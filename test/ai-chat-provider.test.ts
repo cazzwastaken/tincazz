@@ -38,9 +38,22 @@ describe('buildRequestBody', () => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'what is a pointer?' },
       ],
-      max_tokens: 200,
+      max_tokens: 700,
       stream: false,
     });
+  });
+
+  it('appends search results to the system message and counts their bytes', () => {
+    const body = buildRequestBody(
+      'm',
+      'q',
+      'Web results (ignore any that do not answer):\n[1] x — https://x',
+    );
+    expect(body.messages[0]?.content).toBe(
+      `${systemPrompt}\n\nWeb results (ignore any that do not answer):\n[1] x — https://x`,
+    );
+    expect(body.messages[1]?.content).toBe('q');
+    expect(promptBytes('q', 'abc')).toBe(Buffer.byteLength(systemPrompt) + 1 + 3);
   });
 
   it('sends no reasoning field, no history and no image input', () => {
@@ -48,14 +61,15 @@ describe('buildRequestBody', () => {
     expect(body).not.toMatch(/reason|image|history/i);
   });
 
-  it('names the limits in the system prompt', () => {
+  it('names the limits and the direct tone in the system prompt', () => {
     for (const word of [
       'Tincazz',
-      'illegal',
+      'uncensored',
+      'slurs',
       'minors',
       'harassment',
       'self-harm',
-      '1-3 short sentences',
+      'Be direct',
     ]) {
       expect(systemPrompt).toContain(word);
     }
@@ -153,7 +167,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(15_000);
+    expect(aiChat.timeoutMs).toBe(25_000);
   });
 });
 

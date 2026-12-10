@@ -198,6 +198,99 @@ describe('AI chat listener', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('answers a reply to its own message without a mention', async () => {
+    const followUp = makeMessage('and how do I sign it?', {
+      mentions: { repliedUser: { id: BOT } },
+    });
+    await emit(followUp);
+    expect(followUp.reply).toHaveBeenCalledTimes(1);
+    expect(sentBody().messages.at(-1)).toEqual({ role: 'user', content: 'and how do I sign it?' });
+  });
+
+  it('ignores a reply to someone else', async () => {
+    const message = makeMessage('and how do I sign it?', {
+      mentions: { repliedUser: { id: '999999999999999999' } },
+    });
+    await emit(message);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('searches the web first when the question needs it, and sends the results to the model', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.startsWith('https://api.search.brave.com')) {
+        return new Response(
+          JSON.stringify({
+            web: {
+              results: [
+                {
+                  title: 'Cheat Engine',
+                  url: 'https://cheatengine.org/',
+                  description: 'A memory scanner.',
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return completion('Use Cheat Engine.');
+    });
+    setRuntime({ searchKey: 'brave-key' });
+    const message = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
+    await emit(message);
+
+    expect(calls).toHaveLength(2);
+    expect(decodeURIComponent(calls[0] ?? '').replaceAll('+', ' ')).toContain(
+      "what's the latest cheat engine?",
+    );
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body),
+    ) as { messages: { role: string; content: string }[] };
+    expect(body.messages[0]?.content).toContain('https://cheatengine.org/');
+    expect(body.messages.at(-1)).toEqual({
+      role: 'user',
+      content: "what's the latest cheat engine?",
+    });
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
+  });
+
+  it('answers without a search when no key is set, or the question needs none', async () => {
+    const noKey = makeMessage(`<@${BOT}> what's the latest cheat engine?`);
+    await emit(noKey);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockClear();
+    setRuntime({ searchKey: 'brave-key' });
+    const conceptual = makeMessage(`<@${BOT}> what is a handle?`, {
+      author: { bot: false, id: '10' },
+    });
+    await emit(conceptual);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://api.refuseless.com/v1/chat/completions',
+    );
+  });
+
+  it('still answers when the search fails', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).startsWith('https://api.search.brave.com')) {
+        return new Response('upstream said: bad key brave-key', { status: 403 });
+      }
+      return completion('An answer without the web.');
+    });
+    setRuntime({ searchKey: 'brave-key' });
+    const message = makeMessage(`<@${BOT}> latest release of ida?`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions('An answer without the web.'));
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('web search failed (http 403)');
+    expect(logged).not.toContain('brave-key');
+  });
+
   it('stays out of the honeypot channel', async () => {
     setHoneypot(container.db, '2', '3', 'card-1', 1);
     const message = makeMessage(ask);

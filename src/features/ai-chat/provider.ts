@@ -20,6 +20,8 @@ export interface AskOptions {
   apiKey: string;
   model: string;
   question: string;
+  /** Search results to put in front of the question, if any. */
+  context?: string;
   timeoutMs?: number;
 }
 
@@ -28,13 +30,14 @@ export async function askModel({
   apiKey,
   model,
   question,
+  context,
   timeoutMs = aiChat.timeoutMs,
 }: AskOptions): Promise<AskResult> {
   try {
     const response = await fetchImpl(chatUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(buildRequestBody(model, question)),
+      body: JSON.stringify(buildRequestBody(model, question, context)),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {

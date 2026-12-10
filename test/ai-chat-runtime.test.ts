@@ -28,5 +28,13 @@ describe('createAiChatRuntime', () => {
       }),
     );
     expect(runtime).toMatchObject({ model: 'other', capPico: 2.5e11 });
+    expect(runtime).not.toHaveProperty('searchKey');
+  });
+
+  it('searches the web only when a search key is set', () => {
+    const runtime = createAiChatRuntime(
+      parseEnv({ DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: 'k', BRAVE_SEARCH_API_KEY: 'b' }),
+    );
+    expect(runtime?.searchKey).toBe('b');
   });
 });

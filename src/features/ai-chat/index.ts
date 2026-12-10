@@ -7,4 +7,5 @@ export * from './provider.js';
 export * from './request.js';
 export * from './respond.js';
 export * from './runtime.js';
+export * from './search.js';
 export * from './store.js';

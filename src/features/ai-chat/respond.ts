@@ -2,12 +2,13 @@ import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { claimBudgetNotice, release, reserve, settle } from './budget.js';
-import { replies } from './config.js';
+import { aiChat, replies } from './config.js';
 import { costPico, worstCaseCostPico } from './cost.js';
-import { leadingCommandWord, parseQuestion } from './mention.js';
-import { type AskResult, askModel } from './provider.js';
+import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import { askModel } from './provider.js';
 import { promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
+import { searchWeb, shouldSearch } from './search.js';
 import { aiChatAllowed } from './store.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
@@ -35,6 +36,8 @@ export interface AiChatMessage {
   system?: boolean;
   guildId: string | null;
   channelId: string;
+  /** Who the message replies to, so a reply to the bot is a follow-up. */
+  mentions?: { repliedUser?: { id: string } | null } | null;
   /** The bot's member, to check it can post before any money is spent. */
   guild?: { members: { me: unknown } } | null;
   channel: {
@@ -75,6 +78,40 @@ function canReply(message: AiChatMessage): boolean {
 }
 
 /**
+ * The question of one message: its @-mention, or the text of a reply to the bot, which is a
+ * follow-up and needs no mention.
+ */
+function questionOf(message: AiChatMessage, botId: string): string | undefined {
+  const mentioned = parseQuestion(message.content, botId);
+  if (mentioned !== undefined) return mentioned;
+  if (message.mentions?.repliedUser?.id !== botId) return undefined;
+  const text = truncateChars(message.content.trim(), aiChat.maxQuestionChars).trimEnd();
+  return text === '' ? undefined : text;
+}
+
+/**
+ * Search results to put in front of the question, or undefined. Only questions that look like
+ * they need it are searched, and a failed search just means no results: the answer still runs.
+ */
+async function searchContext(
+  question: string,
+  runtime: AiChatRuntime,
+  logger: AiChatDeps['logger'],
+): Promise<string | undefined> {
+  if (!runtime.searchKey || !shouldSearch(question)) return undefined;
+  const result = await searchWeb({
+    fetch: runtime.fetch,
+    apiKey: runtime.searchKey,
+    question,
+  });
+  if (result.kind === 'error') {
+    logger.warn(`AI chat: the web search failed (${result.reason})`);
+    return undefined;
+  }
+  return result.text;
+}
+
+/**
  * The whole path of one @-mention: checks, limits, budget reservation, the call, settlement and
  * the reply. Nothing here logs message text, the key or a response body.
  */
@@ -83,7 +120,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   const now = deps.now ?? Date.now;
   if (message.author.bot || message.webhookId || message.system || !message.guildId) return;
 
-  const question = parseQuestion(message.content, botId);
+  const question = questionOf(message, botId);
   if (question === undefined) return;
   const word = leadingCommandWord(message.content, botId);
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) return;
@@ -96,45 +133,53 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
   // A message held back by a limit gets no reply: answering it would be a reply to spam.
   if (runtime.limits.check(message.author.id, now()) !== 'ok') return;
 
-  const held = reserve(db, now(), worstCaseCostPico(promptBytes(question)), runtime.capPico);
-  if (!held) {
-    // Say it once a day, then stay quiet until the next UTC day.
-    if (claimBudgetNotice(db, now())) await send(message, replies.outOfBudget, logger);
-    return;
-  }
-
-  let result: AskResult;
   const typing = startTyping(message);
   try {
-    result = await askModel({
+    // A search is free but slow, so it runs under the typing indicator, before the money is held.
+    const context = await searchContext(question, runtime, logger);
+
+    const held = reserve(
+      db,
+      now(),
+      worstCaseCostPico(promptBytes(question, context)),
+      runtime.capPico,
+    );
+    if (!held) {
+      // Say it once a day, then stay quiet until the next UTC day.
+      if (claimBudgetNotice(db, now())) await send(message, replies.outOfBudget, logger);
+      return;
+    }
+
+    const result = await askModel({
       fetch: runtime.fetch,
       apiKey: runtime.apiKey,
       model: runtime.model,
       question,
+      context,
     });
+
+    if (result.kind === 'http') {
+      // A refusal from the provider is not billed.
+      release(db, held);
+      logger.warn(`AI chat: the provider answered HTTP ${result.status}`);
+    } else if (result.kind === 'answer' || result.kind === 'empty') {
+      // Only reasoning came back: tell the operator, since every answer could fail this way.
+      if (result.kind === 'empty') {
+        logger.warn(
+          `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
+        );
+      }
+      // Without a usage block the worst case stays held.
+      if (result.usage) settle(db, held, costPico(result.usage));
+    } else {
+      // A timeout may still have been billed, so its reservation stays.
+      logger.warn(`AI chat: the request failed (${result.kind})`);
+    }
+
+    await send(message, result.kind === 'answer' ? result.text : replies.failure, logger);
   } finally {
     clearInterval(typing);
   }
-
-  if (result.kind === 'http') {
-    // A refusal from the provider is not billed.
-    release(db, held);
-    logger.warn(`AI chat: the provider answered HTTP ${result.status}`);
-  } else if (result.kind === 'answer' || result.kind === 'empty') {
-    // Only reasoning came back: tell the operator, since every answer could fail this way.
-    if (result.kind === 'empty') {
-      logger.warn(
-        `AI chat: the answer was empty (${result.usage?.completionTokens ?? 'unknown'} completion tokens)`,
-      );
-    }
-    // Without a usage block the worst case stays held.
-    if (result.usage) settle(db, held, costPico(result.usage));
-  } else {
-    // A timeout may still have been billed, so its reservation stays.
-    logger.warn(`AI chat: the request failed (${result.kind})`);
-  }
-
-  await send(message, result.kind === 'answer' ? result.text : replies.failure, logger);
 }
 
 function startTyping(message: AiChatMessage) {
