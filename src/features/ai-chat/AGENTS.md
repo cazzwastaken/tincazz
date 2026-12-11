@@ -102,9 +102,13 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   placeholder and answers privately (`menuReplies`). It is a slash command, not a message context
   menu, because Discord allows five message context menus per app and the image commands use all
   five (`test/install-types.test.ts` counts them: do not add a sixth).
-- `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts`: Regenerate and Shorter under every
-  answer (`aichat:redo`, `aichat:short`; the turn is looked up from the message ID, so the
-  custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same
+- `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts` / `threads.ts`: Regenerate, Shorter and
+  Thread under every answer (`aichat:redo`, `aichat:short`, `aichat:thread`; the turn is looked up
+  from the message ID, so the custom ID carries nothing). An answer in a thread gets
+  `threadAnswerButtons` (no Thread). `openAnswerThread` starts a public thread on the answer (name
+  "AI chat with <asker>", never the question); the thread's ID is the answer's, so `respond.ts`
+  `continuation` treats a mention in it that replies to nothing as continuing the thread's newest
+  turn (anyone's, within the time to live) or the answer. A mention is still required there. Only the asker (`ai_chat_turns.user_id`) can press, in the same
   server and time to live. The answer is edited with `Message#edit` (not an interaction edit,
   which cannot clear `SuppressEmbeds`), and `editPayload` resets content, embeds, files,
   attachments and components. `recordTurn` upserts, so a regenerated answer replaces its turn.

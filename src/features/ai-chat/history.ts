@@ -121,8 +121,17 @@ export function isTurn(db: DbOrTx, replyId: string, scope: TurnScope = {}): bool
  */
 export function latestTurn(
   db: DbOrTx,
-  where: { guildId: string; channelId: string; userId: string; now: number },
+  where: {
+    guildId: string;
+    channelId: string;
+    /** Only this person's turns; every turn in the channel when left out. */
+    userId?: string;
+    now: number;
+    /** How old the turn may be (default `aiChat.memory.followUpWindowMs`). */
+    withinMs?: number;
+  },
 ): string | undefined {
+  const within = Math.min(where.withinMs ?? aiChat.memory.followUpWindowMs, aiChat.memory.ttlMs);
   return db
     .select({ id: aiChatTurns.replyId })
     .from(aiChatTurns)
@@ -130,11 +139,8 @@ export function latestTurn(
       and(
         eq(aiChatTurns.guildId, where.guildId),
         eq(aiChatTurns.channelId, where.channelId),
-        eq(aiChatTurns.userId, where.userId),
-        gte(
-          aiChatTurns.createdAt,
-          where.now - Math.min(aiChat.memory.followUpWindowMs, aiChat.memory.ttlMs),
-        ),
+        where.userId === undefined ? undefined : eq(aiChatTurns.userId, where.userId),
+        gte(aiChatTurns.createdAt, where.now - within),
       ),
     )
     .orderBy(desc(aiChatTurns.createdAt))

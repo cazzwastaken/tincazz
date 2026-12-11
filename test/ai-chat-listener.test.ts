@@ -31,6 +31,7 @@ import {
   settle,
   spentToday,
   systemPrompt,
+  threadAnswerButtons,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
@@ -609,6 +610,41 @@ describe('AI chat listener', () => {
     // The new answer joins the chain, so the conversation keeps going.
     const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r2')).get();
     expect(row?.parentId).toBe('r1');
+  });
+
+  it('continues the conversation of the answer a thread was opened from', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    // A thread started from the answer has the answer's ID.
+    const inThread = (id: string, author: string) =>
+      makeMessage(`<@${BOT}> go on`, {
+        channelId: 'r1',
+        author: { bot: false, id: author },
+        channel: {
+          id: 'r1',
+          isThread: () => true,
+          parentId: '3',
+          sendTyping: vi.fn(async () => undefined),
+        },
+        reply: vi.fn(async () => ({ id })),
+      });
+    fetchMock.mockClear();
+    const first = inThread('r2', '8');
+    await emit(first);
+    expect(sentBody().messages.map((m: { role: string }) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    // No Thread button inside the thread.
+    expect(first.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ components: threadAnswerButtons }),
+    );
+    // Later mentions continue the thread's newest turn, whoever asked it.
+    fetchMock.mockClear();
+    await emit(inThread('r3', '9'));
+    expect(sentBody().messages).toHaveLength(6);
   });
 
   it('remembers which member message an answer replied to', async () => {

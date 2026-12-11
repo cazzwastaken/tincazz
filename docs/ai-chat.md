@@ -40,6 +40,11 @@ read text and code files attached to a question (see "Attachments").
   model to shorten that answer. Both edit the answer in place, count like a new question for the
   per-user wait, and keep the old answer (with a private note) if the new one fails. They stop
   working when the conversation is past its 6 hours.
+- **Thread** (not on an answer that is already in a thread) opens a public thread on the answer,
+  named after the asker (never the question); only the asker can press it. In that thread a
+  mention, or a reply to an answer, continues that conversation, whoever asks; a mention is still
+  needed, so the bot does not answer every message in it. It needs Create Public Threads and Send
+  Messages in Threads, and says so privately when it cannot.
 - **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
   "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
   turned that on with `/settings aichat context`. See "Channel context" below.
@@ -94,7 +99,8 @@ The bot needs View Channel, Send Messages (Send Messages in Threads in a thread)
 History in a channel to answer there. Without them it says nothing and spends nothing. Answers
 are posted without link embeds. A very long answer is attached as `answer.md` and needs Attach Files; without it the start comes as an embed. It stays out of the honeypot channel. A forum counts for its
 posts, so listing a forum limits it to that forum's posts. Add Reactions is optional: it lets the
-bot put ⏳ on a question held back by a limit.
+bot put ⏳ on a question held back by a limit. Create Public Threads and Send Messages in Threads
+are optional too: they let the Thread button open a thread on an answer.
 
 ## For the operator
 
