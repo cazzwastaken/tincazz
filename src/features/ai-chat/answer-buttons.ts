@@ -44,6 +44,8 @@ export async function answerAgain(
       : undefined;
   const message = interactionAsMessage(interaction, channel.id, {
     ...(original?.attachments ? { attachments: original.attachments } : {}),
+    ...(original?.embeds ? { embeds: original.embeds } : {}),
+    ...(original?.stickers ? { stickers: original.stickers } : {}),
     reply: (options) =>
       // A message edit, not an interaction one: it can also clear a "no link embeds" flag.
       posted.edit({ ...editPayload(options), flags: options.flags ?? 0 } as never),

@@ -76,8 +76,15 @@ export const aiChat = {
   /** Pictures shown to the model (a provider that rejects them is asked again without). */
   vision: {
     maxImages: 3,
-    /** An attachment larger than this is not sent. */
+    /** A picture larger than this (downloaded bytes) is not sent. */
     maxBytes: 8_000_000,
+    /** One download's deadline. */
+    timeoutMs: 10_000,
+    /** Pixels decoded at most, so a small file cannot expand into a huge bitmap. */
+    maxInputPixels: 4096 * 4096,
+    /** Longest side of the picture sent; larger ones are scaled down. */
+    maxSide: 1568,
+    jpegQuality: 85,
     /** Tokens reserved per picture: its real cost is not bounded by its URL. */
     tokensPerImage: 4_000,
   },

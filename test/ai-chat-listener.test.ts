@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { eq } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -1489,6 +1490,86 @@ describe('pictures', () => {
   });
   const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
   const userContent = () => sentBody().messages.at(-1).content;
+  const pictureUrls = () =>
+    userContent()
+      .filter((p: { type: string }) => p.type === 'image_url')
+      .map((p: { image_url: { url: string } }) => p.image_url.url);
+  let png: Buffer;
+  /** Which URLs were downloaded: every picture is a small PNG, `not.png` is text. */
+  let downloads: string[];
+
+  beforeAll(async () => {
+    png = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: '#ff0000' },
+    })
+      .png()
+      .toBuffer();
+  });
+  beforeEach(() => {
+    downloads = [];
+    setRuntime({
+      fileFetch: (async (input: string | URL | Request) => {
+        const url = String(input instanceof Request ? input.url : input);
+        downloads.push(url);
+        return url.includes('not.png') ? new Response('hello') : new Response(png);
+      }) as unknown as typeof fetch,
+    });
+  });
+
+  it('downloads the pictures and sends them inline as JPEG, never as a link', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
+    const [url] = pictureUrls();
+    expect(url).toMatch(/^data:image\/jpeg;base64,/);
+    const bytes = Buffer.from(String(url).split(',')[1] ?? '', 'base64');
+    expect((await sharp(bytes).metadata()).format).toBe('jpeg');
+    expect(downloads).toEqual(['https://cdn.discordapp.com/attachments/1/2/a.png']);
+  });
+
+  it('shows link-preview pictures and stickers, but no Lottie or off-list host', async () => {
+    await emit(
+      makeMessage(ask, {
+        embeds: [
+          {
+            image: {
+              url: 'https://example.com/i.png',
+              proxyURL: 'https://images-ext-1.discordapp.net/external/x/i.png',
+            },
+          },
+          { thumbnail: { url: 'https://example.com/t.png' } },
+        ],
+        stickers: {
+          values: () => [
+            { url: 'https://media.discordapp.net/stickers/1.png', format: 1 },
+            { url: 'https://media.discordapp.net/stickers/2.json', format: 3 },
+          ],
+        },
+      }),
+    );
+    expect(downloads).toEqual([
+      'https://images-ext-1.discordapp.net/external/x/i.png',
+      'https://media.discordapp.net/stickers/1.png',
+    ]);
+    expect(pictureUrls()).toHaveLength(2);
+  });
+
+  it('leaves out a download that is not a picture, and names that attachment', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('not.png'), file('a.png')) }));
+    expect(pictureUrls()).toHaveLength(1);
+    const text = userContent().find((p: { type: string }) => p.type === 'text').text as string;
+    expect(text).toContain('attachments you cannot see: not.png');
+  });
+
+  it('downloads no picture on a day that is out of budget', async () => {
+    const runtime = container.aiChat as AiChatRuntime;
+    setRuntime({ fileFetch: runtime.fileFetch, capPico: 1 });
+    // The first question of the day finds the cap too small and says so once.
+    await emit(makeMessage(ask));
+    downloads = [];
+    await emit(
+      makeMessage(ask, { attachments: attached(file('a.png')), author: { bot: false, id: '5' } }),
+    );
+    expect(downloads).toEqual([]);
+  });
 
   it("shows the model the question's pictures with no operator switch", async () => {
     await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
@@ -1545,10 +1626,8 @@ describe('pictures', () => {
     });
     await emit(message);
     const content = userContent();
-    const urls = content
-      .filter((p: { type: string }) => p.type === 'image_url')
-      .map((p: { image_url: { url: string } }) => p.image_url.url);
-    expect(urls).toEqual([
+    expect(pictureUrls()).toHaveLength(2);
+    expect(downloads.filter((url) => url.endsWith('.png'))).toEqual([
       'https://cdn.discordapp.com/attachments/1/2/a.png',
       'https://cdn.discordapp.com/attachments/1/2/c.png',
     ]);

@@ -18,7 +18,13 @@ import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
-import { type ImageAttachment, pickImages, unreadableNote } from './images.js';
+import {
+  type EmbedPicture,
+  type ImageAttachment,
+  messagePictures,
+  type StickerPicture,
+  unreadableNote,
+} from './images.js';
 import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
@@ -32,6 +38,7 @@ import {
   wantsVerification,
 } from './search.js';
 import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { inlinePictures } from './vision.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -96,6 +103,9 @@ export interface AiChatMessage {
   askerRoles?: AskerRoles;
   /** Files attached to the question, shown to the model when pictures are on. */
   attachments?: { values(): Iterable<ImageAttachment> };
+  /** Link previews, whose pictures the model is shown too. */
+  embeds?: readonly EmbedPicture[];
+  stickers?: { values(): Iterable<StickerPicture> };
   /** What the asker may do in the channel, when known (an interaction reports it directly). */
   askerPermissions?: { has(permissions: bigint[]): boolean } | null;
   /** The message this one replies to: the bot's answer, when the conversation continues. */
@@ -126,8 +136,9 @@ export interface QuotedMessage {
   content: string;
   author: { id: string; username?: string | null; displayName?: string | null };
   member?: { displayName?: string | null } | null;
-  embeds?: readonly { title?: string | null; description?: string | null }[];
+  embeds?: readonly ({ title?: string | null; description?: string | null } & EmbedPicture)[];
   attachments?: { values(): Iterable<ImageAttachment> };
+  stickers?: { values(): Iterable<StickerPicture> };
 }
 
 export interface AiChatDeps {
@@ -231,7 +242,7 @@ interface QuotedContext {
   name: string;
   id: string;
   text: string;
-  /** The pictures the model is shown. */
+  /** The URLs of its pictures: attachments, link previews and stickers. */
   images: string[];
   /** Every attachment, so files can be read and the rest named. */
   attachments: ImageAttachment[];
@@ -256,7 +267,7 @@ async function fetchQuoted(
     if (text) parts.push(`[embed] ${text}`);
   }
   const attachments = [...(quoted.attachments?.values() ?? [])];
-  const images = pickImages(attachments);
+  const images = messagePictures(quoted);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
@@ -581,10 +592,16 @@ async function handleMention(
     // Pictures go to the model as pictures; text and code files are read here, after the budget
     // check, so a day that is out of budget downloads nothing.
     const ownAttachments = [...(message.attachments?.values() ?? [])];
-    let images = pickImages(
-      ownAttachments,
-      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+    // Pictures are downloaded and sent inline, so the provider never has to fetch from Discord.
+    const wanted = [...new Set([...messagePictures(message), ...(quotedMessage?.images ?? [])])];
+    const pictures = await inlinePictures(
+      wanted.slice(0, aiChat.vision.maxImages),
+      runtime.fileFetch ?? runtime.fetch,
     );
+    if (pictures.failed > 0) logger.warn(`AI chat: ${pictures.failed} picture(s) not loaded`);
+    let images = pictures.loaded.map((picture) => picture.dataUrl);
+    /** The Discord URLs of the pictures the model is shown, so the rest can be named. */
+    const shown = pictures.loaded.map((picture) => picture.source);
     const fetched = await readAttachments(
       [...ownAttachments, ...(quotedMessage?.attachments ?? [])],
       runtime.fileFetch ?? runtime.fetch,
@@ -593,7 +610,7 @@ async function handleMention(
       logger.warn(`AI chat: ${fetched.skipped.length} attachment(s) not read`);
     const readNames = fetched.read.map((file) => file.name);
     const filesBlock = fetched.read.length > 0 ? attachmentsBlock(fetched.read) : undefined;
-    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], images, readNames);
+    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], shown, readNames);
     const quoted =
       quotedMessage === undefined
         ? undefined
@@ -622,7 +639,7 @@ async function handleMention(
     // Pictures of the question and of the message it replies to.
     /** Pictures the provider refused, so the model is told it was not shown them. */
     let dropped = 0;
-    const ownNote = unreadableNote(ownAttachments, images, readNames);
+    const ownNote = unreadableNote(ownAttachments, shown, readNames);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,

@@ -114,8 +114,15 @@ answers come back evasive or padded: that is the server's prompt (or the model).
 What the bot does with files attached to the question, or to the message it replies to
 (`/explain` included):
 
-- **Pictures**: always on. Up to three (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN only)
-  are sent to the model as image parts. Each reserves a fixed 4000 tokens of the budget. If the
+- **Pictures**: always on. Up to three, from the question and the message it replies to:
+  attachments (png, jpeg, webp, gif), link-preview images (through Discord's own image proxy) and
+  stickers (not Lottie ones). Each is downloaded from Discord, Tenor or Giphy only (the image
+  commands' allowlist, every redirect rechecked, at most 8 MB, 10 seconds), checked to really be a
+  picture, decoded with a pixel limit, scaled to at most 1568 pixels on its longest side (the first
+  frame of an animation) and sent inline as a JPEG, so the provider never fetches anything itself.
+  A picture that cannot be loaded is left out (an attachment is then named to the model as one it
+  cannot see). Nothing is downloaded on a day that is out of budget. Each reserves a fixed 4000
+  tokens of the budget. If the
   provider rejects a request that carries pictures (a model without image support does), the bot
   asks once more without them and tells the model how many it could not see; the failure is logged
   by kind only. Pictures are never stored: a follow-up sees only the text.

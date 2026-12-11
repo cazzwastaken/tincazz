@@ -1,5 +1,5 @@
 import { MessageReferenceType } from 'discord.js';
-import type { ImageAttachment } from './images.js';
+import type { EmbedPicture, ImageAttachment, StickerPicture } from './images.js';
 import type { AiChatMessage, QuotedMessage, ReplyOptions } from './respond.js';
 
 /** What an interaction (a menu or a button) offers of the person, place and time. */
@@ -28,6 +28,9 @@ export function interactionAsMessage(
     reply(options: ReplyOptions): Promise<unknown>;
     /** The files of the question being asked again, for a button that re-reads them. */
     attachments?: { values(): Iterable<ImageAttachment> };
+    /** Its link previews and stickers, whose pictures are shown again too. */
+    embeds?: readonly EmbedPicture[];
+    stickers?: { values(): Iterable<StickerPicture> };
     fetchReference?: () => Promise<QuotedMessage>;
   },
 ): AiChatMessage {
@@ -55,6 +58,8 @@ export function interactionAsMessage(
     channel: interaction.channel as AiChatMessage['channel'],
     reply: parts.reply,
     ...(parts.attachments ? { attachments: parts.attachments } : {}),
+    ...(parts.embeds ? { embeds: parts.embeds } : {}),
+    ...(parts.stickers ? { stickers: parts.stickers } : {}),
     ...(parts.fetchReference ? { fetchReference: parts.fetchReference } : {}),
   };
 }

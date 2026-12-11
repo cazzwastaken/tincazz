@@ -26,3 +26,4 @@ export * from './runtime.js';
 export * from './search.js';
 export * from './settings-command.js';
 export * from './store.js';
+export * from './vision.js';

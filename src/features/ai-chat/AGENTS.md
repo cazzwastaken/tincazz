@@ -104,9 +104,14 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   server and time to live. The answer is edited with `Message#edit` (not an interaction edit,
   which cannot clear `SuppressEmbeds`), and `editPayload` resets content, embeds, files,
   attachments and components. `recordTurn` upserts, so a regenerated answer replaces its turn.
-- `images.ts`: up to three png/jpeg/webp/gif attachments on Discord's CDN (`imaging` `checkUrl`)
-  go to the model as `image_url` parts, always (there is no switch); each reserves
-  `aiChat.vision.tokensPerImage` and none is stored. `respond.ts` `ask` retries once without them
+- `images.ts`: `messagePictures` picks a message's pictures (png/jpeg/webp/gif attachments, then
+  link previews by their Discord proxy URL, then non-Lottie stickers), allowlisted hosts only
+  (`imaging` `checkUrl`); up to three of the question's and the replied-to message's go to the
+  model, always (there is no switch). `vision.ts` `inlinePictures` downloads each (`imaging`
+  `downloadBytes`, `runtime.fileFetch ?? runtime.fetch`, after the `budgetState` check), sniffs the
+  bytes, decodes with `limitInputPixels` (first frame only) and sends a JPEG of at most
+  `aiChat.vision.maxSide` as a `data:` URL, so the provider never fetches from Discord. A failure
+  only drops that picture. Each reserves `aiChat.vision.tokensPerImage` and none is stored. `respond.ts` `ask` retries once without them
   when the provider answers a request with pictures with a 4xx other than 429, so a model without
   image support still answers; the prompt then carries a count of the pictures it could not see.
   `unreadableNote` names the attachments the model was not given (the asker's own and the
