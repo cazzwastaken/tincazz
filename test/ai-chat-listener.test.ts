@@ -129,7 +129,11 @@ const reservedFor = (userId: string) =>
   worstCaseCostPico(
     promptBytes("what's a pointer?", {
       // The listener adds the bot's own commands to every prompt.
-      commands: buildCommandSummary([...client.stores.get('commands').values()]),
+      commands: buildCommandSummary(
+        [...client.stores.get('commands').values()].filter(
+          (command) => typeof command.chatInputRun === 'function',
+        ),
+      ),
       scene: formatScene({
         guild: { id: '2' },
         channel: { isThread: () => false },
@@ -240,6 +244,21 @@ describe('AI chat listener', () => {
     for (const message of ignored) await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
     for (const message of ignored) expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('answers "@bot explain ..." as a question: the Explain menu is not a command to type', async () => {
+    const message = makeMessage(`<@${BOT}> explain this code: mov eax, 1`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const names = [...client.stores.get('commands').keys()];
+    expect(names).toContain('ai-explain');
+    expect(names).not.toContain('explain');
+  });
+
+  it('does not list the menu-only command to the model', async () => {
+    await emit(makeMessage(ask));
+    expect(sentBody().messages[0].content).not.toContain('/ai-explain');
   });
 
   it('leaves "@bot <command>" to the command framework', async () => {

@@ -330,25 +330,28 @@ function moderationPage(): Page {
 }
 
 function aiChatPage(): Page {
+  const hours = Math.round(aiChat.memory.ttlMs / 3_600_000);
   return {
     title: '# 💬 AI chat',
     body: [
       [
         '### Ask',
-        `@-mention me with a question, e.g. \`@Tincazz how do I encrypt the $MFT from an NT AUTHORITY process?\`. Reply to any message and mention me (\`@Tincazz fact check this\`) and I read that message too. Reply to one of my answers to follow up without mentioning me again: I keep the earlier questions and answers of that back-and-forth, up to about ${Math.round(aiChat.memory.maxTokens / 1000)}k tokens, for ${Math.round(aiChat.memory.ttlMs / 86_400_000)} days. I answer briefly and technically, with code when code is wanted. \`@everyone\`, role mentions and replies to other people don't count. A question is cut at ${aiChat.maxQuestionChars} characters.`,
+        `@-mention me with a question, e.g. \`@Tincazz how do I encrypt the $MFT from an NT AUTHORITY process?\`. Reply to any message and mention me (\`@Tincazz fact check this\`) and I read that message too, or right-click it and pick **Apps > Explain this** (it translates or summarizes first when needed). Reply to one of my answers to follow up without mentioning me again: I keep the earlier questions and answers of that back-and-forth, up to about ${Math.round(aiChat.memory.maxTokens / 1000)}k tokens, for ${hours} hours. Buttons under an answer let you ask again (**Regenerate**) or for a **Shorter** one. Staff set how I behave in their server. \`@everyone\`, role mentions and replies to other people don't count. A question is cut at ${aiChat.maxQuestionChars} characters.`,
       ].join('\n'),
       [
         '### Limits',
-        `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. A conversation starts over after ${Math.round(aiChat.memory.ttlMs / 86_400_000)} days quiet, long or structured answers come as an embed, and tables are never used.`,
-        '**Your question, and the turns before it that I remember, are sent to a third-party AI provider and stored for a week**, so keep private things out of it. When the operator enabled web search, questions that name a source or ask about something recent are searched first, and I can also search when I do not know something (my query may draw on the conversation); the results go to the model, the top result pages and links in your question are opened and read, and the search query is sent to our own search service, which asks public search engines. Answers come from an AI model and can be wrong. The model is uncensored, so the only safety layer is my instructions: no slurs or hate toward a group, nothing sexual involving minors, no harassment and care around self-harm. Do not rely on it for anything important.',
+        `One question per ${seconds(aiChat.userCooldownMs)} seconds each, about ${aiChat.globalPerMinute} a minute across every server, and a daily budget shared by all servers. When it runs out I say so once and stay quiet until the next UTC day. A conversation starts over after ${hours} hours quiet. Long or structured answers come as an embed, and an answer too long for that is attached as a file.`,
+        `**Your question, and the turns before it that I remember, are sent to a third-party AI provider and stored for ${hours} hours**, so keep private things out of it. If staff turned on reading recent messages, a question about the conversation ("summarize the last hour") also sends the last ${aiChat.channelContext.fetchLimit} messages of that channel to the provider (they are not stored). When the operator enabled web search, questions that name a source or ask about something recent are searched first, and I can also search when I do not know something (my query may draw on the conversation); the results go to the model, the top result pages and links in your question are opened and read, and the search query is sent to our own search service, which asks public search engines. The model is uncensored: apart from one built-in rule (nothing sexual involving minors), how I behave is set by the server's staff. Answers come from an AI model and can be wrong. Do not rely on it for anything important.`,
       ].join('\n'),
       [
         '### Staff',
         'Off until a server turns it on, and only if the bot has an API key.',
         '`/settings aichat set enabled:true` turns it on in every channel. `/settings aichat add channel:#ask` limits it to chosen channels (up to ' +
           aiChat.maxChannels +
-          '), `remove` takes one off, and with none listed it answers everywhere. `/settings show` (Games and community) lists it.',
-        'I need View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message History in a channel to answer there; without them I stay silent.',
+          '), `remove` takes one off, and with none listed it answers everywhere. `/settings aichat prompt` opens a form for the instructions that shape how I answer in your server (persona, tone, topics; up to ' +
+          aiChat.maxPromptChars +
+          ' characters; send it empty to clear). `/settings aichat context enabled:true` lets questions about the conversation read the last few messages of the channel. `/settings show` (Games and community) lists it.',
+        'I need View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message History in a channel to answer there; without them I stay silent. Attach Files lets me send a very long answer as a file.',
       ].join('\n'),
     ],
   };

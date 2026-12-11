@@ -179,6 +179,7 @@ const oneLine = (text: string, max: number) =>
 /** The text of the replied-to message and the author's name, or undefined when there is none. */
 async function fetchQuoted(
   message: AiChatMessage,
+  maxChars: number = aiChat.quoted.maxChars,
 ): Promise<{ name: string; id: string; text: string } | undefined> {
   if (!message.fetchReference) return undefined;
   let quoted: QuotedMessage;
@@ -198,7 +199,7 @@ async function fetchQuoted(
     .filter((name): name is string => !!name);
   if (files.length > 0) parts.push(`[attachments you cannot see: ${files.join(', ')}]`);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
-    .slice(0, aiChat.quoted.maxChars)
+    .slice(0, maxChars)
     .join('');
   if (text === '') return undefined;
   const name = oneLine(
@@ -362,14 +363,58 @@ async function webContext(
   return text === '' ? undefined : text;
 }
 
+/** Why a question got no answer and no reply (`ignored` is simply not a question for the bot). */
+export type SkipReason =
+  | 'ignored'
+  | 'honeypot'
+  | 'not_allowed'
+  | 'cannot_reply'
+  | 'cooldown'
+  | 'rate'
+  | 'quiet'
+  | 'budget';
+
+/** What became of one question: a reply was posted, or it was skipped for a reason. */
+export type AnswerOutcome = { status: 'answered' } | { status: 'skipped'; reason: SkipReason };
+
+/** How a caller other than a plain @-mention asks a question. */
+export interface AnswerOptions {
+  /** The question itself, instead of one read from the message's mention or reply. */
+  question?: string;
+  /** Characters of the replied-to message kept (default `aiChat.quoted.maxChars`). */
+  quotedMaxChars?: number;
+  /** The reply goes through an interaction, so the channel permissions of the bot do not apply. */
+  viaInteraction?: boolean;
+}
+
 /**
- * The whole path of one @-mention: checks, limits, budget reservation, the call, settlement and
- * the reply. Nothing here logs message text, the key or a response body.
+ * The whole path of one question: checks, limits, budget reservation, the call, settlement and
+ * the reply. Nothing here logs message text, the key or a response body. The outcome says whether
+ * anything was posted, so a caller with an interaction to answer can say why not.
  */
-export async function answerMention(message: AiChatMessage, deps: AiChatDeps): Promise<void> {
+export async function answerMention(
+  message: AiChatMessage,
+  deps: AiChatDeps,
+  options: AnswerOptions = {},
+): Promise<AnswerOutcome> {
+  const state = { replied: false };
+  const skipped = await handleMention(message, deps, options, state);
+  return state.replied || skipped === undefined
+    ? { status: 'answered' }
+    : { status: 'skipped', reason: skipped };
+}
+
+async function handleMention(
+  message: AiChatMessage,
+  deps: AiChatDeps,
+  options: AnswerOptions,
+  state: { replied: boolean },
+): Promise<SkipReason | undefined> {
   const { db, runtime, botId, logger } = deps;
   const now = deps.now ?? Date.now;
-  if (message.author.bot || message.webhookId || message.system || !message.guildId) return;
+  if (message.author.bot || message.webhookId || message.system || !message.guildId) {
+    return 'ignored';
+  }
 
   // A reply to one of the bot's own answers continues that conversation. A forward or other
   // reference kind names a message that is not the one being answered.
@@ -380,10 +425,14 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       ? reference.messageId
       : null;
   const at = message.createdTimestamp ?? now();
-  const question = questionOf(message, botId, deps, parentId, at);
-  if (question === undefined) return;
-  const word = leadingCommandWord(message.content, botId);
-  if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) return;
+  const question = options.question ?? questionOf(message, botId, deps, parentId, at);
+  if (question === undefined) return 'ignored';
+  // A given question is not a message that could be a command.
+  const word =
+    options.question === undefined ? leadingCommandWord(message.content, botId) : undefined;
+  if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) {
+    return 'ignored';
+  }
 
   const { guildId } = message;
   /** Tells the server's mod log that a question went unanswered, at most once per reason per window. */
@@ -396,21 +445,22 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       reason,
     });
   };
-  if (isHoneypotChannel(db, guildId, message.channelId)) return;
-  if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return;
+  if (isHoneypotChannel(db, guildId, message.channelId)) return 'honeypot';
+  if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return 'not_allowed';
   // Answering costs money, so do not call the model for a reply that cannot be posted.
-  if (!canReply(message)) return;
+  if (!options.viaInteraction && !canReply(message)) return 'cannot_reply';
   // A message held back by a limit gets no reply: answering it would be a reply to spam.
-  if (runtime.limits.check(message.author.id, now()) !== 'ok') return;
+  const verdict = runtime.limits.check(message.author.id, now());
+  if (verdict !== 'ok') return verdict;
   // Once the day's budget is gone nothing is spent, not even a web search.
   const budget = budgetState(db, now(), runtime.capPico);
-  if (budget === 'quiet') return;
+  if (budget === 'quiet') return 'quiet';
   if (budget === 'spent') {
     if (claimBudgetNotice(db, now())) {
       alert({ kind: 'out_of_budget' });
-      await send(message, replies.outOfBudget, logger);
+      await send(message, replies.outOfBudget, logger, undefined, state);
     }
-    return;
+    return 'budget';
   }
 
   const typing = startTyping(message);
@@ -419,7 +469,10 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
     const history = remembered ? loadHistory(db, parentId, undefined, { guildId, now: at }) : [];
     // A reply to someone else's message (or an old answer) with a mention carries that message along.
-    const quotedMessage = parentId !== null && !remembered ? await fetchQuoted(message) : undefined;
+    const quotedMessage =
+      parentId !== null && !remembered
+        ? await fetchQuoted(message, options.quotedMaxChars)
+        : undefined;
     const quoted = quotedMessage === undefined ? undefined : quotedBlock(quotedMessage);
     // Only a question about the conversation, in a server that opted in, reads the channel.
     const channelBlock =
@@ -476,7 +529,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           if (result !== undefined) break;
           if (claimBudgetNotice(db, now())) {
             alert({ kind: 'out_of_budget' });
-            await send(message, replies.outOfBudget, logger);
+            await send(message, replies.outOfBudget, logger, undefined, state);
           }
           return undefined;
         }
@@ -543,7 +596,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       quoted,
       channel: channelBlock,
     });
-    if (result === undefined) return;
+    if (result === undefined) return 'budget';
 
     const query =
       result.kind === 'answer' && offerSearch ? parseSearchRequest(result.text) : undefined;
@@ -567,13 +620,13 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
         );
         const context = pages === undefined ? found.text : `${found.text}\n\n${pages}`;
         result = await ask({ scene, search: context, history, quoted, channel: channelBlock });
-        if (result === undefined) return;
+        if (result === undefined) return 'budget';
       } else {
         if (found) logger.warn(`AI chat: the web search failed (${found.reason})`);
         // Nothing found is no reason to give up: answer from what the model knows, with the doubt
         // stated, so "estimate it" still gets an estimate.
         result = await ask({ scene, history, quoted, channel: channelBlock, searchFailed: true });
-        if (result === undefined) return;
+        if (result === undefined) return 'budget';
       }
     }
     // A `SEARCH:` line is a request, never an answer: it must not reach the channel or memory.
@@ -587,7 +640,13 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     const answer = result.kind === 'answer' ? result.text : undefined;
     const planned = answer === undefined ? undefined : planReply(answer);
     const reply = planned ? replyFor(message, planned) : replyOptions(failureReply(result));
-    const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
+    const replyId = await send(
+      message,
+      reply,
+      logger,
+      () => alert({ kind: 'reply_failed' }),
+      state,
+    );
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.
     if (replyId !== undefined) {
@@ -652,11 +711,13 @@ async function send(
   options: ReplyOptions | string,
   logger: AiChatDeps['logger'],
   onFail?: () => void,
+  state?: { replied: boolean },
 ): Promise<string | undefined> {
   try {
     const posted = (await message.reply(
       typeof options === 'string' ? replyOptions(options) : options,
     )) as { id?: string } | undefined;
+    if (state) state.replied = true;
     return posted?.id;
   } catch (error) {
     // The error name only: it never needs the message.

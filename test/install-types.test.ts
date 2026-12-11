@@ -78,6 +78,7 @@ describe('install types and contexts', () => {
       'Caption message',
       'Coinflip challenge',
       'Convert to GIF',
+      'Explain this',
       'Greentext message',
       'Mod history',
       'Quote message',
