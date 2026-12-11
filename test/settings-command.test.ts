@@ -10,7 +10,12 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
-import { aiChatAllowed, aiChatChannels, aiChatEnabled } from '../src/features/ai-chat/index.js';
+import {
+  aiChatAllowed,
+  aiChatChannelContext,
+  aiChatChannels,
+  aiChatEnabled,
+} from '../src/features/ai-chat/index.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
@@ -614,6 +619,21 @@ describe('/settings aichat', () => {
     expect(sent).toContain('AI chat channel added');
     expect(sent).toContain('AI chat channel removed');
     expect(sent).toContain('AI chat turned off');
+  });
+
+  it('turns reading recent messages on and off, logs it and shows it on the card', async () => {
+    const log = logAt('config', '60');
+    expect(aiChatChannelContext(container.db, '2')).toBe(false);
+    const on = await run('aichat', 'context', { enabled: true });
+    expect(on.text).toContain('read the last');
+    expect(aiChatChannelContext(container.db, '2')).toBe(true);
+    expect((await run('aichat', 'context', { enabled: true })).text).toContain('already on');
+    const show = await run(undefined, 'show', { section: 'community' });
+    expect(show.text).toContain('**AI chat reads recent messages:** on');
+    expect((await run('aichat', 'context', { enabled: false })).text).toContain('no longer');
+    expect(JSON.stringify(log.send.mock.calls)).toContain('channel context turned on');
+    const denied = await run('aichat', 'context', { enabled: true }, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
   });
 
   it('warns on the card when it is on but the bot has no API key', async () => {
@@ -1236,7 +1256,13 @@ describe('/settings show names only real commands', () => {
       logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
       messageLogsMode: 'content',
       gameChannels: [],
-      aiChat: { enabled: true, channels: ['1'], available: false },
+      aiChat: {
+        enabled: true,
+        channels: ['1'],
+        channelContext: false,
+        promptLength: 0,
+        available: false,
+      },
       honeypot: { channelId: '5', kicks: 1, problem: 'x' },
       gate: {
         channelId: '9',

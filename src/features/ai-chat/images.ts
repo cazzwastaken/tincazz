@@ -1,0 +1,35 @@
+import { checkUrl } from '../imaging/index.js';
+import { aiChat } from './config.js';
+
+/** The parts of an attachment the feature reads. */
+export interface ImageAttachment {
+  name?: string | null;
+  url?: string | null;
+  contentType?: string | null;
+  size?: number | null;
+}
+
+const types = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+/** Whether an attachment is a picture the model may be shown: a known type, small, on Discord's CDN. */
+export function isShowableImage(file: ImageAttachment): boolean {
+  if (!file.url || !file.contentType) return false;
+  if (!types.has(file.contentType.split(';')[0]?.trim().toLowerCase() ?? '')) return false;
+  if (file.size !== undefined && file.size !== null && file.size > aiChat.vision.maxBytes) {
+    return false;
+  }
+  const checked = checkUrl(file.url);
+  return checked.ok && checked.kind === 'media';
+}
+
+/** The URLs of the pictures to show the model, at most `aiChat.vision.maxImages`, in order. */
+export function pickImages(...lists: Iterable<ImageAttachment>[]): string[] {
+  const urls: string[] = [];
+  for (const list of lists) {
+    for (const file of list) {
+      if (urls.length >= aiChat.vision.maxImages) return urls;
+      if (isShowableImage(file) && file.url) urls.push(file.url);
+    }
+  }
+  return urls;
+}

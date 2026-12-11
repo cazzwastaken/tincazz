@@ -95,3 +95,77 @@ export function aiChatAllowed(
   const id = channel?.isThread() && channel.parentId ? channel.parentId : channelId;
   return listed.includes(id);
 }
+
+/**
+ * A server's instructions as stored: line endings normalised, control characters (except tabs
+ * and newlines) removed, trimmed and cut to the limit. Empty means no instructions.
+ */
+export function cleanServerPrompt(raw: string): string {
+  const text = raw
+    .replace(/\r\n?/g, '\n')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is removed
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .trim();
+  return Array.from(text).slice(0, aiChat.maxPromptChars).join('').trim();
+}
+
+/** The server's own AI chat instructions, or undefined when it has none. */
+export function aiChatPrompt(db: DbOrTx, guildId: string): string | undefined {
+  const row = db
+    .select({ prompt: guildSettings.aiChatPrompt })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.prompt ?? undefined;
+}
+
+/** Sets (or, with an empty text, clears) the server's instructions; returns the previous ones. */
+export function setAiChatPrompt(
+  db: DbOrTx,
+  guildId: string,
+  raw: string,
+  now: number,
+): string | undefined {
+  const prompt = cleanServerPrompt(raw);
+  const value = prompt === '' ? null : prompt;
+  return db.transaction((tx) => {
+    const previous = aiChatPrompt(tx, guildId);
+    tx.insert(guildSettings)
+      .values({ guildId, aiChatPrompt: value, updatedAt: now })
+      .onConflictDoUpdate({
+        target: guildSettings.guildId,
+        set: { aiChatPrompt: value, updatedAt: now },
+      })
+      .run();
+    return previous;
+  });
+}
+
+/** Whether questions about the conversation may read the channel's recent messages (off by default). */
+export function aiChatChannelContext(db: DbOrTx, guildId: string): boolean {
+  const row = db
+    .select({ on: guildSettings.aiChatChannelContext })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.on ?? false;
+}
+
+/** Turns channel context on or off for a server and returns the previous state. */
+export function setAiChatChannelContext(
+  db: DbOrTx,
+  guildId: string,
+  enabled: boolean,
+  now: number,
+): boolean {
+  const previous = aiChatChannelContext(db, guildId);
+  if (previous === enabled) return previous;
+  db.insert(guildSettings)
+    .values({ guildId, aiChatChannelContext: enabled, updatedAt: now })
+    .onConflictDoUpdate({
+      target: guildSettings.guildId,
+      set: { aiChatChannelContext: enabled, updatedAt: now },
+    })
+    .run();
+  return previous;
+}

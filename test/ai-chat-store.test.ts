@@ -1,14 +1,20 @@
+import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import {
   addAiChatChannel,
   aiChat,
   aiChatAllowed,
+  aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
+  aiChatPrompt,
+  cleanServerPrompt,
   removeAiChatChannel,
   removeAiChatChannelEverywhere,
+  setAiChatChannelContext,
   setAiChatEnabled,
+  setAiChatPrompt,
 } from '../src/features/ai-chat/index.js';
 
 let db: ReturnType<typeof openDatabase>;
@@ -61,5 +67,69 @@ describe('ai chat settings store', () => {
     expect(removeAiChatChannel(db, 'g', 'c1')).toBe(false);
     expect(removeAiChatChannelEverywhere(db, 'c1')).toEqual(['h']);
     expect(aiChatChannels(db, 'h')).toEqual(['c2']);
+  });
+});
+
+describe('server instructions', () => {
+  it('are unset by default, saved, replaced and cleared with an empty text', () => {
+    expect(aiChatPrompt(db, 'g')).toBeUndefined();
+    expect(setAiChatPrompt(db, 'g', ' You are Kit. ', 1)).toBeUndefined();
+    expect(aiChatPrompt(db, 'g')).toBe('You are Kit.');
+    expect(setAiChatPrompt(db, 'g', 'Be brief.', 2)).toBe('You are Kit.');
+    expect(aiChatPrompt(db, 'other')).toBeUndefined();
+    expect(setAiChatPrompt(db, 'g', '  \n ', 3)).toBe('Be brief.');
+    expect(aiChatPrompt(db, 'g')).toBeUndefined();
+  });
+
+  it('do not change whether AI chat is on', () => {
+    setAiChatEnabled(db, 'g', true, 1);
+    setAiChatPrompt(db, 'g', 'hi', 2);
+    expect(aiChatEnabled(db, 'g')).toBe(true);
+    setAiChatPrompt(db, 'new', 'hi', 2);
+    expect(aiChatEnabled(db, 'new')).toBe(false);
+  });
+
+  it('are cleaned: line endings, control characters and the length limit', () => {
+    expect(cleanServerPrompt('a\r\nb\u0000c\u0007\td')).toBe('a\nbc\td');
+    expect(Array.from(cleanServerPrompt('😀'.repeat(5000))).length).toBe(aiChat.maxPromptChars);
+  });
+
+  it('are always clean, short, trimmed and stable under cleaning again (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 5000 }), (raw) => {
+        const out = cleanServerPrompt(raw);
+        expect(Array.from(out).length).toBeLessThanOrEqual(aiChat.maxPromptChars);
+        expect(out).toBe(out.trim());
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what is checked
+        expect(out).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\r]/);
+        expect(cleanServerPrompt(out)).toBe(out);
+      }),
+    );
+  });
+
+  it('are removed with the rest of a departed server', async () => {
+    setAiChatPrompt(db, 'g', 'hi', 1);
+    const { purgeGuild } = await import('../src/features/guilds/index.js');
+    purgeGuild(db, 'g');
+    expect(aiChatPrompt(db, 'g')).toBeUndefined();
+  });
+});
+
+describe('channel context setting', () => {
+  it('is off by default and reports the previous state', () => {
+    expect(aiChatChannelContext(db, 'g')).toBe(false);
+    expect(setAiChatChannelContext(db, 'g', true, 1)).toBe(false);
+    expect(setAiChatChannelContext(db, 'g', true, 2)).toBe(true);
+    expect(aiChatChannelContext(db, 'g')).toBe(true);
+    expect(aiChatChannelContext(db, 'other')).toBe(false);
+  });
+
+  it('is independent of the on switch and the instructions', () => {
+    setAiChatChannelContext(db, 'g', true, 1);
+    setAiChatEnabled(db, 'g', true, 2);
+    setAiChatPrompt(db, 'g', 'hi', 3);
+    setAiChatEnabled(db, 'g', false, 4);
+    expect(aiChatChannelContext(db, 'g')).toBe(true);
+    expect(aiChatPrompt(db, 'g')).toBe('hi');
   });
 });

@@ -298,6 +298,8 @@ describe('help pages', () => {
   it('lists every command, so a new one cannot skip help', () => {
     const text = allPages();
     for (const command of client.stores.get('commands').values()) {
+      // A context menu alone has no slash form: the AI chat page names its menu instead.
+      if (typeof command.chatInputRun !== 'function') continue;
       expect(text, `/${command.name} is missing from /help`).toContain(`/${command.name}`);
     }
   });

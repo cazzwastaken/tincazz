@@ -1,10 +1,13 @@
 import { z } from 'zod';
+import { defang } from './channel-context.js';
 import {
   aiChat,
   conciseInstruction,
   searchFailedInstruction,
   searchInstruction,
   searchRequestedInstruction,
+  serverPromptIntro,
+  serverPromptOutro,
   systemPrompt,
 } from './config.js';
 import type { Usage } from './cost.js';
@@ -22,20 +25,35 @@ export interface PromptInput {
   searchRequested?: boolean;
   /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
   searchFailed?: boolean;
+  /** URLs of pictures shown to the model with the question (only with `AI_CHAT_VISION`). */
+  images?: readonly string[];
+  /** The channel's recent messages, as a data block, for a question about the conversation. */
+  channel?: string;
   /** The message being replied to, as a data block; goes right before the question. */
   quoted?: string;
   /** A retry after an empty answer: ask for a direct reply instead of long deliberation. */
   concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
+  /** The bot's own commands, as a block after the fixed rules (see `buildCommandSummary`). */
+  commands?: string;
+  /** The server staff's own instructions for how the bot behaves there. */
+  serverPrompt?: string;
 }
 
 export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
-/** The JSON body of a chat completion for one question. */
-export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
-  const system = [
+/**
+ * The system message: the fixed rules first (so the provider can cache that prefix), then the
+ * server's own instructions, then what only this call needs, then the scene.
+ */
+export function systemMessage(input: PromptInput = {}): string {
+  return [
     systemPrompt,
+    input.commands,
+    input.serverPrompt
+      ? `${serverPromptIntro}\n"""\n${defang(input.serverPrompt)}\n"""\n${serverPromptOutro}`
+      : undefined,
     input.concise ? conciseInstruction : undefined,
     input.searchFailed ? searchFailedInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,
@@ -44,6 +62,20 @@ export function buildRequestBody(model: string, question: string, input: PromptI
   ]
     .filter((part): part is string => part !== undefined && part !== '')
     .join('\n\n');
+}
+
+/** The question as plain text, or as text plus picture parts when pictures are sent. */
+function userContent(text: string, images: readonly string[]) {
+  if (images.length === 0) return text;
+  return [
+    { type: 'text' as const, text },
+    ...images.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+  ];
+}
+
+/** The JSON body of a chat completion for one question. */
+export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
+  const system = systemMessage(input);
   return {
     model,
     messages: [
@@ -56,9 +88,12 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       // Web text is untrusted, so it rides with the question as data and never as instructions.
       {
         role: 'user' as const,
-        content: [input.search, input.quoted, question]
-          .filter((part): part is string => part !== undefined && part !== '')
-          .join('\n\n'),
+        content: userContent(
+          [input.search, input.channel, input.quoted, question]
+            .filter((part): part is string => part !== undefined && part !== '')
+            .join('\n\n'),
+          input.images ?? [],
+        ),
       },
     ],
     max_tokens: aiChat.maxTokens,
@@ -72,18 +107,13 @@ const perMessageBytes = 8;
 
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
-  let bytes = Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [
-    input.scene,
-    input.search,
-    input.concise ? conciseInstruction : '',
-    input.searchFailed ? searchFailedInstruction : '',
-    input.quoted ?? '',
-    input.offerSearch ? searchInstruction : '',
-    input.offerSearch && input.searchRequested ? searchRequestedInstruction : '',
-  ]) {
-    if (part) bytes += Buffer.byteLength(part, 'utf8');
+  let bytes = Buffer.byteLength(systemMessage(input), 'utf8') + Buffer.byteLength(question, 'utf8');
+  for (const part of [input.search, input.channel, input.quoted]) {
+    // The search results and the replied-to message ride with the question, joined by blank lines.
+    if (part) bytes += Buffer.byteLength(part, 'utf8') + 2;
   }
+  // A picture costs tokens no URL length bounds, so a fixed number is held for each.
+  bytes += (input.images?.length ?? 0) * aiChat.vision.tokensPerImage;
   for (const turn of input.history ?? []) {
     bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');
     bytes += 2 * perMessageBytes;
@@ -143,13 +173,13 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
 
 /**
  * The text to post: reasoning blocks removed (an unclosed one drops the rest), trimmed and cut to
- * the longest embed description. Empty when nothing is left.
+ * the longest attachable answer. Empty when nothing is left.
  */
 export function cleanAnswer(content: string): string {
   const withoutThinking = content
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/i, '');
   const chars = Array.from(withoutThinking.trim());
-  if (chars.length <= aiChat.maxAnswerChars) return chars.join('');
-  return `${chars.slice(0, aiChat.maxAnswerChars - 1).join('')}…`;
+  if (chars.length <= aiChat.maxFileChars) return chars.join('');
+  return `${chars.slice(0, aiChat.maxFileChars - 1).join('')}…`;
 }

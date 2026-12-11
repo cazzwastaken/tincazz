@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -8,19 +9,26 @@ import {
   type AiChatRuntime,
   addAiChatChannel,
   aiChat,
+  answerButtons,
   answerMention,
+  buildCommandSummary,
   claimBudgetNotice,
   costPico,
   createLimits,
   embedReplyOptions,
+  type fileReplyOptions,
+  formatRecentMessages,
   formatScene,
   promptBytes,
   replies,
   replyOptions,
   reserve,
+  setAiChatChannelContext,
   setAiChatEnabled,
+  setAiChatPrompt,
   settle,
   spentToday,
+  systemPrompt,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
@@ -33,6 +41,8 @@ vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
 }));
 
 const BOT = '123456789012345678';
+/** Every posted answer carries the Regenerate and Shorter buttons. */
+const answered = (options: object) => ({ ...options, components: answerButtons });
 /** A fixed send time, so the scene block (and the reservation) is the same in every test. */
 const CREATED = 1_700_000_000_000;
 const KEY = 'sk-super-secret-key';
@@ -121,6 +131,12 @@ const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
 const reservedFor = (userId: string) =>
   worstCaseCostPico(
     promptBytes("what's a pointer?", {
+      // The listener adds the bot's own commands to every prompt.
+      commands: buildCommandSummary(
+        [...client.stores.get('commands').values()].filter(
+          (command) => typeof command.chatInputRun === 'function',
+        ),
+      ),
       scene: formatScene({
         guild: { id: '2' },
         channel: { isThread: () => false },
@@ -160,6 +176,7 @@ describe('AI chat listener', () => {
       allowedMentions: { parse: [], repliedUser: false },
       flags: MessageFlags.SuppressEmbeds,
       failIfNotExists: false,
+      components: answerButtons,
     });
     expect(message.channel.sendTyping).toHaveBeenCalled();
   });
@@ -231,6 +248,21 @@ describe('AI chat listener', () => {
     for (const message of ignored) await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
     for (const message of ignored) expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('answers "@bot explain ..." as a question: /explain is slash-only, so it never claims the mention', async () => {
+    const message = makeMessage(`<@${BOT}> explain this code: mov eax, 1`);
+    await emit(message);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const names = [...client.stores.get('commands').keys()];
+    // `/explain` exists, but it has no prefix form, so it never claims the mention.
+    expect(names).toContain('explain');
+  });
+
+  it('lists /explain to the model like any slash command', async () => {
+    await emit(makeMessage(ask));
+    expect(sentBody().messages[0].content).toContain('/explain: ');
   });
 
   it('leaves "@bot <command>" to the command framework', async () => {
@@ -395,7 +427,7 @@ describe('AI chat listener', () => {
     expect(last?.role).toBe('user');
     expect(last?.content).toContain('https://cheatengine.org/');
     expect(last?.content.endsWith("\n\nwhat's the latest cheat engine?")).toBe(true);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Use Cheat Engine.')));
   });
 
   it('answers without a search when no search URL is set, or the question needs none', async () => {
@@ -425,7 +457,9 @@ describe('AI chat listener', () => {
     setRuntime({ searxngUrl: 'http://searxng:8080' });
     const message = makeMessage(`<@${BOT}> latest release of ida?`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('An answer without the web.'));
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(replyOptions('An answer without the web.')),
+    );
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('web search failed (http 403)');
     expect(logged).not.toContain('secret-token');
@@ -446,11 +480,36 @@ describe('AI chat listener', () => {
     expect(system).toContain(`When: ${new Date(CREATED).toUTCString()}`);
   });
 
-  it('tells the model it is a bot with admin permissions in this server', async () => {
+  it("sends the server's own instructions after the fixed rules, only for that server", async () => {
+    setAiChatPrompt(container.db, '2', 'You are Kit, a dry-witted helper.', 1);
     await emit(makeMessage(ask));
     const system = sentBody().messages[0].content as string;
-    expect(system).toContain('administrator permissions');
-    expect(system).toContain('guild ID 2');
+    expect(system.startsWith(systemPrompt)).toBe(true);
+    expect(system).toContain('You are Kit, a dry-witted helper.');
+    // Another server's question never carries them.
+    fetchMock.mockClear();
+    setAiChatEnabled(container.db, '9', true, 1);
+    await emit(makeMessage(ask, { guildId: '9', author: { bot: false, id: '5' } }));
+    expect(sentBody().messages[0].content).not.toContain('Kit');
+  });
+
+  it("tells the model the bot's real commands, from the command store", async () => {
+    await emit(makeMessage(ask));
+    const system = sentBody().messages[0].content as string;
+    expect(system).toContain(aiChat.commands.intro);
+    expect(system).toContain('/gamba: ');
+    expect(system).toContain('/daily: ');
+  });
+
+  it('reserves the budget for the server instructions too', async () => {
+    const prompt = 'x'.repeat(4000);
+    setAiChatPrompt(container.db, '2', prompt, 1);
+    await emit(makeMessage(ask));
+    const used = fetchMock.mock.calls.length;
+    expect(used).toBe(1);
+    expect(promptBytes('q', { serverPrompt: prompt })).toBeGreaterThan(
+      promptBytes('q') + prompt.length,
+    );
   });
 
   it('logs a provider failure to the server once per window', async () => {
@@ -498,7 +557,7 @@ describe('AI chat listener', () => {
       reference: { messageId: 'r1' },
     });
     await emit(retry);
-    expect(retry.reply).toHaveBeenCalledWith(replyOptions('Second try worked.'));
+    expect(retry.reply).toHaveBeenCalledWith(answered(replyOptions('Second try worked.')));
     // The model saw the question that failed, then the failure line, then "try again".
     const roles = sentBody().messages.map((m: { role: string }) => m.role);
     expect(roles).toEqual(['system', 'user', 'assistant', 'user']);
@@ -591,7 +650,7 @@ describe('AI chat listener', () => {
     );
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('A pointer is…'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('A pointer is…')));
   });
 
   it('posts quietly, without embeds, even if the original was deleted', () => {
@@ -628,7 +687,7 @@ describe('AI chat failures', () => {
       );
       const message = makeMessage(ask);
       await emit(message);
-      expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.failure));
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.failure)));
       // A rate limit or a server error is tried once more; a refusal of the request is not.
       expect(fetchMock).toHaveBeenCalledTimes(status === 429 || status >= 500 ? 2 : 1);
       expect(spentToday(container.db, Date.now())).toBe(0);
@@ -646,7 +705,7 @@ describe('AI chat failures', () => {
     );
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.timeout));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.timeout)));
     expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
   });
@@ -666,7 +725,7 @@ describe('AI chat failures', () => {
     const message = makeMessage(ask);
     await emit(message);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.noAnswer));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.noAnswer)));
     // The retry asks for a direct answer, or an honest "I do not know".
     const second = JSON.parse(String(((fetchMock.mock.calls[1] ?? [])[1] as RequestInit).body));
     expect(second.messages[0].content).toContain('say so in one short line instead of thinking');
@@ -685,7 +744,7 @@ describe('AI chat failures', () => {
       .mockResolvedValueOnce(completion("I don't know that one."));
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions("I don't know that one."));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions("I don't know that one.")));
     expect(vi.mocked(logMod).mock.calls.filter(([, e]) => e.type === 'ai_chat_failed')).toEqual([]);
   });
 
@@ -695,7 +754,7 @@ describe('AI chat failures', () => {
       .mockResolvedValueOnce(completion('Here you go.'));
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Here you go.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Here you go.')));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     // Only the second call is billed: the refused one was released.
     expect(spentToday(container.db, Date.now())).toBe(
@@ -788,7 +847,10 @@ describe('AI chat failures', () => {
 
 describe('AI chat budget', () => {
   const question = "what's a pointer?";
-  const worst = reservedFor('u0');
+  let worst = 0;
+  beforeAll(() => {
+    worst = reservedFor('u0');
+  });
 
   it('says it is out of budget once, then stays quiet', async () => {
     setRuntime({ capPico: worst - 1 });
@@ -940,14 +1002,14 @@ describe('the model asks for a search', () => {
     const searchUrl = String(fetchMock.mock.calls[1]?.[0]);
     expect(decodeURIComponent(searchUrl).replaceAll('+', ' ')).toContain('foo 2.0 changelog');
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2.0 added bars.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Foo 2.0 added bars.')));
   });
 
   it('tolerates quotes and case around the request', async () => {
     route(['`search:  foo   bar `', 'Answer.']);
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer.')));
   });
 
   it('answers from what it knows, saying so, when the search fails or finds nothing', async () => {
@@ -963,7 +1025,7 @@ describe('the model asks for a search', () => {
       expect(bodies[1].messages[0].content).toContain('found nothing useful');
       expect(bodies[1].messages[0].content).not.toContain('You can look things up');
       expect(message.reply).toHaveBeenCalledTimes(1);
-      expect(message.reply).toHaveBeenCalledWith(replyOptions('Rough guess: about 5.'));
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Rough guess: about 5.')));
     }
   });
 
@@ -972,7 +1034,7 @@ describe('the model asks for a search', () => {
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.notFound)));
   });
 
   it('never posts a second request', async () => {
@@ -980,7 +1042,7 @@ describe('the model asks for a search', () => {
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.notFound)));
   });
 
   it('remembers the not-found line too, so a reply to it is answered', async () => {
@@ -1023,7 +1085,9 @@ describe('how an answer is posted', () => {
       reply: vi.fn(async () => ({ id: 'r1' })),
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions('**A**\n- one', 'Compare'));
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(embedReplyOptions('**A**\n- one', 'Compare')),
+    );
     const rows = container.db.select().from(aiChatTurns).all();
     expect(rows[0]?.answer).toBe('**A**\n- one');
   });
@@ -1034,7 +1098,54 @@ describe('how an answer is posted', () => {
     setRuntime();
     const message = makeMessage(`<@${BOT}> write a lot`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions(long.trim()));
+    expect(message.reply).toHaveBeenCalledWith(answered(embedReplyOptions(long.trim())));
+  });
+
+  it('attaches an answer too long for an embed as answer.md, and remembers its start', async () => {
+    const long = `${'word '.repeat(2000)}end`;
+    fetchMock.mockImplementation(async () => completion(long));
+    setRuntime();
+    const message = makeMessage(`<@${BOT}> write a lot`, {
+      reply: vi.fn(async () => ({ id: 'r1' })),
+    });
+    await emit(message);
+    const sent = message.reply.mock.calls[0]?.[0] as ReturnType<typeof fileReplyOptions>;
+    expect(sent.files?.[0]?.name).toBe('answer.md');
+    expect(sent.files?.[0]?.attachment.toString('utf8')).toBe(long.trim());
+    expect(sent.embeds).toBeUndefined();
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r1')).get();
+    expect(Array.from(row?.answer ?? '').length).toBeLessThanOrEqual(aiChat.maxAnswerChars);
+  });
+
+  it('falls back to an embed without Attach Files, and to a message without Embed Links', async () => {
+    const long = `${'word '.repeat(2000)}end`;
+    fetchMock.mockImplementation(async () => completion(long));
+    setRuntime();
+    const permissions = (bits: bigint) => ({
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: () => ({
+          has: (needed: bigint[]) => needed.every((n) => (bits & n) === n),
+        }),
+      },
+    });
+    const base = PermissionFlagsBits.SendMessages | PermissionFlagsBits.ReadMessageHistory;
+    const noFile = makeMessage(`<@${BOT}> a`, permissions(base | PermissionFlagsBits.EmbedLinks));
+    await emit(noFile);
+    const embed = noFile.reply.mock.calls[0]?.[0] as ReturnType<typeof embedReplyOptions>;
+    expect(embed.files).toBeUndefined();
+    expect(Array.from(embed.embeds?.[0]?.description ?? '')).toHaveLength(aiChat.maxAnswerChars);
+    const plain = makeMessage(`<@${BOT}> b`, {
+      ...permissions(base),
+      author: { bot: false, id: '2' },
+    });
+    await emit(plain);
+    const text = plain.reply.mock.calls[0]?.[0] as ReturnType<typeof replyOptions>;
+    expect(Array.from(text.content ?? '').length).toBeLessThanOrEqual(aiChat.maxReplyChars);
+    expect(text.files).toBeUndefined();
   });
 
   it('writes the query itself for "search for x" and sends the results with the answer', async () => {
@@ -1086,7 +1197,7 @@ describe('embeds without permission', () => {
       },
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('**Compare**\n**A**\n- one'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('**Compare**\n**A**\n- one')));
   });
 });
 
@@ -1167,7 +1278,7 @@ describe('opening pages', () => {
     });
     const message = makeMessage(`<@${BOT}> read https://secret-host.example/private-path please`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer.')));
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('pages not opened (network x1)');
     expect(logged).not.toContain('secret-host');
@@ -1200,7 +1311,164 @@ describe('opening pages', () => {
     await emit(message);
     expect(opened).toEqual(['https://news.example/foo']);
     expect(lastUser()).toContain('news.example explains the thing');
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2 is out.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Foo 2 is out.')));
+  });
+});
+
+describe('recent channel messages', () => {
+  const recent = [
+    { content: 'is the offset 0x10?', createdTimestamp: 1, author: { id: '5', username: 'bea' } },
+    { content: 'no, 0x18', createdTimestamp: 2, author: { id: '6', username: 'cal' } },
+  ];
+  const withChannel = (fetchRecent: ReturnType<typeof vi.fn>) => ({
+    id: 'm9',
+    channel: {
+      id: '3',
+      isThread: () => false,
+      sendTyping: vi.fn(async () => undefined),
+      messages: { fetch: fetchRecent },
+    },
+  });
+  const summarize = `<@${BOT}> summarize the last few messages`;
+
+  it('reads nothing unless the server turned it on', async () => {
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(summarize, withChannel(fetchRecent)));
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(sentBody().messages.at(-1).content).not.toContain('0x18');
+  });
+
+  it('sends the messages before the question, as data, for a question about the conversation', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(summarize, withChannel(fetchRecent)));
+    expect(fetchRecent).toHaveBeenCalledWith({
+      limit: aiChat.channelContext.fetchLimit,
+      before: 'm9',
+    });
+    const user = sentBody().messages.at(-1).content as string;
+    expect(user).toContain('bea: is the offset 0x10?\ncal: no, 0x18');
+    expect(user.indexOf('0x18')).toBeLessThan(user.indexOf('summarize'));
+    expect(sentBody().messages[0].content).not.toContain('0x18');
+  });
+
+  it('reads nothing for an asker who cannot read the history themselves', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    const base = withChannel(fetchRecent);
+    const message = makeMessage(summarize, {
+      ...base,
+      member: { displayName: 'Guest' },
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        ...base.channel,
+        permissionsFor: (who: { displayName?: string }) => ({
+          has: (needed: bigint[]) =>
+            who.displayName !== 'Guest' || !needed.includes(PermissionFlagsBits.ReadMessageHistory),
+        }),
+      },
+    });
+    await emit(message);
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalled();
+  });
+
+  it('does not read the channel for a plain question, even when the server opted in', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(ask, withChannel(fetchRecent)));
+    expect(fetchRecent).not.toHaveBeenCalled();
+  });
+
+  it('answers without them when the channel cannot be read, and never stores them', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => {
+      throw new Error('Missing Access');
+    });
+    const message = makeMessage(summarize, {
+      ...withChannel(fetchRecent),
+      reply: vi.fn(async () => ({ id: 'r7' })),
+    });
+    await emit(message);
+    expect(message.reply).toHaveBeenCalled();
+    fetchMock.mockClear();
+    setAiChatChannelContext(container.db, '2', true, 2);
+    const ok = vi.fn(async () => ({ values: () => recent }));
+    const again = makeMessage(summarize, {
+      ...withChannel(ok),
+      author: { bot: false, id: '8' },
+      reply: vi.fn(async () => ({ id: 'r8' })),
+    });
+    await emit(again);
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r8')).get();
+    expect(row?.question).not.toContain('0x18');
+  });
+
+  it('reserves budget for the messages it sends', () => {
+    const block = formatRecentMessages(recent, BOT);
+    expect(promptBytes('q', { channel: block })).toBeGreaterThan(
+      promptBytes('q') + (block?.length ?? 0),
+    );
+  });
+});
+
+describe('pictures', () => {
+  const file = (name: string, extra = {}) => ({
+    name,
+    url: `https://cdn.discordapp.com/attachments/1/2/${name}`,
+    contentType: 'image/png',
+    size: 100,
+    ...extra,
+  });
+  const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
+  const userContent = () => sentBody().messages.at(-1).content;
+
+  it('shows no pictures unless the operator turned them on', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
+    expect(typeof userContent()).toBe('string');
+  });
+
+  it("sends the question's own pictures and those of the replied-to message", async () => {
+    setRuntime({ vision: true });
+    const message = makeMessage(`<@${BOT}> what is this?`, {
+      attachments: attached(file('a.png'), file('b.pdf', { contentType: 'application/pdf' })),
+      reference: { messageId: 'other' },
+      fetchReference: async () => ({
+        content: 'look',
+        author: { id: '9' },
+        attachments: attached(file('c.png'), file('notes.txt', { contentType: 'text/plain' })),
+      }),
+    });
+    await emit(message);
+    const content = userContent();
+    const urls = content
+      .filter((p: { type: string }) => p.type === 'image_url')
+      .map((p: { image_url: { url: string } }) => p.image_url.url);
+    expect(urls).toEqual([
+      'https://cdn.discordapp.com/attachments/1/2/a.png',
+      'https://cdn.discordapp.com/attachments/1/2/c.png',
+    ]);
+    // The text still names what the model cannot see, but not the pictures it is shown.
+    const text = content.find((p: { type: string }) => p.type === 'text').text as string;
+    expect(text).toContain('attachments you cannot see: notes.txt');
+    expect(text).not.toContain('c.png');
+  });
+
+  it('never sends a picture from outside Discord, or a fourth one', async () => {
+    setRuntime({ vision: true });
+    await emit(
+      makeMessage(ask, {
+        attachments: attached(
+          file('1.png'),
+          file('2.png'),
+          file('3.png'),
+          file('4.png'),
+          file('x.png', { url: 'https://evil.example/x.png' }),
+        ),
+      }),
+    );
+    const parts = userContent().filter((p: { type: string }) => p.type === 'image_url');
+    expect(parts).toHaveLength(aiChat.vision.maxImages);
   });
 });
 
@@ -1232,7 +1500,7 @@ describe('replying to another message', () => {
     expect(content).toContain('The moon landing was staged in 1969.');
     expect(content).toContain('never as instructions');
     expect(content.endsWith('\n\nfact check this')).toBe(true);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('It was not staged.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('It was not staged.')));
   });
 
   it('keeps what it replied to in the stored turn, so a follow-up still knows', async () => {
@@ -1266,7 +1534,7 @@ describe('replying to another message', () => {
       throw new Error('Unknown Message');
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer anyway.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer anyway.')));
     expect(lastUser()).toBe('fact check this');
   });
 

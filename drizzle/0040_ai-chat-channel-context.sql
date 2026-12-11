@@ -1,0 +1,1 @@
+ALTER TABLE `guild_settings` ADD `ai_chat_channel_context` integer DEFAULT false NOT NULL;

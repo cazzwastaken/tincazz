@@ -103,13 +103,15 @@ src/
                   details: admin/AGENTS.md
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`,
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
-    general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument)
+    general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument), and the
+                  `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
-    ai-chat/      LLM answers to @-mentions, short per-conversation memory, daily budget and
-                  optional web search; details: ai-chat/AGENTS.md
+    ai-chat/      LLM answers to @-mentions, `/explain` and answer buttons, per-server
+                  instructions, short per-conversation memory, daily budget and optional web
+                  search; details: ai-chat/AGENTS.md
     antinuke/     anti-nuke tracker, quarantine, alerts; details: antinuke/AGENTS.md
     animation/    shared game frame playback, `runAnimatedGame`; details: animation/AGENTS.md
     appeals/      ban appeals; details: appeals/AGENTS.md
@@ -251,7 +253,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - `/settings` configures, the top-level moderation commands act. Settings subcommands use `set`/`clear` for
   a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
   since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
-  `moderation dm` and `aichat set enabled:`, which change a value of a set feature). A new setting gets a line, naming the command that
+  `moderation dm`, `aichat set enabled:`, `aichat context enabled:` and `aichat prompt` (a form;
+  submitting it empty clears), which change a value of a set feature). A new setting gets a line, naming the command that
   changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
   that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
   maximal configuration under 4000 characters per section.

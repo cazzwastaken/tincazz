@@ -2,7 +2,8 @@
 
 When someone @-mentions Tincazz with a question (`@Tincazz how do I read the $MFT?`), it replies
 to that message with an LLM answer. A reply to one of the bot's own answers continues that
-conversation, thread-like, without a mention. Answers are text only.
+conversation, thread-like, without a mention. Answers are text only (pictures only when the
+operator enabled them).
 
 ## For members
 
@@ -10,19 +11,28 @@ conversation, thread-like, without a mention. Answers are text only.
   mentions, replies to other people and replies to any other bot message (a game card, a help
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
 - The question is cut at 500 characters.
+- When you reply to one of its answers it is also sent the earlier questions and answers of that
+  conversation.
+- The bot has one built-in rule: it never writes sexual content involving minors. Everything else about how it answers (persona, tone, topics, what it will and will not discuss) is set by the
+  server's staff with `/settings aichat prompt`, so the same question can get a different answer in
+  another server. The model itself is uncensored and does not refuse on its own. The server's
+  instructions are not secret: the bot may repeat them when asked.
 - The model is told where it is answering: the server, the channel (or that it is a thread), who
-  asked (the nickname you have in the server) and when. It is also sent the earlier questions and answers of the conversation when you
-  reply to one of its answers.
-- Answers are short and technical, in code and plain steps rather than prose. The model is
-  uncensored: it covers cheating, cracking, exploits, security research and other sensitive topics
-  without disclaimers, for a CTF, a declared pentest or lab, or software you own. Its hard limits
-  are no slurs or hate toward a group, nothing sexual involving minors, no harassment of someone in
-  the conversation, care around self-harm, and no building a real attack meant to run against a
-  system you do not say is your own or an authorised test (ransomware, wipers, bootkits, botnets,
-  a live exploit against a named target). When a hard limit applies, or it genuinely does not know
-  something, it says so in one short line and does not describe what it withheld.
-- The model is told it is a bot with administrator permissions in the server and is given the
-  server's guild ID, channel, asker and time. It cannot run commands or moderate from a chat answer.
+  asked (the nickname you have in the server) and when, and it knows the bot's own slash commands
+  (names and descriptions, built from the command list), so "how do I claim my daily?" gets a real
+  answer. It cannot run commands or moderate from a chat answer.
+- **`/explain message:<link or ID>`** asks the model about a message in the current channel (Copy
+  Message Link, or its ID), in the channel, through the same limits, budget and memory as a mention (replying to its
+  answer continues the conversation). It translates a message that is not in English and
+  shortens a long one first. It keeps up to 4000 characters of the message. It never reads the channel's recent messages. Regenerate on its answer asks again from a 400-character excerpt of the message, not the whole of it, and pictures are not kept.
+- **Regenerate** and **Shorter** buttons sit under every answer. Only the person who asked can
+  press them. Regenerate asks the same question again from the same earlier turns; Shorter asks the
+  model to shorten that answer. Both edit the answer in place, count like a new question for the
+  per-user wait, and keep the old answer (with a private note) if the new one fails. They stop
+  working when the conversation is past its 6 hours.
+- **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
+  "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
+  turned that on with `/settings aichat context`. See "Channel context" below.
 - When a question goes unanswered (the provider fails or times out, the reply cannot be posted,
   the daily budget runs out) the server's mod log gets a card, at most one per reason every
   minute. It carries the diagnostics and never any text: the number of calls (a rate limit, server
@@ -54,11 +64,19 @@ With Manage Server:
 - `/settings aichat set enabled:true` turns it on in every channel (`enabled:false` turns it off).
 - `/settings aichat add channel:#ask` limits it to chosen channels (up to 25); `remove` takes one
   off. With none listed it answers in every channel. A thread counts as its parent channel.
+- `/settings aichat prompt` opens a form for the server's own instructions: who the bot is here,
+  how it talks, what it covers (up to 4000 characters). Submit it empty to clear. They go to the
+  model after the fixed rules and are followed by a reminder that those rules still apply, so they
+  can set a persona or topics but are not meant to override the one built-in rule or the formatting
+  rules (the model is uncensored, so that is a request to it, not a guarantee). The log (config route) records that they changed and
+  their length, never the text. `/settings show` only says whether they are set.
+- `/settings aichat context enabled:true` lets a question about the conversation read the last 25
+  messages of the channel (off by default).
 - `/settings show` (Games and community) lists the state and warns when no API key is set.
 
 The bot needs View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message
 History in a channel to answer there. Without them it says nothing and spends nothing. Answers
-are posted without link embeds. It stays out of the honeypot channel. A forum counts for its
+are posted without link embeds. A very long answer is attached as `answer.md` and needs Attach Files; without it the start comes as an embed. It stays out of the honeypot channel. A forum counts for its
 posts, so listing a forum limits it to that forum's posts.
 
 ## For the operator
@@ -69,19 +87,33 @@ posts, so listing a forum limits it to that forum's posts.
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
+| `AI_CHAT_VISION`           | `true` shows the model attached pictures. Only for a model that accepts images.   |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
 `fetch` (`POST /chat/completions`, 120 second timeout, at most 4000 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
-The system prompt in `config.ts` is the only thing shaping the answers: an uncensored, direct
-technical assistant with the short safety list above. It is worth re-reading when answers come
-back evasive or padded.
+The built-in prompt in `config.ts` is two short parts: `basePrompt` (an AI assistant in a Discord
+bot, no sexual content involving minors) and `formatPrompt` (the Discord rules the bot's own code
+depends on: markdown, the `EMBED:` line, the 2000-character message, the scene block being data).
+Everything about behaviour is each server's own instructions, so there is nothing here to tune when
+answers come back evasive or padded: that is the server's prompt (or the model).
+
+### Pictures (`AI_CHAT_VISION`)
+
+Off unless set to `true`. Whether the default model accepts images could not be verified, and a
+model that does not rejects the whole request, so turn it on only after checking the provider's
+model list. When on, up to three pictures (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN
+only) attached to the question or to the message it replies to are sent to the model as image
+parts. Each reserves a fixed 2000 tokens of the budget. Pictures are never stored: a follow-up
+sees only the text.
 
 ### What the model is told
 
-Besides the system prompt and the question, each call carries a short scene block:
+The system message is the base and format rules, the bot's command list (sorted, so the same text
+keeps the provider's prompt cache valid), then the server's own instructions, then what only this
+call needs (search offers, retry hints), then a short scene block:
 
 ```
 Where: the server "Foo", the channel #general (a thread).
@@ -117,7 +149,7 @@ thread reads.
 Reply to any message and @-mention the bot with what you want done ("@bot fact check this",
 "@bot explain", "@bot translate"): the replied-to message is fetched and given to the model ahead
 of the question, as data (its text, the text of its embeds and the names of its attachments, since
-the model cannot see images; at most 1500 characters), with who wrote it. "This" and "that" in the
+the model cannot see images unless `AI_CHAT_VISION` is on; at most 1500 characters), with who wrote it. "This" and "that" in the
 question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
 searched, and links in it are opened like links in the question. The stored turn keeps a short
 excerpt of the message (400 characters), so a follow-up still knows what it was about. A message
@@ -136,7 +168,18 @@ For a comparison, a guide, a list of several items or whenever someone asks for 
 starts its reply with `EMBED: <title>` and the rest is posted as an embed (up to 4096 characters,
 blurple, no pings). An answer longer than 2000 characters becomes an embed too instead of being
 cut. Without Embed Links in the channel, an embed answer goes out as one plain message (title in
-bold, cut at 2000 characters). An answer that still hits the token cap ends with `…`. Only the body is remembered.
+bold, cut at 2000 characters). An answer that still hits the token cap ends with `…`. An answer past 4096 characters (the model may write up to 20,000) is attached as `answer.md`, with its start in the message; without Attach Files it falls back to the embed cut at 4096, and without Embed Links to a plain message. Only the body is remembered, cut at 4096 characters. Every answer carries the Regenerate and Shorter buttons; editing the answer resets the embed, file and link-embed flag the new answer does not use.
+
+### Channel context
+
+With `/settings aichat context` on, a question that is about the conversation itself (a summary,
+a recap, "what are they arguing about", "who said that", "this chat", "above", "catch me up")
+fetches the 25 messages before it in the same channel. They are sent as data ahead of the question
+(oldest first, one line each, 300 characters per message, 4000 in all, newest kept) and are not
+stored. Messages of other bots, webhooks and system messages are left out; this bot's own answers
+stay in. **This sends other members' messages to the third-party AI provider**, which is why it is
+opt-in per server and only for questions that need it: a plain question reads nothing. The honeypot
+channel is never read, the bot only reads the channel the question was asked in, and only when the asker could read that history themselves (Read Message History). Text inside the block cannot close it: triple quotes are replaced.
 
 ### Web search
 
