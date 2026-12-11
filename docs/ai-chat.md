@@ -12,7 +12,8 @@ read text and code files attached to a question (see "Attachments").
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
 - The question is cut at 500 characters.
 - `@bot help` and `@bot help <topic>` (`@bot help coins`) are the help command. A sentence that
-  starts with "help" (`@bot help me with this code`) is a question for the AI. A `?help ...` with
+  starts with "help" (`@bot help me with this code`) is a question for the AI wherever AI chat is on;
+  where it is off, the help card is shown as before. A `?help ...` with
   the command prefix is always the command.
 - A mention with only a picture or file attached and no text asks "What is this? Explain it."
 - When you reply to one of its answers it is also sent the earlier questions and answers of that
@@ -118,15 +119,15 @@ What the bot does with files attached to the question, or to the message it repl
   pastes) is downloaded from Discord's CDN and its text is given to the model as data, like a
   replied-to message. Limits: at most 3 files, 100 KB each (counted on the decoded download, so a
   compressed file cannot grow past it), about 12,000 characters in all (a longer file is cut with
-  `[truncated: N of M characters]`), a 10 second download timeout, valid UTF-8 only. A file with a
+  `[truncated: N of M characters]`), a 10 second download timeout per file, valid UTF-8 only. A file with a
   NUL byte is binary and is refused whatever its name says. Redirects off Discord are refused.
 - **Never opened**: archives (zip, gz, 7z, tar, rar, jar), Office documents (docx, xlsx, pptx are
   zips), PDF, SVG, HTML and anything not on the list. They are only named to the model as
   "attachments you cannot see", which is the defence against zip bombs and parser attacks.
 - Downloads happen after the budget check, so a day that is out of budget downloads nothing. File
   text is never stored or logged; only the question is remembered, so a follow-up does not see the
-  file. **Regenerate** reads the files again from the original message; if that message is gone it
-  answers without them. The file text goes to the third-party AI provider with the question.
+  file. **Regenerate** reads the question's own files again from the original message (not the files of a
+  message it replied to); if that message is gone it answers without them. The file text goes to the third-party AI provider with the question.
 
 ### What the model is told
 
