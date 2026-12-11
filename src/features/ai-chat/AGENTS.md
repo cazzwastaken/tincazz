@@ -146,6 +146,15 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
+- Streaming (`AI_CHAT_STREAM`, off by default; `runtime.stream`): `askModel` asks for
+  `stream: true` with `stream_options.include_usage`, reads an event stream with `stream.ts`
+  `readStream` (byte cap, error events, split UTF-8) or plain JSON when the provider sends that,
+  and retries once without streaming on a 4xx other than 429 (`diag.streamRefused`; a refusal of
+  something else fails again and is reported as before). `progress.ts` `visibleProgress` never
+  shows reasoning, a `SEARCH:` line or what could become one; `createProgress` posts the reply once
+  there is text, edits it at most every `aiChat.stream.editMs`, and `finish` replaces it with the
+  final reply. A refused stream or one without usage sets `runtime.streamOff` (plain requests until
+  restart). `keepOnFailure` paths (buttons, edits) never stream.
 - `question-events.ts`: a turn stores its question message (`question_id`, set on insert only, so a
   regenerated answer keeps it; null for an interaction). `forgetDeletedQuestions` deletes the
   turns and the bot's answers of deleted questions (single and bulk deletes; the message log

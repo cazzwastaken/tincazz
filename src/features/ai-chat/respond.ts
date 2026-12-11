@@ -27,6 +27,7 @@ import {
 } from './images.js';
 import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
+import { createProgress, editMessageReply, type Progress } from './progress.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
@@ -635,6 +636,22 @@ async function handleMention(
   }
 
   const typing = startTyping(message);
+  // Streaming shows the answer as it is written, except where a failure must not replace an
+  // answer (the buttons, an edited question): those still post only the finished answer.
+  const progress: Progress | undefined =
+    runtime.stream === true && runtime.streamOff !== true && !options.keepOnFailure
+      ? createProgress({
+          post: async (opening) => {
+            const posted = await message.reply(opening);
+            state.replied = true;
+            return posted;
+          },
+          // An interaction reply is edited by replying again; a message reply by a message edit.
+          edit: (posted, next) =>
+            options.viaInteraction ? message.reply(next) : editMessageReply(posted, next),
+          ...(deps.now ? { now: deps.now } : {}),
+        })
+      : undefined;
   inflight++;
   try {
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
@@ -747,6 +764,7 @@ async function handleMention(
         }
         attempts = attempt;
         diag = {};
+        const streaming = progress !== undefined && runtime.streamOff !== true;
         result = await askModel({
           fetch: runtime.fetch,
           apiKey: runtime.apiKey,
@@ -754,7 +772,15 @@ async function handleMention(
           question,
           prompt: sent,
           diag,
+          ...(streaming ? { stream: true, onText: (text: string) => progress?.show(text) } : {}),
         });
+        if (streaming && (diag.streamRefused || diag.streamWithoutUsage)) {
+          // Without a usage report every streamed answer would hold its worst case all day.
+          runtime.streamOff = true;
+          logger.warn(
+            `AI chat: streaming turned off (${diag.streamRefused ? 'refused' : 'no usage reported'})`,
+          );
+        }
 
         if (result.kind === 'http' || result.kind === 'network') {
           // A refusal, or no connection at all, is not billed: an outage must not drain the day.
@@ -862,13 +888,13 @@ async function handleMention(
       ...(planned ? replyFor(message, planned) : replyOptions(failureReply(result))),
       components: answerButtonsFor(message.channel.isThread()),
     };
-    const replyId = await send(
-      message,
-      reply,
-      logger,
-      () => alert({ kind: 'reply_failed' }),
-      state,
-    );
+    // A streamed answer already has its reply: the finished answer replaces what was shown.
+    const replyId = progress?.posted
+      ? await progress.finish(reply).then((id) => {
+          if (id === undefined) alert({ kind: 'reply_failed' });
+          return id;
+        })
+      : await send(message, reply, logger, () => alert({ kind: 'reply_failed' }), state);
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.
     if (replyId !== undefined) {

@@ -77,8 +77,13 @@ function userContent(text: string, images: readonly string[]) {
   ];
 }
 
-/** The JSON body of a chat completion for one question. */
-export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
+/** The JSON body of a chat completion for one question (streamed when `stream` is set). */
+export function buildRequestBody(
+  model: string,
+  question: string,
+  input: PromptInput = {},
+  { stream = false }: { stream?: boolean } = {},
+) {
   const system = systemMessage(input);
   return {
     model,
@@ -101,7 +106,9 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       },
     ],
     max_tokens: aiChat.maxTokens,
-    stream: false,
+    stream,
+    // A stream reports what it cost only when asked to, in its last chunk.
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
     // `aiChat.reasoningEffort` is deliberately not sent: see config.ts.
   };
 }
@@ -128,6 +135,23 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
 
 const count = z.number().int().nonnegative();
 
+/** The `usage` block of a response or of a stream's last chunk. */
+export const usageSchema = z.object({
+  prompt_tokens: count,
+  completion_tokens: count,
+  prompt_tokens_details: z.object({ cached_tokens: count.nullish() }).nullish(),
+  cached_tokens: count.nullish(),
+});
+
+/** A `usage` block as the budget reads it. */
+export function readUsage(usage: z.infer<typeof usageSchema>): Usage {
+  return {
+    promptTokens: usage.prompt_tokens,
+    completionTokens: usage.completion_tokens,
+    cachedTokens: usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens ?? 0,
+  };
+}
+
 const responseSchema = z.object({
   choices: z
     .array(
@@ -137,14 +161,7 @@ const responseSchema = z.object({
       }),
     )
     .min(1),
-  usage: z
-    .object({
-      prompt_tokens: count,
-      completion_tokens: count,
-      prompt_tokens_details: z.object({ cached_tokens: count.nullish() }).nullish(),
-      cached_tokens: count.nullish(),
-    })
-    .nullish(),
+  usage: usageSchema.nullish(),
 });
 
 export interface ParsedResponse {
@@ -165,13 +182,7 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
     content: choices[0]?.message.content ?? '',
     truncated: choices[0]?.finish_reason === 'length',
     ...(choices[0]?.finish_reason ? { finishReason: choices[0].finish_reason } : {}),
-    usage: usage
-      ? {
-          promptTokens: usage.prompt_tokens,
-          completionTokens: usage.completion_tokens,
-          cachedTokens: usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens ?? 0,
-        }
-      : undefined,
+    usage: usage ? readUsage(usage) : undefined,
   };
 }
 

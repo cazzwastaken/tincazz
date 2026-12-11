@@ -243,6 +243,17 @@ export const aiChat = {
   maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
+  /** Streaming an answer into its reply (`AI_CHAT_STREAM`, off by default). */
+  stream: {
+    /** Bytes of one streamed response read at most. */
+    maxBytes: 2_000_000,
+    /** Characters of visible answer before a reply is posted for it. */
+    minChars: 20,
+    /** Least time between two edits of the reply (Discord allows about five edits in 5 seconds). */
+    editMs: 1_200,
+    /** Shown after the text while it is still being written. */
+    cursor: '▍',
+  },
   /** A question edited this soon after it was sent is answered again, in place. */
   editWindowMs: 5 * 60_000,
   /** The reaction on a question held back by a limit, instead of a reply. */

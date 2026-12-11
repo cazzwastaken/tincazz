@@ -95,6 +95,14 @@ beforeEach(() => {
 });
 
 describe('answer buttons', () => {
+  it('never stream, since a failure must leave the old answer as it is', async () => {
+    const d = deps();
+    d.runtime.stream = true;
+    const i = press();
+    await answerAgain(i as never, d, 'redo', NOW);
+    expect(sentBody().stream).toBe(false);
+  });
+
   it('work for a bypass role holder outside the listed channels, and only for them', async () => {
     addAiChatChannel(db, '2', 'elsewhere', 1);
     setAiChatBypassRole(db, '2', 'ai-guy', 1);

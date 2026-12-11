@@ -110,6 +110,16 @@ are optional too: they let the Thread button open a thread on an answer.
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
+| `AI_CHAT_STREAM`           | `true` streams answers into the reply as they are written (default off).          |
+
+With `AI_CHAT_STREAM=true` the request asks for a stream with usage in its last chunk
+(`stream_options.include_usage`). The reply is posted once there are a few words to show, edited
+at most every 1.2 seconds with a `▍` cursor, and replaced by the finished answer (embed, file and
+buttons included). Reasoning and a `SEARCH:` request are never shown. Regenerate, Shorter and an
+edited question are not streamed: their failure must leave the old answer as it is. If the
+provider refuses the stream fields, or ends a stream without reporting usage (which would keep each
+answer's worst case reserved all day), the bot logs `streaming turned off` and makes plain
+requests until it restarts.
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
 `fetch` (`POST /chat/completions`, 180 second timeout, at most 8000 answer tokens). No reasoning

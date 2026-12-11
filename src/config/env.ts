@@ -30,6 +30,19 @@ const envSchema = z.object({
       .max(1000, 'AI_CHAT_DAILY_BUDGET_USD must be at most 1000')
       .optional(),
   ),
+  /**
+   * Stream AI chat answers into the reply as they are written. Off unless set to true (or 1, on):
+   * it needs a provider that reports usage at the end of a stream, and falls back by itself.
+   */
+  AI_CHAT_STREAM: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false', '1', '0', 'on', 'off'], {
+        error: 'AI_CHAT_STREAM must be true or false',
+      })
+      .transform((value) => value === 'true' || value === '1' || value === 'on')
+      .optional(),
+  ),
   /** Base URL of a SearXNG instance (JSON format enabled). Unset means AI chat answers without searching the web. */
   SEARXNG_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
 });

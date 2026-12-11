@@ -20,6 +20,13 @@ export interface AiChatRuntime {
   pageTransport?: Transport;
   /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
   searxngUrl?: string;
+  /** Stream answers into the reply as they are written (`AI_CHAT_STREAM`). */
+  stream?: boolean;
+  /**
+   * Set once the provider refused a stream or ended one without usage: every later call is a
+   * plain request, which reports what it cost.
+   */
+  streamOff?: boolean;
 }
 
 declare module '@sapphire/pieces' {
@@ -39,5 +46,6 @@ export function createAiChatRuntime(env: Env, fetchImpl: typeof fetch = fetch) {
     fetch: fetchImpl,
     limits: createLimits(),
     ...(env.SEARXNG_URL ? { searxngUrl: env.SEARXNG_URL } : {}),
+    ...(env.AI_CHAT_STREAM ? { stream: true } : {}),
   } satisfies AiChatRuntime;
 }

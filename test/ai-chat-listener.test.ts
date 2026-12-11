@@ -1583,6 +1583,58 @@ describe('recent channel messages', () => {
   });
 });
 
+describe('streaming', () => {
+  const sse = (...chunks: unknown[]) =>
+    new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  const words = 'A pointer is a variable that holds a memory address.';
+  const streamed = (withUsage = true) =>
+    sse(
+      { choices: [{ delta: { content: words.slice(0, 30) } }] },
+      { choices: [{ delta: { content: words.slice(30) }, finish_reason: 'stop' }] },
+      ...(withUsage ? [{ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }] : []),
+    );
+
+  it('is off unless the operator turns it on', async () => {
+    await emit(makeMessage(ask));
+    expect(sentBody().stream).toBe(false);
+  });
+
+  it('shows the answer as it streams, then puts the finished answer with its buttons in place', async () => {
+    setRuntime({ stream: true });
+    fetchMock.mockImplementation(async () => streamed());
+    const posted = { id: 'r1', edit: vi.fn(async (_o: unknown) => ({})) };
+    const message = makeMessage(ask, { reply: vi.fn(async (_o: unknown) => posted) });
+    await emit(message);
+    expect(sentBody()).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+    // One reply, the progress; the finished answer is an edit of it.
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(message.reply.mock.calls[0])).toContain(aiChat.stream.cursor);
+    const final = posted.edit.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(final).toMatchObject({ content: words, components: answerButtons });
+    expect(container.db.select().from(aiChatTurns).get()).toMatchObject({
+      replyId: 'r1',
+      answer: words,
+    });
+    expect(spentToday(container.db, Date.now())).toBe(
+      costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
+    );
+  });
+
+  it('turns itself off after a stream that reports no usage', async () => {
+    setRuntime({ stream: true });
+    fetchMock.mockImplementation(async () => streamed(false));
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1', edit: vi.fn() })) }));
+    expect(container.aiChat?.streamOff).toBe(true);
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('streaming turned off');
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async () => completion('Plain again.'));
+    await emit(makeMessage(ask, { author: { bot: false, id: '5' } }));
+    expect(sentBody().stream).toBe(false);
+  });
+});
+
 describe('pictures', () => {
   const file = (name: string, extra = {}) => ({
     name,
