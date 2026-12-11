@@ -214,9 +214,9 @@ describe('cleanAnswer', () => {
     expect(cleanAnswer('<think>never ends')).toBe('');
   });
 
-  it('cuts a long answer to the embed limit', () => {
-    const out = cleanAnswer('😀'.repeat(5000));
-    expect(Array.from(out)).toHaveLength(aiChat.maxAnswerChars);
+  it('cuts a very long answer to the file limit', () => {
+    const out = cleanAnswer('😀'.repeat(aiChat.maxFileChars + 1000));
+    expect(Array.from(out)).toHaveLength(aiChat.maxFileChars);
     expect(out.endsWith('…')).toBe(true);
   });
 

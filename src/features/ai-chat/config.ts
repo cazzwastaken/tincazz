@@ -37,6 +37,12 @@ export const aiChat = {
   maxReplyChars: 2000,
   /** A longer answer, or one the model asks for, is posted as an embed, whose description holds 4096. */
   maxAnswerChars: 4096,
+  /** An answer past the embed limit is attached as a file instead, up to this many characters. */
+  maxFileChars: 20_000,
+  /** The attached answer's file name. */
+  answerFileName: 'answer.md',
+  /** Characters of an attached answer shown in the message itself, before the file. */
+  fileExcerptChars: 1_500,
   /** An embed title is cut at Discord's limit. */
   maxTitleChars: 256,
   /** The colour of an embed answer (Discord blurple). */

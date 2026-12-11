@@ -7,7 +7,7 @@ import { budgetState, claimBudgetNotice, release, reserve, settle } from './budg
 import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
-import { planReply } from './format.js';
+import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
@@ -29,6 +29,8 @@ export interface ReplyOptions {
   embeds?: { title?: string; description: string; color: number }[];
   allowedMentions: { parse: []; repliedUser: false };
   flags?: number;
+  /** An attached file (the whole of an answer too long for an embed). */
+  files?: { attachment: Buffer; name: string }[];
   failIfNotExists: false;
 }
 
@@ -49,6 +51,17 @@ export function embedReplyOptions(description: string, title?: string): ReplyOpt
   return {
     embeds: [{ ...(title ? { title } : {}), description, color: aiChat.embedColor }],
     allowedMentions: { parse: [], repliedUser: false },
+    failIfNotExists: false,
+  };
+}
+
+/** An answer too long for an embed: its start in the message, the whole text as a file. */
+export function fileReplyOptions(body: string): ReplyOptions {
+  return {
+    content: `${fileExcerpt(body)}\n\n-# The full answer is attached.`,
+    files: [{ attachment: Buffer.from(body, 'utf8'), name: aiChat.answerFileName }],
+    allowedMentions: { parse: [], repliedUser: false },
+    flags: MessageFlags.SuppressEmbeds,
     failIfNotExists: false,
   };
 }
@@ -209,6 +222,14 @@ function canEmbed(message: AiChatMessage): boolean {
   if (!me || !message.channel.permissionsFor) return true;
   const permissions = message.channel.permissionsFor(me as never);
   return permissions ? permissions.has([PermissionFlagsBits.EmbedLinks]) : true;
+}
+
+/** Whether the bot may attach files here. Unknown permissions count as allowed. */
+function canAttach(message: AiChatMessage): boolean {
+  const me = message.guild?.members.me;
+  if (!me || !message.channel.permissionsFor) return true;
+  const permissions = message.channel.permissionsFor(me as never);
+  return permissions ? permissions.has([PermissionFlagsBits.AttachFiles]) : true;
 }
 
 /** An embed answer as one plain message: the title in bold, the text cut at the message limit. */
@@ -527,13 +548,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       : question;
     const answer = result.kind === 'answer' ? result.text : undefined;
     const planned = answer === undefined ? undefined : planReply(answer);
-    const reply = planned
-      ? planned.embed && !canEmbed(message)
-        ? replyOptions(plainFallback(planned.title, planned.body))
-        : planned.embed
-          ? embedReplyOptions(planned.body, planned.title)
-          : replyOptions(planned.body)
-      : replyOptions(failureReply(result));
+    const reply = planned ? replyFor(message, planned) : replyOptions(failureReply(result));
     const replyId = await send(message, reply, logger, () => alert({ kind: 'reply_failed' }));
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.
@@ -547,7 +562,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
           userId: message.author.id,
           parentId: remembered ? parentId : null,
           question: storedQuestion,
-          answer: planned?.body ?? failureReply(result),
+          answer: storedAnswer(planned?.body ?? failureReply(result)),
         },
         now(),
       );
@@ -556,6 +571,32 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
     inflight--;
     clearInterval(typing);
   }
+}
+
+/** What memory keeps of an answer: an attached one is long, and a follow-up needs only its start. */
+function storedAnswer(body: string): string {
+  const chars = Array.from(body);
+  return chars.length <= aiChat.maxAnswerChars
+    ? body
+    : `${chars.slice(0, aiChat.maxAnswerChars - 1).join('')}…`;
+}
+
+/** How a planned answer is posted, with a plainer form where the bot lacks a permission. */
+function replyFor(message: AiChatMessage, planned: PlannedReply): ReplyOptions {
+  if (planned.file) {
+    if (canAttach(message)) return fileReplyOptions(planned.body);
+    // No Attach Files: as much as an embed holds, or as much as a message holds without Embed Links.
+    const cut = `${Array.from(planned.body)
+      .slice(0, aiChat.maxAnswerChars - 1)
+      .join('')}…`;
+    return canEmbed(message)
+      ? embedReplyOptions(cut, planned.title)
+      : replyOptions(plainFallback(planned.title, cut));
+  }
+  if (!planned.embed) return replyOptions(planned.body);
+  return canEmbed(message)
+    ? embedReplyOptions(planned.body, planned.title)
+    : replyOptions(plainFallback(planned.title, planned.body));
 }
 
 function startTyping(message: AiChatMessage) {

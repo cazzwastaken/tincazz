@@ -151,13 +151,13 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
 
 /**
  * The text to post: reasoning blocks removed (an unclosed one drops the rest), trimmed and cut to
- * the longest embed description. Empty when nothing is left.
+ * the longest attachable answer. Empty when nothing is left.
  */
 export function cleanAnswer(content: string): string {
   const withoutThinking = content
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/i, '');
   const chars = Array.from(withoutThinking.trim());
-  if (chars.length <= aiChat.maxAnswerChars) return chars.join('');
-  return `${chars.slice(0, aiChat.maxAnswerChars - 1).join('')}…`;
+  if (chars.length <= aiChat.maxFileChars) return chars.join('');
+  return `${chars.slice(0, aiChat.maxFileChars - 1).join('')}…`;
 }

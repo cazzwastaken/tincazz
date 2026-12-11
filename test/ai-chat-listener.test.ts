@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -14,6 +15,7 @@ import {
   costPico,
   createLimits,
   embedReplyOptions,
+  type fileReplyOptions,
   formatScene,
   promptBytes,
   replies,
@@ -1068,6 +1070,53 @@ describe('how an answer is posted', () => {
     const message = makeMessage(`<@${BOT}> write a lot`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledWith(embedReplyOptions(long.trim()));
+  });
+
+  it('attaches an answer too long for an embed as answer.md, and remembers its start', async () => {
+    const long = `${'word '.repeat(2000)}end`;
+    fetchMock.mockImplementation(async () => completion(long));
+    setRuntime();
+    const message = makeMessage(`<@${BOT}> write a lot`, {
+      reply: vi.fn(async () => ({ id: 'r1' })),
+    });
+    await emit(message);
+    const sent = message.reply.mock.calls[0]?.[0] as ReturnType<typeof fileReplyOptions>;
+    expect(sent.files?.[0]?.name).toBe('answer.md');
+    expect(sent.files?.[0]?.attachment.toString('utf8')).toBe(long.trim());
+    expect(sent.embeds).toBeUndefined();
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r1')).get();
+    expect(Array.from(row?.answer ?? '').length).toBeLessThanOrEqual(aiChat.maxAnswerChars);
+  });
+
+  it('falls back to an embed without Attach Files, and to a message without Embed Links', async () => {
+    const long = `${'word '.repeat(2000)}end`;
+    fetchMock.mockImplementation(async () => completion(long));
+    setRuntime();
+    const permissions = (bits: bigint) => ({
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: () => ({
+          has: (needed: bigint[]) => needed.every((n) => (bits & n) === n),
+        }),
+      },
+    });
+    const base = PermissionFlagsBits.SendMessages | PermissionFlagsBits.ReadMessageHistory;
+    const noFile = makeMessage(`<@${BOT}> a`, permissions(base | PermissionFlagsBits.EmbedLinks));
+    await emit(noFile);
+    const embed = noFile.reply.mock.calls[0]?.[0] as ReturnType<typeof embedReplyOptions>;
+    expect(embed.files).toBeUndefined();
+    expect(Array.from(embed.embeds?.[0]?.description ?? '')).toHaveLength(aiChat.maxAnswerChars);
+    const plain = makeMessage(`<@${BOT}> b`, {
+      ...permissions(base),
+      author: { bot: false, id: '2' },
+    });
+    await emit(plain);
+    const text = plain.reply.mock.calls[0]?.[0] as ReturnType<typeof replyOptions>;
+    expect(Array.from(text.content ?? '').length).toBeLessThanOrEqual(aiChat.maxReplyChars);
+    expect(text.files).toBeUndefined();
   });
 
   it('writes the query itself for "search for x" and sends the results with the answer', async () => {
