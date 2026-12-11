@@ -6,6 +6,7 @@ import { forgetQuestions, turnForQuestion } from './history.js';
 import { parseQuestion, truncateChars } from './mention.js';
 import type { AiChatDeps, AiChatMessage, AnswerOutcome, ReplyOptions } from './respond.js';
 import { answerMention } from './respond.js';
+import { markQuestionsGone } from './taken-back.js';
 
 /**
  * A member deleted messages: the answers to any of them go too, with their stored turns, so a
@@ -18,6 +19,8 @@ export async function forgetDeletedQuestions(
   questionIds: readonly string[],
   deleteAnswer: (channelId: string, answerId: string) => Promise<unknown>,
 ): Promise<number> {
+  // One still being answered has no turn yet: its answer is deleted once posted (`respond.ts`).
+  markQuestionsGone(questionIds);
   const answers = forgetQuestions(db, guildId, questionIds);
   await Promise.allSettled(answers.map((answer) => deleteAnswer(answer.channelId, answer.replyId)));
   return answers.length;

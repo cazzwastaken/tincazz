@@ -11,7 +11,9 @@ read text and code files attached to a question (see "Attachments").
   mentions, replies to other people and replies to any other bot message (a game card, a help
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
 - The question is cut at 2000 characters.
-- Deleting your question deletes the bot's answer to it (and the stored copy). Editing it within
+- Deleting your question deletes the bot's answer to it (and the stored copy), also when it is
+  deleted while the answer is still being written: the answer is deleted as soon as it is posted.
+  Editing it within
   5 minutes of sending it answers again in place, like a new question (the per-user wait applies;
   if the new answer fails, the old one stays). An edit that leaves the words alone changes nothing.
 - `@bot help` and `@bot help <topic>` (`@bot help coins`) are the help command. A sentence that

@@ -39,6 +39,7 @@ import {
   wantsVerification,
 } from './search.js';
 import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { type AnsweringQuestion, startAnswering } from './taken-back.js';
 import { inlinePictures } from './vision.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
@@ -121,6 +122,7 @@ export interface AiChatMessage {
     permissionsFor?: (member: never) => { has(permissions: bigint[]): boolean } | null;
     /** The channel's messages (discord.js `TextBasedChannel#messages`). */
     messages?: {
+      delete?: (id: string) => Promise<unknown>;
       fetch(options: {
         limit: number;
         before?: string;
@@ -652,6 +654,9 @@ async function handleMention(
           ...(deps.now ? { now: deps.now } : {}),
         })
       : undefined;
+  // A member's question deleted while it is answered: its answer goes as soon as it is posted.
+  const tracked: AnsweringQuestion | undefined =
+    !options.viaInteraction && message.id ? startAnswering(message.id) : undefined;
   inflight++;
   try {
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
@@ -895,6 +900,11 @@ async function handleMention(
     const replyId = streamed.posted
       ? streamed.id
       : await send(message, reply, logger, () => alert({ kind: 'reply_failed' }), state);
+    if (replyId !== undefined && tracked?.gone) {
+      // The question was deleted while it was answered: the answer goes too, and is not remembered.
+      await message.channel.messages?.delete?.(replyId).catch(() => undefined);
+      return 'failed';
+    }
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.
     if (replyId !== undefined) {
@@ -918,6 +928,7 @@ async function handleMention(
     // The reply could not be posted (the failure is logged and alerted): nothing reached the channel.
     return 'failed';
   } finally {
+    tracked?.done();
     inflight--;
     clearInterval(typing);
   }

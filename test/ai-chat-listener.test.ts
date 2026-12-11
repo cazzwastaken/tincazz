@@ -1635,6 +1635,33 @@ describe('streaming', () => {
   });
 });
 
+describe('a question deleted while it is answered', () => {
+  it('deletes the answer once it is posted, and remembers nothing', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const deleteMessage = vi.fn(async (_id: string) => undefined);
+    const message = makeMessage(ask, {
+      id: 'q1',
+      reply: vi.fn(async () => ({ id: 'r1' })),
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        messages: { delete: deleteMessage, fetch: vi.fn() },
+      },
+    });
+    client.emit(Events.MessageCreate, message as never);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The asker deletes the question while the model is still writing.
+    // Through the client: the listener's own module copy holds what is being answered.
+    client.emit(Events.MessageDelete, { id: 'q1', guildId: '2', channelId: '3' } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finish(completion('Too late.'));
+    await vi.waitFor(() => expect(deleteMessage).toHaveBeenCalledWith('r1'));
+    expect(container.db.select().from(aiChatTurns).all()).toHaveLength(0);
+  });
+});
+
 describe('pictures', () => {
   const file = (name: string, extra = {}) => ({
     name,

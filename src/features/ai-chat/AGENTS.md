@@ -164,7 +164,10 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   turns and the bot's answers of deleted questions (single and bulk deletes; the message log
   ignores the bot's own messages). `answerEditedQuestion` asks an edited question again within
   `aiChat.editWindowMs`, in place (`keepOnFailure`, the cooldown applies), only when its words
-  changed (`ownWords`), never for someone else's message.
+  changed (`ownWords`), never for someone else's message. A question deleted while it is being
+  answered has no turn yet: `taken-back.ts` tracks questions being answered (in memory), the
+  delete marks them, and `respond.ts` deletes the answer once posted and records nothing. An
+  edit made while the first answer is still being written is not answered again.
 - The reasoning-effort field is not sent (unverified support); see `config.ts`.
 - `store.ts`: the per-server setting (off by default; the allowlist of channels, where an empty
   list means every channel; the bypass role, `guild_settings.ai_chat_bypass_role_id`, whose members

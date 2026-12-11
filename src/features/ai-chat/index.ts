@@ -29,5 +29,6 @@ export * from './search.js';
 export * from './settings-command.js';
 export * from './store.js';
 export * from './stream.js';
+export * from './taken-back.js';
 export * from './threads.js';
 export * from './vision.js';
