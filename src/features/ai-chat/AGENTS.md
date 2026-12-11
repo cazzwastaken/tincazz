@@ -107,6 +107,22 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   image support still answers; the prompt then carries a count of the pictures it could not see.
   `unreadableNote` names the attachments the model was not given (the asker's own and the
   replied-to message's) as `PromptInput.note`.
+- `attachments.ts`: text and code files attached to the question or the replied-to message.
+  `isReadableName` (the last extension on an allowlist in `aiChat.files`, never an archive, Office
+  document, PDF, SVG or HTML: refusing to open containers is the zip-bomb defence), `decodeText`
+  (strict UTF-8, BOM dropped, a NUL means binary, cut with a visible marker), `readAttachments`
+  (Discord CDN only through `checkUrl`, `imaging` `downloadBytes` with the byte cap on the decoded
+  body, one timeout, at most `maxFiles`, `maxChars` in all; any failure only puts the name in
+  `skipped`; downloads use `runtime.fileFetch ?? runtime.fetch`, so tests never open a connection)
+  and `attachmentsBlock` (an untrusted data block through `defang`, `PromptInput.files`, reserved
+  by `promptBytes`). `respond.ts` reads them after the `budgetState` check, under typing; file text
+  is never stored or logged and the system message never carries it. A mention with only an
+  attachment asks `aiChat.defaultAttachmentQuestion`. Regenerate re-reads the original message's
+  files (`answer-buttons.ts`, via the answer's reply reference); Shorter does not.
+- `@bot help ...`: the framework runs it as the `help` command, so `respond.ts` and
+  `HelpCommand.messageRun` both ask `features/help` `mentionHelpRest` and `helpClaimsMention`: it
+  is the command only when nothing follows or one help topic does ("@bot help me with this code"
+  is a question). Other commands still win the mention.
 - Answers past 4096 characters go out as `answer.md` (`fileReplyOptions`, needs Attach Files,
   falling back to a cut embed, then a plain message); `cleanAnswer` cuts at `maxFileChars`.
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never

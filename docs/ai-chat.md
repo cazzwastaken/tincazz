@@ -2,8 +2,8 @@
 
 When someone @-mentions Tincazz with a question (`@Tincazz how do I read the $MFT?`), it replies
 to that message with an LLM answer. A reply to one of the bot's own answers continues that
-conversation, thread-like, without a mention. Answers are text only (pictures only when the
-operator enabled them).
+conversation, thread-like, without a mention. Answers are text only. It can look at pictures and
+read text and code files attached to a question (see "Attachments").
 
 ## For members
 
@@ -11,6 +11,10 @@ operator enabled them).
   mentions, replies to other people and replies to any other bot message (a game card, a help
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
 - The question is cut at 500 characters.
+- `@bot help` and `@bot help <topic>` (`@bot help coins`) are the help command. A sentence that
+  starts with "help" (`@bot help me with this code`) is a question for the AI. A `?help ...` with
+  the command prefix is always the command.
+- A mention with only a picture or file attached and no text asks "What is this? Explain it."
 - When you reply to one of its answers it is also sent the earlier questions and answers of that
   conversation.
 - The bot has one built-in rule: it never writes sexual content involving minors. Everything else about how it answers (persona, tone, topics, what it will and will not discuss) is set by the
@@ -99,14 +103,30 @@ depends on: markdown, the `EMBED:` line, the 2000-character message, the scene b
 Everything about behaviour is each server's own instructions, so there is nothing here to tune when
 answers come back evasive or padded: that is the server's prompt (or the model).
 
-### Pictures
+### Attachments
 
-Always on. Up to three pictures (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN only)
-attached to the question or to the message it replies to are sent to the model as image parts.
-Each reserves a fixed 4000 tokens of the budget. Pictures are never stored: a follow-up sees only
-the text. If the provider rejects a request that carries pictures (a model without image support
-does), the bot asks once more without them and tells the model how many it could not see; the
-failure is logged by kind only.
+What the bot does with files attached to the question, or to the message it replies to
+(`/explain` included):
+
+- **Pictures**: always on. Up to three (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN only)
+  are sent to the model as image parts. Each reserves a fixed 4000 tokens of the budget. If the
+  provider rejects a request that carries pictures (a model without image support does), the bot
+  asks once more without them and tells the model how many it could not see; the failure is logged
+  by kind only. Pictures are never stored: a follow-up sees only the text.
+- **Text and code files**: a file whose name ends in a plain-text or source-code extension (`.c`,
+  `.py`, `.ts`, `.json`, `.md`, `.txt`, `.log` and similar, plus Discord's `message.txt` for long
+  pastes) is downloaded from Discord's CDN and its text is given to the model as data, like a
+  replied-to message. Limits: at most 3 files, 100 KB each (counted on the decoded download, so a
+  compressed file cannot grow past it), about 12,000 characters in all (a longer file is cut with
+  `[truncated: N of M characters]`), a 10 second download timeout, valid UTF-8 only. A file with a
+  NUL byte is binary and is refused whatever its name says. Redirects off Discord are refused.
+- **Never opened**: archives (zip, gz, 7z, tar, rar, jar), Office documents (docx, xlsx, pptx are
+  zips), PDF, SVG, HTML and anything not on the list. They are only named to the model as
+  "attachments you cannot see", which is the defence against zip bombs and parser attacks.
+- Downloads happen after the budget check, so a day that is out of budget downloads nothing. File
+  text is never stored or logged; only the question is remembered, so a follow-up does not see the
+  file. **Regenerate** reads the files again from the original message; if that message is gone it
+  answers without them. The file text goes to the third-party AI provider with the question.
 
 ### What the model is told
 
@@ -147,8 +167,8 @@ thread reads.
 
 Reply to any message and @-mention the bot with what you want done ("@bot fact check this",
 "@bot explain", "@bot translate"): the replied-to message is fetched and given to the model ahead
-of the question, as data (its text, the text of its embeds and the names of its attachments, since
-the model cannot see images unless `AI_CHAT_VISION` is on; at most 1500 characters), with who wrote it. "This" and "that" in the
+of the question, as data (its text, the text of its embeds, its pictures and readable files, and the
+names of attachments it cannot read; at most 1500 characters of text), with who wrote it. "This" and "that" in the
 question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
 searched, and links in it are opened like links in the question. The stored turn keeps a short
 excerpt of the message (400 characters), so a follow-up still knows what it was about. A message

@@ -8,3 +8,7 @@ IDs.
 
 Adding a topic: `topics.ts` (page, `topicInfo`, aliases), the page in `cards.ts`,
 `test/help.test.ts` and `fuzz-help.test.ts`.
+
+`mention.ts`: `@bot help ...` is the help command only when nothing follows or one help topic does
+(`helpClaimsMention`); a sentence is left to AI chat. `HelpCommand.messageRun` and the AI chat
+listener both use it.
