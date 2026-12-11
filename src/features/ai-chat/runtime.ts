@@ -11,6 +11,8 @@ export interface AiChatRuntime {
   /** The daily cap in pico-USD. */
   capPico: number;
   fetch: typeof fetch;
+  /** Downloads the text and code files attached to a question (default: `fetch`). */
+  fileFetch?: typeof fetch;
   limits: Limits;
   /** Wait before the retry of a transient failure (default `aiChat.retryDelayMs`). */
   retryDelayMs?: number;

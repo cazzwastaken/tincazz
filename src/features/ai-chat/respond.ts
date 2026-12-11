@@ -4,6 +4,7 @@ import { helpClaimsMention, mentionHelpRest } from '../help/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
+import { attachmentsBlock, readAttachments } from './attachments.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { answerButtons } from './buttons.js';
 import {
@@ -18,7 +19,7 @@ import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
 import { type ImageAttachment, pickImages, unreadableNote } from './images.js';
-import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
@@ -200,11 +201,22 @@ const typingRefreshMs = 8_000;
 const oneLine = (text: string, max: number) =>
   Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, max).join('');
 
+/** What is read of the replied-to message: who wrote it, its text, and its attachments. */
+interface QuotedContext {
+  name: string;
+  id: string;
+  text: string;
+  /** The pictures the model is shown. */
+  images: string[];
+  /** Every attachment, so files can be read and the rest named. */
+  attachments: ImageAttachment[];
+}
+
 /** The text of the replied-to message and the author's name, or undefined when there is none. */
 async function fetchQuoted(
   message: AiChatMessage,
   maxChars: number = aiChat.quoted.maxChars,
-): Promise<{ name: string; id: string; text: string; images: string[] } | undefined> {
+): Promise<QuotedContext | undefined> {
   if (!message.fetchReference) return undefined;
   let quoted: QuotedMessage;
   try {
@@ -220,18 +232,15 @@ async function fetchQuoted(
   }
   const attachments = [...(quoted.attachments?.values() ?? [])];
   const images = pickImages(attachments);
-  // A picture the model is shown is not one it cannot see.
-  const note = unreadableNote(attachments, images);
-  if (note) parts.push(note);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
-  if (text === '' && images.length === 0) return undefined;
+  if (text === '' && images.length === 0 && attachments.length === 0) return undefined;
   const name = oneLine(
     quoted.member?.displayName ?? quoted.author.displayName ?? quoted.author.username ?? 'someone',
     80,
   );
-  return { name, id: quoted.author.id, text, images };
+  return { name, id: quoted.author.id, text, images, attachments };
 }
 
 /**
@@ -328,6 +337,12 @@ function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
  * remembered answers, which continues the conversation and needs no mention. Discord marks any
  * reply to a bot message as a reply to the bot, so only a stored answer counts as a follow-up.
  */
+/** Whether the message has any attachment at all. */
+function hasAttachments(message: AiChatMessage): boolean {
+  for (const _ of message.attachments?.values() ?? []) return true;
+  return false;
+}
+
 function questionOf(
   message: AiChatMessage,
   botId: string,
@@ -337,6 +352,10 @@ function questionOf(
 ): string | undefined {
   const mentioned = parseQuestion(message.content, botId);
   if (mentioned !== undefined) return mentioned;
+  // A mention with nothing but a file or picture attached asks about that.
+  if (isMentioned(message.content, botId) && hasAttachments(message)) {
+    return aiChat.defaultAttachmentQuestion;
+  }
   if (parentId === null || !message.guildId) return undefined;
   if (!isTurn(deps.db, parentId, { guildId: message.guildId, now: at })) return undefined;
   if (isPrefixCommand(message.content, deps)) return undefined;
@@ -533,7 +552,29 @@ async function handleMention(
       parentId !== null && !remembered
         ? await fetchQuoted(message, options.quotedMaxChars)
         : undefined;
-    const quoted = quotedMessage === undefined ? undefined : quotedBlock(quotedMessage);
+    // Pictures go to the model as pictures; text and code files are read here, after the budget
+    // check, so a day that is out of budget downloads nothing.
+    const ownAttachments = [...(message.attachments?.values() ?? [])];
+    let images = pickImages(
+      ownAttachments,
+      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+    );
+    const fetched = await readAttachments(
+      [...ownAttachments, ...(quotedMessage?.attachments ?? [])],
+      runtime.fileFetch ?? runtime.fetch,
+    );
+    if (fetched.skipped.length > 0)
+      logger.warn(`AI chat: ${fetched.skipped.length} attachment(s) not read`);
+    const readNames = fetched.read.map((file) => file.name);
+    const filesBlock = fetched.read.length > 0 ? attachmentsBlock(fetched.read) : undefined;
+    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], images, readNames);
+    const quoted =
+      quotedMessage === undefined
+        ? undefined
+        : quotedBlock({
+            ...quotedMessage,
+            text: [quotedMessage.text, quotedNote].filter(Boolean).join('\n'),
+          });
     // Only a question about the conversation, in a server that opted in, reads the channel.
     const channelBlock =
       aiChatChannelContext(db, guildId) && wantsChannelContext(gate) && askerCanRead(message)
@@ -555,11 +596,7 @@ async function handleMention(
     // Pictures of the question and of the message it replies to.
     /** Pictures the provider refused, so the model is told it was not shown them. */
     let dropped = 0;
-    let images = pickImages(
-      message.attachments?.values() ?? [],
-      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
-    );
-    const ownNote = unreadableNote(message.attachments?.values() ?? [], images);
+    const ownNote = unreadableNote(ownAttachments, images, readNames);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -585,6 +622,7 @@ async function handleMention(
           ...(serverPrompt ? { serverPrompt } : {}),
           ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
           ...(images.length > 0 ? { images } : {}),
+          ...(filesBlock ? { files: filesBlock } : {}),
           ...(note ? { note } : {}),
         };
       };
