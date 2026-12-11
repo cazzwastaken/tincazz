@@ -35,6 +35,7 @@ import {
   parseSearchRequest,
   planSearch,
   type SearchItem,
+  searchableText,
   searchWeb,
   wantsVerification,
 } from './search.js';
@@ -702,9 +703,13 @@ async function handleMention(
         : undefined;
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
     const basePlan = planSearch(gate);
-    // "Fact check this": look up what the replied-to message says.
+    // "Fact check this": look up what the replied-to message says, unless it is code or long,
+    // which must not reach public search engines (the same rule as `planSearch`).
     const plan =
-      basePlan.query === undefined && quotedMessage !== undefined && wantsVerification(gate)
+      basePlan.query === undefined &&
+      quotedMessage !== undefined &&
+      wantsVerification(gate) &&
+      searchableText(quotedMessage.text)
         ? { ...basePlan, query: oneLine(quotedMessage.text, aiChat.search.maxQueryChars) }
         : basePlan;
     const search = await webContext(

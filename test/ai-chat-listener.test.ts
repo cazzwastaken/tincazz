@@ -1958,6 +1958,30 @@ describe('replying to another message', () => {
     expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('It was not staged.')));
   });
 
+  it('fact-checks a short claim by searching it, but never sends pasted code to the search', async () => {
+    const searched: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).startsWith('http://searxng')) {
+        searched.push(decodeURIComponent(String(input)).replaceAll('+', ' '));
+        return new Response(JSON.stringify({ results: [] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return completion('Checked.');
+    });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
+    await emit(ask('fact check this', async () => other()));
+    expect(searched.join('\n')).toContain('moon landing was staged');
+    searched.length = 0;
+    const code = '```c\nconst char *host = "internal.example";\n```';
+    await emit(
+      ask('fact check this', async () => other({ content: code }), {
+        author: { bot: false, id: '6' },
+      }),
+    );
+    expect(searched.join('\n')).not.toContain('internal.example');
+  });
+
   it('keeps what it replied to in the stored turn, so a follow-up still knows', async () => {
     fetchMock.mockImplementation(async () => completion('False.'));
     await emit(ask('fact check this', async () => other()));

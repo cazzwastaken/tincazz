@@ -6,6 +6,7 @@ import {
   parseSearchRequest,
   parseSearxngResults,
   planSearch,
+  searchableText,
   searchWeb,
   shouldSearch,
   wantsVerification,
@@ -281,6 +282,14 @@ describe('planSearch', () => {
         expect(plan.query === undefined || plan.query.trim() !== '').toBe(true);
       }),
     );
+  });
+});
+
+describe('searchableText', () => {
+  it('allows a short claim, never code or a long message', () => {
+    expect(searchableText('The moon landing was staged in 1969.')).toBe(true);
+    expect(searchableText('```js\nlet x\n```')).toBe(false);
+    expect(searchableText('x'.repeat(aiChat.search.maxAutoQuestionChars + 1))).toBe(false);
   });
 });
 

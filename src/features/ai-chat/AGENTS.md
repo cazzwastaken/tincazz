@@ -73,7 +73,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - Reply context (`respond.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
   that is not a remembered turn gets that message (`Message#fetchReference`) as a data block right
   before the question (`PromptInput.quoted`); `wantsVerification` ("fact check this") searches its
-  text, and its links are opened. The stored question carries a short excerpt. Every posted reply,
+  text when `searchableText` allows (short, no code block, as for `planSearch`), and its links are opened. The stored question carries a short excerpt. Every posted reply,
   failures included, is recorded as a turn (answer = the failure line), so a reply to an error
   continues. A search that finds nothing re-asks with `searchFailedInstruction` instead of giving up.
 - Model-requested search (`respond.ts`, `parseSearchRequest`, `searchInstruction` in `config.ts`):

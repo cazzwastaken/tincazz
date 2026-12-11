@@ -42,6 +42,11 @@ const asQuery = (text: string) =>
 /** A code block, which is never part of a query. */
 const fence = /```/;
 
+/** Whether text may be sent to a search engine as it is: short, and no code block. */
+export function searchableText(text: string): boolean {
+  return !fence.test(text) && Array.from(text).length <= aiChat.search.maxAutoQuestionChars;
+}
+
 /** What to search for a question, if anything. */
 export function planSearch(question: string): SearchPlan {
   const match = searchVerb.exec(question);
@@ -52,7 +57,7 @@ export function planSearch(question: string): SearchPlan {
     const query = asQuery(rest);
     return query === '' ? { requested: true } : { query, requested: true };
   }
-  if (fence.test(question) || Array.from(question).length > aiChat.search.maxAutoQuestionChars) {
+  if (!searchableText(question)) {
     return {};
   }
   return shouldSearch(question) ? { query: asQuery(question) } : {};

@@ -208,7 +208,7 @@ Reply to any message and @-mention the bot with what you want done ("@bot fact c
 of the question, as data (its text, the text of its embeds, its pictures and readable files, and the
 names of attachments it cannot read; at most 3000 characters of text), with who wrote it. "This" and "that" in the
 question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
-searched, and links in it are opened like links in the question. The stored turn keeps a short
+searched (only a short message without a code block, so pasted code never reaches a search engine), and links in it are opened like links in the question. The stored turn keeps a short
 excerpt of the message (400 characters), so a follow-up still knows what it was about. A message
 that was deleted or cannot be read is skipped and the question is answered without it. This does
 not apply when you reply to one of the bot's own remembered answers: that is a follow-up and uses
