@@ -114,10 +114,10 @@ are optional too: they let the Thread button open a thread on an answer.
 
 With `AI_CHAT_STREAM=true` the request asks for a stream with usage in its last chunk
 (`stream_options.include_usage`). The reply is posted once there are a few words to show, edited
-at most every 1.2 seconds with a `▍` cursor, and replaced by the finished answer (embed, file and
+at most every 1.2 seconds with a `▍` cursor (only the newest text, never a backlog), and replaced by the finished answer (embed, file and
 buttons included). Reasoning and a `SEARCH:` request are never shown. Regenerate, Shorter and an
-edited question are not streamed: their failure must leave the old answer as it is. If the
-provider refuses the stream fields, or ends a stream without reporting usage (which would keep each
+edited question are not streamed: their failure must leave the old answer as it is. A stream cut off before it says it is finished counts as a failed call, not as half an answer. If
+the provider refuses the stream fields, or ends a stream without reporting usage (which would keep each
 answer's worst case reserved all day), the bot logs `streaming turned off` and makes plain
 requests until it restarts.
 

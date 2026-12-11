@@ -38,20 +38,23 @@ export function visibleProgress(raw: string): string | undefined {
 export interface Progress {
   /** The text so far, as the provider streams it; shown at most every `aiChat.stream.editMs`. */
   show(raw: string): void;
-  /** Whether a reply has been posted for it, which the finished answer must then replace. */
-  readonly posted: boolean;
   /**
-   * Replaces the reply with the finished answer (with its buttons). Returns the reply's message
-   * ID, or undefined when the edit failed.
+   * Waits for anything still being posted, then replaces the reply with the finished answer (with
+   * its buttons). `posted: false` when no reply was ever posted, so the caller posts the answer
+   * itself; otherwise `id` is the reply's message ID, or undefined when the final edit failed.
    */
-  finish(final: ReplyOptions): Promise<string | undefined>;
+  finish(
+    final: ReplyOptions,
+  ): Promise<{ posted: false } | { posted: true; id: string | undefined }>;
 }
 
 /**
- * Posts and edits one reply as the answer streams in. Edits are throttled and never overlap, a
- * failed edit is simply skipped (the finished answer still replaces it), and nothing is posted
- * until there is text worth showing. `post` is the question's own reply; `edit` changes a posted
- * reply (a message edit, or the interaction reply again).
+ * Posts and edits one reply as the answer streams in. At most one post or edit is pending at a
+ * time and it shows the newest text when it runs, so a fast stream never queues a backlog of
+ * edits; the throttle counts from the first post being queued, not from when it lands. A failed
+ * edit is simply skipped (the finished answer still replaces it), and nothing is posted until
+ * there is text worth showing. `post` is the question's own reply; `edit` changes a posted reply
+ * (a message edit, or the interaction reply again).
  */
 export function createProgress(io: {
   post(options: ReplyOptions): Promise<unknown>;
@@ -60,40 +63,45 @@ export function createProgress(io: {
 }): Progress {
   const now = io.now ?? Date.now;
   let posted: unknown;
-  let shown: string | undefined;
-  let lastAt = 0;
+  let latest: string | undefined;
+  let lastAt: number | undefined;
+  let pending = false;
   let closed = false;
   let chain: Promise<void> = Promise.resolve();
   const progressReply = (text: string) => replyOptions(`${text} ${aiChat.stream.cursor}`);
 
   return {
-    get posted() {
-      return posted !== undefined;
-    },
     show(raw) {
       if (closed) return;
       const text = visibleProgress(raw);
-      if (text === undefined || text === shown) return;
-      if (posted !== undefined && now() - lastAt < aiChat.stream.editMs) return;
-      shown = text;
+      if (text === undefined || text === latest) return;
+      latest = text;
+      // A pending step shows `latest` when it runs, so the newest text is not lost.
+      if (pending) return;
+      if (lastAt !== undefined && now() - lastAt < aiChat.stream.editMs) return;
       lastAt = now();
+      pending = true;
       chain = chain
         .then(async () => {
-          if (closed) return;
-          if (posted === undefined) posted = await io.post(progressReply(text));
-          else await io.edit(posted, progressReply(text));
+          if (closed || latest === undefined) return;
+          const shown = progressReply(latest);
+          if (posted === undefined) posted = await io.post(shown);
+          else await io.edit(posted, shown);
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          pending = false;
+        });
     },
     async finish(final) {
       closed = true;
       await chain;
-      if (posted === undefined) return undefined;
+      if (posted === undefined) return { posted: false };
       try {
         await io.edit(posted, final);
-        return (posted as { id?: string } | null)?.id;
+        return { posted: true, id: (posted as { id?: string } | null)?.id };
       } catch {
-        return undefined;
+        return { posted: true, id: undefined };
       }
     },
   };

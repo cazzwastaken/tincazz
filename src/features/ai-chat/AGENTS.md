@@ -148,12 +148,15 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
 - Streaming (`AI_CHAT_STREAM`, off by default; `runtime.stream`): `askModel` asks for
   `stream: true` with `stream_options.include_usage`, reads an event stream with `stream.ts`
-  `readStream` (byte cap, error events, split UTF-8) or plain JSON when the provider sends that,
+  `readStream` (byte cap sized for `maxTokens` one token per chunk, error events, split UTF-8; a
+  stream without `[DONE]` or a finish reason is cut off and returns undefined) or plain JSON when the provider sends that,
   and retries once without streaming on a 4xx other than 429 (`diag.streamRefused`; a refusal of
   something else fails again and is reported as before). `progress.ts` `visibleProgress` never
   shows reasoning, a `SEARCH:` line or what could become one; `createProgress` posts the reply once
-  there is text, edits it at most every `aiChat.stream.editMs`, and `finish` replaces it with the
-  final reply. A refused stream or one without usage sets `runtime.streamOff` (plain requests until
+  there is text, edits it at most every `aiChat.stream.editMs` with at most one step pending
+  (it shows the newest text, so no backlog), and `finish` waits for that step before replacing
+  the reply; it reports `posted: false` when nothing was posted, and `respond.ts` then posts the
+  answer itself (so a short answer is never posted twice). A refused stream or one without usage sets `runtime.streamOff` (plain requests until
   restart). `keepOnFailure` paths (buttons, edits) never stream.
 - `question-events.ts`: a turn stores its question message (`question_id`, set on insert only, so a
   regenerated answer keeps it; null for an interaction). `forgetDeletedQuestions` deletes the

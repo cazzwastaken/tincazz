@@ -20,7 +20,8 @@ const chunkSchema = z.object({
  * Reads an OpenAI-style server-sent-event stream into the same shape as a plain response. Calls
  * `onText` with all the content so far after each chunk that added some (the caller decides what
  * of it to show). Undefined when the stream is not a completion: an error event, nothing at all,
- * or more than `aiChat.stream.maxBytes`. Lines that are not JSON are skipped.
+ * a stream that ends without `[DONE]` or a finish reason (cut off), or more than
+ * `aiChat.stream.maxBytes`. Lines that are not JSON are skipped.
  */
 export async function readStream(
   body: ReadableStream<Uint8Array>,
@@ -36,13 +37,17 @@ export async function readStream(
   let usage: ParsedResponse['usage'];
   let chunks = 0;
   let failed = false;
+  let done = false;
 
   /** Handles one complete line; true when the stream says it is done. */
   const line = (raw: string): boolean => {
     const text = raw.trim();
     if (!text.startsWith('data:')) return false;
     const data = text.slice(5).trim();
-    if (data === '[DONE]') return true;
+    if (data === '[DONE]') {
+      done = true;
+      return true;
+    }
     let json: unknown;
     try {
       json = JSON.parse(data);
@@ -91,7 +96,8 @@ export async function readStream(
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  if (failed || chunks === 0) return undefined;
+  // A stream cut off before it said it was finished is not an answer: half of one would be posted.
+  if (failed || chunks === 0 || (!done && finishReason === undefined)) return undefined;
   return {
     content,
     truncated: finishReason === 'length',

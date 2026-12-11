@@ -888,12 +888,12 @@ async function handleMention(
       ...(planned ? replyFor(message, planned) : replyOptions(failureReply(result))),
       components: answerButtonsFor(message.channel.isThread()),
     };
-    // A streamed answer already has its reply: the finished answer replaces what was shown.
-    const replyId = progress?.posted
-      ? await progress.finish(reply).then((id) => {
-          if (id === undefined) alert({ kind: 'reply_failed' });
-          return id;
-        })
+    // A streamed answer may already have its reply: the finished answer replaces what was shown.
+    // Otherwise (nothing streamed, or nothing worth showing yet) it is posted now.
+    const streamed = progress ? await progress.finish(reply) : { posted: false as const };
+    if (streamed.posted && streamed.id === undefined) alert({ kind: 'reply_failed' });
+    const replyId = streamed.posted
+      ? streamed.id
       : await send(message, reply, logger, () => alert({ kind: 'reply_failed' }), state);
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.

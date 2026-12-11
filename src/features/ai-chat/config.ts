@@ -245,8 +245,11 @@ export const aiChat = {
   globalPerMinute: 20,
   /** Streaming an answer into its reply (`AI_CHAT_STREAM`, off by default). */
   stream: {
-    /** Bytes of one streamed response read at most. */
-    maxBytes: 2_000_000,
+    /**
+     * Bytes of one streamed response read at most. A chunk is a few hundred bytes of JSON for one
+     * token, reasoning included, so this leaves room for `maxTokens` at about 2 KB a token.
+     */
+    maxBytes: 16_000_000,
     /** Characters of visible answer before a reply is posted for it. */
     minChars: 20,
     /** Least time between two edits of the reply (Discord allows about five edits in 5 seconds). */

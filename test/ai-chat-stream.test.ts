@@ -53,8 +53,29 @@ describe('readStream', () => {
   });
 
   it('skips lines that are not JSON, and reads a last line without a newline', async () => {
-    const parsed = await readStream(body(': keep-alive\n', 'data: {oops\n', delta('ok').trim()));
+    const parsed = await readStream(
+      body(': keep-alive\n', 'data: {oops\n', delta('ok', 'stop').trim()),
+    );
     expect(parsed?.content).toBe('ok');
+  });
+
+  it('is not a completion when cut off before [DONE] or a finish reason', async () => {
+    expect(await readStream(body(delta('half an ans')))).toBeUndefined();
+    expect((await readStream(body(delta('whole'), 'data: [DONE]\n')))?.content).toBe('whole');
+  });
+
+  it('reads a full-length answer streamed one token per chunk', async () => {
+    // About 300 bytes of JSON per token, over the whole token cap.
+    const chunk = event({
+      id: 'chatcmpl-0123456789abcdef',
+      object: 'chat.completion.chunk',
+      created: 1_700_000_000,
+      model: 'some-provider/some-model-name',
+      choices: [{ index: 0, delta: { content: 'tok ' }, finish_reason: null }],
+    });
+    const pieces = Array.from({ length: aiChat.maxTokens }, () => chunk);
+    const parsed = await readStream(body(...pieces, delta('', 'stop')));
+    expect(parsed?.content.length).toBe(aiChat.maxTokens * 4);
   });
 
   it('is not a completion on an error event, on nothing at all, or past the byte cap', async () => {
@@ -122,7 +143,7 @@ describe('createProgress', () => {
     const edit = vi.fn(async (_p: unknown, _o: unknown) => ({}));
     const progress = createProgress({ post, edit, now: () => clock });
     progress.show('hi');
-    expect(progress.posted).toBe(false);
+    expect(post).not.toHaveBeenCalled();
     progress.show(long(1));
     await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     clock += 100;
@@ -132,7 +153,7 @@ describe('createProgress', () => {
     await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
     expect(JSON.stringify(edit.mock.calls[0]?.[1])).toContain(long(3));
     const final = replyOptions('Done.');
-    expect(await progress.finish(final)).toBe('r1');
+    expect(await progress.finish(final)).toEqual({ posted: true, id: 'r1' });
     expect(edit.mock.calls.at(-1)).toEqual([posted, final]);
     // Nothing is shown after the answer is finished.
     progress.show(long(4));
@@ -142,16 +163,49 @@ describe('createProgress', () => {
 
   it('posts nothing for an answer that never showed, and reports a failed final edit', async () => {
     const quiet = createProgress({ post: vi.fn(), edit: vi.fn() });
-    expect(await quiet.finish({} as never)).toBeUndefined();
+    expect(await quiet.finish({} as never)).toEqual({ posted: false });
+    const failingPost = vi.fn(async (_o: unknown) => ({ id: 'r1' }));
     const failing = createProgress({
-      post: async () => ({ id: 'r1' }),
+      post: failingPost,
       edit: async () => {
         throw new Error('Unknown Message');
       },
     });
     failing.show(long(1));
-    await vi.waitFor(() => expect(failing.posted).toBe(true));
-    expect(await failing.finish({} as never)).toBeUndefined();
+    await vi.waitFor(() => expect(failingPost).toHaveBeenCalled());
+    expect(await failing.finish({} as never)).toEqual({ posted: true, id: undefined });
+  });
+
+  it('waits for a post still in flight, so a short answer is never posted twice', async () => {
+    let land: (value: { id: string }) => void = () => undefined;
+    const post = vi.fn(() => new Promise<{ id: string }>((resolve) => (land = resolve)));
+    const edit = vi.fn(async (_p: unknown, _o: unknown) => ({}));
+    const progress = createProgress({ post, edit, now: () => 0 });
+    progress.show(long(1));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const finishing = progress.finish(replyOptions('Done.'));
+    land({ id: 'r1' });
+    expect(await finishing).toEqual({ posted: true, id: 'r1' });
+    expect(edit).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues no backlog of edits behind a slow post', async () => {
+    let clock = 0;
+    let land: (value: { id: string }) => void = () => undefined;
+    const post = vi.fn(() => new Promise<{ id: string }>((resolve) => (land = resolve)));
+    const edit = vi.fn(async (_p: unknown, _o: unknown) => ({}));
+    const progress = createProgress({ post, edit, now: () => clock });
+    progress.show(long(1));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    for (let n = 2; n < 30; n++) {
+      clock += aiChat.stream.editMs;
+      progress.show(long(n));
+    }
+    land({ id: 'r1' });
+    await progress.finish(replyOptions('Done.'));
+    // The post, then only the final answer: no backlog of edits queued behind the slow post.
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(edit).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -192,7 +246,7 @@ describe('askModel with streaming', () => {
       text: 'plain',
     });
     const diag: { streamWithoutUsage?: boolean } = {};
-    await ask((async () => sse(delta('no usage here'))) as unknown as typeof fetch, diag);
+    await ask((async () => sse(delta('no usage here', 'stop'))) as unknown as typeof fetch, diag);
     expect(diag.streamWithoutUsage).toBe(true);
   });
 
