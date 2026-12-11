@@ -134,7 +134,17 @@ export async function aiChatPromptSubmit(interaction: ModalSubmitInteraction, db
   }
   const guildId = interaction.guildId as string;
   const raw = interaction.fields.getTextInputValue(promptInputId);
-  const length = Array.from(cleanServerPrompt(raw)).length;
+  const cleaned = cleanServerPrompt(raw);
+  const length = Array.from(cleaned).length;
+  if ((aiChatPrompt(db, guildId) ?? '') === cleaned) {
+    return interaction.reply(
+      errorReply(
+        length === 0
+          ? 'There were no instructions to clear.'
+          : 'Those are already the instructions.',
+      ),
+    );
+  }
   setAiChatPrompt(db, guildId, raw, Date.now());
   void logConfig(guildId, { type: 'ai_chat_prompt_changed', actorId: interaction.user.id, length });
   return interaction.reply(

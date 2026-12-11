@@ -13,7 +13,9 @@ import {
   createLimits,
   decodeAnswerAction,
   menuReplies,
+  ownWords,
   recordTurn,
+  setAiChatChannelContext,
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
 
@@ -198,6 +200,34 @@ describe('answer buttons', () => {
     expect(row('r2')?.answer).toBe('An alias.');
   });
 
+  it('never replaces the answer with the out-of-budget notice, and says so privately', async () => {
+    const d = deps();
+    d.runtime.capPico = 1;
+    const i = press();
+    await answerAgain(i as never, d, 'redo', NOW);
+    expect(i.message.edit).not.toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: menuReplies.budget,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(row('r2')?.answer).toBe('An alias.');
+  });
+
+  it('does not search or read the channel for words that are only in the quoted excerpt', async () => {
+    setAiChatChannelContext(db, '2', true, 1);
+    turn('r3', null, '[replying to Pedro: "please summarize the latest news"] hmm', 'ok');
+    const i = press({ messageId: 'r3' });
+    const fetchRecent = vi.fn(async () => ({ values: () => [] }));
+    (i as { channel: unknown }).channel = {
+      id: '3',
+      isThread: () => false,
+      messages: { fetch: fetchRecent },
+    };
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('is held back by the same cooldown as a question', async () => {
     const shared = deps();
     await answerAgain(press() as never, shared, 'redo', NOW);
@@ -223,6 +253,23 @@ describe('answer buttons', () => {
       content: menuReplies.off,
       flags: MessageFlags.Ephemeral,
     });
+  });
+});
+
+describe('ownWords', () => {
+  it('drops the replied-to excerpt and nothing else', () => {
+    expect(ownWords('[replying to Pedro: "hola"] what is this?')).toBe('what is this?');
+    expect(ownWords('[replying to A: "say "] x"] real question')).toBe('real question');
+    expect(ownWords('plain question')).toBe('plain question');
+    expect(ownWords('[replying to nothing closed')).toBe('[replying to nothing closed');
+  });
+
+  it('never returns more than it was given (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 200 }), (text) => {
+        expect(text.endsWith(ownWords(text))).toBe(true);
+      }),
+    );
   });
 });
 

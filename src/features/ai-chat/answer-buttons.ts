@@ -1,15 +1,18 @@
 import type { ButtonInteraction } from 'discord.js';
 import { aiChat, menuReplies } from './config.js';
-import { type AnswerAction, decodeAnswerAction } from './custom-ids.js';
-import { editPayload } from './edit.js';
+import type { AnswerAction } from './custom-ids.js';
+import { editPayload, privately } from './edit.js';
 import { getTurn } from './history.js';
 import { interactionAsMessage } from './interaction-message.js';
-import { privately, skippedText } from './menu.js';
-import { type AiChatDeps, answerMention } from './respond.js';
+import { skippedText } from './menu.js';
+import { type AiChatDeps, type AnswerOutcome, answerMention } from './respond.js';
 
-/** The action of a button under an answer, or undefined for any other button. */
-export const answerActionOf = (customId: string): AnswerAction | undefined =>
-  decodeAnswerAction(customId);
+/** A stored question without the `[replying to X: "..."]` excerpt put in front of it. */
+export function ownWords(stored: string): string {
+  if (!stored.startsWith('[replying to ')) return stored;
+  const end = stored.lastIndexOf('"] ');
+  return end === -1 ? stored : stored.slice(end + 3);
+}
 
 /**
  * The buttons under an answer: Regenerate asks the same question again from the same earlier
@@ -40,11 +43,16 @@ export async function answerAgain(
   });
   const outcome = await answerMention(message, deps, {
     question: action === 'redo' ? turn.question : aiChat.shorterQuestion,
+    // The gates read what the person wrote, not the excerpt of someone else's message in front of it.
+    gateQuestion: ownWords(turn.question),
     viaInteraction: true,
     // Regenerate starts from the turns before this one; Shorter needs this answer in front of it.
     historyId: action === 'redo' ? turn.parentId : turn.replyId,
     store: { parentId: turn.parentId, question: turn.question },
     keepOnFailure: true,
+  }).catch((error: unknown): AnswerOutcome => {
+    deps.logger.error(`AI chat button failed (${error instanceof Error ? error.name : 'error'})`);
+    return { status: 'skipped', reason: 'failed' };
   });
   if (outcome.status === 'answered') return;
   return interaction.followUp(privately(skippedText(outcome.reason)));

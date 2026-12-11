@@ -11,6 +11,9 @@ export interface RecentMessage {
   attachments?: { size?: number };
 }
 
+/** Triple quotes fence the data blocks of the prompt, so text inside one must not contain them. */
+export const defang = (text: string) => text.replace(/"{3,}/g, "'''");
+
 const oneLine = (text: string, max: number) =>
   Array.from(text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim())
     .slice(0, max)
@@ -27,12 +30,12 @@ export function wantsChannelContext(question: string): boolean {
 
 const channelContextPatterns: readonly RegExp[] = [
   /\b(summari[sz]e|summary|recap|catch me up|tl;?dr)\b/i,
-  /\bwhat(?:'s|s| is| are| were| was)?\s+(?:everyone|everybody|they|people|we|you guys|y'all|you all|the (?:chat|convo|conversation|channel|argument|debate|drama|fight))\s+(?:talking|arguing|saying|discussing|going on|fighting|on about)/i,
-  /\bwhat(?:'s|s| is) (?:going on|happening|up with)\b/i,
-  /\b(?:this|the|that) (?:chat|channel|conversation|convo|thread|discussion|argument|debate)\b/i,
-  /\b(?:above|earlier|scroll|last (?:\d+ )?messages?|just (?:said|sent|posted|wrote))\b/i,
-  /\bwho (?:said|asked|wrote|posted|sent|started)\b/i,
-  /\bwhat did (?:he|she|they|\S+) (?:say|mean|write|post)\b/i,
+  /\bwhat(?:'s|s| is| are| were| was)?\s+(?:everyone|everybody|they|people|we|you guys|y'all|you all|the (?:chat|convo|conversation|channel|argument|debate|drama|fight))\s+(?:talking|arguing|saying|discussing|fighting|on about)/i,
+  /\bwhat(?:'s|s| is) (?:going on|happening) (?:in|here|right now)\b/i,
+  /\b(?:this|the|that) (?:chat|conversation|convo|discussion)\s*(?:$|[?.!,]| (?:so far|about|here|above|right now|earlier))/i,
+  /\b(?:messages? above|said above|from above|scroll up|last (?:\d+ )?messages?|just (?:said|sent|posted|wrote))\b/i,
+  /\bwho (?:said|wrote|posted|sent) (?:that|this|it)\b/i,
+  /\bwhat did (?:he|she|they) (?:say|mean|write|post)\b/i,
 ];
 
 /**
@@ -50,12 +53,14 @@ export function formatRecentMessages(
   const lines: string[] = [];
   let chars = 0;
   for (const m of sorted.reverse()) {
-    const name = oneLine(
-      m.member?.displayName ?? m.author.displayName ?? m.author.username ?? m.author.id,
-      40,
+    const name = defang(
+      oneLine(
+        m.member?.displayName ?? m.author.displayName ?? m.author.username ?? m.author.id,
+        40,
+      ),
     );
     const attached = (m.attachments?.size ?? 0) > 0 ? '[attachment]' : '';
-    const text = oneLine(m.content, aiChat.channelContext.maxLineChars);
+    const text = defang(oneLine(m.content, aiChat.channelContext.maxLineChars));
     if (text === '' && attached === '') continue;
     const line = `${name}${m.author.id === botId ? ' (you)' : ''}: ${[text, attached].filter(Boolean).join(' ')}`;
     if (chars + line.length + 1 > aiChat.channelContext.maxChars) break;

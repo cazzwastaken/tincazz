@@ -8,6 +8,8 @@ export interface InteractionLike {
   createdTimestamp: number;
   user: { id: string; username?: string | null; displayName?: string | null };
   member?: unknown;
+  /** What the member may do in this channel (discord.js `memberPermissions`). */
+  memberPermissions?: { has(permissions: bigint[]): boolean } | null;
   guild?: unknown;
   channel: unknown;
 }
@@ -43,6 +45,7 @@ export function interactionAsMessage(
     reference: parts.reference
       ? { messageId: parts.reference, type: MessageReferenceType.Default }
       : null,
+    askerPermissions: interaction.memberPermissions ?? null,
     guild: interaction.guild as AiChatMessage['guild'],
     channel: interaction.channel as AiChatMessage['channel'],
     reply: parts.reply,

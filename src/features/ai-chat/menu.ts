@@ -1,12 +1,10 @@
-import { type MessageContextMenuCommandInteraction, MessageFlags } from 'discord.js';
+import type { MessageContextMenuCommandInteraction } from 'discord.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { aiChat, menuReplies } from './config.js';
-import { editPayload } from './edit.js';
+import { editPayload, privately } from './edit.js';
 import { interactionAsMessage } from './interaction-message.js';
-import { type AiChatDeps, answerMention, type SkipReason } from './respond.js';
+import { type AiChatDeps, type AnswerOutcome, answerMention, type SkipReason } from './respond.js';
 import { aiChatAllowed } from './store.js';
-
-export const privately = (content: string) => ({ content, flags: MessageFlags.Ephemeral as const });
 
 /** What a skipped question tells the person who used the menu. */
 export function skippedText(reason: SkipReason): string {
@@ -63,6 +61,10 @@ export async function explainMessage(
     question: aiChat.menu.question,
     quotedMaxChars: aiChat.menu.quotedMaxChars,
     viaInteraction: true,
+  }).catch((error: unknown): AnswerOutcome => {
+    // The error name only: it never needs the message.
+    deps.logger.error(`AI chat menu failed (${error instanceof Error ? error.name : 'error'})`);
+    return { status: 'skipped', reason: 'failed' };
   });
   if (outcome.status === 'answered') return;
   // Nothing was posted: drop the "thinking" placeholder and say why, privately.

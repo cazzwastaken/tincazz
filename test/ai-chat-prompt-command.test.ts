@@ -59,6 +59,17 @@ describe('/settings aichat prompt', () => {
     expect(JSON.stringify(interaction.reply.mock.calls[0])).toContain('cleared');
   });
 
+  it('says so, and logs nothing, when the form changes nothing', async () => {
+    setAiChatPrompt(db, 'g', 'You are Kit.', 1);
+    const same = submit(' You are Kit. ');
+    await aiChatPromptSubmit(same as never, db);
+    expect(JSON.stringify(same.reply.mock.calls[0])).toContain('already the instructions');
+    const none = submit('');
+    setAiChatPrompt(db, 'g', '', 2);
+    await aiChatPromptSubmit(none as never, db);
+    expect(JSON.stringify(none.reply.mock.calls[0])).toContain('no instructions to clear');
+  });
+
   it('needs Manage Server when the form is sent, not only when it is opened', async () => {
     const interaction = submit('You are Kit.', 0n);
     await aiChatPromptSubmit(interaction as never, db);

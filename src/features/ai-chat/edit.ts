@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import type { ReplyOptions } from './respond.js';
 
 /**
@@ -15,3 +16,6 @@ export function editPayload(options: ReplyOptions) {
     allowedMentions: options.allowedMentions,
   };
 }
+
+/** A reply only the person who used a menu or button sees. */
+export const privately = (content: string) => ({ content, flags: MessageFlags.Ephemeral as const });

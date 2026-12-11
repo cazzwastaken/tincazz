@@ -55,8 +55,8 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     aiChat: {
       enabled: true,
       channels: ids(25, 700),
-      channelContext: false,
-      promptLength: 0,
+      channelContext: true,
+      promptLength: 4000,
       available: false,
     },
     honeypot: {

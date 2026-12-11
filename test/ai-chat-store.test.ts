@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import {
@@ -91,6 +92,19 @@ describe('server instructions', () => {
   it('are cleaned: line endings, control characters and the length limit', () => {
     expect(cleanServerPrompt('a\r\nb\u0000c\u0007\td')).toBe('a\nbc\td');
     expect(Array.from(cleanServerPrompt('😀'.repeat(5000))).length).toBe(aiChat.maxPromptChars);
+  });
+
+  it('are always clean, short, trimmed and stable under cleaning again (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 5000 }), (raw) => {
+        const out = cleanServerPrompt(raw);
+        expect(Array.from(out).length).toBeLessThanOrEqual(aiChat.maxPromptChars);
+        expect(out).toBe(out.trim());
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what is checked
+        expect(out).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\r]/);
+        expect(cleanServerPrompt(out)).toBe(out);
+      }),
+    );
   });
 
   it('are removed with the rest of a departed server', async () => {

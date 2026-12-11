@@ -7,6 +7,7 @@ import {
   pickImages,
   promptBytes,
 } from '../src/features/ai-chat/index.js';
+import { checkUrl } from '../src/features/imaging/index.js';
 
 const cdn = (name: string) => `https://cdn.discordapp.com/attachments/1/2/${name}`;
 const png = (name: string, extra = {}) => ({
@@ -35,6 +36,16 @@ describe('showable images', () => {
     ['no url', png('a.png', { url: null })],
   ])('refuses %s', (_label, file) => {
     expect(isShowableImage(file)).toBe(false);
+  });
+
+  it('never shows a URL the imaging allowlist refuses (property)', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.webUrl(), fc.string({ maxLength: 80 })), (url) => {
+        const file = { url, contentType: 'image/png', size: 10 };
+        const allowed = checkUrl(url);
+        if (!allowed.ok || allowed.kind !== 'media') expect(isShowableImage(file)).toBe(false);
+      }),
+    );
   });
 
   it('picks at most the limit, in order, across lists', () => {

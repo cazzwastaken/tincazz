@@ -2,9 +2,9 @@ import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/fram
 import type { ButtonInteraction } from 'discord.js';
 import {
   type AnswerAction,
-  answerActionOf,
   answerAgain,
   createAiChatDeps,
+  decodeAnswerAction,
 } from '../features/ai-chat/index.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 
@@ -22,7 +22,7 @@ export class AiChatAnswerButtonsHandler extends ServerInteractionHandler {
 
   public override parseServer(interaction: ButtonInteraction) {
     if (!interaction.isButton()) return this.none();
-    const action = answerActionOf(interaction.customId);
+    const action = decodeAnswerAction(interaction.customId);
     return action ? this.some<AnswerAction>(action) : this.none();
   }
 

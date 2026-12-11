@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defang } from './channel-context.js';
 import {
   aiChat,
   conciseInstruction,
@@ -6,6 +7,7 @@ import {
   searchInstruction,
   searchRequestedInstruction,
   serverPromptIntro,
+  serverPromptOutro,
   systemPrompt,
 } from './config.js';
 import type { Usage } from './cost.js';
@@ -49,7 +51,9 @@ export function systemMessage(input: PromptInput = {}): string {
   return [
     systemPrompt,
     input.commands,
-    input.serverPrompt ? `${serverPromptIntro}\n"""\n${input.serverPrompt}\n"""` : undefined,
+    input.serverPrompt
+      ? `${serverPromptIntro}\n"""\n${defang(input.serverPrompt)}\n"""\n${serverPromptOutro}`
+      : undefined,
     input.concise ? conciseInstruction : undefined,
     input.searchFailed ? searchFailedInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,

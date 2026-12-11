@@ -1352,6 +1352,27 @@ describe('recent channel messages', () => {
     expect(sentBody().messages[0].content).not.toContain('0x18');
   });
 
+  it('reads nothing for an asker who cannot read the history themselves', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    const base = withChannel(fetchRecent);
+    const message = makeMessage(summarize, {
+      ...base,
+      member: { displayName: 'Guest' },
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        ...base.channel,
+        permissionsFor: (who: { displayName?: string }) => ({
+          has: (needed: bigint[]) =>
+            who.displayName !== 'Guest' || !needed.includes(PermissionFlagsBits.ReadMessageHistory),
+        }),
+      },
+    });
+    await emit(message);
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalled();
+  });
+
   it('does not read the channel for a plain question, even when the server opted in', async () => {
     setAiChatChannelContext(container.db, '2', true, 1);
     const fetchRecent = vi.fn(async () => ({ values: () => recent }));

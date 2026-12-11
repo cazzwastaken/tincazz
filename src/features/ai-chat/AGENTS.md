@@ -78,7 +78,11 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - Channel context (`channel-context.ts`): a per-server opt-in (`/settings aichat context`,
   `guild_settings.ai_chat_channel_context`). Only a question `wantsChannelContext` matches fetches the
   25 messages before it, as a data block (other bots, webhooks, system messages left out), never
-  stored. It sends other members' text to the provider: keep it opt-in and gated.
+  stored. It sends other members' text to the provider: keep it opt-in and gated, and only for an
+  asker who can read the history themselves (`askerCanRead`). The keyword gates (`gate` in
+  `respond.ts`) read the person's own words: a bot-written `options.question` (the menu, Shorter)
+  triggers none of them unless `gateQuestion` is given (`ownWords` strips the stored
+  `[replying to ...]` excerpt). Text put inside a `"""` block goes through `defang`.
 - `answerMention(message, deps, options)` returns an `AnswerOutcome` (`answered`, or `skipped` with
   a `SkipReason`) so an interaction can say why nothing was posted. `AnswerOptions` lets a menu or
   button supply the question (`question`), the history to start from (`historyId`), what to

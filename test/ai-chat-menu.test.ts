@@ -11,6 +11,7 @@ import {
   menuReplies,
   recordTurn,
   replies,
+  setAiChatChannelContext,
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
@@ -206,6 +207,32 @@ describe('"Explain this" message menu', () => {
       flags: MessageFlags.Ephemeral,
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not read the channel for the menu itself, even when the server opted in', async () => {
+    setAiChatChannelContext(db, '2', true, 1);
+    const i = interaction();
+    const fetchRecent = vi.fn(async () => ({ values: () => [] }));
+    (i as { channel: unknown }).channel = {
+      id: '3',
+      name: 'general',
+      isThread: () => false,
+      messages: { fetch: fetchRecent },
+    };
+    await run(i);
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(i.editReply).toHaveBeenCalled();
+  });
+
+  it('removes the placeholder and says so privately when the answer cannot be posted', async () => {
+    const i = interaction();
+    i.editReply.mockRejectedValueOnce(new Error('Invalid Webhook Token'));
+    await run(i);
+    expect(i.deleteReply).toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: menuReplies.failed,
+      flags: MessageFlags.Ephemeral,
+    });
   });
 
   it('answers with a failure line when the provider fails, and does not remove it', async () => {

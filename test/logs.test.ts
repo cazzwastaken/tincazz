@@ -222,6 +222,22 @@ it('renders economy, configuration and moderation log details', () => {
       ['Appeals channel <#70> was removed', 'appeals channel was deleted'],
     ],
     [
+      { type: 'ai_chat_prompt_changed', actorId: '1', length: 321 },
+      ['<@1>', 'AI chat instructions changed', '321 characters'],
+    ],
+    [
+      { type: 'ai_chat_prompt_changed', actorId: '1', length: 0 },
+      ['<@1>', 'AI chat instructions cleared'],
+    ],
+    [
+      { type: 'ai_chat_context_toggled', actorId: '1', enabled: true },
+      ['<@1>', 'channel context turned on'],
+    ],
+    [
+      { type: 'ai_chat_context_toggled', actorId: '1', enabled: false },
+      ['<@1>', 'channel context turned off'],
+    ],
+    [
       { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
       ['<@1>', '<@&77>', 'hierarchy'],
     ],

@@ -24,7 +24,7 @@ operator enabled them).
 - **Explain this**: right-click a message > Apps > **Explain this** asks the model about that
   message, in the channel, through the same limits, budget and memory as a mention (replying to its
   answer continues the conversation). It translates a message that is not in English and
-  summarizes a long one first. It keeps up to 4000 characters of the message.
+  shortens a long one first. It keeps up to 4000 characters of the message. It never reads the channel's recent messages. Regenerate on its answer asks again from a 400-character excerpt of the message, not the whole of it, and pictures are not kept.
 - **Regenerate** and **Shorter** buttons sit under every answer. Only the person who asked can
   press them. Regenerate asks the same question again from the same earlier turns; Shorter asks the
   model to shorten that answer. Both edit the answer in place, count like a new question for the
@@ -66,8 +66,9 @@ With Manage Server:
   off. With none listed it answers in every channel. A thread counts as its parent channel.
 - `/settings aichat prompt` opens a form for the server's own instructions: who the bot is here,
   how it talks, what it covers (up to 4000 characters). Submit it empty to clear. They go to the
-  model after the fixed rules, so they can set a persona or topics but cannot override the one
-  built-in rule or the formatting rules. The log (config route) records that they changed and
+  model after the fixed rules and are followed by a reminder that those rules still apply, so they
+  can set a persona or topics but are not meant to override the one built-in rule or the formatting
+  rules (the model is uncensored, so that is a request to it, not a guarantee). The log (config route) records that they changed and
   their length, never the text. `/settings show` only says whether they are set.
 - `/settings aichat context enabled:true` lets a question about the conversation read the last 25
   messages of the channel (off by default).
@@ -178,7 +179,7 @@ fetches the 25 messages before it in the same channel. They are sent as data ahe
 stored. Messages of other bots, webhooks and system messages are left out; this bot's own answers
 stay in. **This sends other members' messages to the third-party AI provider**, which is why it is
 opt-in per server and only for questions that need it: a plain question reads nothing. The honeypot
-channel is never read, and the bot only reads the channel the question was asked in.
+channel is never read, the bot only reads the channel the question was asked in, and only when the asker could read that history themselves (Read Message History). Text inside the block cannot close it: triple quotes are replaced.
 
 ### Web search
 
