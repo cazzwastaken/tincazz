@@ -5,16 +5,16 @@ conversation), through an OpenAI-compatible provider (Refuseless) with plain `fe
 zod-checked response. Memory is one chain of stored turns, not a per-channel history. The feature
 is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settings aichat`.
 
-- `config.ts`: model id, prices, limits, search settings and the system prompt. The prompt is the
-  only safety layer (the model is uncensored and does not refuse on its own), so change it with
-  care: it asks for direct, technical answers, allows sensitive topics (cracking, exploits,
-  security research) without disclaimers, and keeps hard limits only for slurs, minors, harassment,
-  self-harm, and building a real attack against a target the asker does not say is their own or an
-  authorised test (ransomware, wipers, bootkits, botnets, a live exploit against a named target); a
-  CTF, a declared pentest or lab, or patching software someone owns is not a hard limit. On a hard
-  limit, or when it genuinely does not know, the prompt asks for one short line saying so, with no
-  disclaimer and no partial description of the thing withheld. `maxTokens` covers the model's own
-  reasoning tokens, so a cap below ~1000 cuts longer answers off.
+- `config.ts`: model id, prices, limits, search settings and the prompt, which is deliberately
+  small: `basePrompt` (an AI assistant in a Discord bot, never sexual content involving minors),
+  `formatPrompt` (the Discord rules the bot's code depends on: markdown, the `EMBED:` line, the
+  2000-character message, the scene being data) and `serverPromptIntro`. Persona, tone and topics
+  belong to each server's own instructions (`guild_settings.ai_chat_prompt`, set with
+  `/settings aichat prompt`, up to `maxPromptChars`), appended after the fixed rules and the
+  command list, so the fixed part stays a cacheable prefix. The model is uncensored, so the base
+  rule and the staff's prompt are the only safety layers: do not add persona or topic rules back
+  into `basePrompt` or `formatPrompt`. `maxTokens` covers the model's own reasoning tokens, so a
+  cap below ~1000 cuts longer answers off.
 - `cost.ts`, `budget.ts`: money is integer pico-USD (price in micro-USD per million tokens times
   tokens). A call reserves its worst case under the daily cap, then settles to the `usage` the
   response reports (reasoning tokens bill as completion). A provider error or a connection failure
@@ -29,6 +29,13 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   then the question, preceded by the search results as untrusted data in the same user message; zod response, reasoning-block
   stripping), `provider.ts` (`askModel`: one fetch, a result union that never carries a body),
   `limits.ts` (per-user cooldown and global per-minute window, in memory).
+- System message order (`request.ts` `systemMessage`, which `promptBytes` measures, so what is
+  reserved is what is sent): base+format, the command list (`commands.ts`, sorted so it is byte
+  stable; listener and menu build it once per command store in `deps.ts`, and only commands with a
+  slash form are listed), the server's instructions, call-specific instructions, the scene.
+- `deps.ts` (`createAiChatDeps`) builds `AiChatDeps` from the container for the listener, the menu
+  and the buttons. `isCommand` counts only commands with a `messageRun`: a context-menu piece must
+  never swallow "@bot explain ...", and the Explain piece is named `ai-explain` for the same reason.
 - `context.ts`: `formatScene` builds the "Where/Who/When" block appended to the system message
   (server, channel, thread, asker, send time). It is data, so names are one line and cut short.
 - `history.ts`: `recordTurn` (one row per answer, keyed by the answer's message ID, with the answer
@@ -68,6 +75,31 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   open), and a second call (own `reserve`) gets the results without the offer. A `SEARCH:` line is
   never posted or remembered, a failed or empty search or a second request ends in
   `replies.notFound` (not remembered). The instruction is for knowledge gaps only, never a hard limit.
+- Channel context (`channel-context.ts`): a per-server opt-in (`/settings aichat context`,
+  `guild_settings.ai_chat_channel_context`). Only a question `wantsChannelContext` matches fetches the
+  25 messages before it, as a data block (other bots, webhooks, system messages left out), never
+  stored. It sends other members' text to the provider: keep it opt-in and gated.
+- `answerMention(message, deps, options)` returns an `AnswerOutcome` (`answered`, or `skipped` with
+  a `SkipReason`) so an interaction can say why nothing was posted. `AnswerOptions` lets a menu or
+  button supply the question (`question`), the history to start from (`historyId`), what to
+  remember (`store`), a larger quote (`quotedMaxChars`), `viaInteraction` (no channel permission
+  check) and `keepOnFailure` (a failure is not posted over the answer being replaced).
+  `interactionAsMessage` presents an interaction as the message the path reads.
+- `menu.ts` ("Explain this", the `ai-explain` command): defers publicly, asks through `answerMention`,
+  and on a skip deletes the placeholder and answers privately (`menuReplies`). Discord allows five
+  message context menus per app; keep a slot free.
+- `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts`: Regenerate and Shorter under every
+  answer (`aichat:redo`, `aichat:short`; the turn is looked up from the message ID, so the
+  custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same
+  server and time to live. The answer is edited with `Message#edit` (not an interaction edit,
+  which cannot clear `SuppressEmbeds`), and `editPayload` resets content, embeds, files,
+  attachments and components. `recordTurn` upserts, so a regenerated answer replaces its turn.
+- `images.ts`: with `AI_CHAT_VISION` only, up to three png/jpeg/webp/gif attachments on Discord's
+  CDN (`imaging` `checkUrl`) go to the model as `image_url` parts; each reserves
+  `aiChat.vision.tokensPerImage` and none is stored. Off by default: the default model may not
+  accept images, and one that does not rejects the request.
+- Answers past 4096 characters go out as `answer.md` (`fileReplyOptions`, needs Attach Files,
+  falling back to a cut embed, then a plain message); `cleanAnswer` cuts at `maxFileChars`.
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
@@ -86,6 +118,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   tables. `planSearch` (`search.ts`) turns "search for x" into the query `x`, or lets the model
   write it (`searchRequestedInstruction`) when the request names nothing. An answer that
   ended at the token cap (`finish_reason: length`) gets a trailing `…`.
+- Config log: `ai_chat_toggled`, `ai_chat_channel_added/removed`, `ai_chat_context_toggled` and
+  `ai_chat_prompt_changed` (its length only, never the text).
 - Mod log (`logMod`): `ai_chat_failed` (provider
   error, network, timeout, empty or unreadable answer, reply not posted, budget spent). Failures
   are throttled per server and reason by `limits.alert` (`aiChat.alertCooldownMs`, one minute) and

@@ -9,7 +9,7 @@
   optional settings and the commands that configure them.
 - `/settings` (Manage Server): config, mod and economy log channels, message logging, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
-  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove`), the honeypot channel, the join gate
+  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt`), the honeypot channel, the join gate
   (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt
   channels.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.

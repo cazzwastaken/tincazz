@@ -66,8 +66,11 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
 - AI chat: @-mention the bot with a question (`@Tincazz what's a pointer?`) and it replies with a
   short LLM answer (the question is sent to a third-party AI provider). Replying to its answer
-  continues the conversation with the earlier turns; a reply must land within a week of the one
-  before it. Bare questions about
+  continues the conversation with the earlier turns; a reply must land within 6 hours of the one
+  before it. Right-click a message > Apps > Explain this asks about it, and every answer has
+  Regenerate and Shorter buttons. Each server's staff set how it behaves with
+  `/settings aichat prompt`, and can let it read recent channel messages for questions about the
+  conversation (`/settings aichat context`). Bare questions about
   current versions or named sources can be web-searched first when a search key is set. Off
   until `REFUSELESS_API_KEY` is set and a server turns it on with `/settings aichat`. A daily USD
   budget, a per-user cooldown and a global rate limit keep the cost bounded. See
