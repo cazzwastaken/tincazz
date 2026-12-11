@@ -1,4 +1,9 @@
-import { type ButtonInteraction, PermissionFlagsBits, ThreadAutoArchiveDuration } from 'discord.js';
+import {
+  type ButtonInteraction,
+  MessageFlags,
+  PermissionFlagsBits,
+  ThreadAutoArchiveDuration,
+} from 'discord.js';
 import { menuReplies } from './config.js';
 import { privately } from './edit.js';
 import { getTurn } from './history.js';
@@ -40,11 +45,21 @@ export async function openAnswerThread(
   ) {
     return interaction.reply(privately(menuReplies.noThreads));
   }
+  // The asker cannot make the bot open a thread where they could not open one themselves.
+  if (
+    interaction.memberPermissions &&
+    !interaction.memberPermissions.has(PermissionFlagsBits.CreatePublicThreads)
+  ) {
+    return interaction.reply(privately(menuReplies.noThreads));
+  }
 
   const member = interaction.member as { displayName?: string | null } | null;
   const who =
     member?.displayName ?? interaction.user.displayName ?? interaction.user.username ?? 'someone';
   const name = Array.from(`AI chat with ${who}`).slice(0, maxThreadName).join('');
+  // Starting a thread is a REST call that can wait on a rate limit: past Discord's 3 seconds an
+  // undeferred button shows "This interaction failed" although the thread exists.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let thread: { id: string; send(options: unknown): Promise<unknown> };
   try {
     thread = await posted.startThread({
@@ -53,10 +68,12 @@ export async function openAnswerThread(
     });
   } catch {
     // A channel kind without threads (a voice channel's chat), or permissions that changed.
-    return interaction.reply(privately(menuReplies.noThreads));
+    return interaction.editReply({ content: menuReplies.noThreads });
   }
+  await interaction
+    .editReply({ content: menuReplies.threadOpened(thread.id) })
+    .catch(() => undefined);
   await thread
     .send({ content: menuReplies.threadStart, allowedMentions: { parse: [] } })
     .catch(() => undefined);
-  return interaction.reply(privately(menuReplies.threadOpened(thread.id)));
 }

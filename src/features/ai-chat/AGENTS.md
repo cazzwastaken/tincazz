@@ -106,7 +106,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   Thread under every answer (`aichat:redo`, `aichat:short`, `aichat:thread`; the turn is looked up
   from the message ID, so the custom ID carries nothing). An answer in a thread gets
   `threadAnswerButtons` (no Thread). `openAnswerThread` starts a public thread on the answer (name
-  "AI chat with <asker>", never the question); the thread's ID is the answer's, so `respond.ts`
+  "AI chat with <asker>", never the question; the asker needs Create Public Threads too, and the
+  press is deferred privately first since starting a thread can wait on a rate limit); the thread's ID is the answer's, so `respond.ts`
   `continuation` treats a mention in it that replies to nothing as continuing the thread's newest
   turn (anyone's, within the time to live) or the answer. A mention is still required there. Only the asker (`ai_chat_turns.user_id`) can press, in the same
   server and time to live. The answer is edited with `Message#edit` (not an interaction edit,

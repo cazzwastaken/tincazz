@@ -43,8 +43,8 @@ read text and code files attached to a question (see "Attachments").
 - **Thread** (not on an answer that is already in a thread) opens a public thread on the answer,
   named after the asker (never the question); only the asker can press it. In that thread a
   mention, or a reply to an answer, continues that conversation, whoever asks; a mention is still
-  needed, so the bot does not answer every message in it. It needs Create Public Threads and Send
-  Messages in Threads, and says so privately when it cannot.
+  needed, so the bot does not answer every message in it. Both the bot and the asker need Create
+  Public Threads (the bot also Send Messages in Threads), and it says so privately when not.
 - **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
   "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
   turned that on with `/settings aichat context`. See "Channel context" below.

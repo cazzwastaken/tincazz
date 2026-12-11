@@ -341,6 +341,7 @@ describe('the Thread button', () => {
       inThread?: boolean;
       thread?: { id: string } | null;
       allowed?: boolean;
+      memberAllowed?: boolean;
       startThread?: ReturnType<typeof vi.fn>;
     } = {},
   ) {
@@ -349,6 +350,9 @@ describe('the Thread button', () => {
     return {
       i: {
         ...press({ ...(overrides.userId ? { userId: overrides.userId } : {}) }),
+        memberPermissions: { has: () => overrides.memberAllowed !== false },
+        deferReply: vi.fn(async (_o: unknown) => ({})),
+        editReply: vi.fn(async (_o: unknown) => ({})),
         channel: {
           id: '3',
           isThread: () => overrides.inThread === true,
@@ -360,7 +364,9 @@ describe('the Thread button', () => {
       startThread,
     };
   }
-  const text = (i: { reply: ReturnType<typeof vi.fn> }) => JSON.stringify(i.reply.mock.calls[0]);
+  /** What the presser was told: a private reply, or the deferred reply's edit. */
+  const text = (i: { reply: ReturnType<typeof vi.fn>; editReply: ReturnType<typeof vi.fn> }) =>
+    JSON.stringify([i.reply.mock.calls[0], i.editReply.mock.calls[0]]);
 
   it('opens a thread on the answer for the asker, with a neutral name, and says where', async () => {
     const { i, thread, startThread } = pressThread();
@@ -370,7 +376,11 @@ describe('the Thread button', () => {
     expect(thread.send).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(thread.send.mock.calls[0])).toContain('"parse":[]');
     expect(text(i)).toContain('<#t1>');
-    expect(i.reply.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.Ephemeral });
+    // Deferred privately before the thread is started, so a slow start cannot fail the press.
+    expect(i.deferReply.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.Ephemeral });
+    expect(i.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
+      startThread.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it('refuses someone else, an answer in a thread, missing permissions, and a failed start', async () => {
@@ -383,6 +393,9 @@ describe('the Thread button', () => {
     const denied = pressThread({ allowed: false });
     await openAnswerThread(denied.i as never, deps(), NOW);
     expect(text(denied.i)).toContain(menuReplies.noThreads);
+    const memberDenied = pressThread({ memberAllowed: false });
+    await openAnswerThread(memberDenied.i as never, deps(), NOW);
+    expect(text(memberDenied.i)).toContain(menuReplies.noThreads);
     const failing = pressThread({
       startThread: vi.fn(async () => {
         throw new Error('Missing Permissions');
@@ -390,7 +403,7 @@ describe('the Thread button', () => {
     });
     await openAnswerThread(failing.i as never, deps(), NOW);
     expect(text(failing.i)).toContain(menuReplies.noThreads);
-    for (const { startThread } of [other, inThread, denied]) {
+    for (const { startThread } of [other, inThread, denied, memberDenied]) {
       expect(startThread).not.toHaveBeenCalled();
     }
   });
