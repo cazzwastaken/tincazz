@@ -558,6 +558,15 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [`${mention(event.actorId)} turned AI chat ${event.enabled ? 'on' : 'off'}`],
         now,
       );
+    case 'ai_chat_context_toggled':
+      return build(
+        accents.brand,
+        event.enabled ? 'AI chat channel context turned on' : 'AI chat channel context turned off',
+        [
+          `${mention(event.actorId)} turned reading recent channel messages for AI chat ${event.enabled ? 'on' : 'off'}`,
+        ],
+        now,
+      );
     case 'ai_chat_prompt_changed':
       return build(
         accents.brand,

@@ -23,6 +23,8 @@ export interface PromptInput {
   searchRequested?: boolean;
   /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
   searchFailed?: boolean;
+  /** The channel's recent messages, as a data block, for a question about the conversation. */
+  channel?: string;
   /** The message being replied to, as a data block; goes right before the question. */
   quoted?: string;
   /** A retry after an empty answer: ask for a direct reply instead of long deliberation. */
@@ -71,7 +73,7 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       // Web text is untrusted, so it rides with the question as data and never as instructions.
       {
         role: 'user' as const,
-        content: [input.search, input.quoted, question]
+        content: [input.search, input.channel, input.quoted, question]
           .filter((part): part is string => part !== undefined && part !== '')
           .join('\n\n'),
       },
@@ -88,7 +90,7 @@ const perMessageBytes = 8;
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
   let bytes = Buffer.byteLength(systemMessage(input), 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [input.search, input.quoted]) {
+  for (const part of [input.search, input.channel, input.quoted]) {
     // The search results and the replied-to message ride with the question, joined by blank lines.
     if (part) bytes += Buffer.byteLength(part, 'utf8') + 2;
   }

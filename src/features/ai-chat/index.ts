@@ -1,4 +1,5 @@
 export * from './budget.js';
+export * from './channel-context.js';
 export * from './commands.js';
 export * from './config.js';
 export * from './context.js';

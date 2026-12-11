@@ -15,6 +15,7 @@ import {
 } from '../../db/schema.js';
 import {
   aiChatAddCommand,
+  aiChatContextCommand,
   aiChatPromptCommand,
   aiChatRemoveCommand,
   aiChatSetCommand,
@@ -409,6 +410,14 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub
+                .setName('context')
+                .setDescription('Let questions about the conversation read the last few messages')
+                .addBooleanOption((o) =>
+                  o.setName('enabled').setDescription('On or off').setRequired(true),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
                 .setName('prompt')
                 .setDescription('Write the instructions that shape how the bot answers here'),
             ),
@@ -581,6 +590,7 @@ export class SettingsCommand extends Command {
       if (sub === 'set') return aiChatSetCommand(interaction, this.container.db);
       if (sub === 'add') return aiChatAddCommand(interaction, this.container.db);
       if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
+      if (sub === 'context') return aiChatContextCommand(interaction, this.container.db);
       if (sub === 'prompt') return aiChatPromptCommand(interaction, this.container.db);
     }
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);

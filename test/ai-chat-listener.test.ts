@@ -16,11 +16,13 @@ import {
   createLimits,
   embedReplyOptions,
   type fileReplyOptions,
+  formatRecentMessages,
   formatScene,
   promptBytes,
   replies,
   replyOptions,
   reserve,
+  setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
   settle,
@@ -1283,6 +1285,82 @@ describe('opening pages', () => {
     expect(opened).toEqual(['https://news.example/foo']);
     expect(lastUser()).toContain('news.example explains the thing');
     expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2 is out.'));
+  });
+});
+
+describe('recent channel messages', () => {
+  const recent = [
+    { content: 'is the offset 0x10?', createdTimestamp: 1, author: { id: '5', username: 'bea' } },
+    { content: 'no, 0x18', createdTimestamp: 2, author: { id: '6', username: 'cal' } },
+  ];
+  const withChannel = (fetchRecent: ReturnType<typeof vi.fn>) => ({
+    id: 'm9',
+    channel: {
+      id: '3',
+      isThread: () => false,
+      sendTyping: vi.fn(async () => undefined),
+      messages: { fetch: fetchRecent },
+    },
+  });
+  const summarize = `<@${BOT}> summarize the last few messages`;
+
+  it('reads nothing unless the server turned it on', async () => {
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(summarize, withChannel(fetchRecent)));
+    expect(fetchRecent).not.toHaveBeenCalled();
+    expect(sentBody().messages.at(-1).content).not.toContain('0x18');
+  });
+
+  it('sends the messages before the question, as data, for a question about the conversation', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(summarize, withChannel(fetchRecent)));
+    expect(fetchRecent).toHaveBeenCalledWith({
+      limit: aiChat.channelContext.fetchLimit,
+      before: 'm9',
+    });
+    const user = sentBody().messages.at(-1).content as string;
+    expect(user).toContain('bea: is the offset 0x10?\ncal: no, 0x18');
+    expect(user.indexOf('0x18')).toBeLessThan(user.indexOf('summarize'));
+    expect(sentBody().messages[0].content).not.toContain('0x18');
+  });
+
+  it('does not read the channel for a plain question, even when the server opted in', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => ({ values: () => recent }));
+    await emit(makeMessage(ask, withChannel(fetchRecent)));
+    expect(fetchRecent).not.toHaveBeenCalled();
+  });
+
+  it('answers without them when the channel cannot be read, and never stores them', async () => {
+    setAiChatChannelContext(container.db, '2', true, 1);
+    const fetchRecent = vi.fn(async () => {
+      throw new Error('Missing Access');
+    });
+    const message = makeMessage(summarize, {
+      ...withChannel(fetchRecent),
+      reply: vi.fn(async () => ({ id: 'r7' })),
+    });
+    await emit(message);
+    expect(message.reply).toHaveBeenCalled();
+    fetchMock.mockClear();
+    setAiChatChannelContext(container.db, '2', true, 2);
+    const ok = vi.fn(async () => ({ values: () => recent }));
+    const again = makeMessage(summarize, {
+      ...withChannel(ok),
+      author: { bot: false, id: '8' },
+      reply: vi.fn(async () => ({ id: 'r8' })),
+    });
+    await emit(again);
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r8')).get();
+    expect(row?.question).not.toContain('0x18');
+  });
+
+  it('reserves budget for the messages it sends', () => {
+    const block = formatRecentMessages(recent, BOT);
+    expect(promptBytes('q', { channel: block })).toBeGreaterThan(
+      promptBytes('q') + (block?.length ?? 0),
+    );
   });
 });
 

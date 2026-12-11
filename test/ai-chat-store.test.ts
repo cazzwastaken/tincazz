@@ -4,12 +4,14 @@ import {
   addAiChatChannel,
   aiChat,
   aiChatAllowed,
+  aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
   aiChatPrompt,
   cleanServerPrompt,
   removeAiChatChannel,
   removeAiChatChannelEverywhere,
+  setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
 } from '../src/features/ai-chat/index.js';
@@ -96,5 +98,24 @@ describe('server instructions', () => {
     const { purgeGuild } = await import('../src/features/guilds/index.js');
     purgeGuild(db, 'g');
     expect(aiChatPrompt(db, 'g')).toBeUndefined();
+  });
+});
+
+describe('channel context setting', () => {
+  it('is off by default and reports the previous state', () => {
+    expect(aiChatChannelContext(db, 'g')).toBe(false);
+    expect(setAiChatChannelContext(db, 'g', true, 1)).toBe(false);
+    expect(setAiChatChannelContext(db, 'g', true, 2)).toBe(true);
+    expect(aiChatChannelContext(db, 'g')).toBe(true);
+    expect(aiChatChannelContext(db, 'other')).toBe(false);
+  });
+
+  it('is independent of the on switch and the instructions', () => {
+    setAiChatChannelContext(db, 'g', true, 1);
+    setAiChatEnabled(db, 'g', true, 2);
+    setAiChatPrompt(db, 'g', 'hi', 3);
+    setAiChatEnabled(db, 'g', false, 4);
+    expect(aiChatChannelContext(db, 'g')).toBe(true);
+    expect(aiChatPrompt(db, 'g')).toBe('hi');
   });
 });

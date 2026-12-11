@@ -19,6 +19,7 @@ import {
   aiChatPrompt,
   cleanServerPrompt,
   removeAiChatChannel,
+  setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
 } from './store.js';
@@ -143,6 +144,35 @@ export async function aiChatPromptSubmit(interaction: ModalSubmitInteraction, db
         length === 0
           ? 'AI chat instructions cleared. The bot answers with its defaults only.'
           : `AI chat instructions saved (${length} of ${aiChat.maxPromptChars} characters). They apply to the next question.`,
+      ),
+      { ephemeral: true },
+    ),
+  );
+}
+
+/** `/settings aichat context enabled:<bool>` */
+export async function aiChatContextCommand(interaction: ChatInputCommandInteraction, db: Db) {
+  const guildId = interaction.guildId as string;
+  const enabled = interaction.options.getBoolean('enabled', true);
+  const now = Date.now();
+  const previous = setAiChatChannelContext(db, guildId, enabled, now);
+  if (previous === enabled) {
+    return interaction.reply(
+      errorReply(`Reading recent messages is already ${enabled ? 'on' : 'off'}.`),
+    );
+  }
+  void logConfig(
+    guildId,
+    { type: 'ai_chat_context_toggled', actorId: interaction.user.id, enabled },
+    now,
+  );
+  return interaction.reply(
+    cardReply(
+      card(
+        accents.brand,
+        enabled
+          ? `When a question is about the conversation ("summarize the last hour", "what are they arguing about"), I now read the last ${aiChat.channelContext.fetchLimit} messages of that channel. They are sent to the AI provider with the question and are not stored.`
+          : 'I no longer read recent channel messages.',
       ),
       { ephemeral: true },
     ),

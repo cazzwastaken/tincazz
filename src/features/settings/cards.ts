@@ -28,7 +28,13 @@ export interface SettingsView {
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
   /** AI chat: on for this server, the channels it is limited to (none: every channel) and whether this bot has an API key. */
-  aiChat: { enabled: boolean; channels: string[]; promptLength: number; available: boolean };
+  aiChat: {
+    enabled: boolean;
+    channels: string[];
+    channelContext: boolean;
+    promptLength: number;
+    available: boolean;
+  };
   honeypot: { channelId?: string; kicks: number; problem?: string };
   gate: {
     channelId?: string;
@@ -592,6 +598,7 @@ export const settingsSections: readonly SectionSpec[] = [
         `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : channelList(view.aiChat.channels, channelsShown)}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,
         '-# `/settings aichat add` or `remove` limits it to channels; with none listed it answers in every channel.',
         `**AI chat instructions:** ${view.aiChat.promptLength > 0 ? `set (${view.aiChat.promptLength} characters)` : 'not set (the bot answers with its defaults only)'}${cmd('/settings aichat prompt')}`,
+        `**AI chat reads recent messages:** ${view.aiChat.channelContext ? 'on (only for questions about the conversation)' : 'off'}${cmd('/settings aichat context')}`,
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
         hallGuide,

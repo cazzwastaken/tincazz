@@ -140,3 +140,32 @@ export function setAiChatPrompt(
     return previous;
   });
 }
+
+/** Whether questions about the conversation may read the channel's recent messages (off by default). */
+export function aiChatChannelContext(db: DbOrTx, guildId: string): boolean {
+  const row = db
+    .select({ on: guildSettings.aiChatChannelContext })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.on ?? false;
+}
+
+/** Turns channel context on or off for a server and returns the previous state. */
+export function setAiChatChannelContext(
+  db: DbOrTx,
+  guildId: string,
+  enabled: boolean,
+  now: number,
+): boolean {
+  const previous = aiChatChannelContext(db, guildId);
+  if (previous === enabled) return previous;
+  db.insert(guildSettings)
+    .values({ guildId, aiChatChannelContext: enabled, updatedAt: now })
+    .onConflictDoUpdate({
+      target: guildSettings.guildId,
+      set: { aiChatChannelContext: enabled, updatedAt: now },
+    })
+    .run();
+  return previous;
+}
