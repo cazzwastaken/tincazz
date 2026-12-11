@@ -12,6 +12,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
   aiChatAllowed,
+  aiChatBypassRole,
   aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
@@ -619,6 +620,40 @@ describe('/settings aichat', () => {
     expect(sent).toContain('AI chat channel added');
     expect(sent).toContain('AI chat channel removed');
     expect(sent).toContain('AI chat turned off');
+  });
+
+  it('sets, refuses @everyone, shows, logs and clears the bypass role', async () => {
+    const log = logAt('config', '60');
+    const holder = { roles: { cache: new Set(['5']) } };
+    expect((await run('aichat', 'bypass')).text).toContain('no AI chat bypass role to clear');
+    expect((await run('aichat', 'bypass', { role: fakeRole('2') })).text).toContain('@everyone');
+    expect(aiChatBypassRole(container.db, '2')).toBeUndefined();
+
+    const set = await run('aichat', 'bypass', { role: fakeRole('5') });
+    expect(set.text).toContain('it applies once you list channels');
+    expect(set.flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect((await run('aichat', 'bypass', { role: fakeRole('5') })).text).toContain(
+      'already the AI chat bypass role',
+    );
+    await run('aichat', 'set', { enabled: true });
+    await run('aichat', 'add', { channel: fakeChannel('c1') });
+    expect(aiChatAllowed(container.db, '2', 'c2', null, holder)).toBe(true);
+    expect(aiChatAllowed(container.db, '2', 'c2', null, { roles: { cache: new Set() } })).toBe(
+      false,
+    );
+
+    const show = await run(undefined, 'show', { section: 'community' });
+    expect(show.text).toContain('**AI chat bypass role:** <@&5>');
+
+    const denied = await run('aichat', 'bypass', {}, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    expect(aiChatBypassRole(container.db, '2')).toBe('5');
+
+    expect((await run('aichat', 'bypass')).text).toContain('Cleared the AI chat bypass role');
+    expect(aiChatAllowed(container.db, '2', 'c2', null, holder)).toBe(false);
+    const sent = JSON.stringify(log.send.mock.calls);
+    expect(sent).toContain('AI chat bypass role set');
+    expect(sent).toContain('AI chat bypass role cleared');
   });
 
   it('turns reading recent messages on and off, logs it and shows it on the card', async () => {

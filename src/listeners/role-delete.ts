@@ -1,5 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
+import { clearAiChatBypassRoleIf } from '../features/ai-chat/store.js';
 import { observeAntinukeProtection } from '../features/antinuke/index.js';
 import {
   clearGatePanelsUsing,
@@ -31,6 +32,14 @@ export class RoleDeleteListener extends Listener {
           setting: 'jackpot_role',
           id: role.id,
           detail: 'role was deleted (gamba jackpots no longer give a role)',
+        });
+      }
+      if (clearAiChatBypassRoleIf(db, role.guild.id, role.id, Date.now())) {
+        void logConfig(role.guild.id, {
+          type: 'setting_auto_cleared',
+          setting: 'ai_chat_bypass_role',
+          id: role.id,
+          detail: 'role was deleted (AI chat answers only in its listed channels again)',
         });
       }
       if (removeAlwaysRole(db, role.guild.id, role.id)) {

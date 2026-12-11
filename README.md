@@ -70,7 +70,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   before it. `/explain` asks about a message, and every answer has
   Regenerate and Shorter buttons. Each server's staff set how it behaves with
   `/settings aichat prompt`, and can let it read recent channel messages for questions about the
-  conversation (`/settings aichat context`). It looks at attached pictures and reads attached
+  conversation (`/settings aichat context`). A bypass role (`/settings aichat bypass`) gets answers
+  in every channel when it is limited to a few. It looks at attached pictures and reads attached
   text and code files (never archives or documents). Bare questions about
   current versions or named sources can be web-searched first when a search key is set. Off
   until `REFUSELESS_API_KEY` is set and a server turns it on with `/settings aichat`. A daily USD

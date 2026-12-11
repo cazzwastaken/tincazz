@@ -31,7 +31,7 @@ import {
   searchWeb,
   wantsVerification,
 } from './search.js';
-import { aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -91,7 +91,9 @@ export interface AiChatMessage {
   guildId: string | null;
   channelId: string;
   /** The sender's server profile, whose display name is the nickname people see. */
-  member?: { displayName?: string | null } | null;
+  member?: { displayName?: string | null; roles?: unknown } | null;
+  /** The asker's roles when `member` cannot carry them (an interaction's raw member). */
+  askerRoles?: AskerRoles;
   /** Files attached to the question, shown to the model when pictures are on. */
   attachments?: { values(): Iterable<ImageAttachment> };
   /** What the asker may do in the channel, when known (an interaction reports it directly). */
@@ -166,12 +168,13 @@ export function aiChatTakesMention(
     guildId: string | null;
     channelId: string;
     channel: Parameters<typeof aiChatAllowed>[3];
+    member?: AskerRoles;
   },
 ): boolean {
   return (
     runtime !== undefined &&
     message.guildId !== null &&
-    aiChatAllowed(db, message.guildId, message.channelId, message.channel) &&
+    aiChatAllowed(db, message.guildId, message.channelId, message.channel, message.member) &&
     !isHoneypotChannel(db, message.guildId, message.channelId)
   );
 }
@@ -546,7 +549,8 @@ async function handleMention(
     });
   };
   if (isHoneypotChannel(db, guildId, message.channelId)) return 'honeypot';
-  if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return 'not_allowed';
+  const asker = message.askerRoles ?? message.member;
+  if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) return 'not_allowed';
   // Answering costs money, so do not call the model for a reply that cannot be posted.
   if (!options.viaInteraction && !canReply(message)) return 'cannot_reply';
   // A message held back by a limit gets no reply: answering it would be a reply to spam.

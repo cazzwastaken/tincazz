@@ -58,6 +58,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       channelContext: true,
       promptLength: 4000,
       available: false,
+      bypassRole: { roleId: id(2), problem: 'role no longer exists' },
     },
     honeypot: {
       channelId: id(1),

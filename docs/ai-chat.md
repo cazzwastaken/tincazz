@@ -75,6 +75,10 @@ With Manage Server:
   can set a persona or topics but are not meant to override the one built-in rule or the formatting
   rules (the model is uncensored, so that is a request to it, not a guarantee). The log (config route) records that they changed and
   their length, never the text. `/settings show` only says whether they are set.
+- `/settings aichat bypass role:@ai-guy` lets members with that role get answers in every channel,
+  not only the listed ones (for `/explain`, Regenerate and Shorter too). It does not turn AI chat
+  on, and the honeypot channel, limits and budget still apply. `/settings aichat bypass` with no
+  role clears it; deleting the role clears it too. `@everyone` is refused.
 - `/settings aichat context enabled:true` lets a question about the conversation read the last 25
   messages of the channel (off by default).
 - `/settings show` (Games and community) lists the state and warns when no API key is set.

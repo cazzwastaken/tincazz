@@ -23,6 +23,7 @@ import {
   replies,
   replyOptions,
   reserve,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
@@ -257,6 +258,24 @@ describe('AI chat listener', () => {
     });
     await emit(inThread);
     expect(inThread.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a member with the bypass role outside the listed channels', async () => {
+    addAiChatChannel(container.db, '2', 'allowed', 1);
+    setAiChatBypassRole(container.db, '2', 'ai-guy', 1);
+    const member = (roles: string[]) => ({ displayName: 'Nick', roles: { cache: new Set(roles) } });
+    const without = makeMessage(ask, { member: member(['other']) });
+    await emit(without);
+    expect(without.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const holder = makeMessage(ask, {
+      author: { bot: false, id: '5' },
+      member: member(['ai-guy']),
+    });
+    await emit(holder);
+    expect(holder.reply).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('ignores bots, webhooks, DMs, other mentions and empty questions', async () => {

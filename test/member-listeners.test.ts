@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
+import { aiChatBypassRole, setAiChatBypassRole } from '../src/features/ai-chat/store.js';
 import { screeningJob } from '../src/features/settings/screening.js';
 import {
   addAutoRole,
@@ -110,6 +111,17 @@ it('clears a deleted jackpot role and logs it', async () => {
   expect(jackpotRoleId(container.db, '2')).toBeUndefined();
   expect(jackpotRoleId(container.db, '3')).toBe('5');
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('clears a deleted AI chat bypass role and logs it', async () => {
+  setAiChatBypassRole(container.db, '2', '5', 1);
+  setAiChatBypassRole(container.db, '3', '5', 1);
+  client.emit(Events.GuildRoleDelete, { id: '5', guild: { id: '2' } } as never);
+  await settle();
+  expect(aiChatBypassRole(container.db, '2')).toBeUndefined();
+  expect(aiChatBypassRole(container.db, '3')).toBe('5');
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(send.mock.calls[0])).toContain('AI chat bypass role <@&5>');
 });
 
 it('keeps the jackpot role when another role is deleted', async () => {

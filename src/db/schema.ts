@@ -221,6 +221,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   aiChatChannelContext: integer('ai_chat_channel_context', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** Members with this role get AI chat answers in every channel, not only the listed ones. */
+  aiChatBypassRoleId: text('ai_chat_bypass_role_id'),
   /** Whether the moderation commands DM a warned, timed out, kicked or banned member unless told otherwise. */
   modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
   /** Whether those DMs carry the case reason unless told otherwise. */

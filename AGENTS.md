@@ -254,7 +254,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
   since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
   `moderation dm`, `aichat set enabled:`, `aichat context enabled:` and `aichat prompt` (a form;
-  submitting it empty clears), which change a value of a set feature). A new setting gets a line, naming the command that
+  submitting it empty clears) and `aichat bypass role:` (no role clears, since `aichat set` is the
+  on/off switch), which change a value of a set feature). A new setting gets a line, naming the command that
   changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
   that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
   maximal configuration under 4000 characters per section.

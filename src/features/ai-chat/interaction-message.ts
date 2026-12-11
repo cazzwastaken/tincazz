@@ -45,6 +45,8 @@ export function interactionAsMessage(
     channelId,
     createdTimestamp: interaction.createdTimestamp,
     member: member && 'displayName' in member ? member : null,
+    // A raw member (no cached guild) has no display name but still lists its role IDs.
+    askerRoles: interaction.member as AiChatMessage['askerRoles'],
     reference: parts.reference
       ? { messageId: parts.reference, type: MessageReferenceType.Default }
       : null,

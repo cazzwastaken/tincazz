@@ -348,7 +348,7 @@ function aiChatPage(): Page {
         'Off until a server turns it on, and only if the bot has an API key.',
         '`/settings aichat set enabled:true` turns it on in every channel. `/settings aichat add channel:#ask` limits it to chosen channels (up to ' +
           aiChat.maxChannels +
-          '), `remove` takes one off, and with none listed it answers everywhere. `/settings aichat prompt` opens a form for the instructions that shape how I answer in your server (persona, tone, topics; up to ' +
+          '), `remove` takes one off, and with none listed it answers everywhere. `/settings aichat bypass role:@role` lets that role ask in every channel (no role clears it). `/settings aichat prompt` opens a form for the instructions that shape how I answer in your server (persona, tone, topics; up to ' +
           aiChat.maxPromptChars +
           ' characters; send it empty to clear). `/settings aichat context enabled:true` lets questions about the conversation read the last few messages of the channel. `/settings show` (Games and community) lists it.',
         'I need View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message History in a channel to answer there; without them I stay silent. Attach Files lets me send a very long answer as a file.',

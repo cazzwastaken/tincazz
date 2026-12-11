@@ -79,6 +79,9 @@ export type ConfigEvent =
   | { type: 'game_channels_reset'; actorId: string }
   | { type: 'ai_chat_toggled'; actorId: string; enabled: boolean }
   | { type: 'ai_chat_context_toggled'; actorId: string; enabled: boolean }
+  /** The role whose members AI chat answers in every channel. */
+  | { type: 'ai_chat_bypass_role_set'; actorId: string; roleId: string; previousRoleId?: string }
+  | { type: 'ai_chat_bypass_role_cleared'; actorId: string; roleId: string }
   /** The server's own AI chat instructions changed; the text is never logged, only its length (0 = cleared). */
   | { type: 'ai_chat_prompt_changed'; actorId: string; length: number }
   | {
@@ -96,6 +99,7 @@ export type ConfigEvent =
         | 'honeypot'
         | 'game_channel'
         | 'ai_chat_channel'
+        | 'ai_chat_bypass_role'
         | 'hall_of_fame'
         | 'hall_exempt'
         | 'join_gate'

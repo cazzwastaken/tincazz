@@ -355,6 +355,7 @@ const clearedSettingLabels = {
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
   game_channel: (id: string) => `Game channel <#${id}>`,
   ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
+  ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
@@ -576,6 +577,23 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
             ? `${mention(event.actorId)} cleared the server's AI chat instructions`
             : `${mention(event.actorId)} set the server's AI chat instructions (${event.length} characters)`,
         ],
+        now,
+      );
+    case 'ai_chat_bypass_role_set':
+      return build(
+        accents.brand,
+        'AI chat bypass role set',
+        [
+          `${mention(event.actorId)} let <@&${event.roleId}> use AI chat in every channel`,
+          ...(event.previousRoleId ? [`Previously <@&${event.previousRoleId}>`] : []),
+        ],
+        now,
+      );
+    case 'ai_chat_bypass_role_cleared':
+      return build(
+        accents.brand,
+        'AI chat bypass role cleared',
+        [`${mention(event.actorId)} cleared the AI chat bypass role (was <@&${event.roleId}>)`],
         now,
       );
     case 'ai_chat_channel_added':

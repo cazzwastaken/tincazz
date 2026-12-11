@@ -15,10 +15,12 @@ import { aiChat } from './config.js';
 import { promptInputId, promptModalId } from './custom-ids.js';
 import {
   addAiChatChannel,
+  aiChatBypassRole,
   aiChatChannels,
   aiChatPrompt,
   cleanServerPrompt,
   removeAiChatChannel,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
@@ -101,6 +103,67 @@ export async function aiChatRemoveCommand(interaction: ChatInputCommandInteracti
         left.length === 0
           ? `Removed <#${channel.id}>. With no channels listed, AI chat answers in every channel (while it is on).`
           : `Removed <#${channel.id}>. AI chat is limited to ${channelList(left)}.`,
+      ),
+      { ephemeral: true },
+    ),
+  );
+}
+
+/** `/settings aichat bypass role:`: members with the role are answered in every channel; no role clears it. */
+export async function aiChatBypassCommand(interaction: ChatInputCommandInteraction, db: Db) {
+  const guildId = interaction.guildId as string;
+  const role = interaction.options.getRole('role');
+  const now = Date.now();
+  if (!role) {
+    const previous = setAiChatBypassRole(db, guildId, undefined, now);
+    if (previous === undefined) {
+      return interaction.reply(errorReply('There is no AI chat bypass role to clear.'));
+    }
+    void logConfig(
+      guildId,
+      { type: 'ai_chat_bypass_role_cleared', actorId: interaction.user.id, roleId: previous },
+      now,
+    );
+    return interaction.reply(
+      cardReply(
+        card(
+          accents.brand,
+          `Cleared the AI chat bypass role. Everyone gets answers only in ${channelList(aiChatChannels(db, guildId))}.`,
+        ),
+        { ephemeral: true },
+      ),
+    );
+  }
+  // @everyone would make the channel list mean nothing.
+  if (role.id === guildId) {
+    return interaction.reply(
+      errorReply(
+        'Pick a role other than @everyone. To answer in every channel, remove the listed channels.',
+      ),
+    );
+  }
+  if (aiChatBypassRole(db, guildId) === role.id) {
+    return interaction.reply(errorReply(`<@&${role.id}> is already the AI chat bypass role.`));
+  }
+  const previous = setAiChatBypassRole(db, guildId, role.id, now);
+  void logConfig(
+    guildId,
+    {
+      type: 'ai_chat_bypass_role_set',
+      actorId: interaction.user.id,
+      roleId: role.id,
+      ...(previous ? { previousRoleId: previous } : {}),
+    },
+    now,
+  );
+  const listed = aiChatChannels(db, guildId);
+  return interaction.reply(
+    cardReply(
+      card(
+        accents.brand,
+        listed.length === 0
+          ? `Members with <@&${role.id}> get answers in every channel. AI chat already answers everyone in every channel: it applies once you list channels with \`/settings aichat add\`.`
+          : `Members with <@&${role.id}> now get answers in every channel, not only ${channelList(listed)}.`,
       ),
       { ephemeral: true },
     ),

@@ -132,10 +132,14 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
 - The reasoning-effort field is not sent (unverified support); see `config.ts`.
 - `store.ts`: the per-server setting (off by default; the allowlist of channels, where an empty
-  list means every channel; `aiChatAllowed`), `settings-command.ts` (`/settings aichat`), and
+  list means every channel; the bypass role, `guild_settings.ai_chat_bypass_role_id`, whose members
+  are answered outside the list; `aiChatAllowed`, which every entry point calls with the asker:
+  `respond.ts` (`askerRoles ?? member`, so an interaction's raw member still counts),
+  `aiChatTakesMention` (so help and AI chat agree on "@bot help me ...") and `menu.ts`; unknown
+  roles count as not having it, nothing is fetched), `settings-command.ts` (`/settings aichat`), and
   `runtime.ts` (`container.aiChat`: key, model, cap, fetch, limits and the optional search key;
   unset without `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in
-  `channel-delete.ts`.
+  `channel-delete.ts`, a deleted bypass role in `role-delete.ts`.
 - `respond.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
   Message History) before reserving, so a channel it cannot answer in costs nothing. Every reply
   goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer starting with
@@ -145,7 +149,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   tables. `planSearch` (`search.ts`) turns "search for x" into the query `x`, or lets the model
   write it (`searchRequestedInstruction`) when the request names nothing. An answer that
   ended at the token cap (`finish_reason: length`) gets a trailing `…`.
-- Config log: `ai_chat_toggled`, `ai_chat_channel_added/removed`, `ai_chat_context_toggled` and
+- Config log: `ai_chat_toggled`, `ai_chat_channel_added/removed`, `ai_chat_bypass_role_set/cleared`, `ai_chat_context_toggled` and
   `ai_chat_prompt_changed` (its length only, never the text).
 - Mod log (`logMod`): `ai_chat_failed` (provider
   error, network, timeout, empty or unreadable answer, reply not posted, budget spent). Failures
