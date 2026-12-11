@@ -115,6 +115,58 @@ describe('answer buttons', () => {
     });
   });
 
+  describe('attachments of the original question', () => {
+    const code = 'int main(void) { return 42; }';
+    const original = {
+      content: 'what does this do',
+      author: { id: '1' },
+      attachments: {
+        values: () => [
+          {
+            name: 'Bingbing.c',
+            url: 'https://cdn.discordapp.com/attachments/1/2/Bingbing.c',
+            contentType: 'text/x-c',
+            size: 30,
+          },
+        ],
+      },
+    };
+    const withFiles = (fileFetch: typeof fetch) => {
+      const d = deps();
+      return { ...d, runtime: { ...d.runtime, fileFetch } };
+    };
+
+    it('Regenerate reads them again from the message the answer replied to', async () => {
+      const i = press();
+      (i.message as Record<string, unknown>).fetchReference = vi.fn(async () => original);
+      const fileFetch = vi.fn(async () => new Response(code)) as unknown as typeof fetch;
+      await answerAgain(i as never, withFiles(fileFetch), 'redo', NOW);
+      expect(sentBody().messages.at(-1).content).toContain(code);
+      expect(row('r2')?.question).toBe('and a reference?');
+    });
+
+    it('Regenerate still answers when the original message is gone', async () => {
+      const i = press();
+      (i.message as Record<string, unknown>).fetchReference = vi.fn(async () => {
+        throw new Error('Unknown Message');
+      });
+      const fileFetch = vi.fn() as unknown as typeof fetch;
+      await answerAgain(i as never, withFiles(fileFetch), 'redo', NOW);
+      expect(fileFetch).not.toHaveBeenCalled();
+      expect(i.message.edit).toHaveBeenCalled();
+    });
+
+    it('Shorter does not download anything: it rewrites the answer', async () => {
+      const i = press();
+      const reference = vi.fn(async () => original);
+      (i.message as Record<string, unknown>).fetchReference = reference;
+      const fileFetch = vi.fn() as unknown as typeof fetch;
+      await answerAgain(i as never, withFiles(fileFetch), 'short', NOW);
+      expect(reference).not.toHaveBeenCalled();
+      expect(fileFetch).not.toHaveBeenCalled();
+    });
+  });
+
   it('clears the link-embed flag, the old text and files when the new answer is an embed', async () => {
     fetchMock.mockImplementation(async () => completion('EMBED: Compare\n**A**\n- one'));
     const i = press();
