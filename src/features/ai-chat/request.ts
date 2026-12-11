@@ -25,7 +25,7 @@ export interface PromptInput {
   searchRequested?: boolean;
   /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
   searchFailed?: boolean;
-  /** URLs of pictures shown to the model with the question (only with `AI_CHAT_VISION`). */
+  /** URLs of pictures shown to the model with the question. */
   images?: readonly string[];
   /** The channel's recent messages, as a data block, for a question about the conversation. */
   channel?: string;

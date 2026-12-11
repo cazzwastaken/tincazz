@@ -61,13 +61,9 @@ describe('parseEnv', () => {
     expect(env.SEARXNG_URL).toBe('http://searxng:8080');
   });
 
-  it('reads AI_CHAT_VISION as a flag, off when unset or empty', () => {
-    expect(parseEnv({ DISCORD_TOKEN: 'abc' }).AI_CHAT_VISION).toBeUndefined();
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: '' }).AI_CHAT_VISION).toBeUndefined();
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: 'true' }).AI_CHAT_VISION).toBe(true);
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: 'false' }).AI_CHAT_VISION).toBe(false);
-    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: 'yes' })).toThrow(
-      /AI_CHAT_VISION/,
+  it('ignores a leftover AI_CHAT_VISION: pictures are always on', () => {
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: 'yes' })).not.toHaveProperty(
+      'AI_CHAT_VISION',
     );
   });
 

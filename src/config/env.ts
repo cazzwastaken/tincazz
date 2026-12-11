@@ -30,17 +30,6 @@ const envSchema = z.object({
       .max(1000, 'AI_CHAT_DAILY_BUDGET_USD must be at most 1000')
       .optional(),
   ),
-  /**
-   * Whether AI chat shows the model the pictures attached to a question or the message it replies
-   * to. Only for a model that accepts images: any other rejects the request. Unset means off.
-   */
-  AI_CHAT_VISION: z.preprocess(
-    emptyAsUnset,
-    z
-      .enum(['true', 'false'], { error: 'AI_CHAT_VISION must be true or false' })
-      .transform((value) => value === 'true')
-      .optional(),
-  ),
   /** Base URL of a SearXNG instance (JSON format enabled). Unset means AI chat answers without searching the web. */
   SEARXNG_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
 });

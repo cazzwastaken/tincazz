@@ -38,12 +38,10 @@ describe('createAiChatRuntime', () => {
     expect(runtime?.searxngUrl).toBe('http://searxng:8080');
   });
 
-  it('shows the model pictures only when AI_CHAT_VISION is true', () => {
+  it('has no switch for pictures: they are always sent', () => {
     const base = { DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: 'k' };
-    expect(createAiChatRuntime(parseEnv(base))).not.toHaveProperty('vision');
-    expect(createAiChatRuntime(parseEnv({ ...base, AI_CHAT_VISION: 'false' }))).not.toHaveProperty(
+    expect(createAiChatRuntime(parseEnv({ ...base, AI_CHAT_VISION: 'true' }))).not.toHaveProperty(
       'vision',
     );
-    expect(createAiChatRuntime(parseEnv({ ...base, AI_CHAT_VISION: 'true' }))?.vision).toBe(true);
   });
 });

@@ -153,6 +153,20 @@ function retryable(result: AskResult): boolean {
   return result.kind === 'network' || result.kind === 'invalid';
 }
 
+/** A provider refusal (not a rate limit) of a request that carried pictures: probably the pictures. */
+function rejectedPictures(result: AskResult, sent: PromptInput): boolean {
+  return (
+    result.kind === 'http' &&
+    result.status >= 400 &&
+    result.status < 500 &&
+    result.status !== 429 &&
+    (sent.images?.length ?? 0) > 0
+  );
+}
+
+/** The line telling the model how many attached pictures it was not given. */
+const droppedPicturesNote = (count: number) => `[pictures you cannot see: ${count} attached]`;
+
 /** The failure kinds of the mod log. Only called for a result that is not an answer. */
 function failureOf(result: AskResult): AiChatFailure {
   return result.kind === 'http'
@@ -190,7 +204,6 @@ const oneLine = (text: string, max: number) =>
 async function fetchQuoted(
   message: AiChatMessage,
   maxChars: number = aiChat.quoted.maxChars,
-  vision = false,
 ): Promise<{ name: string; id: string; text: string; images: string[] } | undefined> {
   if (!message.fetchReference) return undefined;
   let quoted: QuotedMessage;
@@ -206,7 +219,7 @@ async function fetchQuoted(
     if (text) parts.push(`[embed] ${text}`);
   }
   const attachments = [...(quoted.attachments?.values() ?? [])];
-  const images = vision ? pickImages(attachments) : [];
+  const images = pickImages(attachments);
   // A picture the model is shown is not one it cannot see.
   const note = unreadableNote(attachments, images);
   if (note) parts.push(note);
@@ -518,7 +531,7 @@ async function handleMention(
     // A reply to someone else's message (or an old answer) with a mention carries that message along.
     const quotedMessage =
       parentId !== null && !remembered
-        ? await fetchQuoted(message, options.quotedMaxChars, runtime.vision === true)
+        ? await fetchQuoted(message, options.quotedMaxChars)
         : undefined;
     const quoted = quotedMessage === undefined ? undefined : quotedBlock(quotedMessage);
     // Only a question about the conversation, in a server that opted in, reads the channel.
@@ -539,13 +552,13 @@ async function handleMention(
       logger,
     );
     const serverPrompt = aiChatPrompt(db, guildId);
-    // Pictures of the question and of the message it replies to, only for a model that takes them.
-    const images = runtime.vision
-      ? pickImages(
-          message.attachments?.values() ?? [],
-          quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
-        )
-      : [];
+    // Pictures of the question and of the message it replies to.
+    /** Pictures the provider refused, so the model is told it was not shown them. */
+    let dropped = 0;
+    let images = pickImages(
+      message.attachments?.values() ?? [],
+      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+    );
     const ownNote = unreadableNote(message.attachments?.values() ?? [], images);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
@@ -563,13 +576,19 @@ async function handleMention(
      * with what an operator needs to diagnose it.
      */
     const ask = async (given: PromptInput): Promise<AskResult | undefined> => {
-      const prompt: PromptInput = {
-        ...given,
-        ...(serverPrompt ? { serverPrompt } : {}),
-        ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
-        ...(images.length > 0 ? { images } : {}),
-        ...(ownNote ? { note: ownNote } : {}),
+      const buildPrompt = (): PromptInput => {
+        const note = [ownNote, dropped > 0 ? droppedPicturesNote(dropped) : undefined]
+          .filter(Boolean)
+          .join('\n');
+        return {
+          ...given,
+          ...(serverPrompt ? { serverPrompt } : {}),
+          ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
+          ...(images.length > 0 ? { images } : {}),
+          ...(note ? { note } : {}),
+        };
       };
+      const prompt = buildPrompt();
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};
       let attempts = 0;
@@ -613,9 +632,14 @@ async function handleMention(
         if (result.kind === 'answer') return result;
         logger.warn(`AI chat: attempt ${attempt} failed (${describeFailure(result, diag)})`);
         if (attempt === aiChat.maxAttempts) break;
-        if (result.kind === 'empty') {
+        if (rejectedPictures(result, sent)) {
+          // The model cannot take pictures: ask again with a note instead, and do not send them again.
+          dropped = images.length;
+          images = [];
+          sent = buildPrompt();
+        } else if (result.kind === 'empty') {
           // All reasoning and no text: ask again for a direct answer, or an honest "I don't know".
-          sent = { ...prompt, concise: true };
+          sent = { ...buildPrompt(), concise: true };
         } else if (retryable(result)) {
           await sleep(runtime.retryDelayMs ?? aiChat.retryDelayMs);
         } else {

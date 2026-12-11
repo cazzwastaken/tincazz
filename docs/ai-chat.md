@@ -87,7 +87,6 @@ posts, so listing a forum limits it to that forum's posts.
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
-| `AI_CHAT_VISION`           | `true` shows the model attached pictures. Only for a model that accepts images.   |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
 `fetch` (`POST /chat/completions`, 120 second timeout, at most 4000 answer tokens). No reasoning
@@ -100,14 +99,14 @@ depends on: markdown, the `EMBED:` line, the 2000-character message, the scene b
 Everything about behaviour is each server's own instructions, so there is nothing here to tune when
 answers come back evasive or padded: that is the server's prompt (or the model).
 
-### Pictures (`AI_CHAT_VISION`)
+### Pictures
 
-Off unless set to `true`. Whether the default model accepts images could not be verified, and a
-model that does not rejects the whole request, so turn it on only after checking the provider's
-model list. When on, up to three pictures (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN
-only) attached to the question or to the message it replies to are sent to the model as image
-parts. Each reserves a fixed 2000 tokens of the budget. Pictures are never stored: a follow-up
-sees only the text.
+Always on. Up to three pictures (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN only)
+attached to the question or to the message it replies to are sent to the model as image parts.
+Each reserves a fixed 4000 tokens of the budget. Pictures are never stored: a follow-up sees only
+the text. If the provider rejects a request that carries pictures (a model without image support
+does), the bot asks once more without them and tells the model how many it could not see; the
+failure is logged by kind only.
 
 ### What the model is told
 

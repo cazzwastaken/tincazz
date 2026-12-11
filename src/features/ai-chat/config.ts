@@ -67,7 +67,7 @@ export const aiChat = {
     /** Characters of the list kept; the rest of the commands are left out. */
     maxChars: 4_000,
   },
-  /** Pictures shown to the model (off unless the operator sets `AI_CHAT_VISION`). */
+  /** Pictures shown to the model (a provider that rejects them is asked again without). */
   vision: {
     maxImages: 3,
     /** An attachment larger than this is not sent. */

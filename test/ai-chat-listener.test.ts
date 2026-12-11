@@ -1452,9 +1452,38 @@ describe('pictures', () => {
   const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
   const userContent = () => sentBody().messages.at(-1).content;
 
-  it('shows no pictures unless the operator turned them on', async () => {
+  it("shows the model the question's pictures with no operator switch", async () => {
     await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
-    expect(typeof userContent()).toBe('string');
+    const parts = userContent().filter((p: { type: string }) => p.type === 'image_url');
+    expect(parts).toHaveLength(1);
+  });
+
+  it('asks again without the pictures when the provider rejects them', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('{"error":"no images"}', { status: 400 }))
+      .mockImplementation(async () => completion('I cannot see it, but here is what I can say.'));
+    const message = makeMessage(ask, {
+      attachments: attached(file('a.png')),
+      reply: vi.fn(async () => ({ id: 'r1' })),
+    });
+    await emit(message);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = JSON.parse(
+      String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body),
+    );
+    const content = second.messages.at(-1).content;
+    expect(typeof content).toBe('string');
+    expect(content).toContain('pictures you cannot see');
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(replyOptions('I cannot see it, but here is what I can say.')),
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('cdn.discordapp.com');
+  });
+
+  it('does not drop anything when a request without pictures is rejected', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 400 }));
+    await emit(makeMessage(ask));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("names the question's own attachments the model cannot see", async () => {
@@ -1467,7 +1496,6 @@ describe('pictures', () => {
   });
 
   it("sends the question's own pictures and those of the replied-to message", async () => {
-    setRuntime({ vision: true });
     const message = makeMessage(`<@${BOT}> what is this?`, {
       attachments: attached(file('a.png'), file('b.pdf', { contentType: 'application/pdf' })),
       reference: { messageId: 'other' },
@@ -1493,7 +1521,6 @@ describe('pictures', () => {
   });
 
   it('never sends a picture from outside Discord, or a fourth one', async () => {
-    setRuntime({ vision: true });
     await emit(
       makeMessage(ask, {
         attachments: attached(

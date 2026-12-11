@@ -189,8 +189,9 @@ Optional. Set `REFUSELESS_API_KEY` (and optionally `AI_CHAT_MODEL` and
 `AI_CHAT_DAILY_BUDGET_USD`) in the server's `.env`, then restart the bot. Deploys do not update
 `.env`. Each server also turns it on with `/settings aichat`. See [AI chat](ai-chat.md).
 
-Set `AI_CHAT_VISION=true` only after checking that the model accepts images: when it does not,
-every question with a picture fails.
+Pictures attached to a question are always sent to the model. If the provider rejects a request
+with pictures, the bot asks again without them and tells the model it could not see them, so a
+model without image support still answers. `AI_CHAT_VISION` no longer exists; remove it from `.env`.
 
 Web search runs in the `searxng` container of `docker-compose.yml`, which is a manual step like any
 compose change: fetch the new file (it needs Docker Compose 2.23.1 or newer, for the inline
