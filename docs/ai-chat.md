@@ -17,7 +17,9 @@ read text and code files attached to a question (see "Attachments").
   the command prefix is always the command.
 - A mention with only a picture or file attached and no text asks "What is this? Explain it."
 - When you reply to one of its answers it is also sent the earlier questions and answers of that
-  conversation.
+  conversation. Mentioning it again in the same channel within 10 minutes of its last answer to
+  you continues that conversation too, without a reply; replying to someone else's message, or
+  waiting longer, starts fresh.
 - The bot has one built-in rule: it never writes sexual content involving minors. Everything else about how it answers (persona, tone, topics, what it will and will not discuss) is set by the
   server's staff with `/settings aichat prompt`, so the same question can get a different answer in
   another server. The model itself is uncensored and does not refuse on its own. The server's

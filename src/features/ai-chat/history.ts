@@ -1,4 +1,4 @@
-import { and, eq, gte, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { aiChatTurns } from '../../db/schema.js';
 import { aiChat } from './config.js';
@@ -108,6 +108,34 @@ export function isTurn(db: DbOrTx, replyId: string, scope: TurnScope = {}): bool
       .where(turnWhere(replyId, scope))
       .get() !== undefined
   );
+}
+
+/**
+ * The asker's own newest answer in this channel from the last `aiChat.memory.followUpWindowMs`,
+ * so a fresh mention soon after continues that conversation. Only their own turns: someone else's
+ * conversation is never picked up.
+ */
+export function latestTurn(
+  db: DbOrTx,
+  where: { guildId: string; channelId: string; userId: string; now: number },
+): string | undefined {
+  return db
+    .select({ id: aiChatTurns.replyId })
+    .from(aiChatTurns)
+    .where(
+      and(
+        eq(aiChatTurns.guildId, where.guildId),
+        eq(aiChatTurns.channelId, where.channelId),
+        eq(aiChatTurns.userId, where.userId),
+        gte(
+          aiChatTurns.createdAt,
+          where.now - Math.min(aiChat.memory.followUpWindowMs, aiChat.memory.ttlMs),
+        ),
+      ),
+    )
+    .orderBy(desc(aiChatTurns.createdAt))
+    .limit(1)
+    .get()?.id;
 }
 
 /** Deletes every stored turn older than the time to live; returns how many went. */

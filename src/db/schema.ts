@@ -657,5 +657,12 @@ export const aiChatTurns = sqliteTable(
   (table) => [
     index('ai_chat_turns_created_at_idx').on(table.createdAt),
     index('ai_chat_turns_parent_idx').on(table.parentId),
+    /** The asker's latest turn in a channel (`latestTurn`). */
+    index('ai_chat_turns_asker_idx').on(
+      table.guildId,
+      table.channelId,
+      table.userId,
+      table.createdAt,
+    ),
   ],
 );

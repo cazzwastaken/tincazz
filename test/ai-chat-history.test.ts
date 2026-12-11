@@ -5,6 +5,7 @@ import {
   aiChat,
   type Exchange,
   isTurn,
+  latestTurn,
   loadHistory,
   memoryChars,
   recordTurn,
@@ -92,6 +93,27 @@ describe('recordTurn and loadHistory', () => {
     recordTurn(db, exchange('r1'), now);
     recordTurn(db, exchange('r1', null, { answer: 'new' }), now);
     expect(load('r1')).toEqual([{ question: 'qr1', answer: 'new' }]);
+  });
+});
+
+describe('latestTurn', () => {
+  const where = { guildId: '2', channelId: '3', userId: '1' };
+
+  it("finds the asker's own newest answer in that channel within the window", () => {
+    recordTurn(db, exchange('r1'), now - 2_000);
+    recordTurn(db, exchange('r2'), now - 1_000);
+    recordTurn(db, exchange('r3', null, { userId: '9' }), now - 500);
+    recordTurn(db, exchange('r4', null, { channelId: '4' }), now - 500);
+    recordTurn(db, exchange('r5', null, { guildId: '5' }), now - 500);
+    expect(latestTurn(db, { ...where, now })).toBe('r2');
+    expect(latestTurn(db, { ...where, userId: '9', now })).toBe('r3');
+  });
+
+  it('finds nothing once the window has passed', () => {
+    recordTurn(db, exchange('r1'), now - aiChat.memory.followUpWindowMs - 1);
+    expect(latestTurn(db, { ...where, now })).toBeUndefined();
+    recordTurn(db, exchange('r2'), now - aiChat.memory.followUpWindowMs);
+    expect(latestTurn(db, { ...where, now })).toBe('r2');
   });
 });
 

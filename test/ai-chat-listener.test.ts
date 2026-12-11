@@ -594,6 +594,44 @@ describe('AI chat listener', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'and where does it live?' });
   });
 
+  it("continues the asker's recent conversation in that channel when mentioned again", async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const again = makeMessage(`<@${BOT}> and where does it live?`, {
+      reply: vi.fn(async () => ({ id: 'r2' })),
+    });
+    await emit(again);
+    expect(sentBody().messages.slice(1, 3)).toEqual([
+      { role: 'user', content: "what's a pointer?" },
+      { role: 'assistant', content: 'A pointer is a variable that holds a memory address.' },
+    ]);
+    // The new answer joins the chain, so the conversation keeps going.
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r2')).get();
+    expect(row?.parentId).toBe('r1');
+  });
+
+  it('starts fresh for someone else, another channel, or a reply to another message', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    for (const fresh of [
+      makeMessage(`<@${BOT}> hi`, { author: { bot: false, id: '8' } }),
+      makeMessage(`<@${BOT}> hi`, {
+        channelId: '4',
+        channel: { id: '4', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
+      }),
+      makeMessage(`<@${BOT}> what is this?`, {
+        reference: { messageId: 'someone-else' },
+        fetchReference: async () => ({ content: 'look', author: { id: '9' } }),
+      }),
+    ]) {
+      fetchMock.mockClear();
+      await emit(fresh);
+      const roles = sentBody().messages.map((m: { role: string }) => m.role);
+      expect(roles).toEqual(['system', 'user']);
+    }
+  });
+
   it('remembers a failure reply, so replying to it continues the conversation', async () => {
     fetchMock.mockImplementation(async () => new Response('nope', { status: 500 }));
     const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });

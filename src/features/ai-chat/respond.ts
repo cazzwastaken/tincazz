@@ -17,7 +17,7 @@ import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
-import { isTurn, loadHistory, recordTurn } from './history.js';
+import { isTurn, latestTurn, loadHistory, recordTurn } from './history.js';
 import {
   type EmbedPicture,
   type ImageAttachment,
@@ -544,10 +544,21 @@ async function handleMention(
     (reference.type ?? MessageReferenceType.Default) === MessageReferenceType.Default
       ? reference.messageId
       : null;
-  const parentId = options.historyId === undefined ? referenced : options.historyId;
   const at = message.createdTimestamp ?? now();
-  const question = options.question ?? questionOf(message, botId, deps, parentId, at);
+  const given = options.historyId === undefined ? referenced : options.historyId;
+  const question = options.question ?? questionOf(message, botId, deps, given, at);
   if (question === undefined) return 'ignored';
+  // A mention that replies to nothing continues the asker's own recent conversation here, so a
+  // quick "@bot and what about X?" keeps its context without a reply.
+  const parentId =
+    given === null && options.historyId === undefined && options.question === undefined
+      ? (latestTurn(db, {
+          guildId: message.guildId,
+          channelId: message.channelId,
+          userId: message.author.id,
+          now: at,
+        }) ?? null)
+      : given;
   // What the keyword gates read: the person's words, never an instruction the bot wrote itself.
   const gate = options.question === undefined ? question : (options.gateQuestion ?? '');
   // A given question is not a message that could be a command.

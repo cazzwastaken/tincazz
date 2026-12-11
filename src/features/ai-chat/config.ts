@@ -229,6 +229,11 @@ export const aiChat = {
     maxTurns: 40,
     /** A turn older than this is deleted on the next answer. */
     ttlMs: 6 * 3_600_000,
+    /**
+     * A mention that replies to nothing continues the asker's own last conversation in that
+     * channel when its newest answer is at most this old; after that it starts fresh.
+     */
+    followUpWindowMs: 10 * 60_000,
   },
   /** One failure alert per server and kind in this window, so an outage does not flood a log. */
   alertCooldownMs: 60_000,

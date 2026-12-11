@@ -46,7 +46,9 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   (server, channel, thread, asker, send time). It is data, so names are one line and cut short.
 - `history.ts`: `recordTurn` (one row per answer, keyed by the answer's message ID, with the answer
   it replied to as `parent_id`), `loadHistory` (walks that chain back, newest turns that fit
-  `aiChat.memory.maxTokens`, at most `maxTurns`, empty for a message it does not know), `isTurn`, `pruneTurns`.
+  `aiChat.memory.maxTokens`, at most `maxTurns`, empty for a message it does not know), `isTurn`, `pruneTurns`, `latestTurn` (the asker's own newest turn in that channel within
+  `aiChat.memory.followUpWindowMs`: `respond.ts` continues it for a mention that replies to nothing,
+  never for a given question or `historyId`; index `ai_chat_turns_asker_idx`).
   Both reads take a `TurnScope` (server, `now`): a turn past `aiChat.memory.ttlMs` or from another
   server does not exist for them. Expired rows are deleted on the next answer (`recordTurn`) and hourly by the `ai-chat-prune`
   job (`job.ts`, registered in the ready listener), so retention holds when the bot is quiet. Table
