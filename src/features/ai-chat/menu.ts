@@ -1,19 +1,18 @@
-import {
-  type MessageContextMenuCommandInteraction,
-  MessageFlags,
-  MessageReferenceType,
-} from 'discord.js';
+import { type MessageContextMenuCommandInteraction, MessageFlags } from 'discord.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { aiChat, menuReplies } from './config.js';
 import { editPayload } from './edit.js';
-import { type AiChatDeps, type AiChatMessage, answerMention, type SkipReason } from './respond.js';
+import { interactionAsMessage } from './interaction-message.js';
+import { type AiChatDeps, answerMention, type SkipReason } from './respond.js';
 import { aiChatAllowed } from './store.js';
 
-const privately = (content: string) => ({ content, flags: MessageFlags.Ephemeral as const });
+export const privately = (content: string) => ({ content, flags: MessageFlags.Ephemeral as const });
 
 /** What a skipped question tells the person who used the menu. */
-function skippedText(reason: SkipReason): string {
+export function skippedText(reason: SkipReason): string {
   switch (reason) {
+    case 'failed':
+      return menuReplies.failed;
     case 'cooldown':
       return menuReplies.cooldown;
     case 'rate':
@@ -55,25 +54,11 @@ export async function explainMessage(
 
   // The answer can take far longer than the three seconds an interaction gets.
   await interaction.deferReply();
-  const message: AiChatMessage = {
-    id: interaction.id,
-    content: '',
-    author: {
-      bot: false,
-      id: interaction.user.id,
-      username: interaction.user.username,
-      displayName: interaction.user.displayName,
-    },
-    guildId,
-    channelId: channel.id,
-    createdTimestamp: interaction.createdTimestamp,
-    member: interaction.member && 'displayName' in interaction.member ? interaction.member : null,
-    reference: { messageId: target.id, type: MessageReferenceType.Default },
-    guild: interaction.guild,
-    channel: channel as never,
+  const message = interactionAsMessage(interaction, channel.id, {
+    reference: target.id,
     reply: (options) => interaction.editReply(editPayload(options) as never),
     fetchReference: async () => target as never,
-  };
+  });
   const outcome = await answerMention(message, deps, {
     question: aiChat.menu.question,
     quotedMaxChars: aiChat.menu.quotedMaxChars,

@@ -11,6 +11,7 @@ export function editPayload(options: ReplyOptions) {
     embeds: options.embeds ?? [],
     files: options.files ?? [],
     attachments: [],
+    components: options.components ?? [],
     allowedMentions: options.allowedMentions,
   };
 }

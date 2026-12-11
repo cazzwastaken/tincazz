@@ -4,6 +4,7 @@ import { isHoneypotChannel } from '../honeypot/index.js';
 import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
+import { answerButtons } from './buttons.js';
 import {
   formatRecentMessages,
   type RecentMessage,
@@ -34,6 +35,8 @@ export interface ReplyOptions {
   embeds?: { title?: string; description: string; color: number }[];
   allowedMentions: { parse: []; repliedUser: false };
   flags?: number;
+  /** The buttons under an answer (see `answerButtons`). */
+  components?: typeof answerButtons;
   /** An attached file (the whole of an answer too long for an embed). */
   files?: { attachment: Buffer; name: string }[];
   failIfNotExists: false;
@@ -372,7 +375,8 @@ export type SkipReason =
   | 'cooldown'
   | 'rate'
   | 'quiet'
-  | 'budget';
+  | 'budget'
+  | 'failed';
 
 /** What became of one question: a reply was posted, or it was skipped for a reason. */
 export type AnswerOutcome = { status: 'answered' } | { status: 'skipped'; reason: SkipReason };
@@ -383,6 +387,15 @@ export interface AnswerOptions {
   question?: string;
   /** Characters of the replied-to message kept (default `aiChat.quoted.maxChars`). */
   quotedMaxChars?: number;
+  /**
+   * The message whose conversation is sent as history, instead of the one the message replies to
+   * (null: none). A regenerated answer asks again from the same earlier turns.
+   */
+  historyId?: string | null;
+  /** What to remember: the turn it continues and the question as stored, instead of the defaults. */
+  store?: { parentId: string | null; question: string };
+  /** A failure is not posted: the answer being replaced stays as it is. */
+  keepOnFailure?: boolean;
   /** The reply goes through an interaction, so the channel permissions of the bot do not apply. */
   viaInteraction?: boolean;
 }
@@ -419,11 +432,12 @@ async function handleMention(
   // A reply to one of the bot's own answers continues that conversation. A forward or other
   // reference kind names a message that is not the one being answered.
   const reference = message.reference;
-  const parentId =
+  const referenced =
     reference?.messageId &&
     (reference.type ?? MessageReferenceType.Default) === MessageReferenceType.Default
       ? reference.messageId
       : null;
+  const parentId = options.historyId === undefined ? referenced : options.historyId;
   const at = message.createdTimestamp ?? now();
   const question = options.question ?? questionOf(message, botId, deps, parentId, at);
   if (question === undefined) return 'ignored';
@@ -639,7 +653,12 @@ async function handleMention(
       : question;
     const answer = result.kind === 'answer' ? result.text : undefined;
     const planned = answer === undefined ? undefined : planReply(answer);
-    const reply = planned ? replyFor(message, planned) : replyOptions(failureReply(result));
+    // An answer being replaced is not overwritten by a failure line: it says nothing and stays.
+    if (planned === undefined && options.keepOnFailure) return 'failed';
+    const reply = {
+      ...(planned ? replyFor(message, planned) : replyOptions(failureReply(result))),
+      components: answerButtons,
+    };
     const replyId = await send(
       message,
       reply,
@@ -657,8 +676,8 @@ async function handleMention(
           guildId,
           channelId: message.channelId,
           userId: message.author.id,
-          parentId: remembered ? parentId : null,
-          question: storedQuestion,
+          parentId: options.store ? options.store.parentId : remembered ? parentId : null,
+          question: options.store?.question ?? storedQuestion,
           answer: storedAnswer(planned?.body ?? failureReply(result)),
         },
         now(),

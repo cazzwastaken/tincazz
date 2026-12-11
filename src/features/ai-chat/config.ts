@@ -85,6 +85,9 @@ export const aiChat = {
     question:
       'Explain this message. If it is not in English, translate it first; if it is long, summarize it first.',
   },
+  /** What the Shorter button asks, in the conversation that holds the answer. */
+  shorterQuestion:
+    'Rewrite your previous answer much shorter: keep only the essentials, in the same language and style.',
   /** The message a mention replies to (any message, not only the bot's own) is given to the model. */
   quoted: {
     /** Characters of its text kept. */
@@ -191,6 +194,9 @@ export const menuReplies = {
   busy: "I'm answering a lot of questions right now. Try again in a minute.",
   budget: "I'm out of AI budget for today, so I'll be quiet until tomorrow (UTC).",
   cannot: "I couldn't answer that here.",
+  failed: "That didn't work, so the answer is unchanged. Try again in a bit.",
+  expired: 'That conversation is too old to continue. Ask again with a mention.',
+  notYours: 'Only the person who asked can do that.',
 } as const;
 
 export const replies = {

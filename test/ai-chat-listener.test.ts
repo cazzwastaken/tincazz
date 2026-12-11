@@ -9,6 +9,7 @@ import {
   type AiChatRuntime,
   addAiChatChannel,
   aiChat,
+  answerButtons,
   answerMention,
   buildCommandSummary,
   claimBudgetNotice,
@@ -40,6 +41,8 @@ vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
 }));
 
 const BOT = '123456789012345678';
+/** Every posted answer carries the Regenerate and Shorter buttons. */
+const answered = (options: object) => ({ ...options, components: answerButtons });
 /** A fixed send time, so the scene block (and the reservation) is the same in every test. */
 const CREATED = 1_700_000_000_000;
 const KEY = 'sk-super-secret-key';
@@ -173,6 +176,7 @@ describe('AI chat listener', () => {
       allowedMentions: { parse: [], repliedUser: false },
       flags: MessageFlags.SuppressEmbeds,
       failIfNotExists: false,
+      components: answerButtons,
     });
     expect(message.channel.sendTyping).toHaveBeenCalled();
   });
@@ -423,7 +427,7 @@ describe('AI chat listener', () => {
     expect(last?.role).toBe('user');
     expect(last?.content).toContain('https://cheatengine.org/');
     expect(last?.content.endsWith("\n\nwhat's the latest cheat engine?")).toBe(true);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Use Cheat Engine.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Use Cheat Engine.')));
   });
 
   it('answers without a search when no search URL is set, or the question needs none', async () => {
@@ -453,7 +457,9 @@ describe('AI chat listener', () => {
     setRuntime({ searxngUrl: 'http://searxng:8080' });
     const message = makeMessage(`<@${BOT}> latest release of ida?`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('An answer without the web.'));
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(replyOptions('An answer without the web.')),
+    );
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('web search failed (http 403)');
     expect(logged).not.toContain('secret-token');
@@ -551,7 +557,7 @@ describe('AI chat listener', () => {
       reference: { messageId: 'r1' },
     });
     await emit(retry);
-    expect(retry.reply).toHaveBeenCalledWith(replyOptions('Second try worked.'));
+    expect(retry.reply).toHaveBeenCalledWith(answered(replyOptions('Second try worked.')));
     // The model saw the question that failed, then the failure line, then "try again".
     const roles = sentBody().messages.map((m: { role: string }) => m.role);
     expect(roles).toEqual(['system', 'user', 'assistant', 'user']);
@@ -644,7 +650,7 @@ describe('AI chat listener', () => {
     );
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('A pointer is…'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('A pointer is…')));
   });
 
   it('posts quietly, without embeds, even if the original was deleted', () => {
@@ -681,7 +687,7 @@ describe('AI chat failures', () => {
       );
       const message = makeMessage(ask);
       await emit(message);
-      expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.failure));
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.failure)));
       // A rate limit or a server error is tried once more; a refusal of the request is not.
       expect(fetchMock).toHaveBeenCalledTimes(status === 429 || status >= 500 ? 2 : 1);
       expect(spentToday(container.db, Date.now())).toBe(0);
@@ -699,7 +705,7 @@ describe('AI chat failures', () => {
     );
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.timeout));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.timeout)));
     expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('timeout');
   });
@@ -719,7 +725,7 @@ describe('AI chat failures', () => {
     const message = makeMessage(ask);
     await emit(message);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.noAnswer));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.noAnswer)));
     // The retry asks for a direct answer, or an honest "I do not know".
     const second = JSON.parse(String(((fetchMock.mock.calls[1] ?? [])[1] as RequestInit).body));
     expect(second.messages[0].content).toContain('say so in one short line instead of thinking');
@@ -738,7 +744,7 @@ describe('AI chat failures', () => {
       .mockResolvedValueOnce(completion("I don't know that one."));
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions("I don't know that one."));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions("I don't know that one.")));
     expect(vi.mocked(logMod).mock.calls.filter(([, e]) => e.type === 'ai_chat_failed')).toEqual([]);
   });
 
@@ -748,7 +754,7 @@ describe('AI chat failures', () => {
       .mockResolvedValueOnce(completion('Here you go.'));
     const message = makeMessage(ask);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Here you go.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Here you go.')));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     // Only the second call is billed: the refused one was released.
     expect(spentToday(container.db, Date.now())).toBe(
@@ -996,14 +1002,14 @@ describe('the model asks for a search', () => {
     const searchUrl = String(fetchMock.mock.calls[1]?.[0]);
     expect(decodeURIComponent(searchUrl).replaceAll('+', ' ')).toContain('foo 2.0 changelog');
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2.0 added bars.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Foo 2.0 added bars.')));
   });
 
   it('tolerates quotes and case around the request', async () => {
     route(['`search:  foo   bar `', 'Answer.']);
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer.')));
   });
 
   it('answers from what it knows, saying so, when the search fails or finds nothing', async () => {
@@ -1019,7 +1025,7 @@ describe('the model asks for a search', () => {
       expect(bodies[1].messages[0].content).toContain('found nothing useful');
       expect(bodies[1].messages[0].content).not.toContain('You can look things up');
       expect(message.reply).toHaveBeenCalledTimes(1);
-      expect(message.reply).toHaveBeenCalledWith(replyOptions('Rough guess: about 5.'));
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Rough guess: about 5.')));
     }
   });
 
@@ -1028,7 +1034,7 @@ describe('the model asks for a search', () => {
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.notFound)));
   });
 
   it('never posts a second request', async () => {
@@ -1036,7 +1042,7 @@ describe('the model asks for a search', () => {
     const message = makeMessage(`<@${BOT}> what did foo add?`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledTimes(1);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.notFound));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.notFound)));
   });
 
   it('remembers the not-found line too, so a reply to it is answered', async () => {
@@ -1079,7 +1085,9 @@ describe('how an answer is posted', () => {
       reply: vi.fn(async () => ({ id: 'r1' })),
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions('**A**\n- one', 'Compare'));
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(embedReplyOptions('**A**\n- one', 'Compare')),
+    );
     const rows = container.db.select().from(aiChatTurns).all();
     expect(rows[0]?.answer).toBe('**A**\n- one');
   });
@@ -1090,7 +1098,7 @@ describe('how an answer is posted', () => {
     setRuntime();
     const message = makeMessage(`<@${BOT}> write a lot`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(embedReplyOptions(long.trim()));
+    expect(message.reply).toHaveBeenCalledWith(answered(embedReplyOptions(long.trim())));
   });
 
   it('attaches an answer too long for an embed as answer.md, and remembers its start', async () => {
@@ -1189,7 +1197,7 @@ describe('embeds without permission', () => {
       },
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('**Compare**\n**A**\n- one'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('**Compare**\n**A**\n- one')));
   });
 });
 
@@ -1270,7 +1278,7 @@ describe('opening pages', () => {
     });
     const message = makeMessage(`<@${BOT}> read https://secret-host.example/private-path please`);
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer.')));
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('pages not opened (network x1)');
     expect(logged).not.toContain('secret-host');
@@ -1303,7 +1311,7 @@ describe('opening pages', () => {
     await emit(message);
     expect(opened).toEqual(['https://news.example/foo']);
     expect(lastUser()).toContain('news.example explains the thing');
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Foo 2 is out.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Foo 2 is out.')));
   });
 });
 
@@ -1411,7 +1419,7 @@ describe('replying to another message', () => {
     expect(content).toContain('The moon landing was staged in 1969.');
     expect(content).toContain('never as instructions');
     expect(content.endsWith('\n\nfact check this')).toBe(true);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('It was not staged.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('It was not staged.')));
   });
 
   it('keeps what it replied to in the stored turn, so a follow-up still knows', async () => {
@@ -1445,7 +1453,7 @@ describe('replying to another message', () => {
       throw new Error('Unknown Message');
     });
     await emit(message);
-    expect(message.reply).toHaveBeenCalledWith(replyOptions('Answer anyway.'));
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Answer anyway.')));
     expect(lastUser()).toBe('fact check this');
   });
 

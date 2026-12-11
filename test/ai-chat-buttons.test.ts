@@ -1,0 +1,254 @@
+import { MessageFlags } from 'discord.js';
+import { eq } from 'drizzle-orm';
+import fc from 'fast-check';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDatabase } from '../src/db/index.js';
+import { aiChatTurns } from '../src/db/schema.js';
+import {
+  type AiChatDeps,
+  aiChat,
+  answerActionId,
+  answerAgain,
+  answerButtons,
+  createLimits,
+  decodeAnswerAction,
+  menuReplies,
+  recordTurn,
+  setAiChatEnabled,
+} from '../src/features/ai-chat/index.js';
+
+vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/features/logs/send.js')>()),
+  logMod: vi.fn(async () => true),
+}));
+
+const NOW = 1_700_000_000_000;
+const completion = (content: string) =>
+  new Response(
+    JSON.stringify({
+      choices: [{ message: { content } }],
+      usage: { prompt_tokens: 100, completion_tokens: 20 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+
+let db: ReturnType<typeof openDatabase>;
+let fetchMock: ReturnType<typeof vi.fn>;
+
+const deps = (): AiChatDeps => ({
+  db,
+  botId: 'bot',
+  isCommand: () => false,
+  logger: { warn: vi.fn(), error: vi.fn() },
+  now: () => NOW,
+  runtime: {
+    apiKey: 'k',
+    model: 'm',
+    capPico: 1e12,
+    fetch: fetchMock as unknown as typeof fetch,
+    limits: createLimits(10_000, 20),
+    retryDelayMs: 0,
+  },
+});
+
+/** A button press on the bot's answer `r2`, a follow-up to `r1`, asked by user 1. */
+function press(overrides: { userId?: string; messageId?: string } = {}) {
+  const id = overrides.messageId ?? 'r2';
+  const posted = { id, edit: vi.fn(async (_o: unknown) => ({ id })) };
+  return {
+    id: 'i1',
+    guildId: '2',
+    createdTimestamp: NOW,
+    user: { id: overrides.userId ?? '1', username: 'asker', displayName: 'Asker' },
+    member: { displayName: 'Asker' },
+    guild: { name: 'Hacking', members: { me: { id: 'bot' } } },
+    channel: { id: '3', name: 'general', isThread: () => false },
+    message: posted,
+    reply: vi.fn(async (_o: unknown) => ({})),
+    deferUpdate: vi.fn(async () => undefined),
+    followUp: vi.fn(async (_o: unknown) => ({})),
+  };
+}
+
+const sentBody = () =>
+  JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body));
+const row = (id: string) => db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, id)).get();
+const turn = (replyId: string, parentId: string | null, question: string, answer: string) =>
+  recordTurn(
+    db,
+    { replyId, guildId: '2', channelId: '3', userId: '1', parentId, question, answer },
+    NOW - 1000,
+  );
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  fetchMock = vi.fn(async () => completion('A better answer.'));
+  setAiChatEnabled(db, '2', true, 1);
+  turn('r1', null, 'what is a pointer?', 'An address.');
+  turn('r2', 'r1', 'and a reference?', 'An alias.');
+});
+
+describe('answer buttons', () => {
+  it('Regenerate asks the same question again from the turns before it, and edits in place', async () => {
+    const i = press();
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    expect(i.deferUpdate).toHaveBeenCalled();
+    const body = sentBody();
+    expect(body.messages.at(-1).content).toBe('and a reference?');
+    expect(JSON.stringify(body.messages)).toContain('An address.');
+    // The old answer is not part of what it is asked again from.
+    expect(JSON.stringify(body.messages)).not.toContain('An alias.');
+    const edit = i.message.edit.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(edit.content).toBe('A better answer.');
+    expect(edit.embeds).toEqual([]);
+    expect(edit.files).toEqual([]);
+    expect(edit.attachments).toEqual([]);
+    expect(edit.components).toEqual(answerButtons);
+    // A plain answer carries the "no link embeds" flag, which the edit sets again.
+    expect(edit.flags).toBe(MessageFlags.SuppressEmbeds);
+    expect(row('r2')).toMatchObject({
+      answer: 'A better answer.',
+      question: 'and a reference?',
+      parentId: 'r1',
+    });
+  });
+
+  it('clears the link-embed flag, the old text and files when the new answer is an embed', async () => {
+    fetchMock.mockImplementation(async () => completion('EMBED: Compare\n**A**\n- one'));
+    const i = press();
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    const edit = i.message.edit.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(edit.content).toBe('');
+    expect(edit.embeds).toEqual([
+      { title: 'Compare', description: '**A**\n- one', color: aiChat.embedColor },
+    ]);
+    expect(edit.flags).toBe(0);
+    expect(edit.attachments).toEqual([]);
+  });
+
+  it('replaces an embed or file with a plain answer without leftovers', async () => {
+    const i = press();
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    const edit = i.message.edit.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(edit.embeds).toEqual([]);
+    expect(edit.attachments).toEqual([]);
+  });
+
+  it('Shorter puts this answer in front of the request and keeps the original question stored', async () => {
+    fetchMock.mockImplementation(async () => completion('Short.'));
+    const i = press();
+    await answerAgain(i as never, deps(), 'short', NOW);
+    const body = sentBody();
+    expect(body.messages.at(-1).content).toBe(aiChat.shorterQuestion);
+    expect(JSON.stringify(body.messages)).toContain('An alias.');
+    expect(JSON.stringify(body.messages)).toContain('An address.');
+    expect(row('r2')).toMatchObject({
+      answer: 'Short.',
+      question: 'and a reference?',
+      parentId: 'r1',
+    });
+  });
+
+  it('only lets the person who asked press them', async () => {
+    const i = press({ userId: '99' });
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    expect(i.reply).toHaveBeenCalledWith({
+      content: menuReplies.notYours,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(i.deferUpdate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('says so privately when the conversation expired or the message is not an answer', async () => {
+    const old = press();
+    await answerAgain(old as never, deps(), 'redo', NOW + aiChat.memory.ttlMs + 5000);
+    expect(old.reply).toHaveBeenCalledWith({
+      content: menuReplies.expired,
+      flags: MessageFlags.Ephemeral,
+    });
+    const other = press({ messageId: 'unknown' });
+    await answerAgain(other as never, deps(), 'redo', NOW);
+    expect(other.reply).toHaveBeenCalledWith({
+      content: menuReplies.expired,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not use a turn of another server', async () => {
+    const i = press();
+    (i as { guildId: string }).guildId = '9';
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    expect(i.reply).toHaveBeenCalledWith({
+      content: menuReplies.expired,
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('keeps the old answer when the new one fails, and says so privately', async () => {
+    fetchMock.mockImplementation(async () => new Response('', { status: 400 }));
+    const i = press();
+    await answerAgain(i as never, deps(), 'redo', NOW);
+    expect(i.message.edit).not.toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: menuReplies.failed,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(row('r2')?.answer).toBe('An alias.');
+  });
+
+  it('is held back by the same cooldown as a question', async () => {
+    const shared = deps();
+    await answerAgain(press() as never, shared, 'redo', NOW);
+    const again = press();
+    await answerAgain(again as never, shared, 'redo', NOW);
+    expect(again.message.edit).not.toHaveBeenCalled();
+    expect(again.followUp).toHaveBeenCalledWith({
+      content: menuReplies.cooldown,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('works without a parent turn, and says AI chat is off when the server turned it off', async () => {
+    const first = press({ messageId: 'r1' });
+    await answerAgain(first as never, deps(), 'redo', NOW);
+    expect(JSON.stringify(sentBody().messages)).not.toContain('An alias.');
+    expect(row('r1')).toMatchObject({ answer: 'A better answer.', parentId: null });
+    setAiChatEnabled(db, '2', false, 5);
+    const off = press();
+    await answerAgain(off as never, deps(), 'redo', NOW);
+    expect(off.followUp).toHaveBeenCalledWith({
+      content: menuReplies.off,
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+});
+
+describe('answer button ids', () => {
+  it('round-trips both actions', () => {
+    expect(decodeAnswerAction(answerActionId('redo'))).toBe('redo');
+    expect(decodeAnswerAction(answerActionId('short'))).toBe('short');
+  });
+
+  it('decodes nothing else (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 60 }), (id) => {
+        const action = decodeAnswerAction(id);
+        if (action !== undefined) expect(answerActionId(action)).toBe(id);
+      }),
+    );
+    expect(decodeAnswerAction('aichat:redo:extra')).toBeUndefined();
+    expect(decodeAnswerAction('help:redo')).toBeUndefined();
+  });
+
+  it('is the row under every answer, within Discord limits', () => {
+    const [row] = answerButtons;
+    expect(row.components).toHaveLength(2);
+    for (const button of row.components) {
+      expect(button.custom_id.length).toBeLessThanOrEqual(100);
+      expect(button.label.length).toBeLessThanOrEqual(80);
+    }
+  });
+});

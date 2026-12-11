@@ -24,7 +24,7 @@ export const memoryChars = aiChat.memory.maxTokens * aiChat.memory.charsPerToken
 
 /**
  * Keeps one exchange, and drops the turns that outlived the time to live. Nothing here throws for
- * a duplicate reply ID: the same message is only ever recorded once, and a restart loses nothing.
+ * a duplicate reply ID: recording the same message again (a regenerated answer) replaces it.
  */
 export function recordTurn(db: DbOrTx, exchange: Exchange, now: number = Date.now()): void {
   db.transaction((tx) => {
@@ -42,7 +42,11 @@ export function recordTurn(db: DbOrTx, exchange: Exchange, now: number = Date.no
         answer: exchange.answer,
         createdAt: now,
       })
-      .onConflictDoNothing()
+      // A regenerated answer edits its message in place, so the same ID is recorded again.
+      .onConflictDoUpdate({
+        target: aiChatTurns.replyId,
+        set: { question: exchange.question, answer: exchange.answer, createdAt: now },
+      })
       .run();
   });
 }
@@ -88,6 +92,11 @@ export function loadHistory(
     id = row.parentId;
   }
   return turns.reverse();
+}
+
+/** One remembered answer with who asked and what it continued, or undefined (unknown, expired, other server). */
+export function getTurn(db: DbOrTx, replyId: string, scope: TurnScope = {}) {
+  return db.select().from(aiChatTurns).where(turnWhere(replyId, scope)).get();
 }
 
 /** Whether a message ID is one of the bot's remembered answers (in time, in this server). */

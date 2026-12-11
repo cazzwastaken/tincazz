@@ -88,10 +88,10 @@ describe('recordTurn and loadHistory', () => {
     expect(memoryChars).toBe(aiChat.memory.maxTokens * aiChat.memory.charsPerToken);
   });
 
-  it('ignores a duplicate reply id', () => {
+  it('replaces a turn recorded again under the same reply id (a regenerated answer)', () => {
     recordTurn(db, exchange('r1'), now);
     recordTurn(db, exchange('r1', null, { answer: 'new' }), now);
-    expect(load('r1')).toEqual([{ question: 'qr1', answer: 'ar1' }]);
+    expect(load('r1')).toEqual([{ question: 'qr1', answer: 'new' }]);
   });
 });
 
