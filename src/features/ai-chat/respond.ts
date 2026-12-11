@@ -1,8 +1,10 @@
 import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { helpClaimsMention, mentionHelpRest } from '../help/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
+import { attachmentsBlock, readAttachments } from './attachments.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
 import { answerButtons } from './buttons.js';
 import {
@@ -16,8 +18,8 @@ import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
-import { type ImageAttachment, pickImages } from './images.js';
-import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import { type ImageAttachment, pickImages, unreadableNote } from './images.js';
+import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
@@ -152,6 +154,42 @@ function retryable(result: AskResult): boolean {
   return result.kind === 'network' || result.kind === 'invalid';
 }
 
+/**
+ * Whether AI chat is set up to answer a mention in this channel at all (a key, a server that turned
+ * it on and allows the channel, not a honeypot), as opposed to being busy or on cooldown. A command
+ * that leaves "@bot help me ..." to AI chat asks this first, so the person is never left without a reply.
+ */
+export function aiChatTakesMention(
+  runtime: unknown,
+  db: Db,
+  message: {
+    guildId: string | null;
+    channelId: string;
+    channel: Parameters<typeof aiChatAllowed>[3];
+  },
+): boolean {
+  return (
+    runtime !== undefined &&
+    message.guildId !== null &&
+    aiChatAllowed(db, message.guildId, message.channelId, message.channel) &&
+    !isHoneypotChannel(db, message.guildId, message.channelId)
+  );
+}
+
+/** A provider refusal (not a rate limit) of a request that carried pictures: probably the pictures. */
+function rejectedPictures(result: AskResult, sent: PromptInput): boolean {
+  return (
+    result.kind === 'http' &&
+    result.status >= 400 &&
+    result.status < 500 &&
+    result.status !== 429 &&
+    (sent.images?.length ?? 0) > 0
+  );
+}
+
+/** The line telling the model how many attached pictures it was not given. */
+const droppedPicturesNote = (count: number) => `[pictures you cannot see: ${count} attached]`;
+
 /** The failure kinds of the mod log. Only called for a result that is not an answer. */
 function failureOf(result: AskResult): AiChatFailure {
   return result.kind === 'http'
@@ -185,12 +223,22 @@ const typingRefreshMs = 8_000;
 const oneLine = (text: string, max: number) =>
   Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, max).join('');
 
+/** What is read of the replied-to message: who wrote it, its text, and its attachments. */
+interface QuotedContext {
+  name: string;
+  id: string;
+  text: string;
+  /** The pictures the model is shown. */
+  images: string[];
+  /** Every attachment, so files can be read and the rest named. */
+  attachments: ImageAttachment[];
+}
+
 /** The text of the replied-to message and the author's name, or undefined when there is none. */
 async function fetchQuoted(
   message: AiChatMessage,
   maxChars: number = aiChat.quoted.maxChars,
-  vision = false,
-): Promise<{ name: string; id: string; text: string; images: string[] } | undefined> {
+): Promise<QuotedContext | undefined> {
   if (!message.fetchReference) return undefined;
   let quoted: QuotedMessage;
   try {
@@ -205,22 +253,16 @@ async function fetchQuoted(
     if (text) parts.push(`[embed] ${text}`);
   }
   const attachments = [...(quoted.attachments?.values() ?? [])];
-  const images = vision ? pickImages(attachments) : [];
-  // A picture the model is shown is not one it cannot see.
-  const files = attachments
-    .filter((file) => !(file.url && images.includes(file.url)))
-    .map((file) => file.name)
-    .filter((name): name is string => !!name);
-  if (files.length > 0) parts.push(`[attachments you cannot see: ${files.join(', ')}]`);
+  const images = pickImages(attachments);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
-  if (text === '' && images.length === 0) return undefined;
+  if (text === '' && images.length === 0 && attachments.length === 0) return undefined;
   const name = oneLine(
     quoted.member?.displayName ?? quoted.author.displayName ?? quoted.author.username ?? 'someone',
     80,
   );
-  return { name, id: quoted.author.id, text, images };
+  return { name, id: quoted.author.id, text, images, attachments };
 }
 
 /**
@@ -312,6 +354,12 @@ function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
   });
 }
 
+/** Whether the message has any attachment at all. */
+function hasAttachments(message: AiChatMessage): boolean {
+  for (const _ of message.attachments?.values() ?? []) return true;
+  return false;
+}
+
 /**
  * The question of one message: its @-mention, or the text of a reply to one of the bot's own
  * remembered answers, which continues the conversation and needs no mention. Discord marks any
@@ -326,6 +374,10 @@ function questionOf(
 ): string | undefined {
   const mentioned = parseQuestion(message.content, botId);
   if (mentioned !== undefined) return mentioned;
+  // A mention with nothing but a file or picture attached asks about that.
+  if (isMentioned(message.content, botId) && hasAttachments(message)) {
+    return aiChat.defaultAttachmentQuestion;
+  }
   if (parentId === null || !message.guildId) return undefined;
   if (!isTurn(deps.db, parentId, { guildId: message.guildId, now: at })) return undefined;
   if (isPrefixCommand(message.content, deps)) return undefined;
@@ -476,7 +528,10 @@ async function handleMention(
   const word =
     options.question === undefined ? leadingCommandWord(message.content, botId) : undefined;
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) {
-    return 'ignored';
+    // "@bot help me with this code" runs the help command in the framework's eyes but is a question.
+    const helpRest =
+      options.question === undefined ? mentionHelpRest(message.content, botId) : undefined;
+    if (helpRest === undefined || helpClaimsMention(helpRest)) return 'ignored';
   }
 
   const { guildId } = message;
@@ -517,9 +572,31 @@ async function handleMention(
     // A reply to someone else's message (or an old answer) with a mention carries that message along.
     const quotedMessage =
       parentId !== null && !remembered
-        ? await fetchQuoted(message, options.quotedMaxChars, runtime.vision === true)
+        ? await fetchQuoted(message, options.quotedMaxChars)
         : undefined;
-    const quoted = quotedMessage === undefined ? undefined : quotedBlock(quotedMessage);
+    // Pictures go to the model as pictures; text and code files are read here, after the budget
+    // check, so a day that is out of budget downloads nothing.
+    const ownAttachments = [...(message.attachments?.values() ?? [])];
+    let images = pickImages(
+      ownAttachments,
+      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+    );
+    const fetched = await readAttachments(
+      [...ownAttachments, ...(quotedMessage?.attachments ?? [])],
+      runtime.fileFetch ?? runtime.fetch,
+    );
+    if (fetched.skipped.length > 0)
+      logger.warn(`AI chat: ${fetched.skipped.length} attachment(s) not read`);
+    const readNames = fetched.read.map((file) => file.name);
+    const filesBlock = fetched.read.length > 0 ? attachmentsBlock(fetched.read) : undefined;
+    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], images, readNames);
+    const quoted =
+      quotedMessage === undefined
+        ? undefined
+        : quotedBlock({
+            ...quotedMessage,
+            text: [quotedMessage.text, quotedNote].filter(Boolean).join('\n'),
+          });
     // Only a question about the conversation, in a server that opted in, reads the channel.
     const channelBlock =
       aiChatChannelContext(db, guildId) && wantsChannelContext(gate) && askerCanRead(message)
@@ -538,13 +615,10 @@ async function handleMention(
       logger,
     );
     const serverPrompt = aiChatPrompt(db, guildId);
-    // Pictures of the question and of the message it replies to, only for a model that takes them.
-    const images = runtime.vision
-      ? pickImages(
-          message.attachments?.values() ?? [],
-          quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
-        )
-      : [];
+    // Pictures of the question and of the message it replies to.
+    /** Pictures the provider refused, so the model is told it was not shown them. */
+    let dropped = 0;
+    const ownNote = unreadableNote(ownAttachments, images, readNames);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -561,12 +635,20 @@ async function handleMention(
      * with what an operator needs to diagnose it.
      */
     const ask = async (given: PromptInput): Promise<AskResult | undefined> => {
-      const prompt: PromptInput = {
-        ...given,
-        ...(serverPrompt ? { serverPrompt } : {}),
-        ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
-        ...(images.length > 0 ? { images } : {}),
+      const buildPrompt = (): PromptInput => {
+        const note = [ownNote, dropped > 0 ? droppedPicturesNote(dropped) : undefined]
+          .filter(Boolean)
+          .join('\n');
+        return {
+          ...given,
+          ...(serverPrompt ? { serverPrompt } : {}),
+          ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
+          ...(images.length > 0 ? { images } : {}),
+          ...(filesBlock ? { files: filesBlock } : {}),
+          ...(note ? { note } : {}),
+        };
       };
+      const prompt = buildPrompt();
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};
       let attempts = 0;
@@ -610,9 +692,14 @@ async function handleMention(
         if (result.kind === 'answer') return result;
         logger.warn(`AI chat: attempt ${attempt} failed (${describeFailure(result, diag)})`);
         if (attempt === aiChat.maxAttempts) break;
-        if (result.kind === 'empty') {
+        if (rejectedPictures(result, sent)) {
+          // The model cannot take pictures: ask again with a note instead, and do not send them again.
+          dropped = images.length;
+          images = [];
+          sent = buildPrompt();
+        } else if (result.kind === 'empty') {
           // All reasoning and no text: ask again for a direct answer, or an honest "I don't know".
-          sent = { ...prompt, concise: true };
+          sent = { ...buildPrompt(), concise: true };
         } else if (retryable(result)) {
           await sleep(runtime.retryDelayMs ?? aiChat.retryDelayMs);
         } else {

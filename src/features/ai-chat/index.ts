@@ -1,4 +1,5 @@
 export * from './answer-buttons.js';
+export * from './attachments.js';
 export * from './budget.js';
 export * from './buttons.js';
 export * from './channel-context.js';

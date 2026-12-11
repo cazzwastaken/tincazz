@@ -159,3 +159,22 @@ export async function downloadImage(
     throw new ImagingError(messages.download);
   }
 }
+
+/**
+ * Downloads an allowlisted file as raw bytes, never more than `maxBytes` of the decoded body
+ * (`fetch` inflates a compressed response, so a small download can be huge), under one timeout.
+ * Redirects are rechecked hop by hop like an image's. Failures are `ImagingError`s.
+ */
+export async function downloadBytes(
+  check: Allowed,
+  options: { fetch: Fetcher; maxBytes: number; timeoutMs: number },
+): Promise<Buffer> {
+  const signal = AbortSignal.timeout(options.timeoutMs);
+  try {
+    const response = await get(check, 'media', options.fetch, signal);
+    return await readCapped(response, options.maxBytes);
+  } catch (error) {
+    if (error instanceof ImagingError) throw error;
+    throw new ImagingError(messages.download);
+  }
+}

@@ -25,12 +25,16 @@ export interface PromptInput {
   searchRequested?: boolean;
   /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
   searchFailed?: boolean;
-  /** URLs of pictures shown to the model with the question (only with `AI_CHAT_VISION`). */
+  /** URLs of pictures shown to the model with the question. */
   images?: readonly string[];
   /** The channel's recent messages, as a data block, for a question about the conversation. */
   channel?: string;
   /** The message being replied to, as a data block; goes right before the question. */
   quoted?: string;
+  /** The text and code files attached to the question, as a data block (`attachmentsBlock`). */
+  files?: string;
+  /** What the model was not given with the question, such as the names of attachments it cannot see. */
+  note?: string;
   /** A retry after an empty answer: ask for a direct reply instead of long deliberation. */
   concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
@@ -89,7 +93,7 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       {
         role: 'user' as const,
         content: userContent(
-          [input.search, input.channel, input.quoted, question]
+          [input.search, input.channel, input.quoted, input.files, input.note, question]
             .filter((part): part is string => part !== undefined && part !== '')
             .join('\n\n'),
           input.images ?? [],
@@ -108,7 +112,7 @@ const perMessageBytes = 8;
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
   let bytes = Buffer.byteLength(systemMessage(input), 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [input.search, input.channel, input.quoted]) {
+  for (const part of [input.search, input.channel, input.quoted, input.files, input.note]) {
     // The search results and the replied-to message ride with the question, joined by blank lines.
     if (part) bytes += Buffer.byteLength(part, 'utf8') + 2;
   }

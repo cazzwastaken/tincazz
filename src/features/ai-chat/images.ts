@@ -33,3 +33,20 @@ export function pickImages(...lists: Iterable<ImageAttachment>[]): string[] {
   }
   return urls;
 }
+
+/**
+ * A line naming the attachments the model was not given (every file that is not among the `shown` pictures or the `readNames`),
+ * so a question about "this" never reads as a question about nothing.
+ */
+export function unreadableNote(
+  files: Iterable<ImageAttachment>,
+  shown: readonly string[] = [],
+  readNames: readonly string[] = [],
+): string | undefined {
+  const names = [...files]
+    .filter((file) => !(file.url && shown.includes(file.url)))
+    .filter((file) => !(file.name && readNames.includes(file.name)))
+    .map((file) => file.name)
+    .filter((name): name is string => !!name);
+  return names.length > 0 ? `[attachments you cannot see: ${names.join(', ')}]` : undefined;
+}

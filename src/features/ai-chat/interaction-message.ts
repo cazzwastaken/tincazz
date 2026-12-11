@@ -1,4 +1,5 @@
 import { MessageReferenceType } from 'discord.js';
+import type { ImageAttachment } from './images.js';
 import type { AiChatMessage, QuotedMessage, ReplyOptions } from './respond.js';
 
 /** What an interaction (a menu or a button) offers of the person, place and time. */
@@ -25,6 +26,8 @@ export function interactionAsMessage(
   parts: {
     reference?: string;
     reply(options: ReplyOptions): Promise<unknown>;
+    /** The files of the question being asked again, for a button that re-reads them. */
+    attachments?: { values(): Iterable<ImageAttachment> };
     fetchReference?: () => Promise<QuotedMessage>;
   },
 ): AiChatMessage {
@@ -49,6 +52,7 @@ export function interactionAsMessage(
     guild: interaction.guild as AiChatMessage['guild'],
     channel: interaction.channel as AiChatMessage['channel'],
     reply: parts.reply,
+    ...(parts.attachments ? { attachments: parts.attachments } : {}),
     ...(parts.fetchReference ? { fetchReference: parts.fetchReference } : {}),
   };
 }

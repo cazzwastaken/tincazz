@@ -11,13 +11,13 @@ export interface AiChatRuntime {
   /** The daily cap in pico-USD. */
   capPico: number;
   fetch: typeof fetch;
+  /** Downloads the text and code files attached to a question (default: `fetch`). */
+  fileFetch?: typeof fetch;
   limits: Limits;
   /** Wait before the retry of a transient failure (default `aiChat.retryDelayMs`). */
   retryDelayMs?: number;
   /** Opens pages for the model (replaceable in tests; the default is the guarded transport). */
   pageTransport?: Transport;
-  /** Pictures are sent to the model (`AI_CHAT_VISION`). */
-  vision?: boolean;
   /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
   searxngUrl?: string;
 }
@@ -38,7 +38,6 @@ export function createAiChatRuntime(env: Env, fetchImpl: typeof fetch = fetch) {
     capPico: usdToPico(env.AI_CHAT_DAILY_BUDGET_USD ?? aiChat.defaultDailyBudgetUsd),
     fetch: fetchImpl,
     limits: createLimits(),
-    ...(env.AI_CHAT_VISION ? { vision: true } : {}),
     ...(env.SEARXNG_URL ? { searxngUrl: env.SEARXNG_URL } : {}),
   } satisfies AiChatRuntime;
 }

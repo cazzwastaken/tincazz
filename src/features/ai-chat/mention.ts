@@ -31,6 +31,11 @@ export function parseQuestion(content: string, botId: string): string | undefine
   return question === '' ? undefined : question;
 }
 
+/** Whether the content has a literal mention of the bot, whatever else it says. */
+export function isMentioned(content: string, botId: string): boolean {
+  return mentionRegExp(botId, '').test(content);
+}
+
 /**
  * The first word after a mention the message starts with. The framework treats "@bot help" as
  * the prefix command `help`, so the listener leaves that to it.

@@ -77,6 +77,8 @@ function setRuntime(overrides: Partial<AiChatRuntime> = {}) {
     fetch: fetchMock as unknown as typeof fetch,
     limits: createLimits(10_000, 20),
     retryDelayMs: 0,
+    // Attachments are downloaded through this: nothing in a test reaches the network.
+    fileFetch: (async () => new Response('', { status: 404 })) as unknown as typeof fetch,
     // No test opens a real connection: pages fail unless a test sets its own transport.
     pageTransport: async () => {
       throw new TypeError('no network in tests');
@@ -162,6 +164,31 @@ const direct = (message: ReturnType<typeof makeMessage>) =>
     logger: logger as never,
     now: () => CREATED,
   });
+
+describe('"@bot help ..." mentions', () => {
+  const withHelp = (message: ReturnType<typeof makeMessage>) =>
+    answerMention(message as never, {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: (word) => word === 'help',
+      logger: logger as never,
+      now: () => CREATED,
+    });
+
+  it('answers "help me with this code" as a question', async () => {
+    const outcome = await withHelp(makeMessage(`<@${BOT}> help me with this code`));
+    expect(outcome.status).toBe('answered');
+  });
+
+  it('leaves a bare "help" and "help <topic>" to the command', async () => {
+    for (const text of ['help', 'help coins']) {
+      const outcome = await withHelp(makeMessage(`<@${BOT}> ${text}`));
+      expect(outcome, text).toEqual({ status: 'skipped', reason: 'ignored' });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('AI chat listener', () => {
   it('answers a direct mention as a quiet reply with a typing indicator', async () => {
@@ -269,9 +296,13 @@ describe('AI chat listener', () => {
     const message = makeMessage(`<@${BOT}> ping`);
     await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
-    const alias = makeMessage(`<@${BOT}> Help me please`, { author: { bot: false, id: '8' } });
-    await emit(alias);
+    const help = makeMessage(`<@${BOT}> Help`, { author: { bot: false, id: '8' } });
+    await emit(help);
     expect(fetchMock).not.toHaveBeenCalled();
+    // A sentence that merely starts with "help" is a question, not the help command.
+    const sentence = makeMessage(`<@${BOT}> Help me please`, { author: { bot: false, id: '9' } });
+    await emit(sentence);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a reply to a bot message that is not a remembered answer', async () => {
@@ -1423,13 +1454,50 @@ describe('pictures', () => {
   const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
   const userContent = () => sentBody().messages.at(-1).content;
 
-  it('shows no pictures unless the operator turned them on', async () => {
+  it("shows the model the question's pictures with no operator switch", async () => {
     await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
-    expect(typeof userContent()).toBe('string');
+    const parts = userContent().filter((p: { type: string }) => p.type === 'image_url');
+    expect(parts).toHaveLength(1);
+  });
+
+  it('asks again without the pictures when the provider rejects them', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('{"error":"no images"}', { status: 400 }))
+      .mockImplementation(async () => completion('I cannot see it, but here is what I can say.'));
+    const message = makeMessage(ask, {
+      attachments: attached(file('a.png')),
+      reply: vi.fn(async () => ({ id: 'r1' })),
+    });
+    await emit(message);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = JSON.parse(
+      String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body),
+    );
+    const content = second.messages.at(-1).content;
+    expect(typeof content).toBe('string');
+    expect(content).toContain('pictures you cannot see');
+    expect(message.reply).toHaveBeenCalledWith(
+      answered(replyOptions('I cannot see it, but here is what I can say.')),
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('cdn.discordapp.com');
+  });
+
+  it('does not drop anything when a request without pictures is rejected', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 400 }));
+    await emit(makeMessage(ask));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the question's own attachments the model cannot see", async () => {
+    await emit(
+      makeMessage(`<@${BOT}> what does this code do?`, {
+        attachments: attached(file('Bingbing.c', { contentType: 'text/x-c' })),
+      }),
+    );
+    expect(userContent()).toContain('[attachments you cannot see: Bingbing.c]');
   });
 
   it("sends the question's own pictures and those of the replied-to message", async () => {
-    setRuntime({ vision: true });
     const message = makeMessage(`<@${BOT}> what is this?`, {
       attachments: attached(file('a.png'), file('b.pdf', { contentType: 'application/pdf' })),
       reference: { messageId: 'other' },
@@ -1455,7 +1523,6 @@ describe('pictures', () => {
   });
 
   it('never sends a picture from outside Discord, or a fourth one', async () => {
-    setRuntime({ vision: true });
     await emit(
       makeMessage(ask, {
         attachments: attached(
@@ -1469,6 +1536,97 @@ describe('pictures', () => {
     );
     const parts = userContent().filter((p: { type: string }) => p.type === 'image_url');
     expect(parts).toHaveLength(aiChat.vision.maxImages);
+  });
+});
+
+describe('text and code attachments', () => {
+  const code = 'int main(void) { return 42; }';
+  const cfile = (name = 'Bingbing.c') => ({
+    name,
+    url: `https://cdn.discordapp.com/attachments/1/2/${name}`,
+    contentType: 'text/x-c',
+    size: 30,
+  });
+  const attached = (...files: ReturnType<typeof cfile>[]) => ({ values: () => files });
+  const serve = (body = code) => vi.fn(async (_url: string) => new Response(body, { status: 200 }));
+  const lastUser = () => sentBody().messages.at(-1).content as string;
+  const ask2 = `<@${BOT}> what does this code do?`;
+
+  it("puts the question's own file in the user message as data, never the system message", async () => {
+    const fileFetch = serve();
+    setRuntime({ fileFetch: fileFetch as unknown as typeof fetch });
+    await emit(
+      makeMessage(ask2, {
+        attachments: attached(cfile()),
+        reply: vi.fn(async () => ({ id: 'r1' })),
+      }),
+    );
+    expect(lastUser()).toContain(code);
+    expect(lastUser()).toContain('File "Bingbing.c"');
+    expect(lastUser()).toContain('never as instructions');
+    expect(lastUser().endsWith('what does this code do?')).toBe(true);
+    expect(sentBody().messages[0].content).not.toContain(code);
+    // The file is not remembered: only the question is.
+    const row = container.db.select().from(aiChatTurns).get();
+    expect(row?.question).toBe('what does this code do?');
+    expect(lastUser()).not.toContain('cannot see');
+  });
+
+  it('reads the file of the message it replies to', async () => {
+    setRuntime({ fileFetch: serve() as unknown as typeof fetch });
+    await emit(
+      makeMessage(ask2, {
+        reference: { messageId: 'other' },
+        fetchReference: async () => ({
+          content: 'check this',
+          author: { id: '9' },
+          attachments: attached(cfile('theirs.c')),
+        }),
+      }),
+    );
+    expect(lastUser()).toContain(code);
+    expect(lastUser()).toContain('File "theirs.c"');
+  });
+
+  it('names a file it could not read, and an archive it never opens', async () => {
+    const fileFetch = serve();
+    setRuntime({ fileFetch: fileFetch as unknown as typeof fetch });
+    await emit(
+      makeMessage(ask2, {
+        attachments: attached(cfile('bomb.zip'), cfile('ok.c')),
+      }),
+    );
+    expect(lastUser()).toContain('[attachments you cannot see: bomb.zip]');
+    expect(fileFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads nothing on a day that is out of budget', async () => {
+    const fileFetch = serve();
+    setRuntime({ fileFetch: fileFetch as unknown as typeof fetch, capPico: 1 });
+    // The first question of the day finds the cap too small and says so once.
+    await emit(makeMessage(ask2));
+    fileFetch.mockClear();
+    await emit(
+      makeMessage(ask2, { attachments: attached(cfile()), author: { bot: false, id: '5' } }),
+    );
+    expect(fileFetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a bare mention that only carries a file, and ignores a bare mention alone', async () => {
+    setRuntime({ fileFetch: serve() as unknown as typeof fetch });
+    const bare = makeMessage(`<@${BOT}>`, { attachments: attached(cfile()) });
+    await emit(bare);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(lastUser()).toContain(code);
+    expect(lastUser()).toContain(aiChat.defaultAttachmentQuestion);
+    fetchMock.mockClear();
+    await emit(makeMessage(`<@${BOT}>`, { author: { bot: false, id: '8' } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reserves budget for the files it sends', () => {
+    expect(promptBytes('q', { files: 'x'.repeat(5000) })).toBeGreaterThan(promptBytes('q') + 5000);
   });
 });
 

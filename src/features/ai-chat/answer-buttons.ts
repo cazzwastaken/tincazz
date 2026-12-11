@@ -36,7 +36,14 @@ export async function answerAgain(
 
   // The answer can take far longer than the three seconds an interaction gets.
   await interaction.deferUpdate();
+  // Regenerate asks the original question again, so its files are read again from the message the
+  // answer replied to. A message that is gone costs the answer its files, not the answer itself.
+  const original =
+    action === 'redo' && typeof posted.fetchReference === 'function'
+      ? await posted.fetchReference().catch(() => undefined)
+      : undefined;
   const message = interactionAsMessage(interaction, channel.id, {
+    ...(original?.attachments ? { attachments: original.attachments } : {}),
     reply: (options) =>
       // A message edit, not an interaction one: it can also clear a "no link embeds" flag.
       posted.edit({ ...editPayload(options), flags: options.flags ?? 0 } as never),
