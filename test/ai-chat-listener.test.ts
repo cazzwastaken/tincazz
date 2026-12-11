@@ -116,6 +116,7 @@ function makeMessage(content: string, overrides: Record<string, unknown> = {}) {
     createdTimestamp: CREATED,
     channel: { id: '3', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
     reply: vi.fn(async (_options: unknown) => ({})),
+    react: vi.fn(async (_emoji: string) => ({})),
     ...overrides,
   };
 }
@@ -719,13 +720,35 @@ describe('AI chat listener', () => {
     expect(body.messages.at(-1).content).toHaveLength(aiChat.maxQuestionChars);
   });
 
-  it('drops a second mention inside the cooldown without a reply', async () => {
+  it('drops a second mention inside the cooldown without a reply, reacting once instead', async () => {
     const first = makeMessage(ask);
     const second = makeMessage(ask);
+    const third = makeMessage(ask);
     await emit(first);
     await emit(second);
+    await emit(third);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(second.reply).not.toHaveBeenCalled();
+    expect(second.react).toHaveBeenCalledWith(aiChat.heldReaction);
+    // One reaction per person per window, so spamming the bot does not make it spam reactions.
+    expect(third.react).not.toHaveBeenCalled();
+  });
+
+  it('does not react where it may not add reactions', async () => {
+    await emit(makeMessage(ask));
+    const held = makeMessage(ask, {
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: () => ({
+          has: (bits: bigint[]) => !bits.includes(PermissionFlagsBits.AddReactions),
+        }),
+      },
+    });
+    await emit(held);
+    expect(held.react).not.toHaveBeenCalled();
   });
 });
 

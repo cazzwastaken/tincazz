@@ -55,7 +55,8 @@ read text and code files attached to a question (see "Attachments").
   recent is searched first and the top pages are opened and read, a link in a question is opened too, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
-  back by a limit gets no reply.
+  back by a limit gets no reply: the bot reacts with ⏳ instead, at most once a minute per person
+  (only with Add Reactions).
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays
   quiet until the next UTC day.
 - If the provider fails (an error or a timeout), the bot replies that it could not answer.
@@ -87,7 +88,8 @@ With Manage Server:
 The bot needs View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message
 History in a channel to answer there. Without them it says nothing and spends nothing. Answers
 are posted without link embeds. A very long answer is attached as `answer.md` and needs Attach Files; without it the start comes as an embed. It stays out of the honeypot channel. A forum counts for its
-posts, so listing a forum limits it to that forum's posts.
+posts, so listing a forum limits it to that forum's posts. Add Reactions is optional: it lets the
+bot put ⏳ on a question held back by a limit.
 
 ## For the operator
 

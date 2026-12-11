@@ -32,7 +32,9 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   the system prompt with the scene appended, then the stored turns as a user/assistant exchange,
   then the question, preceded by the search results as untrusted data in the same user message; zod response, reasoning-block
   stripping), `provider.ts` (`askModel`: one fetch, a result union that never carries a body),
-  `limits.ts` (per-user cooldown and global per-minute window, in memory).
+  `limits.ts` (per-user cooldown and global per-minute window, in memory; a held-back mention gets
+  no reply, only `aiChat.heldReaction`, once per user per `heldNoticeMs` (`limits.held`) and only
+  with Add Reactions).
 - System message order (`request.ts` `systemMessage`, which `promptBytes` measures, so what is
   reserved is what is sent): base+format, the command list (`commands.ts`, sorted so it is byte
   stable; listener and menu build it once per command store in `deps.ts`, and only commands with a

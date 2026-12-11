@@ -127,6 +127,8 @@ export interface AiChatMessage {
     };
   };
   reply(options: ReplyOptions): Promise<unknown>;
+  /** Reacts to the question (discord.js `Message#react`); a held-back question gets one. */
+  react?: (emoji: string) => Promise<unknown>;
   /** The message this one replies to (discord.js `Message#fetchReference`). */
   fetchReference?: () => Promise<QuotedMessage>;
 }
@@ -330,6 +332,16 @@ function canReply(message: AiChatMessage): boolean {
       : PermissionFlagsBits.SendMessages,
     PermissionFlagsBits.ReadMessageHistory,
   ]);
+}
+
+/** Whether the bot may react here. Unknown permissions count as allowed. */
+function canReact(message: AiChatMessage): boolean {
+  const me = message.guild?.members.me;
+  if (!me || !message.channel.permissionsFor) return true;
+  const permissions = message.channel.permissionsFor(me as never);
+  return permissions
+    ? permissions.has([PermissionFlagsBits.AddReactions, PermissionFlagsBits.ReadMessageHistory])
+    : true;
 }
 
 /** Whether the bot may attach embeds here; without it an embed-only reply is rejected. */
@@ -564,9 +576,20 @@ async function handleMention(
   if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) return 'not_allowed';
   // Answering costs money, so do not call the model for a reply that cannot be posted.
   if (!options.viaInteraction && !canReply(message)) return 'cannot_reply';
-  // A message held back by a limit gets no reply: answering it would be a reply to spam.
+  // A message held back by a limit gets no reply, which would be a reply to spam: one quiet
+  // reaction per person per window says it was seen. An interaction says so privately instead.
   const verdict = runtime.limits.check(message.author.id, now());
-  if (verdict !== 'ok') return verdict;
+  if (verdict !== 'ok') {
+    if (
+      !options.viaInteraction &&
+      message.react &&
+      canReact(message) &&
+      runtime.limits.held(message.author.id, now())
+    ) {
+      void message.react(aiChat.heldReaction).catch(() => undefined);
+    }
+    return verdict;
+  }
   // Once the day's budget is gone nothing is spent, not even a web search.
   const budget = budgetState(db, now(), runtime.capPico);
   if (budget === 'quiet') return 'quiet';

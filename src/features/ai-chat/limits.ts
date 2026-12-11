@@ -7,6 +7,8 @@ export interface Limits {
   check(userId: string, now: number): LimitVerdict;
   /** Whether a failure alert for this server and kind may be sent now; counts it when it may. */
   alert(guildId: string, kind: string, now: number): boolean;
+  /** Whether a held-back user may be shown so now (once per `aiChat.heldNoticeMs`); counts it. */
+  held(userId: string, now: number): boolean;
 }
 
 /** A per-user cooldown plus a global requests-per-minute window, both in memory. */
@@ -17,7 +19,17 @@ export function createLimits(
   const lastByUser = new Map<string, number>();
   let recent: number[] = [];
   const lastAlert = new Map<string, number>();
+  const lastHeld = new Map<string, number>();
   return {
+    held(userId, now) {
+      const last = lastHeld.get(userId);
+      if (last !== undefined && now - last < aiChat.heldNoticeMs) return false;
+      lastHeld.set(userId, now);
+      if (lastHeld.size > 1_000) {
+        for (const [id, at] of lastHeld) if (now - at >= aiChat.heldNoticeMs) lastHeld.delete(id);
+      }
+      return true;
+    },
     alert(guildId, kind, now) {
       const key = `${guildId}:${kind}`;
       const last = lastAlert.get(key);

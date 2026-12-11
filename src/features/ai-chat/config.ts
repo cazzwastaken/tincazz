@@ -238,6 +238,10 @@ export const aiChat = {
   maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
+  /** The reaction on a question held back by a limit, instead of a reply. */
+  heldReaction: '⏳',
+  /** At most one such reaction per person in this window. */
+  heldNoticeMs: 60_000,
   /**
    * No reasoning-effort field is sent: the provider's docs could not be reached, and an unknown
    * field may be rejected with a 400 on every call.
