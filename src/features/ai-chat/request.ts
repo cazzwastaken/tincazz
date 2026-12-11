@@ -5,6 +5,7 @@ import {
   searchFailedInstruction,
   searchInstruction,
   searchRequestedInstruction,
+  serverPromptIntro,
   systemPrompt,
 } from './config.js';
 import type { Usage } from './cost.js';
@@ -28,14 +29,20 @@ export interface PromptInput {
   concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
+  /** The server staff's own instructions for how the bot behaves there. */
+  serverPrompt?: string;
 }
 
 export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 
-/** The JSON body of a chat completion for one question. */
-export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
-  const system = [
+/**
+ * The system message: the fixed rules first (so the provider can cache that prefix), then the
+ * server's own instructions, then what only this call needs, then the scene.
+ */
+export function systemMessage(input: PromptInput = {}): string {
+  return [
     systemPrompt,
+    input.serverPrompt ? `${serverPromptIntro}\n"""\n${input.serverPrompt}\n"""` : undefined,
     input.concise ? conciseInstruction : undefined,
     input.searchFailed ? searchFailedInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,
@@ -44,6 +51,11 @@ export function buildRequestBody(model: string, question: string, input: PromptI
   ]
     .filter((part): part is string => part !== undefined && part !== '')
     .join('\n\n');
+}
+
+/** The JSON body of a chat completion for one question. */
+export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
+  const system = systemMessage(input);
   return {
     model,
     messages: [
@@ -72,17 +84,10 @@ const perMessageBytes = 8;
 
 /** UTF-8 bytes of everything sent as text, which bounds the prompt's token count. */
 export function promptBytes(question: string, input: PromptInput = {}): number {
-  let bytes = Buffer.byteLength(systemPrompt, 'utf8') + Buffer.byteLength(question, 'utf8');
-  for (const part of [
-    input.scene,
-    input.search,
-    input.concise ? conciseInstruction : '',
-    input.searchFailed ? searchFailedInstruction : '',
-    input.quoted ?? '',
-    input.offerSearch ? searchInstruction : '',
-    input.offerSearch && input.searchRequested ? searchRequestedInstruction : '',
-  ]) {
-    if (part) bytes += Buffer.byteLength(part, 'utf8');
+  let bytes = Buffer.byteLength(systemMessage(input), 'utf8') + Buffer.byteLength(question, 'utf8');
+  for (const part of [input.search, input.quoted]) {
+    // The search results and the replied-to message ride with the question, joined by blank lines.
+    if (part) bytes += Buffer.byteLength(part, 'utf8') + 2;
   }
   for (const turn of input.history ?? []) {
     bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');

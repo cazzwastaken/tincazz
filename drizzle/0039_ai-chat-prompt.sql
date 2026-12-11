@@ -1,0 +1,1 @@
+ALTER TABLE `guild_settings` ADD `ai_chat_prompt` text;

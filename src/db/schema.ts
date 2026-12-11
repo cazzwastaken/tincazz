@@ -215,6 +215,8 @@ export const guildSettings = sqliteTable('guild_settings', {
     .default(false),
   /** Whether AI chat answers @-mentions here; off until an admin turns it on. */
   aiChatEnabled: integer('ai_chat_enabled', { mode: 'boolean' }).notNull().default(false),
+  /** The server staff's own instructions for AI chat; null means the bot's defaults only. */
+  aiChatPrompt: text('ai_chat_prompt'),
   /** Whether the moderation commands DM a warned, timed out, kicked or banned member unless told otherwise. */
   modDmNotify: integer('mod_dm_notify', { mode: 'boolean' }).notNull().default(true),
   /** Whether those DMs carry the case reason unless told otherwise. */

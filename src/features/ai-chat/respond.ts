@@ -21,7 +21,7 @@ import {
   searchWeb,
   wantsVerification,
 } from './search.js';
-import { aiChatAllowed } from './store.js';
+import { aiChatAllowed, aiChatPrompt } from './store.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -378,6 +378,7 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
       runtime,
       logger,
     );
+    const serverPrompt = aiChatPrompt(db, guildId);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -393,7 +394,8 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
      * the last thing the provider returned. A failure is alerted once, after the last attempt,
      * with what an operator needs to diagnose it.
      */
-    const ask = async (prompt: PromptInput): Promise<AskResult | undefined> => {
+    const ask = async (given: PromptInput): Promise<AskResult | undefined> => {
+      const prompt: PromptInput = { ...given, ...(serverPrompt ? { serverPrompt } : {}) };
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};
       let attempts = 0;

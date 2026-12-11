@@ -15,6 +15,7 @@ import {
 } from '../../db/schema.js';
 import {
   aiChatAddCommand,
+  aiChatPromptCommand,
   aiChatRemoveCommand,
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
@@ -405,6 +406,11 @@ export class SettingsCommand extends Command {
                 .setName('remove')
                 .setDescription('Remove a channel from the AI chat list')
                 .addChannelOption(aiChatChannelOption),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('prompt')
+                .setDescription('Write the instructions that shape how the bot answers here'),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -575,6 +581,7 @@ export class SettingsCommand extends Command {
       if (sub === 'set') return aiChatSetCommand(interaction, this.container.db);
       if (sub === 'add') return aiChatAddCommand(interaction, this.container.db);
       if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
+      if (sub === 'prompt') return aiChatPromptCommand(interaction, this.container.db);
     }
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);

@@ -1,13 +1,26 @@
-import type { ChatInputCommandInteraction } from 'discord.js';
+import {
+  ActionRowBuilder,
+  type ChatInputCommandInteraction,
+  ModalBuilder,
+  type ModalSubmitInteraction,
+  PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
+} from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
+import { settingsNeedsManageServer } from '../settings/cards.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { aiChat } from './config.js';
+import { promptInputId, promptModalId } from './custom-ids.js';
 import {
   addAiChatChannel,
   aiChatChannels,
+  aiChatPrompt,
+  cleanServerPrompt,
   removeAiChatChannel,
   setAiChatEnabled,
+  setAiChatPrompt,
 } from './store.js';
 
 const channelList = (ids: string[]) =>
@@ -87,6 +100,49 @@ export async function aiChatRemoveCommand(interaction: ChatInputCommandInteracti
         left.length === 0
           ? `Removed <#${channel.id}>. With no channels listed, AI chat answers in every channel (while it is on).`
           : `Removed <#${channel.id}>. AI chat is limited to ${channelList(left)}.`,
+      ),
+      { ephemeral: true },
+    ),
+  );
+}
+
+/** `/settings aichat prompt`: a form holding the server's instructions; submitting it empty clears them. */
+export async function aiChatPromptCommand(interaction: ChatInputCommandInteraction, db: Db) {
+  const current = aiChatPrompt(db, interaction.guildId as string);
+  const input = new TextInputBuilder()
+    .setCustomId(promptInputId)
+    .setLabel('How the bot behaves here (empty to clear)')
+    .setStyle(TextInputStyle.Paragraph)
+    .setRequired(false)
+    .setMaxLength(aiChat.maxPromptChars)
+    .setPlaceholder('E.g. "You are Kit, a dry-witted helper for our game modding server."');
+  if (current) input.setValue(current);
+  return interaction.showModal(
+    new ModalBuilder()
+      .setCustomId(promptModalId)
+      .setTitle('AI chat instructions')
+      .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)),
+  );
+}
+
+/** The submitted form of `/settings aichat prompt`. */
+export async function aiChatPromptSubmit(interaction: ModalSubmitInteraction, db: Db) {
+  // Checked again: the permission may be gone since the form was opened.
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+    return interaction.reply(errorReply(settingsNeedsManageServer));
+  }
+  const guildId = interaction.guildId as string;
+  const raw = interaction.fields.getTextInputValue(promptInputId);
+  const length = Array.from(cleanServerPrompt(raw)).length;
+  setAiChatPrompt(db, guildId, raw, Date.now());
+  void logConfig(guildId, { type: 'ai_chat_prompt_changed', actorId: interaction.user.id, length });
+  return interaction.reply(
+    cardReply(
+      card(
+        accents.brand,
+        length === 0
+          ? 'AI chat instructions cleared. The bot answers with its defaults only.'
+          : `AI chat instructions saved (${length} of ${aiChat.maxPromptChars} characters). They apply to the next question.`,
       ),
       { ephemeral: true },
     ),

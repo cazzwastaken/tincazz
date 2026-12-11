@@ -19,8 +19,10 @@ import {
   replyOptions,
   reserve,
   setAiChatEnabled,
+  setAiChatPrompt,
   settle,
   spentToday,
+  systemPrompt,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
@@ -446,11 +448,28 @@ describe('AI chat listener', () => {
     expect(system).toContain(`When: ${new Date(CREATED).toUTCString()}`);
   });
 
-  it('tells the model it is a bot with admin permissions in this server', async () => {
+  it("sends the server's own instructions after the fixed rules, only for that server", async () => {
+    setAiChatPrompt(container.db, '2', 'You are Kit, a dry-witted helper.', 1);
     await emit(makeMessage(ask));
     const system = sentBody().messages[0].content as string;
-    expect(system).toContain('administrator permissions');
-    expect(system).toContain('guild ID 2');
+    expect(system.startsWith(systemPrompt)).toBe(true);
+    expect(system).toContain('You are Kit, a dry-witted helper.');
+    // Another server's question never carries them.
+    fetchMock.mockClear();
+    setAiChatEnabled(container.db, '9', true, 1);
+    await emit(makeMessage(ask, { guildId: '9', author: { bot: false, id: '5' } }));
+    expect(sentBody().messages[0].content).not.toContain('Kit');
+  });
+
+  it('reserves the budget for the server instructions too', async () => {
+    const prompt = 'x'.repeat(4000);
+    setAiChatPrompt(container.db, '2', prompt, 1);
+    await emit(makeMessage(ask));
+    const used = fetchMock.mock.calls.length;
+    expect(used).toBe(1);
+    expect(promptBytes('q', { serverPrompt: prompt })).toBeGreaterThan(
+      promptBytes('q') + prompt.length,
+    );
   });
 
   it('logs a provider failure to the server once per window', async () => {

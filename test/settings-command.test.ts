@@ -1236,7 +1236,7 @@ describe('/settings show names only real commands', () => {
       logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
       messageLogsMode: 'content',
       gameChannels: [],
-      aiChat: { enabled: true, channels: ['1'], available: false },
+      aiChat: { enabled: true, channels: ['1'], promptLength: 0, available: false },
       honeypot: { channelId: '5', kicks: 1, problem: 'x' },
       gate: {
         channelId: '9',

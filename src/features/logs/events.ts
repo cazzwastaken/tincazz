@@ -78,6 +78,8 @@ export type ConfigEvent =
   | { type: 'game_channel_allowed' | 'game_channel_removed'; actorId: string; channelId: string }
   | { type: 'game_channels_reset'; actorId: string }
   | { type: 'ai_chat_toggled'; actorId: string; enabled: boolean }
+  /** The server's own AI chat instructions changed; the text is never logged, only its length (0 = cleared). */
+  | { type: 'ai_chat_prompt_changed'; actorId: string; length: number }
   | {
       type: 'ai_chat_channel_added' | 'ai_chat_channel_removed';
       actorId: string;

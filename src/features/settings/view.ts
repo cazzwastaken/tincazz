@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { type Guild, type GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
-import { aiChatChannels, aiChatEnabled } from '../ai-chat/store.js';
+import { aiChatChannels, aiChatEnabled, aiChatPrompt } from '../ai-chat/store.js';
 import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
 import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
 import { appealsChannelId, appealsChannelProblem, countOpenAppeals } from '../appeals/index.js';
@@ -183,6 +183,7 @@ export function buildSettingsView(
     aiChat: {
       enabled: aiChatEnabled(db, guildId),
       channels: aiChatChannels(db, guildId),
+      promptLength: Array.from(aiChatPrompt(db, guildId) ?? '').length,
       available: container.aiChat !== undefined,
     },
   };
