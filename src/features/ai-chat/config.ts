@@ -23,7 +23,7 @@ export const aiChat = {
    * Answer token cap, which also bounds the worst-case cost of a call. The model reasons inside
    * the same budget (reasoning tokens bill as completion), so a cap below ~1000 tokens still cuts
    * longer answers off after the reasoning. At 4000 a question about a few KB of attached code
-   * spent the whole cap thinking and came back empty twice.
+   * came back empty twice, most likely all of it spent on reasoning.
    */
   maxTokens: 8000,
   /** Tokens added to the reservation for the chat template around the messages. */
@@ -58,8 +58,13 @@ export const aiChat = {
     /** Characters of the formatted results kept in the prompt. */
     maxChars: 1200,
     timeoutMs: 8_000,
-    /** Longest query the model may ask for. */
+    /** Longest query sent, whoever wrote it. */
     maxQueryChars: 200,
+    /**
+     * A keyword-triggered search sends the question itself, so only a short one without a code
+     * block qualifies: pasted code or a long message must never reach public search engines.
+     */
+    maxAutoQuestionChars: 300,
   },
   /** The bot's own commands, listed in the system message. */
   commands: {

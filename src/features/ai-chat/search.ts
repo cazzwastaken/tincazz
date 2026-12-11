@@ -35,14 +35,27 @@ export interface SearchPlan {
   requested?: boolean;
 }
 
+/** One line of at most `maxQueryChars`: what a search query may be. */
+const asQuery = (text: string) =>
+  Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, aiChat.search.maxQueryChars).join('');
+
+/** A code block, which is never part of a query. */
+const fence = /```/;
+
 /** What to search for a question, if anything. */
 export function planSearch(question: string): SearchPlan {
   const match = searchVerb.exec(question);
   if (match) {
     const rest = question.slice(match[0].length).trim();
-    return vague.test(rest) ? { requested: true } : { query: rest, requested: true };
+    // "search for <pasted code>": the model writes a query instead.
+    if (vague.test(rest) || fence.test(rest)) return { requested: true };
+    const query = asQuery(rest);
+    return query === '' ? { requested: true } : { query, requested: true };
   }
-  return shouldSearch(question) ? { query: question } : {};
+  if (fence.test(question) || Array.from(question).length > aiChat.search.maxAutoQuestionChars) {
+    return {};
+  }
+  return shouldSearch(question) ? { query: asQuery(question) } : {};
 }
 
 /** "Fact check this", "is that true": the thing to look up is the message being replied to. */
