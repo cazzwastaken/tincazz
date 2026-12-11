@@ -54,6 +54,13 @@ export const aiChat = {
     /** Longest query the model may ask for. */
     maxQueryChars: 200,
   },
+  /** The bot's own commands, listed in the system message. */
+  commands: {
+    intro:
+      'The commands of this bot, which people use as slash commands (many also work with the ? prefix). Use these names and descriptions when someone asks what the bot can do or how to do something with it, and do not invent commands that are not listed:',
+    /** Characters of the list kept; the rest of the commands are left out. */
+    maxChars: 4_000,
+  },
   /** The message a mention replies to (any message, not only the bot's own) is given to the model. */
   quoted: {
     /** Characters of its text kept. */

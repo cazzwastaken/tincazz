@@ -9,6 +9,7 @@ import {
   addAiChatChannel,
   aiChat,
   answerMention,
+  buildCommandSummary,
   claimBudgetNotice,
   costPico,
   createLimits,
@@ -123,6 +124,8 @@ const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
 const reservedFor = (userId: string) =>
   worstCaseCostPico(
     promptBytes("what's a pointer?", {
+      // The listener adds the bot's own commands to every prompt.
+      commands: buildCommandSummary([...client.stores.get('commands').values()]),
       scene: formatScene({
         guild: { id: '2' },
         channel: { isThread: () => false },
@@ -459,6 +462,14 @@ describe('AI chat listener', () => {
     setAiChatEnabled(container.db, '9', true, 1);
     await emit(makeMessage(ask, { guildId: '9', author: { bot: false, id: '5' } }));
     expect(sentBody().messages[0].content).not.toContain('Kit');
+  });
+
+  it("tells the model the bot's real commands, from the command store", async () => {
+    await emit(makeMessage(ask));
+    const system = sentBody().messages[0].content as string;
+    expect(system).toContain(aiChat.commands.intro);
+    expect(system).toContain('/gamba: ');
+    expect(system).toContain('/daily: ');
   });
 
   it('reserves the budget for the server instructions too', async () => {
@@ -807,7 +818,10 @@ describe('AI chat failures', () => {
 
 describe('AI chat budget', () => {
   const question = "what's a pointer?";
-  const worst = reservedFor('u0');
+  let worst = 0;
+  beforeAll(() => {
+    worst = reservedFor('u0');
+  });
 
   it('says it is out of budget once, then stays quiet', async () => {
     setRuntime({ capPico: worst - 1 });

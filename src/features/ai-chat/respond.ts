@@ -97,6 +97,8 @@ export interface AiChatDeps {
   botId: string;
   /** Whether a word is a command name or alias, so "@bot help" stays the command. */
   isCommand(word: string): boolean;
+  /** The bot's own commands as a prompt block (`buildCommandSummary`), so it can explain itself. */
+  commandSummary?: string;
   /** The prefix of prefix commands: a follow-up that starts with it is a command, not a question. */
   prefix?: string | readonly string[] | null;
   logger: { warn(message: string): void; error(message: string): void };
@@ -395,7 +397,11 @@ export async function answerMention(message: AiChatMessage, deps: AiChatDeps): P
      * with what an operator needs to diagnose it.
      */
     const ask = async (given: PromptInput): Promise<AskResult | undefined> => {
-      const prompt: PromptInput = { ...given, ...(serverPrompt ? { serverPrompt } : {}) };
+      const prompt: PromptInput = {
+        ...given,
+        ...(serverPrompt ? { serverPrompt } : {}),
+        ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
+      };
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};
       let attempts = 0;

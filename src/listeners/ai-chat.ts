@@ -1,8 +1,11 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Message } from 'discord.js';
-import { answerMention } from '../features/ai-chat/index.js';
+import { answerMention, buildCommandSummary } from '../features/ai-chat/index.js';
 
 export class AiChatListener extends Listener {
+  /** Built once, after the commands are loaded: the same text keeps the prompt cacheable. */
+  private commandSummary: string | undefined;
+
   public constructor(context: Listener.LoaderContext) {
     super(context, { name: 'AiChat', event: Events.MessageCreate });
   }
@@ -14,11 +17,13 @@ export class AiChatListener extends Listener {
     const botId = message.client.user?.id;
     if (!botId) return;
     const commands = stores.get('commands');
+    this.commandSummary ??= buildCommandSummary([...commands.values()]);
     try {
       await answerMention(message, {
         db,
         runtime,
         botId,
+        ...(this.commandSummary ? { commandSummary: this.commandSummary } : {}),
         isCommand: (word) => commands.has(word) || commands.aliases.has(word),
         prefix: this.container.client.options.defaultPrefix,
         logger,

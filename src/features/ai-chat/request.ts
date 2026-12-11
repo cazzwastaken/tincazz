@@ -29,6 +29,8 @@ export interface PromptInput {
   concise?: boolean;
   /** Earlier turns of the conversation, oldest first. */
   history?: readonly Turn[];
+  /** The bot's own commands, as a block after the fixed rules (see `buildCommandSummary`). */
+  commands?: string;
   /** The server staff's own instructions for how the bot behaves there. */
   serverPrompt?: string;
 }
@@ -42,6 +44,7 @@ export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
 export function systemMessage(input: PromptInput = {}): string {
   return [
     systemPrompt,
+    input.commands,
     input.serverPrompt ? `${serverPromptIntro}\n"""\n${input.serverPrompt}\n"""` : undefined,
     input.concise ? conciseInstruction : undefined,
     input.searchFailed ? searchFailedInstruction : undefined,
