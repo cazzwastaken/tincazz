@@ -14,7 +14,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   command list, so the fixed part stays a cacheable prefix. The model is uncensored, so the base
   rule and the staff's prompt are the only safety layers: do not add persona or topic rules back
   into `basePrompt` or `formatPrompt`. `maxTokens` covers the model's own reasoning tokens, so a
-  cap below ~1000 cuts longer answers off.
+  cap below ~1000 cuts longer answers off, and a question about a few KB of attached code needs
+  well above 4000 (at 4000 it reasoned to the cap and came back empty twice).
 - `cost.ts`, `budget.ts`: money is integer pico-USD (price in micro-USD per million tokens times
   tokens). A call reserves its worst case under the daily cap, then settles to the `usage` the
   response reports (reasoning tokens bill as completion). A provider error or a connection failure

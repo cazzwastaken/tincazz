@@ -10,7 +10,7 @@ read text and code files attached to a question (see "Attachments").
 - A direct mention, or a reply to one of the bot's AI answers, is what counts. `@everyone`, role
   mentions, replies to other people and replies to any other bot message (a game card, a help
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
-- The question is cut at 500 characters.
+- The question is cut at 2000 characters.
 - `@bot help` and `@bot help <topic>` (`@bot help coins`) are the help command. A sentence that
   starts with "help" (`@bot help me with this code`) is a question for the AI wherever AI chat is on;
   where it is off, the help card is shown as before. A `?help ...` with
@@ -94,7 +94,7 @@ posts, so listing a forum limits it to that forum's posts.
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 120 second timeout, at most 4000 answer tokens). No reasoning
+`fetch` (`POST /chat/completions`, 180 second timeout, at most 8000 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
@@ -118,7 +118,7 @@ What the bot does with files attached to the question, or to the message it repl
   `.py`, `.ts`, `.json`, `.md`, `.txt`, `.log` and similar, plus Discord's `message.txt` for long
   pastes) is downloaded from Discord's CDN and its text is given to the model as data, like a
   replied-to message. Limits: at most 3 files, 100 KB each (counted on the decoded download, so a
-  compressed file cannot grow past it), about 12,000 characters in all (a longer file is cut with
+  compressed file cannot grow past it), about 24,000 characters in all (a longer file is cut with
   `[truncated: N of M characters]`), a 10 second download timeout per file, valid UTF-8 only. A file with a
   NUL byte is binary and is refused whatever its name says. Redirects off Discord are refused.
 - **Never opened**: archives (zip, gz, 7z, tar, rar, jar), Office documents (docx, xlsx, pptx are
@@ -169,7 +169,7 @@ thread reads.
 Reply to any message and @-mention the bot with what you want done ("@bot fact check this",
 "@bot explain", "@bot translate"): the replied-to message is fetched and given to the model ahead
 of the question, as data (its text, the text of its embeds, its pictures and readable files, and the
-names of attachments it cannot read; at most 1500 characters of text), with who wrote it. "This" and "that" in the
+names of attachments it cannot read; at most 3000 characters of text), with who wrote it. "This" and "that" in the
 question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
 searched, and links in it are opened like links in the question. The stored turn keeps a short
 excerpt of the message (400 characters), so a follow-up still knows what it was about. A message

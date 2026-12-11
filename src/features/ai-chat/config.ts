@@ -17,18 +17,19 @@ export const aiChat = {
   defaultDailyBudgetUsd: 1,
   /** Pico-USD in one USD. */
   picoPerUsd: 1_000_000_000_000,
-  /** Question characters kept (Unicode code points). */
-  maxQuestionChars: 500,
+  /** Question characters kept (Unicode code points): a whole ordinary Discord message, so pasted code is not cut. */
+  maxQuestionChars: 2000,
   /**
    * Answer token cap, which also bounds the worst-case cost of a call. The model reasons inside
    * the same budget (reasoning tokens bill as completion), so a cap below ~1000 tokens still cuts
-   * longer answers off after the reasoning.
+   * longer answers off after the reasoning. At 4000 a question about a few KB of attached code
+   * spent the whole cap thinking and came back empty twice.
    */
-  maxTokens: 4000,
+  maxTokens: 8000,
   /** Tokens added to the reservation for the chat template around the messages. */
   templateOverheadTokens: 64,
-  /** A reasoning model that is also given search results needs more than 15 seconds. */
-  timeoutMs: 120_000,
+  /** A reasoning model that is also given search results or a file needs more than 15 seconds. */
+  timeoutMs: 180_000,
   /** Channels one server can list as allowed. */
   maxChannels: 25,
   /** Characters of a server's own instructions (a Discord text input holds 4000). */
@@ -84,7 +85,7 @@ export const aiChat = {
     /** Decoded bytes of one file; a file past this is not read at all. */
     maxBytes: 100_000,
     /** Characters of all the files together, cut with a visible marker. */
-    maxChars: 12_000,
+    maxChars: 24_000,
     timeoutMs: 10_000,
     /** Names that are read although they have no extension. */
     names: new Set(['dockerfile', 'makefile']),
@@ -180,7 +181,7 @@ export const aiChat = {
   /** The message a mention replies to (any message, not only the bot's own) is given to the model. */
   quoted: {
     /** Characters of its text kept. */
-    maxChars: 1_500,
+    maxChars: 3_000,
     /** Characters of it kept in the stored turn, so a follow-up still knows what it was about. */
     memoryChars: 400,
   },

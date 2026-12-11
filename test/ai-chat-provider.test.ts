@@ -41,7 +41,7 @@ describe('buildRequestBody', () => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'what is a pointer?' },
       ],
-      max_tokens: 4000,
+      max_tokens: aiChat.maxTokens,
       stream: false,
     });
   });
@@ -212,7 +212,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(120_000);
+    expect(aiChat.timeoutMs).toBe(180_000);
   });
 });
 
