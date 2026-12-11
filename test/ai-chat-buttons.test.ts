@@ -6,6 +6,7 @@ import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatDeps,
+  addAiChatChannel,
   aiChat,
   answerActionId,
   answerAgain,
@@ -15,6 +16,7 @@ import {
   menuReplies,
   ownWords,
   recordTurn,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
@@ -91,6 +93,20 @@ beforeEach(() => {
 });
 
 describe('answer buttons', () => {
+  it('work for a bypass role holder outside the listed channels, and only for them', async () => {
+    addAiChatChannel(db, '2', 'elsewhere', 1);
+    setAiChatBypassRole(db, '2', 'ai-guy', 1);
+    const without = press();
+    await answerAgain(without as never, deps(), 'redo', NOW);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(without.message.edit).not.toHaveBeenCalled();
+    // A raw interaction member: its roles as IDs.
+    const holder = { ...press(), member: { roles: ['ai-guy'] } };
+    await answerAgain(holder as never, deps(), 'redo', NOW + 20_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(holder.message.edit).toHaveBeenCalled();
+  });
+
   it('Regenerate asks the same question again from the turns before it, and edits in place', async () => {
     const i = press();
     await answerAgain(i as never, deps(), 'redo', NOW);
