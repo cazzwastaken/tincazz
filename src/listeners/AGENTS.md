@@ -15,5 +15,8 @@ One file per listener, auto-loaded. Current groups:
   denies a command, such as a cooldown.
 - Giveaway reaction refreshes and deletion handling.
 - AI chat (`ai-chat.ts`): a thin listener that hands a direct @-mention to
-  `features/ai-chat`; it returns at once when no API key is set.
+  `features/ai-chat`; it returns at once when no API key is set. `ai-chat-question-delete.ts` and
+  `ai-chat-question-bulk-delete.ts` delete the answer (and turn) of a deleted question, with or
+  without a key; `ai-chat-question-edit.ts` answers an edited question again, fetching nothing
+  unless the message has a remembered answer.
 - Hall of Fame reactions, edits and deletes from raw events (`halloffame-events.ts`).

@@ -611,6 +611,12 @@ describe('AI chat listener', () => {
     expect(row?.parentId).toBe('r1');
   });
 
+  it('remembers which member message an answer replied to', async () => {
+    await emit(makeMessage(ask, { id: 'q1', reply: vi.fn(async () => ({ id: 'r1' })) }));
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r1')).get();
+    expect(row?.questionId).toBe('q1');
+  });
+
   it('starts fresh for someone else, another channel, or a reply to another message', async () => {
     setRuntime({ limits: createLimits(0, 20) });
     await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));

@@ -243,6 +243,8 @@ export const aiChat = {
   maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
+  /** A question edited this soon after it was sent is answered again, in place. */
+  editWindowMs: 5 * 60_000,
   /** The reaction on a question held back by a limit, instead of a reply. */
   heldReaction: '⏳',
   /** At most one such reaction per person in this window. */

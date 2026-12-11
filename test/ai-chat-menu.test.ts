@@ -181,6 +181,11 @@ describe('/explain', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('does not tie its answer to a member message', async () => {
+    await run(interaction());
+    expect(db.select().from(aiChatTurns).get()?.questionId).toBeNull();
+  });
+
   it('stays out of the honeypot channel', async () => {
     setHoneypot(db, '2', '3', 'card-1', 1);
     const i = interaction();

@@ -142,6 +142,12 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
+- `question-events.ts`: a turn stores its question message (`question_id`, set on insert only, so a
+  regenerated answer keeps it; null for an interaction). `forgetDeletedQuestions` deletes the
+  turns and the bot's answers of deleted questions (single and bulk deletes; the message log
+  ignores the bot's own messages). `answerEditedQuestion` asks an edited question again within
+  `aiChat.editWindowMs`, in place (`keepOnFailure`, the cooldown applies), only when its words
+  changed (`ownWords`), never for someone else's message.
 - The reasoning-effort field is not sent (unverified support); see `config.ts`.
 - `store.ts`: the per-server setting (off by default; the allowlist of channels, where an empty
   list means every channel; the bypass role, `guild_settings.ai_chat_bypass_role_id`, whose members

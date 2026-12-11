@@ -653,9 +653,15 @@ export const aiChatTurns = sqliteTable(
     question: text('question').notNull(),
     answer: text('answer').notNull(),
     createdAt: integer('created_at').notNull(),
+    /**
+     * The member's message the answer replied to, so deleting it deletes the answer and editing it
+     * answers again; null for a question asked through an interaction (`/explain`).
+     */
+    questionId: text('question_id'),
   },
   (table) => [
     index('ai_chat_turns_created_at_idx').on(table.createdAt),
+    index('ai_chat_turns_question_idx').on(table.questionId),
     index('ai_chat_turns_parent_idx').on(table.parentId),
     /** The asker's latest turn in a channel (`latestTurn`). */
     index('ai_chat_turns_asker_idx').on(

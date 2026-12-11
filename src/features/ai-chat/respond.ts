@@ -499,8 +499,11 @@ export interface AnswerOptions {
    * (null: none). A regenerated answer asks again from the same earlier turns.
    */
   historyId?: string | null;
-  /** What to remember: the turn it continues and the question as stored, instead of the defaults. */
-  store?: { parentId: string | null; question: string };
+  /**
+   * What to remember: the turn it continues and the question as stored (default: as asked),
+   * instead of the defaults.
+   */
+  store?: { parentId: string | null; question?: string };
   /** A failure is not posted: the answer being replaced stays as it is. */
   keepOnFailure?: boolean;
   /** The reply goes through an interaction, so the channel permissions of the bot do not apply. */
@@ -860,6 +863,8 @@ async function handleMention(
           userId: message.author.id,
           parentId: options.store ? options.store.parentId : remembered ? parentId : null,
           question: options.store?.question ?? storedQuestion,
+          // A member's message, so deleting or editing it reaches this answer; not an interaction.
+          questionId: options.viaInteraction ? null : (message.id ?? null),
           answer: storedAnswer(planned?.body ?? failureReply(result)),
         },
         now(),
