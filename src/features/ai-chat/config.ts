@@ -67,6 +67,14 @@ export const aiChat = {
     /** Characters of the list kept; the rest of the commands are left out. */
     maxChars: 4_000,
   },
+  /** Pictures shown to the model (off unless the operator sets `AI_CHAT_VISION`). */
+  vision: {
+    maxImages: 3,
+    /** An attachment larger than this is not sent. */
+    maxBytes: 8_000_000,
+    /** Tokens reserved per picture: its real cost is not bounded by its URL. */
+    tokensPerImage: 2_000,
+  },
   /** Recent messages of the channel, for a question about the conversation (an opt-in per server). */
   channelContext: {
     /** Messages fetched before the question. */

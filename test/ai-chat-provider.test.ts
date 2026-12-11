@@ -93,7 +93,7 @@ describe('buildRequestBody', () => {
       concise: true,
       scene: 'Where: x.',
     });
-    const system = body.messages[0]?.content ?? '';
+    const system = String(body.messages[0]?.content);
     expect(system.startsWith(systemPrompt)).toBe(true);
     expect(system).toContain(serverPromptIntro);
     expect(system).toContain('"""\nYou are Kit.\n"""');

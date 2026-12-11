@@ -11,6 +11,7 @@ export * from './deps.js';
 export * from './edit.js';
 export * from './format.js';
 export * from './history.js';
+export * from './images.js';
 export * from './interaction-message.js';
 export * from './job.js';
 export * from './limits.js';

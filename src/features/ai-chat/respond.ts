@@ -15,6 +15,7 @@ import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
+import { type ImageAttachment, pickImages } from './images.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
@@ -88,6 +89,8 @@ export interface AiChatMessage {
   channelId: string;
   /** The sender's server profile, whose display name is the nickname people see. */
   member?: { displayName?: string | null } | null;
+  /** Files attached to the question, shown to the model when pictures are on. */
+  attachments?: { values(): Iterable<ImageAttachment> };
   /** The message this one replies to: the bot's answer, when the conversation continues. */
   reference?: { messageId?: string | null; type?: number | null } | null;
   /** The bot's member, to check it can post before any money is spent, and the server's name. */
@@ -117,7 +120,7 @@ export interface QuotedMessage {
   author: { id: string; username?: string | null; displayName?: string | null };
   member?: { displayName?: string | null } | null;
   embeds?: readonly { title?: string | null; description?: string | null }[];
-  attachments?: { values(): Iterable<{ name?: string | null }> };
+  attachments?: { values(): Iterable<ImageAttachment> };
 }
 
 export interface AiChatDeps {
@@ -183,7 +186,8 @@ const oneLine = (text: string, max: number) =>
 async function fetchQuoted(
   message: AiChatMessage,
   maxChars: number = aiChat.quoted.maxChars,
-): Promise<{ name: string; id: string; text: string } | undefined> {
+  vision = false,
+): Promise<{ name: string; id: string; text: string; images: string[] } | undefined> {
   if (!message.fetchReference) return undefined;
   let quoted: QuotedMessage;
   try {
@@ -197,19 +201,23 @@ async function fetchQuoted(
     const text = [embed.title, embed.description].filter(Boolean).join(' — ');
     if (text) parts.push(`[embed] ${text}`);
   }
-  const files = [...(quoted.attachments?.values() ?? [])]
+  const attachments = [...(quoted.attachments?.values() ?? [])];
+  const images = vision ? pickImages(attachments) : [];
+  // A picture the model is shown is not one it cannot see.
+  const files = attachments
+    .filter((file) => !(file.url && images.includes(file.url)))
     .map((file) => file.name)
     .filter((name): name is string => !!name);
   if (files.length > 0) parts.push(`[attachments you cannot see: ${files.join(', ')}]`);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
-  if (text === '') return undefined;
+  if (text === '' && images.length === 0) return undefined;
   const name = oneLine(
     quoted.member?.displayName ?? quoted.author.displayName ?? quoted.author.username ?? 'someone',
     80,
   );
-  return { name, id: quoted.author.id, text };
+  return { name, id: quoted.author.id, text, images };
 }
 
 /**
@@ -485,7 +493,7 @@ async function handleMention(
     // A reply to someone else's message (or an old answer) with a mention carries that message along.
     const quotedMessage =
       parentId !== null && !remembered
-        ? await fetchQuoted(message, options.quotedMaxChars)
+        ? await fetchQuoted(message, options.quotedMaxChars, runtime.vision === true)
         : undefined;
     const quoted = quotedMessage === undefined ? undefined : quotedBlock(quotedMessage);
     // Only a question about the conversation, in a server that opted in, reads the channel.
@@ -506,6 +514,13 @@ async function handleMention(
       logger,
     );
     const serverPrompt = aiChatPrompt(db, guildId);
+    // Pictures of the question and of the message it replies to, only for a model that takes them.
+    const images = runtime.vision
+      ? pickImages(
+          message.attachments?.values() ?? [],
+          quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+        )
+      : [];
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -526,6 +541,7 @@ async function handleMention(
         ...given,
         ...(serverPrompt ? { serverPrompt } : {}),
         ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
+        ...(images.length > 0 ? { images } : {}),
       };
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};

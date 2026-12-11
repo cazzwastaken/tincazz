@@ -1391,6 +1391,66 @@ describe('recent channel messages', () => {
   });
 });
 
+describe('pictures', () => {
+  const file = (name: string, extra = {}) => ({
+    name,
+    url: `https://cdn.discordapp.com/attachments/1/2/${name}`,
+    contentType: 'image/png',
+    size: 100,
+    ...extra,
+  });
+  const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
+  const userContent = () => sentBody().messages.at(-1).content;
+
+  it('shows no pictures unless the operator turned them on', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
+    expect(typeof userContent()).toBe('string');
+  });
+
+  it("sends the question's own pictures and those of the replied-to message", async () => {
+    setRuntime({ vision: true });
+    const message = makeMessage(`<@${BOT}> what is this?`, {
+      attachments: attached(file('a.png'), file('b.pdf', { contentType: 'application/pdf' })),
+      reference: { messageId: 'other' },
+      fetchReference: async () => ({
+        content: 'look',
+        author: { id: '9' },
+        attachments: attached(file('c.png'), file('notes.txt', { contentType: 'text/plain' })),
+      }),
+    });
+    await emit(message);
+    const content = userContent();
+    const urls = content
+      .filter((p: { type: string }) => p.type === 'image_url')
+      .map((p: { image_url: { url: string } }) => p.image_url.url);
+    expect(urls).toEqual([
+      'https://cdn.discordapp.com/attachments/1/2/a.png',
+      'https://cdn.discordapp.com/attachments/1/2/c.png',
+    ]);
+    // The text still names what the model cannot see, but not the pictures it is shown.
+    const text = content.find((p: { type: string }) => p.type === 'text').text as string;
+    expect(text).toContain('attachments you cannot see: notes.txt');
+    expect(text).not.toContain('c.png');
+  });
+
+  it('never sends a picture from outside Discord, or a fourth one', async () => {
+    setRuntime({ vision: true });
+    await emit(
+      makeMessage(ask, {
+        attachments: attached(
+          file('1.png'),
+          file('2.png'),
+          file('3.png'),
+          file('4.png'),
+          file('x.png', { url: 'https://evil.example/x.png' }),
+        ),
+      }),
+    );
+    const parts = userContent().filter((p: { type: string }) => p.type === 'image_url');
+    expect(parts).toHaveLength(aiChat.vision.maxImages);
+  });
+});
+
 describe('replying to another message', () => {
   const other = (over: Record<string, unknown> = {}) => ({
     content: 'The moon landing was staged in 1969.',

@@ -37,9 +37,9 @@ describe('command summary', () => {
 
   it('goes after the fixed rules and before the server instructions', () => {
     const commands = buildCommandSummary([{ name: 'ping', description: 'pong' }]);
-    const system =
-      buildRequestBody('m', 'q', { commands, serverPrompt: 'You are Kit.' }).messages[0]?.content ??
-      '';
+    const system = String(
+      buildRequestBody('m', 'q', { commands, serverPrompt: 'You are Kit.' }).messages[0]?.content,
+    );
     expect(system.indexOf('/ping: pong')).toBeGreaterThan(0);
     expect(system.indexOf('/ping: pong')).toBeLessThan(system.indexOf('You are Kit.'));
   });

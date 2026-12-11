@@ -23,6 +23,8 @@ export interface PromptInput {
   searchRequested?: boolean;
   /** A search was made and found nothing: answer from knowledge, with the doubt stated. */
   searchFailed?: boolean;
+  /** URLs of pictures shown to the model with the question (only with `AI_CHAT_VISION`). */
+  images?: readonly string[];
   /** The channel's recent messages, as a data block, for a question about the conversation. */
   channel?: string;
   /** The message being replied to, as a data block; goes right before the question. */
@@ -58,6 +60,15 @@ export function systemMessage(input: PromptInput = {}): string {
     .join('\n\n');
 }
 
+/** The question as plain text, or as text plus picture parts when pictures are sent. */
+function userContent(text: string, images: readonly string[]) {
+  if (images.length === 0) return text;
+  return [
+    { type: 'text' as const, text },
+    ...images.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+  ];
+}
+
 /** The JSON body of a chat completion for one question. */
 export function buildRequestBody(model: string, question: string, input: PromptInput = {}) {
   const system = systemMessage(input);
@@ -73,9 +84,12 @@ export function buildRequestBody(model: string, question: string, input: PromptI
       // Web text is untrusted, so it rides with the question as data and never as instructions.
       {
         role: 'user' as const,
-        content: [input.search, input.channel, input.quoted, question]
-          .filter((part): part is string => part !== undefined && part !== '')
-          .join('\n\n'),
+        content: userContent(
+          [input.search, input.channel, input.quoted, question]
+            .filter((part): part is string => part !== undefined && part !== '')
+            .join('\n\n'),
+          input.images ?? [],
+        ),
       },
     ],
     max_tokens: aiChat.maxTokens,
@@ -94,6 +108,8 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
     // The search results and the replied-to message ride with the question, joined by blank lines.
     if (part) bytes += Buffer.byteLength(part, 'utf8') + 2;
   }
+  // A picture costs tokens no URL length bounds, so a fixed number is held for each.
+  bytes += (input.images?.length ?? 0) * aiChat.vision.tokensPerImage;
   for (const turn of input.history ?? []) {
     bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');
     bytes += 2 * perMessageBytes;
