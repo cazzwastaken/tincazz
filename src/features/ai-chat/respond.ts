@@ -16,7 +16,7 @@ import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
 import { isTurn, loadHistory, recordTurn } from './history.js';
-import { type ImageAttachment, pickImages } from './images.js';
+import { type ImageAttachment, pickImages, unreadableNote } from './images.js';
 import { leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
@@ -207,11 +207,8 @@ async function fetchQuoted(
   const attachments = [...(quoted.attachments?.values() ?? [])];
   const images = vision ? pickImages(attachments) : [];
   // A picture the model is shown is not one it cannot see.
-  const files = attachments
-    .filter((file) => !(file.url && images.includes(file.url)))
-    .map((file) => file.name)
-    .filter((name): name is string => !!name);
-  if (files.length > 0) parts.push(`[attachments you cannot see: ${files.join(', ')}]`);
+  const note = unreadableNote(attachments, images);
+  if (note) parts.push(note);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
@@ -545,6 +542,7 @@ async function handleMention(
           quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
         )
       : [];
+    const ownNote = unreadableNote(message.attachments?.values() ?? [], images);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -566,6 +564,7 @@ async function handleMention(
         ...(serverPrompt ? { serverPrompt } : {}),
         ...(deps.commandSummary ? { commands: deps.commandSummary } : {}),
         ...(images.length > 0 ? { images } : {}),
+        ...(ownNote ? { note: ownNote } : {}),
       };
       let result: AskResult | undefined;
       let diag: AskDiagnostics = {};

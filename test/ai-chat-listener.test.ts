@@ -1428,6 +1428,15 @@ describe('pictures', () => {
     expect(typeof userContent()).toBe('string');
   });
 
+  it("names the question's own attachments the model cannot see", async () => {
+    await emit(
+      makeMessage(`<@${BOT}> what does this code do?`, {
+        attachments: attached(file('Bingbing.c', { contentType: 'text/x-c' })),
+      }),
+    );
+    expect(userContent()).toContain('[attachments you cannot see: Bingbing.c]');
+  });
+
   it("sends the question's own pictures and those of the replied-to message", async () => {
     setRuntime({ vision: true });
     const message = makeMessage(`<@${BOT}> what is this?`, {
