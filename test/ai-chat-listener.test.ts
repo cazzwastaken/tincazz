@@ -163,6 +163,31 @@ const direct = (message: ReturnType<typeof makeMessage>) =>
     now: () => CREATED,
   });
 
+describe('"@bot help ..." mentions', () => {
+  const withHelp = (message: ReturnType<typeof makeMessage>) =>
+    answerMention(message as never, {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: (word) => word === 'help',
+      logger: logger as never,
+      now: () => CREATED,
+    });
+
+  it('answers "help me with this code" as a question', async () => {
+    const outcome = await withHelp(makeMessage(`<@${BOT}> help me with this code`));
+    expect(outcome.status).toBe('answered');
+  });
+
+  it('leaves a bare "help" and "help <topic>" to the command', async () => {
+    for (const text of ['help', 'help coins']) {
+      const outcome = await withHelp(makeMessage(`<@${BOT}> ${text}`));
+      expect(outcome, text).toEqual({ status: 'skipped', reason: 'ignored' });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('AI chat listener', () => {
   it('answers a direct mention as a quiet reply with a typing indicator', async () => {
     const message = makeMessage(ask);
@@ -269,9 +294,13 @@ describe('AI chat listener', () => {
     const message = makeMessage(`<@${BOT}> ping`);
     await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
-    const alias = makeMessage(`<@${BOT}> Help me please`, { author: { bot: false, id: '8' } });
-    await emit(alias);
+    const help = makeMessage(`<@${BOT}> Help`, { author: { bot: false, id: '8' } });
+    await emit(help);
     expect(fetchMock).not.toHaveBeenCalled();
+    // A sentence that merely starts with "help" is a question, not the help command.
+    const sentence = makeMessage(`<@${BOT}> Help me please`, { author: { bot: false, id: '9' } });
+    await emit(sentence);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a reply to a bot message that is not a remembered answer', async () => {

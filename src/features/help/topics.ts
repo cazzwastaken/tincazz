@@ -127,6 +127,15 @@ const aliases: Record<string, HelpPage> = {
   chat: 'aichat',
 };
 
+/** Whether one word names a help page (or an alias of one), as `parseTopic` would read it. */
+export function isTopicWord(input: string): boolean {
+  const key = input
+    .trim()
+    .toLowerCase()
+    .replace(/^[/?!.]+/, '');
+  return key === 'home' || Object.hasOwn(aliases, key);
+}
+
 /** A forgiving topic lookup for `?help <topic>`; anything unknown opens the home page. */
 export function parseTopic(input: string | undefined): HelpPage {
   const key = (input ?? '')

@@ -373,6 +373,28 @@ describe('help command', () => {
     return msg.reply.mock.calls[0] as unknown as [{ flags: number }];
   }
 
+  it('stays silent for "@bot help me with ..." so the AI can answer, but not for "@bot help"', async () => {
+    const command = client.stores.get('commands').get('help') as unknown as {
+      messageRun(message: unknown, args: unknown): Promise<unknown>;
+    };
+    const args = (word?: string) => ({ pickResult: async () => ({ unwrapOr: () => word }) });
+    const asked = (content: string) => ({
+      ...message(content),
+      client: { user: { id: '123456789012345678' } },
+    });
+    const sentence = asked('<@123456789012345678> help me with this code');
+    await command.messageRun(sentence, args('me'));
+    expect(sentence.reply).not.toHaveBeenCalled();
+    for (const content of ['<@123456789012345678> help', '<@123456789012345678> help coins']) {
+      const claimed = asked(content);
+      await command.messageRun(claimed, args(content.endsWith('coins') ? 'coins' : undefined));
+      expect(claimed.reply).toHaveBeenCalledTimes(1);
+    }
+    const prefixed = asked('?help me with this code');
+    await command.messageRun(prefixed, args('me'));
+    expect(prefixed.reply).toHaveBeenCalledTimes(1);
+  });
+
   it('?help replies publicly with the home page', async () => {
     const [options] = await prefixHelp('?help');
     expect(json(options)).toContain('Tincazz help');

@@ -1,5 +1,6 @@
 import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { helpClaimsMention, mentionHelpRest } from '../help/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
@@ -473,7 +474,10 @@ async function handleMention(
   const word =
     options.question === undefined ? leadingCommandWord(message.content, botId) : undefined;
   if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) {
-    return 'ignored';
+    // "@bot help me with this code" runs the help command in the framework's eyes but is a question.
+    const helpRest =
+      options.question === undefined ? mentionHelpRest(message.content, botId) : undefined;
+    if (helpRest === undefined || helpClaimsMention(helpRest)) return 'ignored';
   }
 
   const { guildId } = message;

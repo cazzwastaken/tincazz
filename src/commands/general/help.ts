@@ -4,8 +4,10 @@ import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   commandPrefix,
   type HelpPage,
+  helpClaimsMention,
   helpPage,
   isHelpPage,
+  mentionHelpRest,
   parseTopic,
   topicInfo,
   topicPages,
@@ -43,6 +45,10 @@ export class HelpCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
+    // "@bot help me with this code" is a question for the AI, which answers it.
+    const botId = message.client.user?.id;
+    const rest = botId === undefined ? undefined : mentionHelpRest(message.content, botId);
+    if (rest !== undefined && !helpClaimsMention(rest)) return;
     const topic = (await args.pickResult('string')).unwrapOr(undefined);
     return message.reply(cardReply(helpPage(parseTopic(topic), this.prefix(), message.author.id)));
   }
