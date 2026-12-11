@@ -75,6 +75,85 @@ export const aiChat = {
     /** Tokens reserved per picture: its real cost is not bounded by its URL. */
     tokensPerImage: 4_000,
   },
+  /**
+   * Text and code attached to a question, read as data. Only plain text is ever opened: an archive
+   * or an Office document is a zip in disguise, so it is never decoded, only named.
+   */
+  files: {
+    maxFiles: 3,
+    /** Decoded bytes of one file; a file past this is not read at all. */
+    maxBytes: 100_000,
+    /** Characters of all the files together, cut with a visible marker. */
+    maxChars: 12_000,
+    timeoutMs: 10_000,
+    /** Names that are read although they have no extension. */
+    names: new Set(['dockerfile', 'makefile']),
+    /** The last extension of a file that is read: plain text and source code only. */
+    extensions: new Set([
+      'txt',
+      'md',
+      'markdown',
+      'log',
+      'csv',
+      'tsv',
+      'diff',
+      'patch',
+      'c',
+      'h',
+      'cc',
+      'cpp',
+      'cxx',
+      'hpp',
+      'hh',
+      'cs',
+      'java',
+      'kt',
+      'kts',
+      'swift',
+      'go',
+      'rs',
+      'py',
+      'pyi',
+      'rb',
+      'php',
+      'pl',
+      'lua',
+      'r',
+      'dart',
+      'scala',
+      'zig',
+      'asm',
+      's',
+      'js',
+      'mjs',
+      'cjs',
+      'jsx',
+      'ts',
+      'tsx',
+      'css',
+      'scss',
+      'vue',
+      'svelte',
+      'json',
+      'jsonc',
+      'yaml',
+      'yml',
+      'toml',
+      'ini',
+      'cfg',
+      'conf',
+      'xml',
+      'gradle',
+      'sql',
+      'sh',
+      'bash',
+      'zsh',
+      'ps1',
+      'bat',
+      'cmake',
+      'tf',
+    ]),
+  },
   /** Recent messages of the channel, for a question about the conversation (an opt-in per server). */
   channelContext: {
     /** Messages fetched before the question. */
@@ -93,6 +172,8 @@ export const aiChat = {
     question:
       'Explain this message. If it is not in English, translate it first; if it is long, boil it down first.',
   },
+  /** The question when someone mentions the bot with only a file or picture attached. */
+  defaultAttachmentQuestion: 'What is this? Explain it.',
   /** What the Shorter button asks, in the conversation that holds the answer. */
   shorterQuestion:
     'Rewrite your previous answer much shorter: keep only the essentials, in the same language and style.',

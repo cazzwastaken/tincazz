@@ -53,7 +53,13 @@ export {
 } from './discord.js';
 export { encodeGif, type GifTuning } from './encode.js';
 export { ImagingError, messages } from './errors.js';
-export { downloadImage, type Fetcher, type ImageFormat, sniffImage } from './fetch.js';
+export {
+  downloadBytes,
+  downloadImage,
+  type Fetcher,
+  type ImageFormat,
+  sniffImage,
+} from './fetch.js';
 export {
   captionFont,
   captionFontFile,
