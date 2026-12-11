@@ -112,7 +112,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   document, PDF, SVG or HTML: refusing to open containers is the zip-bomb defence), `decodeText`
   (strict UTF-8, BOM dropped, a NUL means binary, cut with a visible marker), `readAttachments`
   (Discord CDN only through `checkUrl`, `imaging` `downloadBytes` with the byte cap on the decoded
-  body, one timeout, at most `maxFiles`, `maxChars` in all; any failure only puts the name in
+  body, a timeout per file, at most `maxFiles`, `maxChars` in all; any failure only puts the name in
   `skipped`; downloads use `runtime.fileFetch ?? runtime.fetch`, so tests never open a connection)
   and `attachmentsBlock` (an untrusted data block through `defang`, `PromptInput.files`, reserved
   by `promptBytes`). `respond.ts` reads them after the `budgetState` check, under typing; file text
@@ -122,7 +122,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `@bot help ...`: the framework runs it as the `help` command, so `respond.ts` and
   `HelpCommand.messageRun` both ask `features/help` `mentionHelpRest` and `helpClaimsMention`: it
   is the command only when nothing follows or one help topic does ("@bot help me with this code"
-  is a question). Other commands still win the mention.
+  is a question, and the command stays silent for it only when `aiChatTakesMention`, i.e. AI chat is on for that
+  channel, so nobody is left without a reply). Other commands still win the mention.
 - Answers past 4096 characters go out as `answer.md` (`fileReplyOptions`, needs Attach Files,
   falling back to a cut embed, then a plain message); `cleanAnswer` cuts at `maxFileChars`.
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never

@@ -1,6 +1,7 @@
 import type { Args } from '@sapphire/framework';
 import { Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
+import { aiChatTakesMention } from '../../features/ai-chat/index.js';
 import {
   commandPrefix,
   type HelpPage,
@@ -45,10 +46,16 @@ export class HelpCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // "@bot help me with this code" is a question for the AI, which answers it.
+    // "@bot help me with this code" is a question for the AI, when AI chat is there to answer it.
     const botId = message.client.user?.id;
     const rest = botId === undefined ? undefined : mentionHelpRest(message.content, botId);
-    if (rest !== undefined && !helpClaimsMention(rest)) return;
+    if (
+      rest !== undefined &&
+      !helpClaimsMention(rest) &&
+      aiChatTakesMention(this.container.aiChat, this.container.db, message)
+    ) {
+      return;
+    }
     const topic = (await args.pickResult('string')).unwrapOr(undefined);
     return message.reply(cardReply(helpPage(parseTopic(topic), this.prefix(), message.author.id)));
   }

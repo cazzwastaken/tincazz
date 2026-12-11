@@ -154,6 +154,28 @@ function retryable(result: AskResult): boolean {
   return result.kind === 'network' || result.kind === 'invalid';
 }
 
+/**
+ * Whether AI chat is set up to answer a mention in this channel at all (a key, a server that turned
+ * it on and allows the channel, not a honeypot), as opposed to being busy or on cooldown. A command
+ * that leaves "@bot help me ..." to AI chat asks this first, so the person is never left without a reply.
+ */
+export function aiChatTakesMention(
+  runtime: unknown,
+  db: Db,
+  message: {
+    guildId: string | null;
+    channelId: string;
+    channel: Parameters<typeof aiChatAllowed>[3];
+  },
+): boolean {
+  return (
+    runtime !== undefined &&
+    message.guildId !== null &&
+    aiChatAllowed(db, message.guildId, message.channelId, message.channel) &&
+    !isHoneypotChannel(db, message.guildId, message.channelId)
+  );
+}
+
 /** A provider refusal (not a rate limit) of a request that carried pictures: probably the pictures. */
 function rejectedPictures(result: AskResult, sent: PromptInput): boolean {
   return (
@@ -332,17 +354,17 @@ function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
   });
 }
 
-/**
- * The question of one message: its @-mention, or the text of a reply to one of the bot's own
- * remembered answers, which continues the conversation and needs no mention. Discord marks any
- * reply to a bot message as a reply to the bot, so only a stored answer counts as a follow-up.
- */
 /** Whether the message has any attachment at all. */
 function hasAttachments(message: AiChatMessage): boolean {
   for (const _ of message.attachments?.values() ?? []) return true;
   return false;
 }
 
+/**
+ * The question of one message: its @-mention, or the text of a reply to one of the bot's own
+ * remembered answers, which continues the conversation and needs no mention. Discord marks any
+ * reply to a bot message as a reply to the bot, so only a stored answer counts as a follow-up.
+ */
 function questionOf(
   message: AiChatMessage,
   botId: string,

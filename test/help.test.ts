@@ -1,7 +1,10 @@
+import { container } from '@sapphire/framework';
 import { ComponentType, Events, MessageFlags } from 'discord.js';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { openDatabase } from '../src/db/index.js';
 import { aiChat } from '../src/features/ai-chat/config.js';
+import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { coinflip, wager as flipWager } from '../src/features/coinflip/config.js';
 import { dice, wager as diceWager } from '../src/features/dice/config.js';
 import { payoutBps as dicePayoutBps } from '../src/features/dice/rules.js';
@@ -373,26 +376,60 @@ describe('help command', () => {
     return msg.reply.mock.calls[0] as unknown as [{ flags: number }];
   }
 
-  it('stays silent for "@bot help me with ..." so the AI can answer, but not for "@bot help"', async () => {
-    const command = client.stores.get('commands').get('help') as unknown as {
-      messageRun(message: unknown, args: unknown): Promise<unknown>;
-    };
+  describe('"@bot help me with ..." mentions', () => {
+    const BOT = '123456789012345678';
+    const command = () =>
+      client.stores.get('commands').get('help') as unknown as {
+        messageRun(message: unknown, args: unknown): Promise<unknown>;
+      };
     const args = (word?: string) => ({ pickResult: async () => ({ unwrapOr: () => word }) });
     const asked = (content: string) => ({
       ...message(content),
-      client: { user: { id: '123456789012345678' } },
+      channelId: '3',
+      client: { user: { id: BOT } },
     });
-    const sentence = asked('<@123456789012345678> help me with this code');
-    await command.messageRun(sentence, args('me'));
-    expect(sentence.reply).not.toHaveBeenCalled();
-    for (const content of ['<@123456789012345678> help', '<@123456789012345678> help coins']) {
-      const claimed = asked(content);
-      await command.messageRun(claimed, args(content.endsWith('coins') ? 'coins' : undefined));
-      expect(claimed.reply).toHaveBeenCalledTimes(1);
+
+    function aiChatOn(on: boolean) {
+      container.db = openDatabase(':memory:');
+      setAiChatEnabled(container.db, '2', true, 1);
+      container.aiChat = on
+        ? ({ apiKey: 'k', model: 'm', capPico: 1, fetch, limits: {} } as never)
+        : undefined;
     }
-    const prefixed = asked('?help me with this code');
-    await command.messageRun(prefixed, args('me'));
-    expect(prefixed.reply).toHaveBeenCalledTimes(1);
+    afterEach(() => {
+      container.aiChat = undefined;
+    });
+
+    it('stays silent when AI chat will answer it, and still answers "@bot help" and a topic', async () => {
+      aiChatOn(true);
+      const sentence = asked(`<@${BOT}> help me with this code`);
+      await command().messageRun(sentence, args('me'));
+      expect(sentence.reply).not.toHaveBeenCalled();
+      for (const [content, word] of [
+        [`<@${BOT}> help`, undefined],
+        [`<@${BOT}> help coins`, 'coins'],
+      ] as const) {
+        const claimed = asked(content);
+        await command().messageRun(claimed, args(word));
+        expect(claimed.reply, content).toHaveBeenCalledTimes(1);
+      }
+      const prefixed = asked('?help me with this code');
+      await command().messageRun(prefixed, args('me'));
+      expect(prefixed.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the help card when AI chat cannot answer: no key, or the server has it off', async () => {
+      aiChatOn(false);
+      const noKey = asked(`<@${BOT}> help me with this code`);
+      await command().messageRun(noKey, args('me'));
+      expect(noKey.reply).toHaveBeenCalledTimes(1);
+
+      aiChatOn(true);
+      setAiChatEnabled(container.db, '2', false, 2);
+      const off = asked(`<@${BOT}> help me with this code`);
+      await command().messageRun(off, args('me'));
+      expect(off.reply).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('?help replies publicly with the home page', async () => {
