@@ -47,7 +47,8 @@ read text and code files attached to a question (see "Attachments").
   (`attempt N failed (...)`). A timeout is not retried.
 - When the model returns no text twice (a reasoning model can spend the whole token cap thinking),
   the reply says it could not come up with an answer instead of a generic error; the retry asks it
-  to answer directly or say it does not know.
+  to answer directly or say it does not know. When both stopped at the token cap (all of it spent
+  thinking), the reply says the question needed more room and suggests asking about a smaller part.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something

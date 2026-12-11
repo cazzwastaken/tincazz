@@ -202,7 +202,7 @@ function failureOf(result: AskResult): AiChatFailure {
 
 /** What the channel sees when there is no answer: the honest reason, never provider details. */
 function failureReply(result: AskResult): string {
-  if (result.kind === 'empty') return replies.noAnswer;
+  if (result.kind === 'empty') return result.truncated ? replies.outOfRoom : replies.noAnswer;
   if (result.kind === 'timeout') return replies.timeout;
   return replies.failure;
 }

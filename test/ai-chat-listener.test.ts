@@ -770,6 +770,23 @@ describe('AI chat failures', () => {
     expect(spentToday(container.db, Date.now())).toBe(0);
   });
 
+  it('says an answer ran out of room when the model thought up to the token cap', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '<think>long thoughts' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 100, completion_tokens: aiChat.maxTokens },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.outOfRoom)));
+  });
+
   it('retries an answer that is only reasoning, then admits it has none', async () => {
     fetchMock.mockImplementation(async () => completion('<think>hmm</think>'));
     const message = makeMessage(ask);

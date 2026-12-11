@@ -196,6 +196,10 @@ describe('askModel', () => {
       usage: { promptTokens: 50, completionTokens: 20, cachedTokens: 0 },
     });
     expect(await ask(async () => ok(completion(null)))).toMatchObject({ kind: 'empty' });
+    const cut = await ask(async () =>
+      ok({ choices: [{ message: { content: '<think>still going' }, finish_reason: 'length' }] }),
+    );
+    expect(cut).toEqual({ kind: 'empty', usage: undefined, truncated: true });
   });
 
   it('reports a timeout and a network failure', async () => {

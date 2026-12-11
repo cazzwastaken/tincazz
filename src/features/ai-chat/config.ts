@@ -304,6 +304,9 @@ export const replies = {
     'The AI provider took too long to answer that, so I gave up. Try again, or ask something narrower.',
   noAnswer:
     "I couldn't come up with an answer to that, even after a second try. Try rewording it or asking something narrower.",
+  /** The model spent the whole token cap thinking, twice: the question is too big, not unclear. */
+  outOfRoom:
+    'That needed more thinking than I have room for, even after a second try. Try asking about a smaller part of it.',
   notFound: "I don't know that and couldn't find it with a web search.",
   failure: "Couldn't get an answer right now, try again in a bit.",
   outOfBudget: "I'm out of AI budget for today, so I'll be quiet until tomorrow (UTC).",

@@ -15,7 +15,8 @@ import {
  */
 export type AskResult =
   | { kind: 'answer'; text: string; usage: Usage | undefined }
-  | { kind: 'empty'; usage: Usage | undefined }
+  /** No text: `truncated` when the model stopped at the token cap (all of it went on reasoning). */
+  | { kind: 'empty'; usage: Usage | undefined; truncated?: true }
   | { kind: 'http'; status: number }
   | { kind: 'timeout' }
   | { kind: 'network' }
@@ -103,7 +104,7 @@ export async function askModel({
     // Mark an answer cut at the token cap instead of posting it as if it were finished.
     const text = parsed.truncated && cleaned !== '' ? cleanAnswer(`${cleaned}…`) : cleaned;
     return text === ''
-      ? { kind: 'empty', usage: parsed.usage }
+      ? { kind: 'empty', usage: parsed.usage, ...(parsed.truncated ? { truncated: true } : {}) }
       : { kind: 'answer', text, usage: parsed.usage };
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
