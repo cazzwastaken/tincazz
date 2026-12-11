@@ -78,12 +78,18 @@ describe('install types and contexts', () => {
       'Caption message',
       'Coinflip challenge',
       'Convert to GIF',
-      'Explain this',
       'Greentext message',
       'Mod history',
       'Quote message',
       'Stats',
     ]);
+  });
+
+  it('stays within Discord limit of five message and five user context menus', () => {
+    const menus = built.filter((entry) => entry.menu) as unknown as { data: { type: number } }[];
+    // 2 is a user menu, 3 a message menu.
+    expect(menus.filter((m) => m.data.type === 3).length).toBeLessThanOrEqual(5);
+    expect(menus.filter((m) => m.data.type === 2).length).toBeLessThanOrEqual(5);
   });
 
   it('hides the Mod history menu like /history, from members without Manage Messages', () => {

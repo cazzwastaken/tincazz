@@ -21,8 +21,8 @@ operator enabled them).
   asked (the nickname you have in the server) and when, and it knows the bot's own slash commands
   (names and descriptions, built from the command list), so "how do I claim my daily?" gets a real
   answer. It cannot run commands or moderate from a chat answer.
-- **Explain this**: right-click a message > Apps > **Explain this** asks the model about that
-  message, in the channel, through the same limits, budget and memory as a mention (replying to its
+- **`/explain message:<link or ID>`** asks the model about a message in the current channel (Copy
+  Message Link, or its ID), in the channel, through the same limits, budget and memory as a mention (replying to its
   answer continues the conversation). It translates a message that is not in English and
   shortens a long one first. It keeps up to 4000 characters of the message. It never reads the channel's recent messages. Regenerate on its answer asks again from a 400-character excerpt of the message, not the whole of it, and pictures are not kept.
 - **Regenerate** and **Shorter** buttons sit under every answer. Only the person who asked can

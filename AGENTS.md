@@ -104,12 +104,12 @@ src/
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`,
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument), and the
-                  "Explain this" message menu (`ai-explain`, no slash or prefix form)
+                  `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
-    ai-chat/      LLM answers to @-mentions, the "Explain this" menu and answer buttons, per-server
+    ai-chat/      LLM answers to @-mentions, `/explain` and answer buttons, per-server
                   instructions, short per-conversation memory, daily budget and optional web
                   search; details: ai-chat/AGENTS.md
     antinuke/     anti-nuke tracker, quarantine, alerts; details: antinuke/AGENTS.md

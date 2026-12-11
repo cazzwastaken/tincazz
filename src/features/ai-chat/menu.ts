@@ -1,4 +1,4 @@
-import type { MessageContextMenuCommandInteraction } from 'discord.js';
+import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { aiChat, menuReplies } from './config.js';
 import { editPayload, privately } from './edit.js';
@@ -27,16 +27,32 @@ export function skippedText(reason: SkipReason): string {
   }
 }
 
+/** A message in a link or an ID: `https://discord.com/channels/<guild>/<channel>/<message>` or the ID. */
+export function parseMessageRef(
+  text: string,
+): { messageId: string; guildId?: string; channelId?: string } | undefined {
+  const trimmed = text.trim();
+  if (/^\d{15,25}$/.test(trimmed)) return { messageId: trimmed };
+  const link =
+    /^<?https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(\d{15,25})\/(\d{15,25})\/(\d{15,25})\/?>?$/.exec(
+      trimmed,
+    );
+  return link?.[1] && link[2] && link[3]
+    ? { messageId: link[3], guildId: link[1], channelId: link[2] }
+    : undefined;
+}
+
 /**
- * The "Explain this" message menu: asks the model about the message it was used on, through the
+ * `/explain`: asks the model about the message it was used on, through the
  * same path, limits and budget as an @-mention, and answers in the channel. Without a deps
  * (AI chat off) it says so privately.
  */
 export async function explainMessage(
-  interaction: MessageContextMenuCommandInteraction,
+  interaction: ChatInputCommandInteraction,
   deps: AiChatDeps | undefined,
+  target: Message,
 ) {
-  const { guildId, channel, targetMessage: target } = interaction;
+  const { guildId, channel } = interaction;
   if (!deps || !guildId || !channel) {
     return interaction.reply(privately(menuReplies.unavailable));
   }

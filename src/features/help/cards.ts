@@ -336,7 +336,7 @@ function aiChatPage(): Page {
     body: [
       [
         '### Ask',
-        `@-mention me with a question, e.g. \`@Tincazz how do I encrypt the $MFT from an NT AUTHORITY process?\`. Reply to any message and mention me (\`@Tincazz fact check this\`) and I read that message too, or right-click it and pick **Apps > Explain this** (it translates or summarizes first when needed). Reply to one of my answers to follow up without mentioning me again: I keep the earlier questions and answers of that back-and-forth, up to about ${Math.round(aiChat.memory.maxTokens / 1000)}k tokens, for ${hours} hours. Buttons under an answer let you ask again (**Regenerate**) or for a **Shorter** one. Staff set how I behave in their server. \`@everyone\`, role mentions and replies to other people don't count. A question is cut at ${aiChat.maxQuestionChars} characters.`,
+        `@-mention me with a question, e.g. \`@Tincazz how do I encrypt the $MFT from an NT AUTHORITY process?\`. Reply to any message and mention me (\`@Tincazz fact check this\`) and I read that message too, or use \`/explain message:<link or ID>\` (it translates or shortens first when needed). Reply to one of my answers to follow up without mentioning me again: I keep the earlier questions and answers of that back-and-forth, up to about ${Math.round(aiChat.memory.maxTokens / 1000)}k tokens, for ${hours} hours. Buttons under an answer let you ask again (**Regenerate**) or for a **Shorter** one. Staff set how I behave in their server. \`@everyone\`, role mentions and replies to other people don't count. A question is cut at ${aiChat.maxQuestionChars} characters.`,
       ].join('\n'),
       [
         '### Limits',

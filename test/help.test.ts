@@ -304,10 +304,6 @@ describe('help pages', () => {
     }
   });
 
-  it('names the context menus that have no slash form', () => {
-    expect(page('aichat')).toContain('Explain this');
-  });
-
   it('has a topic option and description for every topic page', () => {
     expect(topicPages.length).toBe(helpPages.length - 1);
     for (const value of topicPages) {

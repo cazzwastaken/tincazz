@@ -34,8 +34,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   stable; listener and menu build it once per command store in `deps.ts`, and only commands with a
   slash form are listed), the server's instructions, call-specific instructions, the scene.
 - `deps.ts` (`createAiChatDeps`) builds `AiChatDeps` from the container for the listener, the menu
-  and the buttons. `isCommand` counts only commands with a `messageRun`: a context-menu piece must
-  never swallow "@bot explain ...", and the Explain piece is named `ai-explain` for the same reason.
+  and the buttons. `isCommand` counts only commands with a `messageRun`: a slash-only command must
+  never swallow "@bot explain ...": `/explain` is slash-only, so "@bot explain this code" is still a question.
 - `context.ts`: `formatScene` builds the "Where/Who/When" block appended to the system message
   (server, channel, thread, asker, send time). It is data, so names are one line and cut short.
 - `history.ts`: `recordTurn` (one row per answer, keyed by the answer's message ID, with the answer
@@ -89,9 +89,11 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   remember (`store`), a larger quote (`quotedMaxChars`), `viaInteraction` (no channel permission
   check) and `keepOnFailure` (a failure is not posted over the answer being replaced).
   `interactionAsMessage` presents an interaction as the message the path reads.
-- `menu.ts` ("Explain this", the `ai-explain` command): defers publicly, asks through `answerMention`,
-  and on a skip deletes the placeholder and answers privately (`menuReplies`). Discord allows five
-  message context menus per app; keep a slot free.
+- `menu.ts` (`/explain message:<link or ID>`, the `explain` command): the message must be in the
+  channel it is used in. It defers publicly, asks through `answerMention`, and on a skip deletes the
+  placeholder and answers privately (`menuReplies`). It is a slash command, not a message context
+  menu, because Discord allows five message context menus per app and the image commands use all
+  five (`test/install-types.test.ts` counts them: do not add a sixth).
 - `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts`: Regenerate and Shorter under every
   answer (`aichat:redo`, `aichat:short`; the turn is looked up from the message ID, so the
   custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same

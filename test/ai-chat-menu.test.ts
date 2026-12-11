@@ -1,5 +1,6 @@
 import { MessageFlags } from 'discord.js';
 import { eq } from 'drizzle-orm';
+import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
@@ -9,6 +10,7 @@ import {
   createLimits,
   explainMessage,
   menuReplies,
+  parseMessageRef,
   recordTurn,
   replies,
   setAiChatChannelContext,
@@ -80,7 +82,8 @@ function interaction(target: Record<string, unknown> = {}) {
 const sentBody = () =>
   JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body));
 
-const run = (i: ReturnType<typeof interaction>, d = deps()) => explainMessage(i as never, d);
+const run = (i: ReturnType<typeof interaction>, d = deps()) =>
+  explainMessage(i as never, d, i.targetMessage as never);
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -88,7 +91,7 @@ beforeEach(() => {
   setAiChatEnabled(db, '2', true, 1);
 });
 
-describe('"Explain this" message menu', () => {
+describe('/explain', () => {
   it('defers, asks about the message and posts the answer through the interaction', async () => {
     const i = interaction();
     await run(i);
@@ -152,7 +155,7 @@ describe('"Explain this" message menu', () => {
       flags: MessageFlags.Ephemeral,
     });
     const nokey = interaction();
-    await explainMessage(nokey as never, undefined);
+    await explainMessage(nokey as never, undefined, nokey.targetMessage as never);
     expect(nokey.reply).toHaveBeenCalledWith({
       content: menuReplies.unavailable,
       flags: MessageFlags.Ephemeral,
@@ -241,5 +244,43 @@ describe('"Explain this" message menu', () => {
     await run(i);
     expect(i.editReply.mock.calls[0]?.[0]).toMatchObject({ content: replies.failure });
     expect(i.deleteReply).not.toHaveBeenCalled();
+  });
+});
+
+describe('parseMessageRef', () => {
+  it('reads an ID or a message link, and nothing else', () => {
+    expect(parseMessageRef(' 123456789012345678 ')).toEqual({ messageId: '123456789012345678' });
+    expect(
+      parseMessageRef(
+        'https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+      ),
+    ).toEqual({
+      guildId: '111111111111111111',
+      channelId: '222222222222222222',
+      messageId: '333333333333333333',
+    });
+    expect(
+      parseMessageRef(
+        '<https://ptb.discord.com/channels/111111111111111111/222222222222222222/333333333333333333>',
+      )?.messageId,
+    ).toBe('333333333333333333');
+    for (const bad of [
+      '',
+      'hello',
+      '12',
+      'https://evil.example/channels/1/2/3',
+      'https://discord.com/channels/@me/1/2',
+    ]) {
+      expect(parseMessageRef(bad)).toBeUndefined();
+    }
+  });
+
+  it('returns only digits, whatever it is given (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 200 }), (text) => {
+        const ref = parseMessageRef(text);
+        if (ref) expect(ref.messageId).toMatch(/^\d{15,25}$/);
+      }),
+    );
   });
 });

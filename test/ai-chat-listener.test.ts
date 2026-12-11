@@ -250,19 +250,19 @@ describe('AI chat listener', () => {
     for (const message of ignored) expect(message.reply).not.toHaveBeenCalled();
   });
 
-  it('answers "@bot explain ..." as a question: the Explain menu is not a command to type', async () => {
+  it('answers "@bot explain ..." as a question: /explain is slash-only, so it never claims the mention', async () => {
     const message = makeMessage(`<@${BOT}> explain this code: mov eax, 1`);
     await emit(message);
     expect(message.reply).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const names = [...client.stores.get('commands').keys()];
-    expect(names).toContain('ai-explain');
-    expect(names).not.toContain('explain');
+    // `/explain` exists, but it has no prefix form, so it never claims the mention.
+    expect(names).toContain('explain');
   });
 
-  it('does not list the menu-only command to the model', async () => {
+  it('lists /explain to the model like any slash command', async () => {
     await emit(makeMessage(ask));
-    expect(sentBody().messages[0].content).not.toContain('/ai-explain');
+    expect(sentBody().messages[0].content).toContain('/explain: ');
   });
 
   it('leaves "@bot <command>" to the command framework', async () => {
