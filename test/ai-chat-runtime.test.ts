@@ -6,19 +6,23 @@ describe('createAiChatRuntime', () => {
   it('is undefined (feature off) without an API key', () => {
     expect(createAiChatRuntime(parseEnv({ DISCORD_TOKEN: 'x' }))).toBeUndefined();
     expect(
-      createAiChatRuntime(
-        parseEnv({ DISCORD_TOKEN: 'x', AI_CHAT_MODEL: 'm', REFUSELESS_API_KEY: '' }),
-      ),
+      createAiChatRuntime(parseEnv({ DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: '' })),
     ).toBeUndefined();
   });
 
-  it('uses the default model and a $1 budget', () => {
+  it('uses the configured model and a $1 budget, and streams', () => {
     const runtime = createAiChatRuntime(parseEnv({ DISCORD_TOKEN: 'x', REFUSELESS_API_KEY: 'k' }));
-    expect(runtime).toMatchObject({ apiKey: 'k', model: aiChat.defaultModel, capPico: 1e12 });
-    expect(aiChat.defaultModel).toBe('qwen4-35b-abliterated');
+    expect(runtime).toMatchObject({
+      apiKey: 'k',
+      model: aiChat.model,
+      capPico: 1e12,
+      stream: true,
+    });
+    expect(aiChat.model).toBe('qwen4-35b-abliterated');
+    expect(runtime).not.toHaveProperty('searxngUrl');
   });
 
-  it('takes the model and the budget from the environment', () => {
+  it('ignores the removed model and budget variables', () => {
     const runtime = createAiChatRuntime(
       parseEnv({
         DISCORD_TOKEN: 'x',
@@ -27,8 +31,7 @@ describe('createAiChatRuntime', () => {
         AI_CHAT_DAILY_BUDGET_USD: '0.25',
       }),
     );
-    expect(runtime).toMatchObject({ model: 'other', capPico: 2.5e11 });
-    expect(runtime).not.toHaveProperty('searxngUrl');
+    expect(runtime).toMatchObject({ model: aiChat.model, capPico: 1e12 });
   });
 
   it('searches the web only when a SearXNG URL is set', () => {

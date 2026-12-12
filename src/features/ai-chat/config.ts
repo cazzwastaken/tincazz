@@ -4,8 +4,8 @@
  */
 export const aiChat = {
   baseUrl: 'https://api.refuseless.com/v1',
-  /** Qwen4 35B Abliterated. Override with `AI_CHAT_MODEL`. */
-  defaultModel: 'qwen4-35b-abliterated',
+  /** Qwen4 35B Abliterated. */
+  model: 'qwen4-35b-abliterated',
   prices: {
     /** $0.05 per million input tokens. */
     input: 50_000,
@@ -14,7 +14,8 @@ export const aiChat = {
     /** $0.0075 per million cached input tokens. */
     cachedInput: 7_500,
   },
-  defaultDailyBudgetUsd: 1,
+  /** Hard cap on spend per UTC day, shared by every server. */
+  dailyBudgetUsd: 1,
   /** Pico-USD in one USD. */
   picoPerUsd: 1_000_000_000_000,
   /** Question characters kept (Unicode code points): a whole ordinary Discord message, so pasted code is not cut. */
@@ -243,7 +244,10 @@ export const aiChat = {
   maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
-  /** Streaming an answer into its reply (`AI_CHAT_STREAM`, off by default). */
+  /**
+   * Streaming an answer into its reply (always asked for; it turns itself off until restart when
+   * the provider refuses it or reports no usage, see `respond.ts`).
+   */
   stream: {
     /**
      * Bytes of one streamed response read at most. A chunk is a few hundred bytes of JSON for one

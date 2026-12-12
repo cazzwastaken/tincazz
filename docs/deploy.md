@@ -185,8 +185,9 @@ Also note:
 
 ### AI chat
 
-Optional. Set `REFUSELESS_API_KEY` (and optionally `AI_CHAT_MODEL` and
-`AI_CHAT_DAILY_BUDGET_USD`) in the server's `.env`, then restart the bot. Deploys do not update
+Optional. Set `REFUSELESS_API_KEY` in the server's `.env`, then restart the bot. The model and
+the daily budget are set in `src/features/ai-chat/config.ts`; `AI_CHAT_MODEL`,
+`AI_CHAT_DAILY_BUDGET_USD` and `AI_CHAT_STREAM` no longer exist and are ignored if left in `.env`. Deploys do not update
 `.env`. Each server also turns it on with `/settings aichat`. See [AI chat](ai-chat.md).
 
 Pictures attached to a question are always sent to the model. If the provider rejects a request

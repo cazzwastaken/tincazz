@@ -106,15 +106,15 @@ are optional too: they let the Thread button open a thread on an answer.
 
 ## For the operator
 
-| Variable                   | Meaning                                                                           |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `REFUSELESS_API_KEY`       | Provider key. Unset or empty means the feature is fully off, in every server.     |
-| `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
-| `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
-| `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
-| `AI_CHAT_STREAM`           | `true` streams answers into the reply as they are written (default off).          |
+| Variable             | Meaning                                                                       |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `REFUSELESS_API_KEY` | Provider key. Unset or empty means the feature is fully off, in every server. |
+| `SEARXNG_URL`        | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search. |
 
-With `AI_CHAT_STREAM=true` the request asks for a stream with usage in its last chunk
+The model (`qwen4-35b-abliterated`), its prices and the daily budget (1 USD per UTC day, shared by
+all servers) are constants in `src/features/ai-chat/config.ts`, not variables.
+
+Answers are streamed: the request asks for a stream with usage in its last chunk
 (`stream_options.include_usage`). The reply is posted once there are a few words to show, edited
 at most every 1.2 seconds with a `▍` cursor (only the newest text, never a backlog), and replaced by the finished answer (embed, file and
 buttons included). Reasoning and a `SEARCH:` request are never shown. Regenerate, Shorter and an

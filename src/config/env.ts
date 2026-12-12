@@ -19,30 +19,6 @@ const envSchema = z.object({
   ),
   /** Refuseless API key. Unset means the AI chat feature is fully off. */
   REFUSELESS_API_KEY: z.preprocess(emptyAsUnset, z.string().min(1).optional()),
-  /** Model id for AI chat; the default lives in `features/ai-chat/config.ts`. */
-  AI_CHAT_MODEL: z.preprocess(emptyAsUnset, z.string().min(1).max(200).optional()),
-  /** Daily AI chat spend cap in USD; the default lives in `features/ai-chat/config.ts`. */
-  AI_CHAT_DAILY_BUDGET_USD: z.preprocess(
-    emptyAsUnset,
-    z.coerce
-      .number({ error: 'AI_CHAT_DAILY_BUDGET_USD must be a number' })
-      .positive('AI_CHAT_DAILY_BUDGET_USD must be greater than 0')
-      .max(1000, 'AI_CHAT_DAILY_BUDGET_USD must be at most 1000')
-      .optional(),
-  ),
-  /**
-   * Stream AI chat answers into the reply as they are written. Off unless set to true (or 1, on):
-   * it needs a provider that reports usage at the end of a stream, and falls back by itself.
-   */
-  AI_CHAT_STREAM: z.preprocess(
-    emptyAsUnset,
-    z
-      .enum(['true', 'false', '1', '0', 'on', 'off'], {
-        error: 'AI_CHAT_STREAM must be true or false',
-      })
-      .transform((value) => value === 'true' || value === '1' || value === 'on')
-      .optional(),
-  ),
   /** Base URL of a SearXNG instance (JSON format enabled). Unset means AI chat answers without searching the web. */
   SEARXNG_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
 });

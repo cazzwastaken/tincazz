@@ -20,7 +20,7 @@ export interface AiChatRuntime {
   pageTransport?: Transport;
   /** Base URL of the SearXNG instance. Unset means questions are answered without the web. */
   searxngUrl?: string;
-  /** Stream answers into the reply as they are written (`AI_CHAT_STREAM`). */
+  /** Stream answers into the reply as they are written (on outside tests). */
   stream?: boolean;
   /**
    * Set once the provider refused a stream or ended one without usage: every later call is a
@@ -41,11 +41,11 @@ export function createAiChatRuntime(env: Env, fetchImpl: typeof fetch = fetch) {
   if (!env.REFUSELESS_API_KEY) return undefined;
   return {
     apiKey: env.REFUSELESS_API_KEY,
-    model: env.AI_CHAT_MODEL ?? aiChat.defaultModel,
-    capPico: usdToPico(env.AI_CHAT_DAILY_BUDGET_USD ?? aiChat.defaultDailyBudgetUsd),
+    model: aiChat.model,
+    capPico: usdToPico(aiChat.dailyBudgetUsd),
     fetch: fetchImpl,
     limits: createLimits(),
     ...(env.SEARXNG_URL ? { searxngUrl: env.SEARXNG_URL } : {}),
-    ...(env.AI_CHAT_STREAM ? { stream: true } : {}),
+    stream: true,
   } satisfies AiChatRuntime;
 }

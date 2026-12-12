@@ -35,49 +35,21 @@ describe('parseEnv', () => {
     expect(env).not.toHaveProperty('GUILD_ID');
   });
 
-  it('leaves the AI chat variables unset by default and treats empty values as unset', () => {
-    const env = parseEnv({
-      DISCORD_TOKEN: 'abc',
-      REFUSELESS_API_KEY: '',
-      AI_CHAT_MODEL: '',
-      AI_CHAT_DAILY_BUDGET_USD: '',
-    });
-    expect(env.REFUSELESS_API_KEY).toBeUndefined();
-    expect(env.AI_CHAT_MODEL).toBeUndefined();
-    expect(env.AI_CHAT_DAILY_BUDGET_USD).toBeUndefined();
-  });
-
-  it('reads the AI chat variables', () => {
-    const env = parseEnv({
-      DISCORD_TOKEN: 'abc',
-      REFUSELESS_API_KEY: 'key',
-      AI_CHAT_MODEL: 'some-model',
-      AI_CHAT_DAILY_BUDGET_USD: '0.25',
-      SEARXNG_URL: 'http://searxng:8080',
-    });
-    expect(env.REFUSELESS_API_KEY).toBe('key');
-    expect(env.AI_CHAT_MODEL).toBe('some-model');
-    expect(env.AI_CHAT_DAILY_BUDGET_USD).toBe(0.25);
-    expect(env.SEARXNG_URL).toBe('http://searxng:8080');
-  });
-
-  it('reads AI_CHAT_STREAM as a switch that is off unless turned on', () => {
-    expect(parseEnv({ DISCORD_TOKEN: 'abc' }).AI_CHAT_STREAM).toBeUndefined();
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_STREAM: '' }).AI_CHAT_STREAM).toBeUndefined();
-    for (const on of ['true', '1', 'on'])
-      expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_STREAM: on }).AI_CHAT_STREAM).toBe(true);
-    for (const off of ['false', '0', 'off'])
-      expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_STREAM: off }).AI_CHAT_STREAM).toBe(false);
-    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_STREAM: 'yes' })).toThrow(
-      /AI_CHAT_STREAM/,
+  it('leaves the AI chat key unset by default and treats an empty value as unset', () => {
+    expect(
+      parseEnv({ DISCORD_TOKEN: 'abc', REFUSELESS_API_KEY: '' }).REFUSELESS_API_KEY,
+    ).toBeUndefined();
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', REFUSELESS_API_KEY: 'key' }).REFUSELESS_API_KEY).toBe(
+      'key',
     );
   });
 
-  it('ignores a leftover AI_CHAT_VISION: pictures are always on', () => {
-    expect(parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_VISION: 'yes' })).not.toHaveProperty(
-      'AI_CHAT_VISION',
-    );
-  });
+  it.each(['AI_CHAT_VISION', 'AI_CHAT_STREAM', 'AI_CHAT_MODEL', 'AI_CHAT_DAILY_BUDGET_USD'])(
+    'ignores a leftover %s from an older .env',
+    (name) => {
+      expect(parseEnv({ DISCORD_TOKEN: 'abc', [name]: 'whatever' })).not.toHaveProperty(name);
+    },
+  );
 
   it('reads the SearXNG URL, and rejects one that is not http(s)', () => {
     const env = parseEnv({ DISCORD_TOKEN: 'abc', SEARXNG_URL: 'http://searxng:8080' });
@@ -86,12 +58,6 @@ describe('parseEnv', () => {
     for (const value of ['searxng', 'file:///etc/passwd', 'ftp://x/']) {
       expect(() => parseEnv({ DISCORD_TOKEN: 'abc', SEARXNG_URL: value })).toThrow(/SEARXNG_URL/);
     }
-  });
-
-  it.each(['abc', '-1', '0', '5000', 'NaN'])('rejects the AI chat budget %s', (value) => {
-    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', AI_CHAT_DAILY_BUDGET_USD: value })).toThrow(
-      /AI_CHAT_DAILY_BUDGET_USD/,
-    );
   });
 
   it('rejects a missing token', () => {

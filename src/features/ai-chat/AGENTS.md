@@ -147,7 +147,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
-- Streaming (`AI_CHAT_STREAM`, off by default; `runtime.stream`): `askModel` asks for
+- Streaming (always on in production, `runtime.stream`; tests leave it off unless they set it): `askModel` asks for
   `stream: true` with `stream_options.include_usage`, reads an event stream with `stream.ts`
   `readStream` (byte cap sized for `maxTokens` one token per chunk, error events, split UTF-8; a
   stream without `[DONE]` or a finish reason is cut off and returns undefined) or plain JSON when the provider sends that,
