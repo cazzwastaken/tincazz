@@ -72,11 +72,34 @@ describe('redactLogValue', () => {
     expect(shown).not.toContain(secret);
   });
 
+  it('keeps an own __proto__ key as a key', () => {
+    const value = JSON.parse('{"__proto__": false}') as object;
+    expect(redactLogValue(value)).toBe(value);
+    const wrapped = JSON.parse('{"__proto__": false}') as Record<string, unknown>;
+    wrapped.error = apiError();
+    const copy = redactLogValue(wrapped) as Record<string, unknown>;
+    expect(Object.hasOwn(copy, '__proto__')).toBe(true);
+    expect(inspect(copy)).not.toContain(secret);
+  });
+
   it('returns anything without a request body as it is', () => {
     fc.assert(
-      fc.property(fc.anything(), (value) => {
-        expect(redactLogValue(value)).toBe(value);
-      }),
+      fc.property(
+        fc.anything({
+          withNullPrototype: true,
+          withObjectString: true,
+          withSparseArray: true,
+          withBoxedValues: true,
+          withMap: true,
+          withSet: true,
+          withDate: true,
+          withBigInt: true,
+        }),
+        (value) => {
+          expect(redactLogValue(value)).toBe(value);
+        },
+      ),
+      { numRuns: 2_000 },
     );
     const plain = new Error('plain');
     expect(redactLogValue(plain)).toBe(plain);
