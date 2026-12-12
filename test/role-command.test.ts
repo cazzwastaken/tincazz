@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { addAlwaysRole, whenRunsIdle } from '../src/features/roles/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { testEnv } from './support/env.js';
@@ -62,6 +63,16 @@ describe('/role permissions', () => {
       world.join('9', { permissions: 0n });
       const text = await run(sub);
       expect(text).toContain('You need the Manage Roles permission');
+      untouched();
+    },
+  );
+
+  it.each(['add', 'remove', 'add-all', 'remove-all'])(
+    'refuses %s from a staff member anti-nuke quarantined, even one who kept Manage Roles',
+    async (sub) => {
+      beginQuarantine(container.db, { guildId, userId: '9', roleIds: [], now: 1 });
+      const text = await run(sub);
+      expect(text).toContain('Anti-nuke quarantined you');
       untouched();
     },
   );

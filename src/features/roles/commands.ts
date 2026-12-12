@@ -6,6 +6,7 @@ import {
   type Role,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { gateRoleTaken } from '../gate/checks.js';
 import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
@@ -97,6 +98,9 @@ async function changeMember(
   const userId = interaction.options.getUser('user', true).id;
   const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
+  if (isQuarantined(db, guild.id, interaction.user.id)) {
+    return refuse(interaction, quarantinedStaffText);
+  }
 
   const member = await guild.members.fetch({ user: userId, force: true }).catch(() => undefined);
   if (!member) return refuse(interaction, "That user isn't in this server.");
@@ -142,6 +146,9 @@ async function changeEveryone(
   const target = (interaction.options.getString('target') ?? 'humans') as RoleTarget;
   const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
+  if (isQuarantined(db, guild.id, interaction.user.id)) {
+    return refuse(interaction, quarantinedStaffText);
+  }
   const problem = problemWith(db, guild, role.id, caller, `${action}-all`);
   if (problem) return refuse(interaction, problem);
 

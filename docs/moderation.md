@@ -420,8 +420,8 @@ offline.
   Messages, Mention Everyone, Manage Webhooks, Moderate Members), but only those below its own
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
-  quarantined, their moderation actions through Tincazz are refused (reading cases still
-  works), and auto-roles and always-roles never give those roles back, even if they rejoin.
+  quarantined, their moderation actions and `/role` changes through Tincazz are refused (reading
+  cases still works; a bulk role run they started stops), and auto-roles and always-roles never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
   Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
   lift a quarantine that already started; use `/antinuke restore` for that.
