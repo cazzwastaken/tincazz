@@ -5,6 +5,7 @@ import type { Db } from '../../db/index.js';
 import { hasGiveawayCard, showsGiveaway } from './cards.js';
 import { giveaway } from './config.js';
 import {
+  drawPresentWinner,
   editGiveawayMessage,
   eligibleEntrants,
   entryReaction,
@@ -105,7 +106,7 @@ export async function syncGiveaway(client: Client<true>, db: Db, row: Giveaway, 
         return;
       }
 
-      const winner = entrants.length === 0 ? null : (entrants[randomInt(entrants.length)] ?? null);
+      const winner = await drawPresentWinner(client, row.guildId, entrants, randomInt);
       const drawn = drawGiveaway(db, row, entrants.length, winner, now);
       if (!drawn) return;
       row = drawn;

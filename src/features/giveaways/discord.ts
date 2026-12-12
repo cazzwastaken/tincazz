@@ -140,6 +140,34 @@ export async function eligibleEntrants(
   return [...entrants];
 }
 
+/**
+ * Picks the winner at random among entrants still in the server. Discord keeps the reactions of
+ * people who left or were banned, so each pick is confirmed over REST: Unknown Member drops that
+ * entrant and draws again; any other error throws, so the giveaway stays open and is retried.
+ */
+export async function drawPresentWinner(
+  client: Client<true>,
+  guildId: string,
+  entrants: readonly string[],
+  pick: (max: number) => number,
+): Promise<string | null> {
+  const pool = [...entrants];
+  while (pool.length > 0) {
+    const index = pick(pool.length);
+    const userId = pool[index] as string;
+    try {
+      await client.rest.get(Routes.guildMember(guildId, userId));
+      return userId;
+    } catch (error) {
+      if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownMember) {
+        throw error;
+      }
+      pool.splice(index, 1);
+    }
+  }
+  return null;
+}
+
 export function entryReaction(emoji: { id?: string | null; name?: string | null }): boolean {
   return !emoji.id && emoji.name === giveaway.emoji;
 }
