@@ -153,7 +153,7 @@ function coinsPage(prefix: string): Page {
       [
         '### Earn',
         `\`/daily\`: ${coins(daily.base)} coins plus ${coins(daily.perStreakDay)} per streak day (up to ${daily.streakCap} days)`,
-        `Plus ${cashback.percent}% cashback on yesterday's gambling losses (up to ${coins(cashback.max)})`,
+        `Plus ${cashback.percent}% cashback on yesterday's gambling losses (at most ${cashback.stakeShareBps / 100}% of what you staked, and ${coins(cashback.max)})`,
         `\`/collect\`: ${coins(collect.perHour)} coins per hour, stacking for up to ${collect.maxHours} hours`,
         `Chatting: ${coins(chatReward.amount)} coins per message, at most once every ${seconds(chatReward.cooldownMs)} seconds`,
       ].join('\n'),

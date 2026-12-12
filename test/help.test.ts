@@ -261,7 +261,9 @@ describe('help pages', () => {
       `${n(daily.base)} coins plus ${n(daily.perStreakDay)} per streak day (up to ${daily.streakCap} days)`,
     );
     expect(text).toContain(`${cashback.percent}% cashback`);
-    expect(text).toContain(`up to ${n(cashback.max)}`);
+    expect(text).toContain(
+      `at most ${cashback.stakeShareBps / 100}% of what you staked, and ${n(cashback.max)}`,
+    );
     expect(text).toContain(`${n(collect.perHour)} coins per hour`);
     expect(text).toContain(`up to ${collect.maxHours} hours`);
     expect(text).toContain(`${n(chatReward.amount)} coins per message`);

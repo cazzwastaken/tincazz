@@ -296,7 +296,9 @@ prose).
 - Dice payouts (`returnBps` in `src/features/dice/config.ts`) return 99%;
   `test/dice-evaluate.test.ts` fails outside 98.5-99.5%.
 - Coin faucets (economy `config.ts`: daily, cashback, collect, bailout, chat) are sized so players
-  can keep playing at small bets. A new faucet gets its own ledger reason, a claim function in
+  can keep playing at small bets. Cashback stays under every game's edge per coin staked
+  (`stakeShareBps`; `test/economy-cashback.test.ts` checks it against dice, coinflip and gamba at
+  its seed pot): a refund on losses alone pays high-variance betting. A new faucet gets its own ledger reason, a claim function in
   `src/features/economy/` that writes in one transaction, an op in `test/fuzz-economy.test.ts` and a
   cooldown or rate check in `expectCooldownsHeld`.
 - A new way to move coins with user impact should consider an economy log event. Logging is
