@@ -36,7 +36,8 @@ export const encodeDoubleId = (terms: DiceTerms): string => encode('double', ter
 export const encodeCallSelectId = (terms: DiceTerms): string => encode('call', terms);
 
 function parseBet(raw: string): number | undefined {
-  if (!/^\d{1,5}$/.test(raw)) {
+  // Digits only, bounded by the bet limits below, not by a digit count that could fall behind them.
+  if (!/^\d{1,15}$/.test(raw)) {
     return undefined;
   }
   const bet = Number(raw);
