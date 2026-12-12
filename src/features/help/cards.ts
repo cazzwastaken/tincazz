@@ -153,7 +153,7 @@ function coinsPage(prefix: string): Page {
       [
         '### Earn',
         `\`/daily\`: ${coins(daily.base)} coins plus ${coins(daily.perStreakDay)} per streak day (up to ${daily.streakCap} days)`,
-        `Plus ${cashback.percent}% cashback on yesterday's gambling losses (up to ${coins(cashback.max)})`,
+        `Plus ${cashback.percent}% cashback on yesterday's gambling losses (at most ${cashback.stakeShareBps / 100}% of what you staked, and ${coins(cashback.max)})`,
         `\`/collect\`: ${coins(collect.perHour)} coins per hour, stacking for up to ${collect.maxHours} hours`,
         `Chatting: ${coins(chatReward.amount)} coins per message, at most once every ${seconds(chatReward.cooldownMs)} seconds`,
       ].join('\n'),
@@ -254,7 +254,7 @@ function giveawaysPage(): Page {
     body: [
       'Staff can cancel a pending draw in its original channel with `/giveaway cancel`.',
       '`/giveaway list` shows active giveaways you can see in this server. Use the page option to see more.',
-      `React with ${giveaway.emoji} on the giveaway post to enter. Remove your reaction to withdraw. Each person gets one entry. The host and bots are excluded.`,
+      `React with ${giveaway.emoji} on the giveaway post to enter. Remove your reaction to withdraw. Each person gets one entry. The host and bots are excluded, and only members still in the server can win.`,
       'Staff with Manage Messages at the server level and in the channel can run `/giveaway create` with a prize and a duration. ' +
         giveawayDurationHint,
       'The listed time is the earliest draw time. Tincazz reads entries when the draw runs and edits the post with the result.',
@@ -322,7 +322,7 @@ function moderationPage(): Page {
       '### Ban appeals\nOff until set up. `/settings appeals set channel:#appeals` needs a private channel, separate from the Verify panel, and Read Message History. Every ban DM then carries the **Appeal** button and is sent by default. Each ban can be appealed once from its DM; retry there to check uncertain delivery. Staff with Ban Members choose **Accept and unban** or **Deny**. The first decision wins.',
       '### Channels\n`/purge count:50` requires confirmation (`author` limits it to one person). A bulk purge reports how many messages were submitted for deletion, not how many Discord deleted. Use `/slowmode` (e.g. `10s`, `5m` or `off`), `/lock`, and `/unlock` in a text channel. A lock only denies `@everyone`; the reply says how many roles or members can still post.',
       `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a **Verify** button that gives a role. It can't have moderator permissions, even in channel overwrites, or be an auto-role, always-role or jackpot role. Set channel access yourself, and give the role to existing members with \`/role add-all\`. \`/settings gate age days:7\` kicks younger accounts with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` only blocks Verify, which \`kick\` also does; \`days:0\` is off). Auto-roles and always-roles wait for the age decision, retried hourly if Discord couldn't check the join before opening a case. Bursts go to the mod log. \`/settings gate clear\` turns it off.`,
-      `### Anti-nuke\nOwner/top-role admin: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking the moderation commands. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` shows current role permissions.`,
+      `### Anti-nuke\nOwner/top-role admin: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking their staff commands. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` shows current role permissions.`,
       '### Setup and logs\nWith Manage Server, run `/setup` for private setup. `/settings logs set` sets the **mod**, **config** and **economy** channels (`type:all` shares one). `/settings logs messages` shows coverage and opts in to message logs. Content mode includes text, original links and available attachments.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],

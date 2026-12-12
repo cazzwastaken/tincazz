@@ -6,6 +6,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
+import { quarantineRefusal } from '../features/antinuke/store.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 import {
   invalidLogChannel,
@@ -59,6 +60,12 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(setupNeedsManageServer));
     }
+    const quarantined = quarantineRefusal(
+      this.container.db,
+      interaction.guild.id,
+      interaction.user.id,
+    );
+    if (quarantined) return interaction.reply(errorReply(quarantined));
     const { message, user } = interaction;
     const original = message.interactionMetadata;
     if (

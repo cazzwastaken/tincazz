@@ -242,6 +242,16 @@ describe('queueRetroRun', () => {
     expect(second.roles.add).not.toHaveBeenCalled();
   });
 
+  it('stops a staff run once its starter is quarantined', async () => {
+    world.join('1').roles.add.mockImplementation(async () => {
+      beginQuarantine(container.db, { guildId, userId: '9', roleIds: [], now: 1 });
+    });
+    const second = world.join('2');
+    startRoleRun(run({ target: 'humans' }));
+    expect((await finished())[0]).toContain('started by a member anti-nuke quarantined');
+    expect(second.roles.add).not.toHaveBeenCalled();
+  });
+
   it('uses the always-role audit reason without an actor', async () => {
     const member = world.join('1');
     startRoleRun(run({ actorId: undefined }));

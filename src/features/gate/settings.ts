@@ -3,7 +3,7 @@ import type { ChatInputCommandInteraction, Guild, GuildMember, Role } from 'disc
 import type { Db } from '../../db/index.js';
 import type { GateAgeAction } from '../../db/schema.js';
 import { logConfig } from '../logs/send.js';
-import { fetchCaller, manageRoles, manageServer } from '../roles/commands.js';
+import { fetchCaller, kickMembers, manageRoles, manageServer } from '../roles/commands.js';
 import { alwaysRoleIds } from '../roles/store.js';
 import { botFacts, type InvokerFacts, roleFacts } from '../settings/autorole.js';
 import { autoRoles } from '../settings/store.js';
@@ -177,7 +177,10 @@ export async function gateAgeCommand(
   const guild = interaction.guild as Guild;
   const days = interaction.options.getInteger('days', true);
   const action = (interaction.options.getString('action') ?? 'kick') as GateAgeAction;
-  if (!(await fetchCaller(interaction, guild, manageServer, manageRoles))) return;
+  // An age kick acts for staff, so it needs staff who could kick themselves.
+  const kicks = days > 0 && action === 'kick';
+  const required = kicks ? [manageServer, manageRoles, kickMembers] : [manageServer, manageRoles];
+  if (!(await fetchCaller(interaction, guild, ...required))) return;
   if (days < 0 || days > gateLimits.maxAgeDays) {
     return refuse(interaction, `Pick between 0 (off) and ${gateLimits.maxAgeDays} days.`);
   }

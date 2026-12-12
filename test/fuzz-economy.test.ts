@@ -435,15 +435,21 @@ function expectCooldownsHeld(db: Db): void {
       }
       for (const row of mine.filter((entry) => entry.reason === 'cashback')) {
         const day = utcDay(row.createdAt) - 1;
-        const net = mine
-          .filter(
-            (entry) =>
-              utcDay(entry.createdAt) === day &&
-              (gamblingReasons as readonly string[]).includes(entry.reason),
-          )
-          .reduce((sum, entry) => sum + entry.delta, 0);
-        expect(row.delta, "cashback matches yesterday's losses").toBe(
-          Math.min(cashback.max, Math.floor((-net * cashback.percent) / 100)),
+        const gambling = mine.filter(
+          (entry) =>
+            utcDay(entry.createdAt) === day &&
+            (gamblingReasons as readonly string[]).includes(entry.reason),
+        );
+        const net = gambling.reduce((sum, entry) => sum + entry.delta, 0);
+        const staked = gambling
+          .filter((entry) => ['bet', 'flip_bet', 'dice_bet'].includes(entry.reason))
+          .reduce((sum, entry) => sum - entry.delta, 0);
+        expect(row.delta, "cashback matches yesterday's losses and stakes").toBe(
+          Math.min(
+            cashback.max,
+            Math.floor((-net * cashback.percent) / 100),
+            Math.floor((staked * cashback.stakeShareBps) / 10_000),
+          ),
         );
         expect(
           mine.some((entry) => entry.reason === 'daily' && entry.createdAt === row.createdAt),

@@ -8,7 +8,7 @@ import {
   roleActionProblem,
 } from '../src/features/roles/index.js';
 import type { BotFacts, RoleFacts } from '../src/features/settings/autorole.js';
-import { dangerousPermissions } from '../src/features/settings/config.js';
+import { memberRoleForbiddenPermissions } from '../src/features/settings/config.js';
 
 const role: RoleFacts = { id: '5', guildId: '2', position: 3, managed: false, permissions: 0n };
 const bot: BotFacts = { highest: 10, canManageRoles: true };
@@ -117,9 +117,17 @@ describe('roleActionProblem', () => {
   });
 
   it.each(['add', 'remove'] as const)('lets the owner and administrators %s', (action) => {
-    const dangerous = { permissions: dangerousPermissions };
+    const dangerous = { permissions: memberRoleForbiddenPermissions };
     expect(problem(action, { role: dangerous, caller: owner })).toBeUndefined();
     expect(problem(action, { role: dangerous, caller: admin })).toBeUndefined();
+  });
+
+  it('refuses a caller without Manage Nicknames a role that grants it', () => {
+    const nicknames = { permissions: PermissionFlagsBits.ManageNicknames };
+    expect(problem('add', { role: nicknames })).toBe(subsetText);
+    expect(problem('add-all', { role: nicknames, caller: admin })).toBe(everyoneText);
+    const holder = { ...caller, permissions: PermissionFlagsBits.ManageNicknames };
+    expect(problem('add', { role: nicknames, caller: holder })).toBeUndefined();
   });
 
   it('ignores permissions that are not dangerous', () => {
@@ -143,14 +151,17 @@ describe('roleActionProblem', () => {
 
   it('never lets a dangerous role be given to or taken from everyone', () => {
     const flags = Object.values(PermissionFlagsBits).filter(
-      (flag) => (flag & dangerousPermissions) !== 0n,
+      (flag) => (flag & memberRoleForbiddenPermissions) !== 0n,
     );
     fc.assert(
       fc.property(
         fc.bigInt({ min: 0n, max: (1n << 53n) - 1n }),
         fc.constantFrom(...flags),
         fc.constantFrom(...everyoneActions),
-        fc.constantFrom(caller, owner, admin, { ...caller, permissions: dangerousPermissions }),
+        fc.constantFrom(caller, owner, admin, {
+          ...caller,
+          permissions: memberRoleForbiddenPermissions,
+        }),
         fc.boolean(),
         (noise, flag, action, who, isAlwaysRole) => {
           const permissions = noise | flag;

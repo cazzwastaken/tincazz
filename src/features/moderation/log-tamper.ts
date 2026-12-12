@@ -29,6 +29,11 @@ export const logTamperLimits = {
   maxClaims: 200,
   /** Deletes of one author's messages in a channel this close together share one audit entry. */
   contentionWindowMs: 2_000,
+  /**
+   * How long a server's admin roster is reused: one log message deleted after another would
+   * otherwise fetch every member of a large server each time.
+   */
+  rosterTtlMs: 60_000,
   /** How many recent deletes are remembered per server, channel and author. */
   maxRecentDeletes: 100,
   /** The largest text display Discord takes. */
@@ -105,6 +110,8 @@ declare module '@sapphire/pieces' {
     moderationDeleteClaims?: Map<string, Map<string, DeleteClaim>>;
     /** When recent deletes happened, by server, channel and author. */
     moderationRecentDeletes?: Map<string, RecentDelete[]>;
+    /** Each server's roster as last fetched for an alert, with when. */
+    logTamperRosters?: Map<string, { at: number; members: LogTamperMember[] }>;
   }
 }
 
@@ -138,14 +145,30 @@ function defaultDestinations(guildId: string): LogTamperDestination[] {
   return destinations;
 }
 
-async function defaultRoster(guild: Guild): Promise<LogTamperMember[]> {
-  const members = await guild.members.fetch();
-  return members.map((member) => ({
-    id: member.id,
-    bot: member.user.bot === true,
-    administrator: member.permissions.has(PermissionFlagsBits.Administrator),
-  }));
+/** The server's human administrators for an alert, fetched at most once per `rosterTtlMs`. */
+export async function cachedRoster(
+  guild: Pick<Guild, 'id' | 'members'>,
+  now = Date.now(),
+): Promise<LogTamperMember[]> {
+  container.logTamperRosters ??= new Map();
+  const rosters = container.logTamperRosters;
+  for (const [id, entry] of rosters) {
+    if (now - entry.at >= logTamperLimits.rosterTtlMs) rosters.delete(id);
+  }
+  const saved = rosters.get(guild.id);
+  if (saved) return saved.members;
+  // Only human administrators are ever alerted, so only they are kept, not the whole server.
+  const members: LogTamperMember[] = [];
+  for (const member of (await guild.members.fetch()).values()) {
+    if (member.user.bot !== true && member.permissions.has(PermissionFlagsBits.Administrator)) {
+      members.push({ id: member.id, bot: false, administrator: true });
+    }
+  }
+  rosters.set(guild.id, { at: now, members });
+  return members;
 }
+
+const defaultRoster = (guild: Guild) => cachedRoster(guild);
 
 /** Maps a discord.js audit entry to the facts the alert matches on. */
 export function auditFacts(entry: {
@@ -548,6 +571,9 @@ async function recipientsOf(ports: LogTamperPorts, guild: Guild): Promise<string
   for (const member of members) {
     if (member.bot || member.id === botId) continue;
     if (!member.administrator) continue;
+    // The roster can be a minute old: someone demoted since must not get the deleted log's text.
+    const current = guild.members.cache.get(member.id);
+    if (current && !current.permissions.has(PermissionFlagsBits.Administrator)) continue;
     recipients.add(member.id);
   }
   // The owner is told even when the roster does not hold them.

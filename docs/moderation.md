@@ -303,25 +303,26 @@ should review it manually. Tincazz won't blindly post a second copy.
 The join gate is off until an admin sets it up. It has two parts, usable together or apart:
 
 - **A Verify panel.** `/settings gate set channel:#verify role:@Member` posts a card with a
-  **Verify** button in the channel. Pressing it gives the member the role, with a private reply.
-  The role must be one the bot can give (below its highest role, not managed by an integration),
-  below your own highest role, without moderator permissions, and not an auto-role, an always-role
-  or the gamba jackpot role, since those would hand it out without verifying. Since anyone can
-  press the button, "moderator permissions" is stricter here than for auto-roles: it also covers
-  Manage Nicknames, Manage Threads, Manage or Create Events and Expressions, Mute, Deafen and Move
-  Members, Priority Speaker, Pin Messages, Bypass Slowmode, View Audit Log and the insight and
-  monetization views, and a channel overwrite that allows the role any of them is refused too. Those features refuse
-  the verification role in turn. The panel's channel can't be a log, honeypot, Hall of Fame or
-  appeals channel, even if appeals moved but submissions are still stored there. Those settings
-  also refuse the panel channel. Running `set` again with the same channel and role posts the panel
-  again if it is missing; another channel moves it and deletes the old panel.
+  **Verify** button in the channel. Pressing it gives the member the role, with a private reply. The
+  role must be one the bot can give (below its highest role, not managed by an integration), below
+  your own highest role, without moderator permissions, and not an auto-role, an always-role or the
+  gamba jackpot role, since those would hand it out without verifying. Since anyone can press the
+  button, "moderator permissions" is stricter here than for auto-roles. Auto-roles, always-roles and
+  `/role` already refuse Manage Nicknames, Threads, Events and Expressions, Mute, Deafen and Move
+  Members and View Audit Log; the verification role also may not have Create Events or Expressions,
+  Priority Speaker, Pin Messages, Bypass Slowmode or the insight and monetization views, and a
+  channel overwrite that allows the role any of them is refused too. Those features refuse the
+  verification role in turn. The panel's channel can't be a log, honeypot, Hall of Fame or appeals
+  channel, even if appeals moved but submissions are still stored there. Those settings also refuse
+  the panel channel. Running `set` again with the same channel and role posts the panel again if it
+  is missing; another channel moves it and deletes the old panel.
 - **An account age check.** `/settings gate age days:7` kicks accounts younger than 7 days as they
-  join (up to 365 days; `days:0` turns it off). They get a DM first saying when they can join again,
-  except past the first 10 in a minute, so a raid doesn't make the bot message hundreds of strangers.
-  `action:block` instead lets them stay and refuses them at the Verify button until they are old
-  enough (it needs the panel). The button also refuses young accounts under `kick`, so one the kick
-  missed (the bot was offline, or lacked **Kick Members**) can't verify early. Bots are never
-  checked.
+  join (up to 365 days; `days:0` turns it off). Turning the kick on also needs Kick Members. They
+  get a DM first saying when they can join again, except past the first 10 in a minute, so a raid
+  doesn't make the bot message hundreds of strangers. `action:block` instead lets them stay and
+  refuses them at the Verify button until they are old enough (it needs the panel). The button also
+  refuses young accounts under `kick`, so one the kick missed (the bot was offline, or lacked **Kick
+  Members**) can't verify early. Bots are never checked.
 
 `/settings gate clear` turns both off and deletes the panel. Members keep the role. All three need
 **Manage Server** and **Manage Roles**, and each change goes to the config log.
@@ -420,8 +421,11 @@ offline.
   Messages, Mention Everyone, Manage Webhooks, Moderate Members), but only those below its own
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
-  quarantined, their moderation actions through Tincazz are refused (reading cases still
-  works), and auto-roles and always-roles never give those roles back, even if they rejoin.
+  quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
+  `/setup`, `/eco`, `/giveaway` and every `/antinuke` subcommand but `status`, so they cannot
+  restore themselves (reading cases and `/settings show` still work; a bulk role run they started
+  stops). Only the owner, or another highest-role administrator, can restore them. Auto-roles and
+  always-roles never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
   Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
   lift a quarantine that already started; use `/antinuke restore` for that.
@@ -497,8 +501,10 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                                                   |
 | Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel                                  |
 | Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role                                   |
+| Turn on the age kick                   | Manage Server, Manage Roles and Kick Members                       | Kick Members                                                                           |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                                              |
-| Configure anti-nuke                    | Owner or highest-role Administrator                                | None                                                                                   |
+| Set the honeypot channel               | Manage Server and Ban Members                                      | Ban Members, View Channel, Send Messages and Manage Messages in the channel            |
+| Configure anti-nuke                    | Owner or highest-role Administrator, not quarantined               | None                                                                                   |
 | Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                                         |
 | Quarantine, and restore                | (set by `/antinuke enable`; restore needs the same access)         | Manage Roles, and a role above the roles it removes or gives back                      |
 

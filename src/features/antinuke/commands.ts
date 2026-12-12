@@ -23,6 +23,7 @@ import {
   antinukeSettings,
   pendingQuarantines,
   quarantinedUsers,
+  quarantineRefusal,
   setAntinukeSettings,
   trust,
   trustedIds,
@@ -182,8 +183,15 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
   const actorId = interaction.user.id;
   const now = Date.now();
   const health = () => antinukeHealth(guild, bot);
+  const sub = interaction.options.getSubcommand();
+  // A quarantined admin must not restore, untrust or switch off what quarantined them. The owner
+  // is never quarantined and can always act; `status` only reads.
+  if (sub !== 'status' && guild.ownerId !== actorId) {
+    const quarantined = quarantineRefusal(db, guild.id, actorId);
+    if (quarantined) return reply(accents.error, quarantined);
+  }
 
-  switch (interaction.options.getSubcommand()) {
+  switch (sub) {
     case 'enable': {
       const current = antinukeSettings(db, guild.id);
       const next: AntinukeSettings = {

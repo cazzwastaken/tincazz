@@ -12,6 +12,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  cachedRoster,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperMember,
@@ -66,6 +67,7 @@ beforeEach(() => {
     members: {
       me: { permissions: new PermissionsBitField(PermissionFlagsBits.ViewAuditLog) },
       fetch: vi.fn(async () => new Collection()),
+      cache: new Collection(),
     },
     fetchAuditLogs: vi.fn(async () => ({ entries: new Collection() })),
   };
@@ -163,6 +165,15 @@ it('tells the admins and the owner, but not bots, apps or ordinary members', asy
   expect(dmUsers()).not.toContain(ids.appId);
   expect(dmUsers()).not.toContain(ids.botId);
   expect(dmUsers()).not.toContain(ids.plainId);
+});
+
+it('skips an admin demoted since the roster was read', async () => {
+  (guild.members as unknown as { cache: Collection<string, unknown> }).cache.set(ids.adminId, {
+    permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+  });
+  await onLogMessageDelete(message() as never);
+  expect(dmUsers()).not.toContain(ids.adminId);
+  expect(dmUsers()).toContain(ids.secondAdminId);
 });
 
 it('tells the owner once, even when the owner is an admin as well', async () => {
@@ -698,5 +709,37 @@ describe('deletes of one author that overlap', () => {
     // A card the budget dropped is never settled, yet may have been the moderator's delete.
     recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt - 100);
     expect(resolveAgain(ids.guildId, entry(1), entry(2)).reason).toBe('contested');
+  });
+});
+
+describe('cachedRoster', () => {
+  const member = (id: string, administrator: boolean) => ({
+    id,
+    user: { bot: false },
+    permissions: { has: () => administrator },
+  });
+
+  it('keeps only human administrators, fetched at most once a minute', async () => {
+    container.logTamperRosters = undefined;
+    const bot = { ...member('3', true), user: { bot: true } };
+    const fetch = vi.fn(async () => [member('1', true), member('2', false), bot]);
+    const guild = { id: 'g1', members: { fetch } } as never;
+    const first = await cachedRoster(guild, 1_000);
+    expect(first).toEqual([{ id: '1', bot: false, administrator: true }]);
+    expect(await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs - 1)).toBe(first);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops expired rosters of other servers even on a hit', async () => {
+    container.logTamperRosters = undefined;
+    const fetch = vi.fn(async () => [member('1', true)]);
+    await cachedRoster({ id: 'old', members: { fetch } } as never, 0);
+    await cachedRoster({ id: 'g1', members: { fetch } } as never, 30_000);
+    await cachedRoster({ id: 'g1', members: { fetch } } as never, logTamperLimits.rosterTtlMs + 1);
+    const rosters = container.logTamperRosters as Map<string, unknown> | undefined;
+    expect([...(rosters?.keys() ?? [])]).toEqual(['g1']);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

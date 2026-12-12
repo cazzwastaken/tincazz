@@ -54,8 +54,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
   through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`,
   `/help` topic, `docs/games.md`.
 - Change gamba or dice odds: see `src/features/gamba/AGENTS.md` and `src/features/dice/AGENTS.md`.
-- Add a coin faucet: `src/features/economy/` (config, claim function, ledger reason),
-  `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page.
+- Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
+  `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
 - Add an image source or op: see `src/features/imaging/AGENTS.md`.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
@@ -96,6 +96,8 @@ src/
   shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
   healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
+  logger.ts       `RedactingLogger`, the client logger: drops Discord request bodies and masks
+                  webhook/interaction tokens in every logged error, the framework's own included
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle), `openDatabase`, snapshots; details: db/AGENTS.md
   commands/       one file per command, grouped in folders by category
@@ -124,7 +126,7 @@ src/
     economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that
                   changes balances (`features/guilds` `purgeGuild` deletes a departed server's
                   wallets and ledger). Faucets: daily (with cashback on yesterday's gambling
-                  losses), hourly collect, bailout, chat
+                  losses), hourly collect, bailout, chat; details: economy/AGENTS.md
     gamba/        slot spins, odds and the pot; details: gamba/AGENTS.md
     gate/         the join gate; details: gate/AGENTS.md
     giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
@@ -154,7 +156,8 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md` and
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md`,
+                  `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
@@ -234,7 +237,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `src/features/moderation/AGENTS.md`. Hall of Fame needs no new intent.
 - **`Partials.Message`** (`src/client.ts`) lets `messageDelete` and `messageDeleteBulk` include an
   uncached honeypot card so it can be re-posted. Do not remove it.
-- Pending screening joins persist until role assignment or departure. The hourly job recovers completions missed while offline.
+- **Membership screening**: auto-roles wait until a member passes Discord's screening (and the join
+  gate's age check). Pending joins persist until role assignment or departure, and the hourly job
+  recovers completions missed while offline (`src/features/settings/AGENTS.md`).
 
 ## Conventions
 
@@ -250,15 +255,19 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   only maps the `.js` import specifiers back to `.ts`), and that rejects such syntax, so a listener
   that imports such a module fails to load. Use plain fields and a `const` object (or a union of
   string literals) instead.
-- `/settings` configures, the top-level moderation commands act. Settings subcommands use `set`/`clear` for
-  a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
-  since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
-  `moderation dm`, `aichat set enabled:`, `aichat context enabled:` and `aichat prompt` (a form;
-  submitting it empty clears) and `aichat bypass role:` (no role clears, since `aichat set` is the
-  on/off switch), which change a value of a set feature). A new setting gets a line, naming the command that
-  changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
-  that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
-  maximal configuration under 4000 characters per section.
+- `/settings` configures, the top-level moderation commands act. Settings subcommands use
+  `set`/`clear` for a single value and `add`/`remove` for a list. Deliberate exceptions, each
+  changing one value of a feature that is already set up:
+  - `halloffame exempt`/`unexempt` (`halloffame add` would read like `set`) and `halloffame threshold`
+  - `games reset`, `logs messages`, `moderation dm`
+  - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
+  - `aichat prompt` (a form; submitting it empty clears)
+  - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
+
+  A new setting gets a line, naming the command that changes it, in a `settingsSections` section
+  (`features/settings/cards.ts`), and its problems in that section's `problems` so the overview
+  lists them first. Keep `test/settings-card.test.ts`'s maximal configuration under 4000
+  characters per section.
 - Read configuration only through `parseEnv` in `src/config/env.ts`. Add new variables to the zod
   schema **and** to `.env.example` in the same commit. Do not read `process.env` elsewhere.
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and
@@ -287,9 +296,11 @@ prose).
 - Dice payouts (`returnBps` in `src/features/dice/config.ts`) return 99%;
   `test/dice-evaluate.test.ts` fails outside 98.5-99.5%.
 - Coin faucets (economy `config.ts`: daily, cashback, collect, bailout, chat) are sized so players
-  can keep playing at small bets. A new faucet gets its own ledger reason, a claim function in
-  `src/features/economy/` that writes in one transaction, an op in `test/fuzz-economy.test.ts` and a
-  cooldown or rate check in `expectCooldownsHeld`.
+  can keep playing at small bets. Cashback stays under every game's edge per coin staked
+  (`stakeShareBps`; `test/economy-cashback.test.ts` checks it against dice, coinflip and gamba at
+  its seed pot): a refund on losses alone pays high-variance betting. A new faucet gets its own
+  ledger reason, a claim function in `src/features/economy/` that writes in one transaction, an op
+  in `test/fuzz-economy.test.ts` and a cooldown or rate check in `expectCooldownsHeld`.
 - A new way to move coins with user impact should consider an economy log event. Logging is
   fire-and-forget after the transaction commits: it must never block or fail the action.
 
@@ -302,7 +313,9 @@ prose).
   log and AutoMod events, honeypot softbans, role changes, always-roles given back, message logs).
   Coin events go to `economy`. There is no fallback between routes, and routine success stays quiet
   (a bulk role run logs only when it finishes). Never log Discord errors from log sends: they can
-  carry message text.
+  carry message text. `src/logger.ts` also strips request bodies (a failed plain-text send prints
+  its `content`, such as an AI answer) and interaction tokens from every logged Discord error as a
+  backstop; keep it the client logger.
 
 ### Images
 
@@ -351,7 +364,9 @@ prose).
   tracing in the job. Setup, troubleshooting a failed deploy job, backups and rollback are in
   [docs/deploy.md](docs/deploy.md).
 - Dependabot opens weekly PRs for npm, GitHub Actions and the Docker base image, using
-  conventional prefixes (`chore(deps)`, `ci(deps)`, `build(deps)`).
+  conventional prefixes (`chore(deps)`, `ci(deps)`, `build(deps)`). Actions are pinned to a commit
+  SHA with its version as a comment (Dependabot updates both); only the `publish` job may write
+  packages.
 - Node major versions are ignored by Dependabot and upgraded by hand, only to LTS releases (update
   `.node-version`, `package.json` engines and the Dockerfile together). Newer images can drop tools
   the Dockerfile relies on: `node:25` no longer ships corepack, so `corepack enable` fails there.

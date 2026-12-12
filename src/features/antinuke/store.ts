@@ -107,6 +107,15 @@ export function untrust(db: DbOrTx, guildId: string, userId: string): boolean {
 export const quarantinedStaffText =
   'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs `/antinuke restore`.';
 
+/**
+ * The refusal for a staff action by a member anti-nuke quarantined, or undefined. Every staff
+ * entry point asks it (reads such as `/settings show` excepted), so a quarantine cannot be undone
+ * or worked around through the bot.
+ */
+export function quarantineRefusal(db: DbOrTx, guildId: string, userId: string): string | undefined {
+  return isQuarantined(db, guildId, userId) ? quarantinedStaffText : undefined;
+}
+
 export function isQuarantined(db: DbOrTx, guildId: string, userId: string): boolean {
   return (
     db

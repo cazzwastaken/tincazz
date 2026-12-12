@@ -17,6 +17,7 @@ import {
   aiChatChannels,
   aiChatEnabled,
 } from '../src/features/ai-chat/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
@@ -98,7 +99,10 @@ async function run(
     options,
     ...rest,
   });
-  (interaction as { member: unknown }).member = { roles: { highest: { position: highest } } };
+  (interaction as { member: unknown }).member = {
+    roles: { highest: { position: highest } },
+    permissions: new PermissionsBitField(rest.permissions ?? PermissionsBitField.All),
+  };
   const guild = interaction.guild as { members: object; channels: { cache: Map<string, unknown> } };
   const selectedChannel = options.channel as ReturnType<typeof fakeChannel> | undefined;
   const freshGuild =
@@ -123,6 +127,17 @@ async function run(
   const [defer] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [{ flags: number }?];
   return { text: JSON.stringify(reply), flags: reply.flags | (defer?.flags ?? 0) };
 }
+
+describe('/settings and anti-nuke quarantine', () => {
+  it('refuses changes from a quarantined staff member but still shows the settings', async () => {
+    beginQuarantine(container.db, { guildId: '2', userId: '9', roleIds: [], now: 1 });
+    const changed = await run('logs', 'set', { type: 'economy', channel: fakeChannel('50') });
+    expect(changed.text).toContain('Anti-nuke quarantined you');
+    expect(logChannelId(container.db, '2', 'economy')).toBeUndefined();
+    const shown = await run(undefined, 'show');
+    expect(shown.text).not.toContain('Anti-nuke quarantined you');
+  });
+});
 
 describe('/settings logs', () => {
   it('registers the config route and opt-in message logging modes', () => {
@@ -716,6 +731,39 @@ describe('/settings honeypot', () => {
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  it('refuses staff without Ban Members, posting nothing', async () => {
+    const channel = honeypotChannel('70');
+    const result = await run(
+      'honeypot',
+      'set',
+      { channel },
+      { guild: honeypotGuild(), permissions: PermissionFlagsBits.ManageGuild },
+    );
+    expect(result.text).toContain('Ban Members');
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(honeypot(container.db, '2').channelId).toBeUndefined();
+  });
+
+  it('refuses Ban Members granted only in the channel', async () => {
+    const channel = honeypotChannel('70');
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      subcommand: 'set',
+      subcommandGroup: 'honeypot',
+      options: { channel },
+      guild: honeypotGuild(),
+    });
+    (interaction as { member: unknown }).member = {
+      roles: { highest: { position: 10 } },
+      permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild),
+    };
+    client.emit(Events.InteractionCreate, interaction as never);
+    await wait(100);
+    expect(JSON.stringify(interaction.reply.mock.calls[0])).toContain('Ban Members');
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
   it('sets the honeypot, posts the card and logs it', async () => {
     const log = logAt('config', '60');
     const channel = honeypotChannel('70');
@@ -893,6 +941,10 @@ describe('/settings honeypot', () => {
       options,
       guild: honeypotGuild(),
     });
+    (interaction as { member: unknown }).member = {
+      roles: { highest: { position: 10 } },
+      permissions: new PermissionsBitField(PermissionsBitField.All),
+    };
     interaction.reply.mockRejectedValue(new Error('Unknown interaction'));
     client.emit(Events.InteractionCreate, interaction as never);
     await wait(100);

@@ -1,6 +1,6 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { type BotFacts, botCannotAssign, type RoleFacts } from '../settings/autorole.js';
-import { dangerousPermissions } from '../settings/config.js';
+import { memberRoleForbiddenPermissions } from '../settings/config.js';
 
 /**
  * Who is asking. All three MUST come from guild-level data: the fetched member's
@@ -38,7 +38,7 @@ export function roleActionProblem(input: {
     return 'That role is at or above your highest role.';
   }
 
-  const dangerous = role.permissions & dangerousPermissions;
+  const dangerous = role.permissions & memberRoleForbiddenPermissions;
   if (action === 'add' || action === 'remove') {
     const unrestricted =
       caller.isOwner || (caller.permissions & PermissionFlagsBits.Administrator) !== 0n;

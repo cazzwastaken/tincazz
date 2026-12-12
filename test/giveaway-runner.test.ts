@@ -75,10 +75,30 @@ function discord() {
   };
   const history = vi.fn((_query?: URLSearchParams) => [] as object[]);
   const list = vi.fn((_query?: URLSearchParams) => [user(7)]);
+  /** Entrants no longer in the server: their member lookup answers Unknown Member. */
+  const departed = new Set<string>();
+  /** Entrants whose account was deleted: their member lookup answers Unknown User. */
+  const deleted = new Set<string>();
+  const member = vi.fn(async (id: string) => {
+    if (!departed.has(id) && !deleted.has(id)) return { user: user(Number(id)) };
+    const code = deleted.has(id)
+      ? RESTJSONErrorCodes.UnknownUser
+      : RESTJSONErrorCodes.UnknownMember;
+    throw new DiscordAPIError(
+      { message: 'Unknown', code },
+      code,
+      404,
+      'GET',
+      Routes.guildMember('10', id),
+      {},
+    );
+  });
   const get = vi.fn(async (route: string, options?: { query: URLSearchParams }) => {
     if (route === path) return message;
     if (route === Routes.channelMessages('20')) return history(options?.query);
     if (route === reactionPath) return list(options?.query);
+    const memberId = /^\/guilds\/10\/members\/(\d+)$/.exec(route)?.[1];
+    if (memberId) return member(memberId);
     throw new Error(`Unexpected route ${route}`);
   });
   const put = vi.fn();
@@ -89,7 +109,7 @@ function discord() {
     rest: { get, put, patch, post },
     isReady: () => true,
   } as unknown as Client<true>;
-  return { client, message, list, get, put, patch, post, history };
+  return { client, message, list, get, put, patch, post, history, departed, deleted, member };
 }
 
 describe('giveaway lifecycle', () => {
@@ -255,6 +275,36 @@ describe('giveaway lifecycle', () => {
       entryCount: 1,
       nextSyncAt: null,
     });
+  });
+
+  it('never draws an entrant who left, was banned or deleted their account', async () => {
+    const row = save(now);
+    const api = discord();
+    const reaction = api.message.reactions[0];
+    if (!reaction) throw new Error('Missing test reaction');
+    reaction.count_details = { normal: 3, burst: 0 };
+    api.list.mockReturnValue([user(7), user(8), user(9)]);
+    api.departed.add('7');
+    api.deleted.add('8');
+    await syncGiveaway(api.client, db, row, now);
+    expect(read()).toMatchObject({ status: 'ended', entryCount: 3, winnerId: '9' });
+  });
+
+  it('ends without a winner when every entrant left, and keeps it open on an unclear lookup', async () => {
+    const row = save(now);
+    const api = discord();
+    api.departed.add('7');
+    await syncGiveaway(api.client, db, row, now);
+    expect(read()).toMatchObject({ status: 'ended', entryCount: 1, winnerId: null });
+    expect(JSON.stringify(api.patch.mock.calls)).toContain('No winner');
+
+    db.update(giveaways).set({ status: 'open', winnerId: null, drawnAt: null }).run();
+    api.departed.clear();
+    api.member.mockRejectedValueOnce(new Error('gateway hiccup'));
+    await expect(syncGiveaway(api.client, db, read() ?? row, now)).rejects.toThrow(
+      'gateway hiccup',
+    );
+    expect(read()).toMatchObject({ status: 'open', winnerId: null });
   });
 
   it('closes empty giveaways without a winner and abandons a deleted post', async () => {

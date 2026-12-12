@@ -21,6 +21,7 @@ import {
   aiChatRemoveCommand,
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
+import { quarantineRefusal } from '../../features/antinuke/store.js';
 import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
 import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
@@ -44,6 +45,7 @@ import {
   honeypotChannelProblem,
   honeypotClearedReply,
   honeypotConflict,
+  honeypotNeedsBanMembers,
   honeypotNotSet,
   honeypotPostFailed,
   honeypotReposted,
@@ -566,6 +568,12 @@ export class SettingsCommand extends Command {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(settingsNeedsManageServer));
     }
+    // Reading the settings stays open; changing them is a staff action.
+    const quarantined =
+      group === null && sub === 'show'
+        ? undefined
+        : quarantineRefusal(this.container.db, interaction.guildId as string, interaction.user.id);
+    if (quarantined) return interaction.reply(errorReply(quarantined));
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
     if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
@@ -856,6 +864,14 @@ export class SettingsCommand extends Command {
     const guildId = interaction.guildId as string;
     const me = interaction.guild?.members.me as GuildMember;
     const db = this.container.db;
+    // The honeypot softbans for staff, so it needs staff who could ban, checked on the member's
+    // server-level permissions (`memberPermissions` includes the channel's overwrites).
+    if (
+      !interaction.inCachedGuild() ||
+      !interaction.member.permissions.has(PermissionFlagsBits.BanMembers)
+    ) {
+      return interaction.reply(errorReply(honeypotNeedsBanMembers));
+    }
 
     const conflict = honeypotConflict(db, guildId, channel.id);
     if (conflict) return interaction.reply(errorReply(conflict));

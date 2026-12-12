@@ -8,7 +8,10 @@ import {
   type RoleFacts,
   validateAutoRole,
 } from '../src/features/settings/autorole.js';
-import { dangerousPermissions } from '../src/features/settings/config.js';
+import {
+  dangerousPermissions,
+  memberRoleForbiddenPermissions,
+} from '../src/features/settings/config.js';
 
 const role: RoleFacts = { id: '5', guildId: '2', position: 3, managed: false, permissions: 0n };
 const bot: BotFacts = { highest: 10, canManageRoles: true };
@@ -77,6 +80,14 @@ describe('validateAutoRole', () => {
       PermissionFlagsBits.MentionEveryone,
       PermissionFlagsBits.ManageWebhooks,
       PermissionFlagsBits.ModerateMembers,
+      PermissionFlagsBits.ManageNicknames,
+      PermissionFlagsBits.ManageThreads,
+      PermissionFlagsBits.ManageEvents,
+      PermissionFlagsBits.ManageGuildExpressions,
+      PermissionFlagsBits.MuteMembers,
+      PermissionFlagsBits.DeafenMembers,
+      PermissionFlagsBits.MoveMembers,
+      PermissionFlagsBits.ViewAuditLog,
     ];
     fc.assert(
       fc.property(
@@ -89,5 +100,20 @@ describe('validateAutoRole', () => {
       ),
     );
     expect(dangerousPermissions & PermissionFlagsBits.Administrator).not.toBe(0n);
+  });
+
+  it('accepts an ordinary member role with event, expression and voice extras', () => {
+    const permissions =
+      PermissionFlagsBits.SendMessages |
+      PermissionFlagsBits.CreateEvents |
+      PermissionFlagsBits.CreateGuildExpressions |
+      PermissionFlagsBits.PrioritySpeaker |
+      PermissionFlagsBits.PinMessages;
+    expect(validateAutoRole({ ...role, permissions }, bot, invoker)).toBeUndefined();
+  });
+
+  it('keeps anti-nuke on the narrower list', () => {
+    expect(memberRoleForbiddenPermissions & dangerousPermissions).toBe(dangerousPermissions);
+    expect(dangerousPermissions & PermissionFlagsBits.ManageNicknames).toBe(0n);
   });
 });

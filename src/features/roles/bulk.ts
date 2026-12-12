@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import { type Guild, type GuildMember, Routes } from 'discord.js';
+import { isQuarantined } from '../antinuke/store.js';
 import { logMod } from '../logs/send.js';
 import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { botFacts, moderatorPermissionProblem, roleFacts } from '../settings/autorole.js';
@@ -24,7 +25,11 @@ const runs = new Map<string, Promise<void>>();
 const waitingRetro = new Set<string>();
 
 /** Checked before every change: the role and settings can change while a run is going. */
-function stopReason({ guild, roleId, action, retro }: BulkRun): string | undefined {
+function stopReason({ guild, roleId, action, retro, actorId }: BulkRun): string | undefined {
+  // A staff run acts for its starter: anti-nuke quarantine refuses their actions through the bot.
+  if (!retro && actorId !== undefined && isQuarantined(container.db, guild.id, actorId)) {
+    return 'started by a member anti-nuke quarantined';
+  }
   const role = guild.roles.cache.get(roleId);
   if (!role) return 'role no longer exists';
   const facts = roleFacts(role);

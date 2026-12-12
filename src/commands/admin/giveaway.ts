@@ -5,6 +5,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
+import { quarantineRefusal } from '../../features/antinuke/store.js';
 import {
   activeGiveaways,
   cancelGiveaway,
@@ -121,6 +122,12 @@ export class GiveawayCommand extends Command {
     if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageMessages)) {
       return reject('You need Manage Messages in this channel to manage giveaways.');
     }
+    const quarantined = quarantineRefusal(
+      this.container.db,
+      interaction.guildId,
+      interaction.user.id,
+    );
+    if (quarantined) return reject(quarantined);
     if (interaction.options.getSubcommand() === 'cancel') {
       const id = interaction.options.getInteger('id', true);
       const cancelled = cancelGiveaway(

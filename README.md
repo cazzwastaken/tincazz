@@ -43,14 +43,15 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for chatting
 - `/coins history`: privately see your latest 10 coin changes in this server
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or Stats for theirs)
-- `/eco`: moderators give or take coins
+- `/eco`: staff with Manage Server give or take coins (logged to the economy log)
 
 **Server tools**
 
 - Staff can warn, time out, kick or ban members with `/warn`, `/timeout`, `/kick` and `/ban` (the
   member gets a DM with the reason unless staff or the server turn it off), ban for a set time
   (`/ban duration:7d`, lifted by Tincazz when it ends), set warnings to time out, kick or ban
-  automatically at a given count (`/settings escalation add`), review private case history with
+  automatically at a given count (`/settings escalation add`), reverse a warning with
+  `/revoke-warning`, keep internal notes with `/note`, review private case history with
   `/case` and `/history` (also from right-click a user > Apps > Mod history), and use `/purge`,
   `/slowmode`, `/lock` and `/unlock` to moderate a channel. Every one of them also works as a
   `?` command (`?warn`, `?kick`, `?purge`, and so on). Configure separate moderation, configuration,
@@ -88,8 +89,11 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   assignments in place. `/settings show` lists the roles and any assignment warnings.
 - `/role add` and `/role remove`: staff with Manage Roles can change one member's roles. Use
   `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
-  changes and bulk results. Always-roles and bulk changes are limited to roles without moderator permissions.
-- Honeypot channel: `/settings honeypot set` catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
+  changes and bulk results. Auto-roles, always-roles, the jackpot role and bulk changes are
+  limited to roles without moderator permissions: the moderation permissions, plus Manage
+  Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
+  `/role add` and `remove` need you to hold any of those the role grants.
+- Honeypot channel: `/settings honeypot set` (Manage Server and Ban Members) catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
 - Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
   other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
   younger than a number of days as they join, with a DM, or refuses them at the button (the button
@@ -111,10 +115,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 Tincazz can be added to a server or to your own Discord account.
 
-| Install                                                      | What works                                                                                                                                                                                                                           |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                    |
-| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+| Install                                                      | What works                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                     |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/gif`, `/greentext`, `/quote`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message and Quote message menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
   `applications.commands` gets a private reply asking an admin to add Tincazz.

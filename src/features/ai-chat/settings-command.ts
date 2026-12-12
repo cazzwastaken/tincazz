@@ -8,6 +8,7 @@ import {
   TextInputStyle,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { quarantineRefusal } from '../antinuke/store.js';
 import { logConfig } from '../logs/index.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
@@ -196,6 +197,8 @@ export async function aiChatPromptSubmit(interaction: ModalSubmitInteraction, db
     return interaction.reply(errorReply(settingsNeedsManageServer));
   }
   const guildId = interaction.guildId as string;
+  const quarantined = quarantineRefusal(db, guildId, interaction.user.id);
+  if (quarantined) return interaction.reply(errorReply(quarantined));
   const raw = interaction.fields.getTextInputValue(promptInputId);
   const cleaned = cleanServerPrompt(raw);
   const length = Array.from(cleaned).length;

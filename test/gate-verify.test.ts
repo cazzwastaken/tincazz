@@ -17,7 +17,10 @@ import {
   setJoinGate,
   verifyMember,
 } from '../src/features/gate/index.js';
-import { dangerousPermissions } from '../src/features/settings/config.js';
+import {
+  dangerousPermissions,
+  memberRoleForbiddenPermissions,
+} from '../src/features/settings/config.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '2';
@@ -263,6 +266,9 @@ describe('the Verify button', () => {
 describe('the verification role mask', () => {
   it('is stricter than the auto-role mask and covers every moderation bit', () => {
     expect(gateRoleForbiddenPermissions & dangerousPermissions).toBe(dangerousPermissions);
+    expect(gateRoleForbiddenPermissions & memberRoleForbiddenPermissions).toBe(
+      memberRoleForbiddenPermissions,
+    );
     for (const bit of [
       PermissionFlagsBits.ManageNicknames,
       PermissionFlagsBits.ManageThreads,
