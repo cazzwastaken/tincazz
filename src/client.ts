@@ -9,6 +9,7 @@ import {
 import { GatewayIntentBits, Partials } from 'discord.js';
 import type { Env } from './config/env.js';
 import { moderationRequest } from './features/moderation/rest.js';
+import { RedactingLogger } from './logger.js';
 
 const logLevels: Record<Env['LOG_LEVEL'], LogLevel> = {
   trace: LogLevel.Trace,
@@ -28,7 +29,8 @@ export function createClient(env: Env) {
     defaultPrefix: env.COMMAND_PREFIX,
     // Required for prefix commands: this loads the listeners that turn messages into command runs.
     loadMessageCommandListeners: true,
-    logger: { level: logLevels[env.LOG_LEVEL] },
+    // Redacts Discord request bodies and tokens from every logged error, the framework's too.
+    logger: { instance: new RedactingLogger(logLevels[env.LOG_LEVEL]) },
     // Never ping anyone by default; a command that needs to must opt in per message.
     allowedMentions: { parse: [], repliedUser: false },
     rest: { makeRequest: moderationRequest() },

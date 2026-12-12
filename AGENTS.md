@@ -96,6 +96,8 @@ src/
   shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
   healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
+  logger.ts       `RedactingLogger`, the client logger: drops Discord request bodies and masks
+                  webhook/interaction tokens in every logged error, the framework's own included
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle), `openDatabase`, snapshots; details: db/AGENTS.md
   commands/       one file per command, grouped in folders by category
@@ -309,7 +311,9 @@ prose).
   log and AutoMod events, honeypot softbans, role changes, always-roles given back, message logs).
   Coin events go to `economy`. There is no fallback between routes, and routine success stays quiet
   (a bulk role run logs only when it finishes). Never log Discord errors from log sends: they can
-  carry message text.
+  carry message text. `src/logger.ts` also strips request bodies (a failed plain-text send prints
+  its `content`, such as an AI answer) and interaction tokens from every logged Discord error as a
+  backstop; keep it the client logger.
 
 ### Images
 
