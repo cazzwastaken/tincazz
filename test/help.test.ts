@@ -4,7 +4,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { aiChat } from '../src/features/ai-chat/config.js';
-import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
+import {
+  addAiChatChannel,
+  setAiChatBypassRole,
+  setAiChatEnabled,
+} from '../src/features/ai-chat/index.js';
 import { coinflip, wager as flipWager } from '../src/features/coinflip/config.js';
 import { dice, wager as diceWager } from '../src/features/dice/config.js';
 import { payoutBps as dicePayoutBps } from '../src/features/dice/rules.js';
@@ -416,6 +420,24 @@ describe('help command', () => {
       const prefixed = asked('?help me with this code');
       await command().messageRun(prefixed, args('me'));
       expect(prefixed.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves "@bot help me ..." to AI chat outside the listed channels only for a bypass role holder', async () => {
+      aiChatOn(true);
+      addAiChatChannel(container.db, '2', 'elsewhere', 1);
+      setAiChatBypassRole(container.db, '2', 'ai-guy', 1);
+      const holder = {
+        ...asked(`<@${BOT}> help me with this code`),
+        member: { roles: { cache: new Set(['ai-guy']) } },
+      };
+      await command().messageRun(holder, args('me'));
+      expect(holder.reply).not.toHaveBeenCalled();
+      const other = {
+        ...asked(`<@${BOT}> help me with this code`),
+        member: { roles: { cache: new Set(['someone']) } },
+      };
+      await command().messageRun(other, args('me'));
+      expect(other.reply).toHaveBeenCalledTimes(1);
     });
 
     it('shows the help card when AI chat cannot answer: no key, or the server has it off', async () => {

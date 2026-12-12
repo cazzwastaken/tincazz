@@ -6,7 +6,7 @@ import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
 import { attachmentsBlock, readAttachments } from './attachments.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
-import { answerButtons } from './buttons.js';
+import { type AnswerButtonRows, answerButtonsFor } from './buttons.js';
 import {
   defang,
   formatRecentMessages,
@@ -17,10 +17,17 @@ import { aiChat, replies } from './config.js';
 import { formatScene } from './context.js';
 import { costPico, worstCaseCostPico } from './cost.js';
 import { fileExcerpt, type PlannedReply, planReply } from './format.js';
-import { isTurn, loadHistory, recordTurn } from './history.js';
-import { type ImageAttachment, pickImages, unreadableNote } from './images.js';
+import { isTurn, latestTurn, loadHistory, recordTurn } from './history.js';
+import {
+  type EmbedPicture,
+  type ImageAttachment,
+  messagePictures,
+  type StickerPicture,
+  unreadableNote,
+} from './images.js';
 import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
+import { createProgress, editMessageReply, type Progress } from './progress.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
 import { type PromptInput, promptBytes } from './request.js';
 import type { AiChatRuntime } from './runtime.js';
@@ -28,10 +35,13 @@ import {
   parseSearchRequest,
   planSearch,
   type SearchItem,
+  searchableText,
   searchWeb,
   wantsVerification,
 } from './search.js';
-import { aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { type AnsweringQuestion, startAnswering } from './taken-back.js';
+import { inlinePictures } from './vision.js';
 
 /** How every answer is posted: quiet, with no link embeds, even if the original was deleted. */
 export interface ReplyOptions {
@@ -40,7 +50,7 @@ export interface ReplyOptions {
   allowedMentions: { parse: []; repliedUser: false };
   flags?: number;
   /** The buttons under an answer (see `answerButtons`). */
-  components?: typeof answerButtons;
+  components?: AnswerButtonRows;
   /** An attached file (the whole of an answer too long for an embed). */
   files?: { attachment: Buffer; name: string }[];
   failIfNotExists: false;
@@ -91,9 +101,14 @@ export interface AiChatMessage {
   guildId: string | null;
   channelId: string;
   /** The sender's server profile, whose display name is the nickname people see. */
-  member?: { displayName?: string | null } | null;
+  member?: { displayName?: string | null; roles?: unknown } | null;
+  /** The asker's roles when `member` cannot carry them (an interaction's raw member). */
+  askerRoles?: AskerRoles;
   /** Files attached to the question, shown to the model when pictures are on. */
   attachments?: { values(): Iterable<ImageAttachment> };
+  /** Link previews, whose pictures the model is shown too. */
+  embeds?: readonly EmbedPicture[];
+  stickers?: { values(): Iterable<StickerPicture> };
   /** What the asker may do in the channel, when known (an interaction reports it directly). */
   askerPermissions?: { has(permissions: bigint[]): boolean } | null;
   /** The message this one replies to: the bot's answer, when the conversation continues. */
@@ -108,6 +123,7 @@ export interface AiChatMessage {
     permissionsFor?: (member: never) => { has(permissions: bigint[]): boolean } | null;
     /** The channel's messages (discord.js `TextBasedChannel#messages`). */
     messages?: {
+      delete?: (id: string) => Promise<unknown>;
       fetch(options: {
         limit: number;
         before?: string;
@@ -115,6 +131,8 @@ export interface AiChatMessage {
     };
   };
   reply(options: ReplyOptions): Promise<unknown>;
+  /** Reacts to the question (discord.js `Message#react`); a held-back question gets one. */
+  react?: (emoji: string) => Promise<unknown>;
   /** The message this one replies to (discord.js `Message#fetchReference`). */
   fetchReference?: () => Promise<QuotedMessage>;
 }
@@ -124,8 +142,9 @@ export interface QuotedMessage {
   content: string;
   author: { id: string; username?: string | null; displayName?: string | null };
   member?: { displayName?: string | null } | null;
-  embeds?: readonly { title?: string | null; description?: string | null }[];
+  embeds?: readonly ({ title?: string | null; description?: string | null } & EmbedPicture)[];
   attachments?: { values(): Iterable<ImageAttachment> };
+  stickers?: { values(): Iterable<StickerPicture> };
 }
 
 export interface AiChatDeps {
@@ -166,12 +185,13 @@ export function aiChatTakesMention(
     guildId: string | null;
     channelId: string;
     channel: Parameters<typeof aiChatAllowed>[3];
+    member?: AskerRoles;
   },
 ): boolean {
   return (
     runtime !== undefined &&
     message.guildId !== null &&
-    aiChatAllowed(db, message.guildId, message.channelId, message.channel) &&
+    aiChatAllowed(db, message.guildId, message.channelId, message.channel, message.member) &&
     !isHoneypotChannel(db, message.guildId, message.channelId)
   );
 }
@@ -199,7 +219,7 @@ function failureOf(result: AskResult): AiChatFailure {
 
 /** What the channel sees when there is no answer: the honest reason, never provider details. */
 function failureReply(result: AskResult): string {
-  if (result.kind === 'empty') return replies.noAnswer;
+  if (result.kind === 'empty') return result.truncated ? replies.outOfRoom : replies.noAnswer;
   if (result.kind === 'timeout') return replies.timeout;
   return replies.failure;
 }
@@ -228,7 +248,7 @@ interface QuotedContext {
   name: string;
   id: string;
   text: string;
-  /** The pictures the model is shown. */
+  /** The URLs of its pictures: attachments, link previews and stickers. */
   images: string[];
   /** Every attachment, so files can be read and the rest named. */
   attachments: ImageAttachment[];
@@ -253,7 +273,7 @@ async function fetchQuoted(
     if (text) parts.push(`[embed] ${text}`);
   }
   const attachments = [...(quoted.attachments?.values() ?? [])];
-  const images = pickImages(attachments);
+  const images = messagePictures(quoted);
   const text = Array.from(parts.filter((part) => part !== '').join('\n'))
     .slice(0, maxChars)
     .join('');
@@ -316,6 +336,16 @@ function canReply(message: AiChatMessage): boolean {
       : PermissionFlagsBits.SendMessages,
     PermissionFlagsBits.ReadMessageHistory,
   ]);
+}
+
+/** Whether the bot may react here. Unknown permissions count as allowed. */
+function canReact(message: AiChatMessage): boolean {
+  const me = message.guild?.members.me;
+  if (!me || !message.channel.permissionsFor) return true;
+  const permissions = message.channel.permissionsFor(me as never);
+  return permissions
+    ? permissions.has([PermissionFlagsBits.AddReactions, PermissionFlagsBits.ReadMessageHistory])
+    : true;
 }
 
 /** Whether the bot may attach embeds here; without it an embed-only reply is rejected. */
@@ -442,6 +472,30 @@ async function webContext(
   return text === '' ? undefined : text;
 }
 
+/**
+ * The conversation a mention that replies to nothing continues, or null. In a thread opened from
+ * an answer (its ID is the answer's), that is the thread's newest turn, whoever asked it, or the
+ * answer itself: the thread is that conversation. Anywhere else it is the asker's own newest turn
+ * in the channel, when it is recent (`latestTurn`), so a quick "@bot and X?" keeps its context.
+ */
+function continuation(db: Db, message: AiChatMessage, at: number): string | null {
+  const guildId = message.guildId as string;
+  if (message.channel.isThread() && isTurn(db, message.channelId, { guildId, now: at })) {
+    return (
+      latestTurn(db, {
+        guildId,
+        channelId: message.channelId,
+        now: at,
+        withinMs: aiChat.memory.ttlMs,
+      }) ?? message.channelId
+    );
+  }
+  return (
+    latestTurn(db, { guildId, channelId: message.channelId, userId: message.author.id, now: at }) ??
+    null
+  );
+}
+
 /** Why a question got no answer and no reply (`ignored` is simply not a question for the bot). */
 export type SkipReason =
   | 'ignored'
@@ -473,8 +527,11 @@ export interface AnswerOptions {
    * (null: none). A regenerated answer asks again from the same earlier turns.
    */
   historyId?: string | null;
-  /** What to remember: the turn it continues and the question as stored, instead of the defaults. */
-  store?: { parentId: string | null; question: string };
+  /**
+   * What to remember: the turn it continues and the question as stored (default: as asked),
+   * instead of the defaults.
+   */
+  store?: { parentId: string | null; question?: string };
   /** A failure is not posted: the answer being replaced stays as it is. */
   keepOnFailure?: boolean;
   /** The reply goes through an interaction, so the channel permissions of the bot do not apply. */
@@ -518,10 +575,15 @@ async function handleMention(
     (reference.type ?? MessageReferenceType.Default) === MessageReferenceType.Default
       ? reference.messageId
       : null;
-  const parentId = options.historyId === undefined ? referenced : options.historyId;
   const at = message.createdTimestamp ?? now();
-  const question = options.question ?? questionOf(message, botId, deps, parentId, at);
+  const given = options.historyId === undefined ? referenced : options.historyId;
+  const question = options.question ?? questionOf(message, botId, deps, given, at);
   if (question === undefined) return 'ignored';
+  // A mention that replies to nothing continues the conversation it most likely belongs to.
+  const parentId =
+    given === null && options.historyId === undefined && options.question === undefined
+      ? continuation(db, message, at)
+      : given;
   // What the keyword gates read: the person's words, never an instruction the bot wrote itself.
   const gate = options.question === undefined ? question : (options.gateQuestion ?? '');
   // A given question is not a message that could be a command.
@@ -546,12 +608,24 @@ async function handleMention(
     });
   };
   if (isHoneypotChannel(db, guildId, message.channelId)) return 'honeypot';
-  if (!aiChatAllowed(db, guildId, message.channelId, message.channel)) return 'not_allowed';
+  const asker = message.askerRoles ?? message.member;
+  if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) return 'not_allowed';
   // Answering costs money, so do not call the model for a reply that cannot be posted.
   if (!options.viaInteraction && !canReply(message)) return 'cannot_reply';
-  // A message held back by a limit gets no reply: answering it would be a reply to spam.
+  // A message held back by a limit gets no reply, which would be a reply to spam: one quiet
+  // reaction per person per window says it was seen. An interaction says so privately instead.
   const verdict = runtime.limits.check(message.author.id, now());
-  if (verdict !== 'ok') return verdict;
+  if (verdict !== 'ok') {
+    if (
+      !options.viaInteraction &&
+      message.react &&
+      canReact(message) &&
+      runtime.limits.held(message.author.id, now())
+    ) {
+      void message.react(aiChat.heldReaction).catch(() => undefined);
+    }
+    return verdict;
+  }
   // Once the day's budget is gone nothing is spent, not even a web search.
   const budget = budgetState(db, now(), runtime.capPico);
   if (budget === 'quiet') return 'quiet';
@@ -565,6 +639,25 @@ async function handleMention(
   }
 
   const typing = startTyping(message);
+  // Streaming shows the answer as it is written, except where a failure must not replace an
+  // answer (the buttons, an edited question): those still post only the finished answer.
+  const progress: Progress | undefined =
+    runtime.stream === true && runtime.streamOff !== true && !options.keepOnFailure
+      ? createProgress({
+          post: async (opening) => {
+            const posted = await message.reply(opening);
+            state.replied = true;
+            return posted;
+          },
+          // An interaction reply is edited by replying again; a message reply by a message edit.
+          edit: (posted, next) =>
+            options.viaInteraction ? message.reply(next) : editMessageReply(posted, next),
+          ...(deps.now ? { now: deps.now } : {}),
+        })
+      : undefined;
+  // A member's question deleted while it is answered: its answer goes as soon as it is posted.
+  const tracked: AnsweringQuestion | undefined =
+    !options.viaInteraction && message.id ? startAnswering(message.id) : undefined;
   inflight++;
   try {
     const remembered = parentId !== null && isTurn(db, parentId, { guildId, now: at });
@@ -577,10 +670,16 @@ async function handleMention(
     // Pictures go to the model as pictures; text and code files are read here, after the budget
     // check, so a day that is out of budget downloads nothing.
     const ownAttachments = [...(message.attachments?.values() ?? [])];
-    let images = pickImages(
-      ownAttachments,
-      quotedMessage?.images.map((url) => ({ url, contentType: 'image/png' })) ?? [],
+    // Pictures are downloaded and sent inline, so the provider never has to fetch from Discord.
+    const wanted = [...new Set([...messagePictures(message), ...(quotedMessage?.images ?? [])])];
+    const pictures = await inlinePictures(
+      wanted.slice(0, aiChat.vision.maxImages),
+      runtime.fileFetch ?? runtime.fetch,
     );
+    if (pictures.failed > 0) logger.warn(`AI chat: ${pictures.failed} picture(s) not loaded`);
+    let images = pictures.loaded.map((picture) => picture.dataUrl);
+    /** The Discord URLs of the pictures the model is shown, so the rest can be named. */
+    const shown = pictures.loaded.map((picture) => picture.source);
     const fetched = await readAttachments(
       [...ownAttachments, ...(quotedMessage?.attachments ?? [])],
       runtime.fileFetch ?? runtime.fetch,
@@ -589,7 +688,7 @@ async function handleMention(
       logger.warn(`AI chat: ${fetched.skipped.length} attachment(s) not read`);
     const readNames = fetched.read.map((file) => file.name);
     const filesBlock = fetched.read.length > 0 ? attachmentsBlock(fetched.read) : undefined;
-    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], images, readNames);
+    const quotedNote = unreadableNote(quotedMessage?.attachments ?? [], shown, readNames);
     const quoted =
       quotedMessage === undefined
         ? undefined
@@ -604,9 +703,13 @@ async function handleMention(
         : undefined;
     // A search is free but slow, so it runs under the typing indicator, before the money is held.
     const basePlan = planSearch(gate);
-    // "Fact check this": look up what the replied-to message says.
+    // "Fact check this": look up what the replied-to message says, unless it is code or long,
+    // which must not reach public search engines (the same rule as `planSearch`).
     const plan =
-      basePlan.query === undefined && quotedMessage !== undefined && wantsVerification(gate)
+      basePlan.query === undefined &&
+      quotedMessage !== undefined &&
+      wantsVerification(gate) &&
+      searchableText(quotedMessage.text)
         ? { ...basePlan, query: oneLine(quotedMessage.text, aiChat.search.maxQueryChars) }
         : basePlan;
     const search = await webContext(
@@ -618,7 +721,7 @@ async function handleMention(
     // Pictures of the question and of the message it replies to.
     /** Pictures the provider refused, so the model is told it was not shown them. */
     let dropped = 0;
-    const ownNote = unreadableNote(ownAttachments, images, readNames);
+    const ownNote = unreadableNote(ownAttachments, shown, readNames);
     const scene = formatScene({
       guild: { id: guildId, name: message.guild?.name },
       channel: message.channel,
@@ -671,6 +774,7 @@ async function handleMention(
         }
         attempts = attempt;
         diag = {};
+        const streaming = progress !== undefined && runtime.streamOff !== true;
         result = await askModel({
           fetch: runtime.fetch,
           apiKey: runtime.apiKey,
@@ -678,7 +782,15 @@ async function handleMention(
           question,
           prompt: sent,
           diag,
+          ...(streaming ? { stream: true, onText: (text: string) => progress?.show(text) } : {}),
         });
+        if (streaming && (diag.streamRefused || diag.streamWithoutUsage)) {
+          // Without a usage report every streamed answer would hold its worst case all day.
+          runtime.streamOff = true;
+          logger.warn(
+            `AI chat: streaming turned off (${diag.streamRefused ? 'refused' : 'no usage reported'})`,
+          );
+        }
 
         if (result.kind === 'http' || result.kind === 'network') {
           // A refusal, or no connection at all, is not billed: an outage must not drain the day.
@@ -784,15 +896,20 @@ async function handleMention(
     if (planned === undefined && options.keepOnFailure) return 'failed';
     const reply = {
       ...(planned ? replyFor(message, planned) : replyOptions(failureReply(result))),
-      components: answerButtons,
+      components: answerButtonsFor(message.channel.isThread()),
     };
-    const replyId = await send(
-      message,
-      reply,
-      logger,
-      () => alert({ kind: 'reply_failed' }),
-      state,
-    );
+    // A streamed answer may already have its reply: the finished answer replaces what was shown.
+    // Otherwise (nothing streamed, or nothing worth showing yet) it is posted now.
+    const streamed = progress ? await progress.finish(reply) : { posted: false as const };
+    if (streamed.posted && streamed.id === undefined) alert({ kind: 'reply_failed' });
+    const replyId = streamed.posted
+      ? streamed.id
+      : await send(message, reply, logger, () => alert({ kind: 'reply_failed' }), state);
+    if (replyId !== undefined && tracked?.gone) {
+      // The question was deleted while it was answered: the answer goes too, and is not remembered.
+      await message.channel.messages?.delete?.(replyId).catch(() => undefined);
+      return 'failed';
+    }
     // Every reply the bot posts joins the conversation, failures included, so replying to one
     // ("try again", "estimate it") continues it instead of being ignored.
     if (replyId !== undefined) {
@@ -805,6 +922,8 @@ async function handleMention(
           userId: message.author.id,
           parentId: options.store ? options.store.parentId : remembered ? parentId : null,
           question: options.store?.question ?? storedQuestion,
+          // A member's message, so deleting or editing it reaches this answer; not an interaction.
+          questionId: options.viaInteraction ? null : (message.id ?? null),
           answer: storedAnswer(planned?.body ?? failureReply(result)),
         },
         now(),
@@ -814,6 +933,7 @@ async function handleMention(
     // The reply could not be posted (the failure is logged and alerted): nothing reached the channel.
     return 'failed';
   } finally {
+    tracked?.done();
     inflight--;
     clearInterval(typing);
   }

@@ -3,6 +3,7 @@ import { type Guild, type GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import type { AutoRoleTarget } from '../../db/schema.js';
 import {
+  aiChatBypassRole,
   aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
@@ -89,6 +90,7 @@ export function buildSettingsView(
           : 'role no longer exists',
       };
     });
+  const bypassRole = aiChatBypassRole(db, guildId);
   const alwaysRoleView = alwaysRoleIds(db, guildId).map((roleId) => {
     const role = guild?.roles.cache.get(roleId);
     if (!role) return { roleId, problem: 'role no longer exists' };
@@ -191,6 +193,16 @@ export function buildSettingsView(
       channelContext: aiChatChannelContext(db, guildId),
       promptLength: Array.from(aiChatPrompt(db, guildId) ?? '').length,
       available: container.aiChat !== undefined,
+      ...(bypassRole
+        ? {
+            bypassRole: {
+              roleId: bypassRole,
+              ...(guild && !guild.roles.cache.has(bypassRole)
+                ? { problem: 'role no longer exists' }
+                : {}),
+            },
+          }
+        : {}),
     },
   };
 }

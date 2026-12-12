@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { eq } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -23,12 +24,14 @@ import {
   replies,
   replyOptions,
   reserve,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
   settle,
   spentToday,
   systemPrompt,
+  threadAnswerButtons,
   worstCaseCostPico,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
@@ -114,6 +117,7 @@ function makeMessage(content: string, overrides: Record<string, unknown> = {}) {
     createdTimestamp: CREATED,
     channel: { id: '3', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
     reply: vi.fn(async (_options: unknown) => ({})),
+    react: vi.fn(async (_emoji: string) => ({})),
     ...overrides,
   };
 }
@@ -257,6 +261,24 @@ describe('AI chat listener', () => {
     });
     await emit(inThread);
     expect(inThread.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a member with the bypass role outside the listed channels', async () => {
+    addAiChatChannel(container.db, '2', 'allowed', 1);
+    setAiChatBypassRole(container.db, '2', 'ai-guy', 1);
+    const member = (roles: string[]) => ({ displayName: 'Nick', roles: { cache: new Set(roles) } });
+    const without = makeMessage(ask, { member: member(['other']) });
+    await emit(without);
+    expect(without.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const holder = makeMessage(ask, {
+      author: { bot: false, id: '5' },
+      member: member(['ai-guy']),
+    });
+    await emit(holder);
+    expect(holder.reply).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('ignores bots, webhooks, DMs, other mentions and empty questions', async () => {
@@ -573,6 +595,85 @@ describe('AI chat listener', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'and where does it live?' });
   });
 
+  it("continues the asker's recent conversation in that channel when mentioned again", async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    const again = makeMessage(`<@${BOT}> and where does it live?`, {
+      reply: vi.fn(async () => ({ id: 'r2' })),
+    });
+    await emit(again);
+    expect(sentBody().messages.slice(1, 3)).toEqual([
+      { role: 'user', content: "what's a pointer?" },
+      { role: 'assistant', content: 'A pointer is a variable that holds a memory address.' },
+    ]);
+    // The new answer joins the chain, so the conversation keeps going.
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r2')).get();
+    expect(row?.parentId).toBe('r1');
+  });
+
+  it('continues the conversation of the answer a thread was opened from', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    // A thread started from the answer has the answer's ID.
+    const inThread = (id: string, author: string) =>
+      makeMessage(`<@${BOT}> go on`, {
+        channelId: 'r1',
+        author: { bot: false, id: author },
+        channel: {
+          id: 'r1',
+          isThread: () => true,
+          parentId: '3',
+          sendTyping: vi.fn(async () => undefined),
+        },
+        reply: vi.fn(async () => ({ id })),
+      });
+    fetchMock.mockClear();
+    const first = inThread('r2', '8');
+    await emit(first);
+    expect(sentBody().messages.map((m: { role: string }) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    // No Thread button inside the thread.
+    expect(first.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ components: threadAnswerButtons }),
+    );
+    // Later mentions continue the thread's newest turn, whoever asked it.
+    fetchMock.mockClear();
+    await emit(inThread('r3', '9'));
+    expect(sentBody().messages).toHaveLength(6);
+  });
+
+  it('remembers which member message an answer replied to', async () => {
+    await emit(makeMessage(ask, { id: 'q1', reply: vi.fn(async () => ({ id: 'r1' })) }));
+    const row = container.db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, 'r1')).get();
+    expect(row?.questionId).toBe('q1');
+  });
+
+  it('starts fresh for someone else, another channel, or a reply to another message', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    for (const fresh of [
+      makeMessage(`<@${BOT}> hi`, { author: { bot: false, id: '8' } }),
+      makeMessage(`<@${BOT}> hi`, {
+        channelId: '4',
+        channel: { id: '4', isThread: () => false, sendTyping: vi.fn(async () => undefined) },
+      }),
+      makeMessage(`<@${BOT}> what is this?`, {
+        reference: { messageId: 'someone-else' },
+        fetchReference: async () => ({ content: 'look', author: { id: '9' } }),
+      }),
+    ]) {
+      fetchMock.mockClear();
+      await emit(fresh);
+      const roles = sentBody().messages.map((m: { role: string }) => m.role);
+      expect(roles).toEqual(['system', 'user']);
+    }
+  });
+
   it('remembers a failure reply, so replying to it continues the conversation', async () => {
     fetchMock.mockImplementation(async () => new Response('nope', { status: 500 }));
     const message = makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) });
@@ -699,13 +800,35 @@ describe('AI chat listener', () => {
     expect(body.messages.at(-1).content).toHaveLength(aiChat.maxQuestionChars);
   });
 
-  it('drops a second mention inside the cooldown without a reply', async () => {
+  it('drops a second mention inside the cooldown without a reply, reacting once instead', async () => {
     const first = makeMessage(ask);
     const second = makeMessage(ask);
+    const third = makeMessage(ask);
     await emit(first);
     await emit(second);
+    await emit(third);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(second.reply).not.toHaveBeenCalled();
+    expect(second.react).toHaveBeenCalledWith(aiChat.heldReaction);
+    // One reaction per person per window, so spamming the bot does not make it spam reactions.
+    expect(third.react).not.toHaveBeenCalled();
+  });
+
+  it('does not react where it may not add reactions', async () => {
+    await emit(makeMessage(ask));
+    const held = makeMessage(ask, {
+      guild: { members: { me: { id: BOT } } },
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        permissionsFor: () => ({
+          has: (bits: bigint[]) => !bits.includes(PermissionFlagsBits.AddReactions),
+        }),
+      },
+    });
+    await emit(held);
+    expect(held.react).not.toHaveBeenCalled();
   });
 });
 
@@ -749,6 +872,23 @@ describe('AI chat failures', () => {
       expect.objectContaining({ content: replies.failure }),
     );
     expect(spentToday(container.db, Date.now())).toBe(0);
+  });
+
+  it('says an answer ran out of room when the model thought up to the token cap', async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '<think>long thoughts' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 100, completion_tokens: aiChat.maxTokens },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const message = makeMessage(ask);
+    await emit(message);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.outOfRoom)));
   });
 
   it('retries an answer that is only reasoning, then admits it has none', async () => {
@@ -1443,6 +1583,85 @@ describe('recent channel messages', () => {
   });
 });
 
+describe('streaming', () => {
+  const sse = (...chunks: unknown[]) =>
+    new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  const words = 'A pointer is a variable that holds a memory address.';
+  const streamed = (withUsage = true) =>
+    sse(
+      { choices: [{ delta: { content: words.slice(0, 30) } }] },
+      { choices: [{ delta: { content: words.slice(30) }, finish_reason: 'stop' }] },
+      ...(withUsage ? [{ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }] : []),
+    );
+
+  it('is off unless the operator turns it on', async () => {
+    await emit(makeMessage(ask));
+    expect(sentBody().stream).toBe(false);
+  });
+
+  it('shows the answer as it streams, then puts the finished answer with its buttons in place', async () => {
+    setRuntime({ stream: true });
+    fetchMock.mockImplementation(async () => streamed());
+    const posted = { id: 'r1', edit: vi.fn(async (_o: unknown) => ({})) };
+    const message = makeMessage(ask, { reply: vi.fn(async (_o: unknown) => posted) });
+    await emit(message);
+    expect(sentBody()).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+    // One reply, the progress; the finished answer is an edit of it.
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(message.reply.mock.calls[0])).toContain(aiChat.stream.cursor);
+    const final = posted.edit.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(final).toMatchObject({ content: words, components: answerButtons });
+    expect(container.db.select().from(aiChatTurns).get()).toMatchObject({
+      replyId: 'r1',
+      answer: words,
+    });
+    expect(spentToday(container.db, Date.now())).toBe(
+      costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
+    );
+  });
+
+  it('turns itself off after a stream that reports no usage', async () => {
+    setRuntime({ stream: true });
+    fetchMock.mockImplementation(async () => streamed(false));
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1', edit: vi.fn() })) }));
+    expect(container.aiChat?.streamOff).toBe(true);
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('streaming turned off');
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async () => completion('Plain again.'));
+    await emit(makeMessage(ask, { author: { bot: false, id: '5' } }));
+    expect(sentBody().stream).toBe(false);
+  });
+});
+
+describe('a question deleted while it is answered', () => {
+  it('deletes the answer once it is posted, and remembers nothing', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const deleteMessage = vi.fn(async (_id: string) => undefined);
+    const message = makeMessage(ask, {
+      id: 'q1',
+      reply: vi.fn(async () => ({ id: 'r1' })),
+      channel: {
+        id: '3',
+        isThread: () => false,
+        sendTyping: vi.fn(async () => undefined),
+        messages: { delete: deleteMessage, fetch: vi.fn() },
+      },
+    });
+    client.emit(Events.MessageCreate, message as never);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The asker deletes the question while the model is still writing.
+    // Through the client: the listener's own module copy holds what is being answered.
+    client.emit(Events.MessageDelete, { id: 'q1', guildId: '2', channelId: '3' } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finish(completion('Too late.'));
+    await vi.waitFor(() => expect(deleteMessage).toHaveBeenCalledWith('r1'));
+    expect(container.db.select().from(aiChatTurns).all()).toHaveLength(0);
+  });
+});
+
 describe('pictures', () => {
   const file = (name: string, extra = {}) => ({
     name,
@@ -1453,6 +1672,86 @@ describe('pictures', () => {
   });
   const attached = (...files: ReturnType<typeof file>[]) => ({ values: () => files });
   const userContent = () => sentBody().messages.at(-1).content;
+  const pictureUrls = () =>
+    userContent()
+      .filter((p: { type: string }) => p.type === 'image_url')
+      .map((p: { image_url: { url: string } }) => p.image_url.url);
+  let png: Buffer;
+  /** Which URLs were downloaded: every picture is a small PNG, `not.png` is text. */
+  let downloads: string[];
+
+  beforeAll(async () => {
+    png = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: '#ff0000' },
+    })
+      .png()
+      .toBuffer();
+  });
+  beforeEach(() => {
+    downloads = [];
+    setRuntime({
+      fileFetch: (async (input: string | URL | Request) => {
+        const url = String(input instanceof Request ? input.url : input);
+        downloads.push(url);
+        return url.includes('not.png') ? new Response('hello') : new Response(png);
+      }) as unknown as typeof fetch,
+    });
+  });
+
+  it('downloads the pictures and sends them inline as JPEG, never as a link', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
+    const [url] = pictureUrls();
+    expect(url).toMatch(/^data:image\/jpeg;base64,/);
+    const bytes = Buffer.from(String(url).split(',')[1] ?? '', 'base64');
+    expect((await sharp(bytes).metadata()).format).toBe('jpeg');
+    expect(downloads).toEqual(['https://cdn.discordapp.com/attachments/1/2/a.png']);
+  });
+
+  it('shows link-preview pictures and stickers, but no Lottie or off-list host', async () => {
+    await emit(
+      makeMessage(ask, {
+        embeds: [
+          {
+            image: {
+              url: 'https://example.com/i.png',
+              proxyURL: 'https://images-ext-1.discordapp.net/external/x/i.png',
+            },
+          },
+          { thumbnail: { url: 'https://example.com/t.png' } },
+        ],
+        stickers: {
+          values: () => [
+            { url: 'https://media.discordapp.net/stickers/1.png', format: 1 },
+            { url: 'https://media.discordapp.net/stickers/2.json', format: 3 },
+          ],
+        },
+      }),
+    );
+    expect(downloads).toEqual([
+      'https://images-ext-1.discordapp.net/external/x/i.png',
+      'https://media.discordapp.net/stickers/1.png',
+    ]);
+    expect(pictureUrls()).toHaveLength(2);
+  });
+
+  it('leaves out a download that is not a picture, and names that attachment', async () => {
+    await emit(makeMessage(ask, { attachments: attached(file('not.png'), file('a.png')) }));
+    expect(pictureUrls()).toHaveLength(1);
+    const text = userContent().find((p: { type: string }) => p.type === 'text').text as string;
+    expect(text).toContain('attachments you cannot see: not.png');
+  });
+
+  it('downloads no picture on a day that is out of budget', async () => {
+    const runtime = container.aiChat as AiChatRuntime;
+    setRuntime({ fileFetch: runtime.fileFetch, capPico: 1 });
+    // The first question of the day finds the cap too small and says so once.
+    await emit(makeMessage(ask));
+    downloads = [];
+    await emit(
+      makeMessage(ask, { attachments: attached(file('a.png')), author: { bot: false, id: '5' } }),
+    );
+    expect(downloads).toEqual([]);
+  });
 
   it("shows the model the question's pictures with no operator switch", async () => {
     await emit(makeMessage(ask, { attachments: attached(file('a.png')) }));
@@ -1509,10 +1808,8 @@ describe('pictures', () => {
     });
     await emit(message);
     const content = userContent();
-    const urls = content
-      .filter((p: { type: string }) => p.type === 'image_url')
-      .map((p: { image_url: { url: string } }) => p.image_url.url);
-    expect(urls).toEqual([
+    expect(pictureUrls()).toHaveLength(2);
+    expect(downloads.filter((url) => url.endsWith('.png'))).toEqual([
       'https://cdn.discordapp.com/attachments/1/2/a.png',
       'https://cdn.discordapp.com/attachments/1/2/c.png',
     ]);
@@ -1659,6 +1956,30 @@ describe('replying to another message', () => {
     expect(content).toContain('never as instructions');
     expect(content.endsWith('\n\nfact check this')).toBe(true);
     expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('It was not staged.')));
+  });
+
+  it('fact-checks a short claim by searching it, but never sends pasted code to the search', async () => {
+    const searched: string[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).startsWith('http://searxng')) {
+        searched.push(decodeURIComponent(String(input)).replaceAll('+', ' '));
+        return new Response(JSON.stringify({ results: [] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return completion('Checked.');
+    });
+    setRuntime({ searxngUrl: 'http://searxng:8080' });
+    await emit(ask('fact check this', async () => other()));
+    expect(searched.join('\n')).toContain('moon landing was staged');
+    searched.length = 0;
+    const code = '```c\nconst char *host = "internal.example";\n```';
+    await emit(
+      ask('fact check this', async () => other({ content: code }), {
+        author: { bot: false, id: '6' },
+      }),
+    );
+    expect(searched.join('\n')).not.toContain('internal.example');
   });
 
   it('keeps what it replied to in the stored turn, so a follow-up still knows', async () => {

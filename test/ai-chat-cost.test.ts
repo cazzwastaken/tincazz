@@ -59,6 +59,7 @@ describe('ai chat cost', () => {
   });
 
   it('keeps a default call far below the default daily budget', () => {
-    expect(worstCaseCostPico(2_500)).toBeLessThan(usdToPico(aiChat.defaultDailyBudgetUsd) / 1_000);
+    // Hundreds of worst-case calls fit in a day; a call is settled to its real usage after.
+    expect(worstCaseCostPico(2_500)).toBeLessThan(usdToPico(aiChat.defaultDailyBudgetUsd) / 500);
   });
 });

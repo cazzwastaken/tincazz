@@ -15,6 +15,7 @@ import {
 } from '../../db/schema.js';
 import {
   aiChatAddCommand,
+  aiChatBypassCommand,
   aiChatContextCommand,
   aiChatPromptCommand,
   aiChatRemoveCommand,
@@ -420,6 +421,14 @@ export class SettingsCommand extends Command {
               sub
                 .setName('prompt')
                 .setDescription('Write the instructions that shape how the bot answers here'),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('bypass')
+                .setDescription('Let a role use AI chat in every channel (no role: clear it)')
+                .addRoleOption((o) =>
+                  o.setName('role').setDescription('Members with this role are answered anywhere'),
+                ),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -592,6 +601,7 @@ export class SettingsCommand extends Command {
       if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
       if (sub === 'context') return aiChatContextCommand(interaction, this.container.db);
       if (sub === 'prompt') return aiChatPromptCommand(interaction, this.container.db);
+      if (sub === 'bypass') return aiChatBypassCommand(interaction, this.container.db);
     }
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);

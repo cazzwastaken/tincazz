@@ -1,0 +1,1 @@
+CREATE INDEX `ai_chat_turns_asker_idx` ON `ai_chat_turns` (`guild_id`,`channel_id`,`user_id`,`created_at`);

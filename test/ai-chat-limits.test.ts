@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createLimits } from '../src/features/ai-chat/index.js';
+import { aiChat, createLimits } from '../src/features/ai-chat/index.js';
 
 describe('ai chat limits', () => {
   it('holds a user to the cooldown and lets others through', () => {
@@ -9,6 +9,14 @@ describe('ai chat limits', () => {
     expect(limits.check('a', 9_999)).toBe('cooldown');
     expect(limits.check('b', 9_999)).toBe('ok');
     expect(limits.check('a', 10_000)).toBe('ok');
+  });
+
+  it('lets a held-back user be told once per window', () => {
+    const limits = createLimits(10_000, 100);
+    expect(limits.held('a', 0)).toBe(true);
+    expect(limits.held('a', 1)).toBe(false);
+    expect(limits.held('b', 1)).toBe(true);
+    expect(limits.held('a', aiChat.heldNoticeMs)).toBe(true);
   });
 
   it('does not extend the cooldown for a refused request', () => {

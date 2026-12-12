@@ -6,6 +6,7 @@ import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatDeps,
+  addAiChatChannel,
   aiChat,
   createLimits,
   explainMessage,
@@ -13,6 +14,7 @@ import {
   parseMessageRef,
   recordTurn,
   replies,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
@@ -161,6 +163,27 @@ describe('/explain', () => {
       flags: MessageFlags.Ephemeral,
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('lets a member with the bypass role explain outside the listed channels', async () => {
+    addAiChatChannel(db, '2', 'elsewhere', 1);
+    setAiChatBypassRole(db, '2', 'ai-guy', 1);
+    const denied = interaction();
+    await run(denied);
+    expect(denied.reply).toHaveBeenCalledWith({
+      content: menuReplies.off,
+      flags: MessageFlags.Ephemeral,
+    });
+    // A raw interaction member: no display name, its roles as IDs.
+    const holder = { ...interaction(), member: { roles: ['ai-guy'] } };
+    await run(holder as never);
+    expect(holder.deferReply).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not tie its answer to a member message', async () => {
+    await run(interaction());
+    expect(db.select().from(aiChatTurns).get()?.questionId).toBeNull();
   });
 
   it('stays out of the honeypot channel', async () => {

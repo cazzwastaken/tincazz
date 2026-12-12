@@ -17,18 +17,19 @@ export const aiChat = {
   defaultDailyBudgetUsd: 1,
   /** Pico-USD in one USD. */
   picoPerUsd: 1_000_000_000_000,
-  /** Question characters kept (Unicode code points). */
-  maxQuestionChars: 500,
+  /** Question characters kept (Unicode code points): a whole ordinary Discord message, so pasted code is not cut. */
+  maxQuestionChars: 2000,
   /**
    * Answer token cap, which also bounds the worst-case cost of a call. The model reasons inside
    * the same budget (reasoning tokens bill as completion), so a cap below ~1000 tokens still cuts
-   * longer answers off after the reasoning.
+   * longer answers off after the reasoning. At 4000 a question about a few KB of attached code
+   * came back empty twice, most likely all of it spent on reasoning.
    */
-  maxTokens: 4000,
+  maxTokens: 8000,
   /** Tokens added to the reservation for the chat template around the messages. */
   templateOverheadTokens: 64,
-  /** A reasoning model that is also given search results needs more than 15 seconds. */
-  timeoutMs: 120_000,
+  /** A reasoning model that is also given search results or a file needs more than 15 seconds. */
+  timeoutMs: 180_000,
   /** Channels one server can list as allowed. */
   maxChannels: 25,
   /** Characters of a server's own instructions (a Discord text input holds 4000). */
@@ -57,8 +58,13 @@ export const aiChat = {
     /** Characters of the formatted results kept in the prompt. */
     maxChars: 1200,
     timeoutMs: 8_000,
-    /** Longest query the model may ask for. */
+    /** Longest query sent, whoever wrote it. */
     maxQueryChars: 200,
+    /**
+     * A keyword-triggered search sends the question itself, so only a short one without a code
+     * block qualifies: pasted code or a long message must never reach public search engines.
+     */
+    maxAutoQuestionChars: 300,
   },
   /** The bot's own commands, listed in the system message. */
   commands: {
@@ -70,8 +76,15 @@ export const aiChat = {
   /** Pictures shown to the model (a provider that rejects them is asked again without). */
   vision: {
     maxImages: 3,
-    /** An attachment larger than this is not sent. */
+    /** A picture larger than this (downloaded bytes) is not sent. */
     maxBytes: 8_000_000,
+    /** One download's deadline. */
+    timeoutMs: 10_000,
+    /** Pixels decoded at most, so a small file cannot expand into a huge bitmap. */
+    maxInputPixels: 4096 * 4096,
+    /** Longest side of the picture sent; larger ones are scaled down. */
+    maxSide: 1568,
+    jpegQuality: 85,
     /** Tokens reserved per picture: its real cost is not bounded by its URL. */
     tokensPerImage: 4_000,
   },
@@ -84,7 +97,7 @@ export const aiChat = {
     /** Decoded bytes of one file; a file past this is not read at all. */
     maxBytes: 100_000,
     /** Characters of all the files together, cut with a visible marker. */
-    maxChars: 12_000,
+    maxChars: 24_000,
     timeoutMs: 10_000,
     /** Names that are read although they have no extension. */
     names: new Set(['dockerfile', 'makefile']),
@@ -180,7 +193,7 @@ export const aiChat = {
   /** The message a mention replies to (any message, not only the bot's own) is given to the model. */
   quoted: {
     /** Characters of its text kept. */
-    maxChars: 1_500,
+    maxChars: 3_000,
     /** Characters of it kept in the stored turn, so a follow-up still knows what it was about. */
     memoryChars: 400,
   },
@@ -216,6 +229,11 @@ export const aiChat = {
     maxTurns: 40,
     /** A turn older than this is deleted on the next answer. */
     ttlMs: 6 * 3_600_000,
+    /**
+     * A mention that replies to nothing continues the asker's own last conversation in that
+     * channel when its newest answer is at most this old; after that it starts fresh.
+     */
+    followUpWindowMs: 10 * 60_000,
   },
   /** One failure alert per server and kind in this window, so an outage does not flood a log. */
   alertCooldownMs: 60_000,
@@ -225,6 +243,26 @@ export const aiChat = {
   maxAttempts: 2,
   userCooldownMs: 10_000,
   globalPerMinute: 20,
+  /** Streaming an answer into its reply (`AI_CHAT_STREAM`, off by default). */
+  stream: {
+    /**
+     * Bytes of one streamed response read at most. A chunk is a few hundred bytes of JSON for one
+     * token, reasoning included, so this leaves room for `maxTokens` at about 2 KB a token.
+     */
+    maxBytes: 16_000_000,
+    /** Characters of visible answer before a reply is posted for it. */
+    minChars: 20,
+    /** Least time between two edits of the reply (Discord allows about five edits in 5 seconds). */
+    editMs: 1_200,
+    /** Shown after the text while it is still being written. */
+    cursor: '▍',
+  },
+  /** A question edited this soon after it was sent is answered again, in place. */
+  editWindowMs: 5 * 60_000,
+  /** The reaction on a question held back by a limit, instead of a reply. */
+  heldReaction: '⏳',
+  /** At most one such reaction per person in this window. */
+  heldNoticeMs: 60_000,
   /**
    * No reasoning-effort field is sent: the provider's docs could not be reached, and an unknown
    * field may be rejected with a 400 on every call.
@@ -291,6 +329,14 @@ export const menuReplies = {
   failed: "That didn't work, so the answer is unchanged. Try again in a bit.",
   expired: 'That conversation is too old to continue. Ask again with a mention.',
   notYours: 'Only the person who asked can do that.',
+  alreadyThread: 'This answer is already in a thread: keep asking here.',
+  noThreads:
+    "I can't open a thread here (I need Create Public Threads and Send Messages in Threads).",
+  threadOpened: (id: string) => `Opened <#${id}>. Mention me there to keep going.`,
+  threadExists: (id: string) => `This answer already has a thread: <#${id}>.`,
+  /** The first message in a thread opened from an answer. */
+  threadStart:
+    '-# This thread continues the conversation above. Mention me or reply to one of my answers to keep going.',
 } as const;
 
 export const replies = {
@@ -298,6 +344,9 @@ export const replies = {
     'The AI provider took too long to answer that, so I gave up. Try again, or ask something narrower.',
   noAnswer:
     "I couldn't come up with an answer to that, even after a second try. Try rewording it or asking something narrower.",
+  /** The model spent the whole token cap thinking, twice: the question is too big, not unclear. */
+  outOfRoom:
+    'That needed more thinking than I have room for, even after a second try. Try asking about a smaller part of it.',
   notFound: "I don't know that and couldn't find it with a web search.",
   failure: "Couldn't get an answer right now, try again in a bit.",
   outOfBudget: "I'm out of AI budget for today, so I'll be quiet until tomorrow (UTC).",

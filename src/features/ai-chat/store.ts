@@ -77,23 +77,90 @@ export function removeAiChatChannelEverywhere(db: DbOrTx, channelId: string): st
     .map(({ guildId }) => guildId);
 }
 
+/** The role whose members get answers in every channel, or undefined when none is set. */
+export function aiChatBypassRole(db: DbOrTx, guildId: string): string | undefined {
+  const row = db
+    .select({ roleId: guildSettings.aiChatBypassRoleId })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.roleId ?? undefined;
+}
+
+/** Sets (or, with undefined, clears) the bypass role and returns the previous one. */
+export function setAiChatBypassRole(
+  db: DbOrTx,
+  guildId: string,
+  roleId: string | undefined,
+  now: number,
+): string | undefined {
+  return db.transaction((tx) => {
+    const previous = aiChatBypassRole(tx, guildId);
+    if (previous === roleId) return previous;
+    const value = roleId ?? null;
+    tx.insert(guildSettings)
+      .values({ guildId, aiChatBypassRoleId: value, updatedAt: now })
+      .onConflictDoUpdate({
+        target: guildSettings.guildId,
+        set: { aiChatBypassRoleId: value, updatedAt: now },
+      })
+      .run();
+    return previous;
+  });
+}
+
+/** Clears the bypass role when it is this (deleted) role; true when it was. */
+export function clearAiChatBypassRoleIf(
+  db: DbOrTx,
+  guildId: string,
+  roleId: string,
+  now: number,
+): boolean {
+  const result = db
+    .update(guildSettings)
+    .set({ aiChatBypassRoleId: null, updatedAt: now })
+    .where(and(eq(guildSettings.guildId, guildId), eq(guildSettings.aiChatBypassRoleId, roleId)))
+    .run();
+  return result.changes > 0;
+}
+
 interface MaybeThread {
   isThread(): boolean;
   parentId?: string | null;
 }
 
-/** Whether AI chat may answer in a channel: on for the server and allowed there. A thread counts as its parent. */
+/**
+ * The asker's roles as discord.js offers them: a cached `GuildMember` (`roles.cache`) or the raw
+ * interaction member (`roles`, an array of IDs).
+ */
+export type AskerRoles = { roles?: unknown } | null | undefined;
+
+/** Whether the member has the role. Unknown roles count as not having it: nothing is fetched. */
+export function memberHasRole(member: AskerRoles, roleId: string): boolean {
+  const roles = member?.roles;
+  if (Array.isArray(roles)) return roles.includes(roleId);
+  const cache = (roles as { cache?: { has?: unknown } } | null | undefined)?.cache;
+  return typeof cache?.has === 'function' ? cache.has(roleId) === true : false;
+}
+
+/**
+ * Whether AI chat may answer in a channel: on for the server and allowed there. A thread counts as
+ * its parent. A member with the bypass role is answered in every channel.
+ */
 export function aiChatAllowed(
   db: DbOrTx,
   guildId: string,
   channelId: string,
   channel?: MaybeThread | null,
+  member?: AskerRoles,
 ): boolean {
   if (!aiChatEnabled(db, guildId)) return false;
   const listed = aiChatChannels(db, guildId);
   if (listed.length === 0) return true;
   const id = channel?.isThread() && channel.parentId ? channel.parentId : channelId;
-  return listed.includes(id);
+  if (listed.includes(id)) return true;
+  const bypass = aiChatBypassRole(db, guildId);
+  return bypass !== undefined && memberHasRole(member, bypass);
 }
 
 /**

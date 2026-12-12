@@ -5,13 +5,18 @@ import {
   addAiChatChannel,
   aiChat,
   aiChatAllowed,
+  aiChatBypassRole,
   aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
   aiChatPrompt,
+  aiChatTakesMention,
   cleanServerPrompt,
+  clearAiChatBypassRoleIf,
+  memberHasRole,
   removeAiChatChannel,
   removeAiChatChannelEverywhere,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
@@ -49,6 +54,68 @@ describe('ai chat settings store', () => {
     expect(aiChatAllowed(db, 'g', 'c2')).toBe(false);
     expect(aiChatAllowed(db, 'g', 't1', thread('c1'))).toBe(true);
     expect(aiChatAllowed(db, 'g', 't2', thread('c2'))).toBe(false);
+  });
+
+  it('stores one bypass role per server, reporting the previous one', () => {
+    expect(aiChatBypassRole(db, 'g')).toBeUndefined();
+    expect(setAiChatBypassRole(db, 'g', 'r1', 1)).toBeUndefined();
+    expect(setAiChatBypassRole(db, 'g', 'r2', 2)).toBe('r1');
+    expect(aiChatBypassRole(db, 'g')).toBe('r2');
+    expect(aiChatBypassRole(db, 'h')).toBeUndefined();
+    expect(clearAiChatBypassRoleIf(db, 'g', 'r1', 3)).toBe(false);
+    expect(clearAiChatBypassRoleIf(db, 'g', 'r2', 3)).toBe(true);
+    expect(aiChatBypassRole(db, 'g')).toBeUndefined();
+    setAiChatBypassRole(db, 'g', 'r1', 4);
+    expect(setAiChatBypassRole(db, 'g', undefined, 5)).toBe('r1');
+    expect(aiChatBypassRole(db, 'g')).toBeUndefined();
+  });
+
+  it('answers a member with the bypass role in every channel, and only while on', () => {
+    const cached = (...ids: string[]) => ({ roles: { cache: new Set(ids) } });
+    const raw = (...ids: string[]) => ({ roles: ids });
+    const thread = { isThread: () => true, parentId: 'c2' };
+    setAiChatEnabled(db, 'g', true, 1);
+    addAiChatChannel(db, 'g', 'c1', 1);
+    // No bypass role set: the role does nothing.
+    expect(aiChatAllowed(db, 'g', 'c2', null, cached('r1'))).toBe(false);
+    setAiChatBypassRole(db, 'g', 'r1', 1);
+    for (const member of [cached('r1'), raw('r0', 'r1')]) {
+      expect(aiChatAllowed(db, 'g', 'c2', null, member)).toBe(true);
+      expect(aiChatAllowed(db, 'g', 't1', thread, member)).toBe(true);
+    }
+    for (const member of [cached('r2'), raw('r2'), null, undefined, {}, { roles: {} }]) {
+      expect(aiChatAllowed(db, 'g', 'c2', null, member)).toBe(false);
+      // Everyone is still answered in a listed channel.
+      expect(aiChatAllowed(db, 'g', 'c1', null, member)).toBe(true);
+    }
+    // It never turns AI chat on.
+    setAiChatEnabled(db, 'g', false, 2);
+    expect(aiChatAllowed(db, 'g', 'c2', null, cached('r1'))).toBe(false);
+  });
+
+  it('reads roles from a cached member or a raw interaction member, never guessing', () => {
+    expect(memberHasRole({ roles: { cache: new Map([['r', {}]]) } }, 'r')).toBe(true);
+    expect(memberHasRole({ roles: ['a', 'r'] }, 'r')).toBe(true);
+    expect(memberHasRole({ roles: ['a'] }, 'r')).toBe(false);
+    expect(memberHasRole({ roles: { cache: {} } }, 'r')).toBe(false);
+    expect(memberHasRole({ roles: 'r' }, 'r')).toBe(false);
+    expect(memberHasRole(null, 'r')).toBe(false);
+  });
+
+  it('agrees with the help command on who AI chat takes "@bot help me ..." from', () => {
+    const runtime = {};
+    const at = (channelId: string, roles: string[]) => ({
+      guildId: 'g',
+      channelId,
+      channel: { isThread: () => false },
+      member: { roles: { cache: new Set(roles) } },
+    });
+    setAiChatEnabled(db, 'g', true, 1);
+    addAiChatChannel(db, 'g', 'c1', 1);
+    setAiChatBypassRole(db, 'g', 'r1', 1);
+    expect(aiChatTakesMention(runtime, db as never, at('c2', ['r1']))).toBe(true);
+    expect(aiChatTakesMention(runtime, db as never, at('c2', []))).toBe(false);
+    expect(aiChatTakesMention(undefined, db as never, at('c2', ['r1']))).toBe(false);
   });
 
   it('keeps servers apart and caps the list', () => {

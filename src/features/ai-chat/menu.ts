@@ -58,7 +58,7 @@ export async function explainMessage(
   }
   if (
     isHoneypotChannel(deps.db, guildId, channel.id) ||
-    !aiChatAllowed(deps.db, guildId, channel.id, channel)
+    !aiChatAllowed(deps.db, guildId, channel.id, channel, interaction.member)
   ) {
     return interaction.reply(privately(menuReplies.off));
   }

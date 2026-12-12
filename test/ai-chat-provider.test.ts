@@ -41,7 +41,7 @@ describe('buildRequestBody', () => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'what is a pointer?' },
       ],
-      max_tokens: 4000,
+      max_tokens: aiChat.maxTokens,
       stream: false,
     });
   });
@@ -196,6 +196,10 @@ describe('askModel', () => {
       usage: { promptTokens: 50, completionTokens: 20, cachedTokens: 0 },
     });
     expect(await ask(async () => ok(completion(null)))).toMatchObject({ kind: 'empty' });
+    const cut = await ask(async () =>
+      ok({ choices: [{ message: { content: '<think>still going' }, finish_reason: 'length' }] }),
+    );
+    expect(cut).toEqual({ kind: 'empty', usage: undefined, truncated: true });
   });
 
   it('reports a timeout and a network failure', async () => {
@@ -212,7 +216,7 @@ describe('askModel', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
       });
     expect(await ask(hang, { timeoutMs: 20 })).toEqual({ kind: 'timeout' });
-    expect(aiChat.timeoutMs).toBe(120_000);
+    expect(aiChat.timeoutMs).toBe(180_000);
   });
 });
 

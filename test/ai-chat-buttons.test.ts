@@ -6,6 +6,7 @@ import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatDeps,
+  addAiChatChannel,
   aiChat,
   answerActionId,
   answerAgain,
@@ -13,10 +14,13 @@ import {
   createLimits,
   decodeAnswerAction,
   menuReplies,
+  openAnswerThread,
   ownWords,
   recordTurn,
+  setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
+  threadAnswerButtons,
 } from '../src/features/ai-chat/index.js';
 
 vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
@@ -91,6 +95,28 @@ beforeEach(() => {
 });
 
 describe('answer buttons', () => {
+  it('never stream, since a failure must leave the old answer as it is', async () => {
+    const d = deps();
+    d.runtime.stream = true;
+    const i = press();
+    await answerAgain(i as never, d, 'redo', NOW);
+    expect(sentBody().stream).toBe(false);
+  });
+
+  it('work for a bypass role holder outside the listed channels, and only for them', async () => {
+    addAiChatChannel(db, '2', 'elsewhere', 1);
+    setAiChatBypassRole(db, '2', 'ai-guy', 1);
+    const without = press();
+    await answerAgain(without as never, deps(), 'redo', NOW);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(without.message.edit).not.toHaveBeenCalled();
+    // A raw interaction member: its roles as IDs.
+    const holder = { ...press(), member: { roles: ['ai-guy'] } };
+    await answerAgain(holder as never, deps(), 'redo', NOW + 20_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(holder.message.edit).toHaveBeenCalled();
+  });
+
   it('Regenerate asks the same question again from the turns before it, and edits in place', async () => {
     const i = press();
     await answerAgain(i as never, deps(), 'redo', NOW);
@@ -308,6 +334,88 @@ describe('answer buttons', () => {
   });
 });
 
+describe('the Thread button', () => {
+  function pressThread(
+    overrides: {
+      userId?: string;
+      inThread?: boolean;
+      thread?: { id: string } | null;
+      allowed?: boolean;
+      memberAllowed?: boolean;
+      startThread?: ReturnType<typeof vi.fn>;
+    } = {},
+  ) {
+    const thread = { id: 't1', send: vi.fn(async (_o: unknown) => ({})) };
+    const startThread = overrides.startThread ?? vi.fn(async (_o: unknown) => thread);
+    return {
+      i: {
+        ...press({ ...(overrides.userId ? { userId: overrides.userId } : {}) }),
+        memberPermissions: { has: () => overrides.memberAllowed !== false },
+        deferReply: vi.fn(async (_o: unknown) => ({})),
+        editReply: vi.fn(async (_o: unknown) => ({})),
+        channel: {
+          id: '3',
+          isThread: () => overrides.inThread === true,
+          permissionsFor: () => ({ has: () => overrides.allowed !== false }),
+        },
+        message: { id: 'r2', thread: overrides.thread ?? null, startThread },
+      },
+      thread,
+      startThread,
+    };
+  }
+  /** What the presser was told: a private reply, or the deferred reply's edit. */
+  const text = (i: { reply: ReturnType<typeof vi.fn>; editReply: ReturnType<typeof vi.fn> }) =>
+    JSON.stringify([i.reply.mock.calls[0], i.editReply.mock.calls[0]]);
+
+  it('opens a thread on the answer for the asker, with a neutral name, and says where', async () => {
+    const { i, thread, startThread } = pressThread();
+    await openAnswerThread(i as never, deps(), NOW);
+    const options = startThread.mock.calls[0]?.[0] as { name: string };
+    expect(options.name).toBe('AI chat with Asker');
+    expect(thread.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(thread.send.mock.calls[0])).toContain('"parse":[]');
+    expect(text(i)).toContain('<#t1>');
+    // Deferred privately before the thread is started, so a slow start cannot fail the press.
+    expect(i.deferReply.mock.calls[0]?.[0]).toMatchObject({ flags: MessageFlags.Ephemeral });
+    expect(i.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
+      startThread.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('refuses someone else, an answer in a thread, missing permissions, and a failed start', async () => {
+    const other = pressThread({ userId: '8' });
+    await openAnswerThread(other.i as never, deps(), NOW);
+    expect(text(other.i)).toContain(menuReplies.notYours);
+    const inThread = pressThread({ inThread: true });
+    await openAnswerThread(inThread.i as never, deps(), NOW);
+    expect(text(inThread.i)).toContain(menuReplies.alreadyThread);
+    const denied = pressThread({ allowed: false });
+    await openAnswerThread(denied.i as never, deps(), NOW);
+    expect(text(denied.i)).toContain(menuReplies.noThreads);
+    const memberDenied = pressThread({ memberAllowed: false });
+    await openAnswerThread(memberDenied.i as never, deps(), NOW);
+    expect(text(memberDenied.i)).toContain(menuReplies.noThreads);
+    const failing = pressThread({
+      startThread: vi.fn(async () => {
+        throw new Error('Missing Permissions');
+      }),
+    });
+    await openAnswerThread(failing.i as never, deps(), NOW);
+    expect(text(failing.i)).toContain(menuReplies.noThreads);
+    for (const { startThread } of [other, inThread, denied, memberDenied]) {
+      expect(startThread).not.toHaveBeenCalled();
+    }
+  });
+
+  it('points to the thread the answer already has', async () => {
+    const { i, startThread } = pressThread({ thread: { id: 't9' } });
+    await openAnswerThread(i as never, deps(), NOW);
+    expect(startThread).not.toHaveBeenCalled();
+    expect(text(i)).toContain('<#t9>');
+  });
+});
+
 describe('ownWords', () => {
   it('drops the replied-to excerpt and nothing else', () => {
     expect(ownWords('[replying to Pedro: "hola"] what is this?')).toBe('what is this?');
@@ -342,12 +450,21 @@ describe('answer button ids', () => {
     expect(decodeAnswerAction('help:redo')).toBeUndefined();
   });
 
-  it('is the row under every answer, within Discord limits', () => {
+  it('is the row under every answer, within Discord limits; no Thread button inside a thread', () => {
     const [row] = answerButtons;
-    expect(row.components).toHaveLength(2);
+    expect(row.components.map((b) => b.custom_id)).toEqual([
+      'aichat:redo',
+      'aichat:short',
+      'aichat:thread',
+    ]);
     for (const button of row.components) {
       expect(button.custom_id.length).toBeLessThanOrEqual(100);
       expect(button.label.length).toBeLessThanOrEqual(80);
     }
+    expect(threadAnswerButtons[0].components.map((b) => b.custom_id)).toEqual([
+      'aichat:redo',
+      'aichat:short',
+    ]);
+    expect(decodeAnswerAction('aichat:thread')).toBe('thread');
   });
 });

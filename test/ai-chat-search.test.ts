@@ -6,6 +6,7 @@ import {
   parseSearchRequest,
   parseSearxngResults,
   planSearch,
+  searchableText,
   searchWeb,
   shouldSearch,
   wantsVerification,
@@ -249,6 +250,31 @@ describe('planSearch', () => {
     expect(planSearch('what is a handle?')).toEqual({});
   });
 
+  it('never sends pasted code or a long message as a search query', () => {
+    const code = '```c\n#include <stdio.h>\n// current version\nint main(void) { return 0; }\n```';
+    expect(planSearch(`what does this do? ${code}`)).toEqual({});
+    expect(planSearch(`search for ${code}`)).toEqual({ requested: true });
+    const long = `latest ${'word '.repeat(200)}`;
+    expect(planSearch(long)).toEqual({});
+    const explicit = planSearch(`search for ${'ida pro '.repeat(100)}`);
+    expect(Array.from(explicit.query ?? '').length).toBeLessThanOrEqual(
+      aiChat.search.maxQueryChars,
+    );
+    expect(planSearch('latest version\nof ida?')).toEqual({ query: 'latest version of ida?' });
+  });
+
+  it('keeps every query to one short line (property)', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 2500 }), (question) => {
+        const { query } = planSearch(question);
+        if (query === undefined) return;
+        expect(Array.from(query).length).toBeLessThanOrEqual(aiChat.search.maxQueryChars);
+        expect(query).not.toMatch(/[\r\n]/);
+        expect(query).not.toContain('```');
+      }),
+    );
+  });
+
   it('never throws (property)', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (question) => {
@@ -256,6 +282,14 @@ describe('planSearch', () => {
         expect(plan.query === undefined || plan.query.trim() !== '').toBe(true);
       }),
     );
+  });
+});
+
+describe('searchableText', () => {
+  it('allows a short claim, never code or a long message', () => {
+    expect(searchableText('The moon landing was staged in 1969.')).toBe(true);
+    expect(searchableText('```js\nlet x\n```')).toBe(false);
+    expect(searchableText('x'.repeat(aiChat.search.maxAutoQuestionChars + 1))).toBe(false);
   });
 });
 

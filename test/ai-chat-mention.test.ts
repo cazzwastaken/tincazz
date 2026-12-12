@@ -31,7 +31,10 @@ describe('parseQuestion', () => {
   });
 
   it('cuts a long question without splitting an emoji', () => {
-    const question = parseQuestion(`<@${bot}> ${'😀'.repeat(900)}`, bot) as string;
+    const question = parseQuestion(
+      `<@${bot}> ${'😀'.repeat(aiChat.maxQuestionChars + 400)}`,
+      bot,
+    ) as string;
     expect(Array.from(question)).toHaveLength(aiChat.maxQuestionChars);
     expect(question).toBe('😀'.repeat(aiChat.maxQuestionChars));
   });

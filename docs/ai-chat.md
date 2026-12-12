@@ -10,14 +10,21 @@ read text and code files attached to a question (see "Attachments").
 - A direct mention, or a reply to one of the bot's AI answers, is what counts. `@everyone`, role
   mentions, replies to other people and replies to any other bot message (a game card, a help
   page, an error) do not. A reply that starts with the command prefix runs that command instead.
-- The question is cut at 500 characters.
+- The question is cut at 2000 characters.
+- Deleting your question deletes the bot's answer to it (and the stored copy), also when it is
+  deleted while the answer is still being written: the answer is deleted as soon as it is posted.
+  Editing it within
+  5 minutes of sending it answers again in place, like a new question (the per-user wait applies;
+  if the new answer fails, the old one stays). An edit that leaves the words alone changes nothing.
 - `@bot help` and `@bot help <topic>` (`@bot help coins`) are the help command. A sentence that
   starts with "help" (`@bot help me with this code`) is a question for the AI wherever AI chat is on;
   where it is off, the help card is shown as before. A `?help ...` with
   the command prefix is always the command.
 - A mention with only a picture or file attached and no text asks "What is this? Explain it."
 - When you reply to one of its answers it is also sent the earlier questions and answers of that
-  conversation.
+  conversation. Mentioning it again in the same channel within 10 minutes of its last answer to
+  you continues that conversation too, without a reply; replying to someone else's message, or
+  waiting longer, starts fresh.
 - The bot has one built-in rule: it never writes sexual content involving minors. Everything else about how it answers (persona, tone, topics, what it will and will not discuss) is set by the
   server's staff with `/settings aichat prompt`, so the same question can get a different answer in
   another server. The model itself is uncensored and does not refuse on its own. The server's
@@ -35,6 +42,11 @@ read text and code files attached to a question (see "Attachments").
   model to shorten that answer. Both edit the answer in place, count like a new question for the
   per-user wait, and keep the old answer (with a private note) if the new one fails. They stop
   working when the conversation is past its 6 hours.
+- **Thread** (not on an answer that is already in a thread) opens a public thread on the answer,
+  named after the asker (never the question); only the asker can press it. In that thread a
+  mention, or a reply to an answer, continues that conversation, whoever asks; a mention is still
+  needed, so the bot does not answer every message in it. Both the bot and the asker need Create
+  Public Threads (the bot also Send Messages in Threads), and it says so privately when not.
 - **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
   "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
   turned that on with `/settings aichat context`. See "Channel context" below.
@@ -47,14 +59,16 @@ read text and code files attached to a question (see "Attachments").
   (`attempt N failed (...)`). A timeout is not retried.
 - When the model returns no text twice (a reasoning model can spend the whole token cap thinking),
   the reply says it could not come up with an answer instead of a generic error; the retry asks it
-  to answer directly or say it does not know.
+  to answer directly or say it does not know. When both stopped at the token cap (all of it spent
+  thinking), the reply says the question needed more room and suggests asking about a smaller part.
 - **Your question is sent to a third-party AI provider (Refuseless), and the bot stores it with
   its answer for 6 hours** so a reply can continue the conversation. Don't put anything private in
   it. When the operator enabled web search, a question that names a source or asks about something
   recent is searched first and the top pages are opened and read, a link in a question is opened too, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
 - One question per 10 seconds each, and about 20 a minute across every server. A question held
-  back by a limit gets no reply.
+  back by a limit gets no reply: the bot reacts with ⏳ instead, at most once a minute per person
+  (only with Add Reactions).
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays
   quiet until the next UTC day.
 - If the provider fails (an error or a timeout), the bot replies that it could not answer.
@@ -75,6 +89,10 @@ With Manage Server:
   can set a persona or topics but are not meant to override the one built-in rule or the formatting
   rules (the model is uncensored, so that is a request to it, not a guarantee). The log (config route) records that they changed and
   their length, never the text. `/settings show` only says whether they are set.
+- `/settings aichat bypass role:@ai-guy` lets members with that role get answers in every channel,
+  not only the listed ones (for `/explain`, Regenerate and Shorter too). It does not turn AI chat
+  on, and the honeypot channel, limits and budget still apply. `/settings aichat bypass` with no
+  role clears it; deleting the role clears it too. `@everyone` is refused.
 - `/settings aichat context enabled:true` lets a question about the conversation read the last 25
   messages of the channel (off by default).
 - `/settings show` (Games and community) lists the state and warns when no API key is set.
@@ -82,7 +100,9 @@ With Manage Server:
 The bot needs View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message
 History in a channel to answer there. Without them it says nothing and spends nothing. Answers
 are posted without link embeds. A very long answer is attached as `answer.md` and needs Attach Files; without it the start comes as an embed. It stays out of the honeypot channel. A forum counts for its
-posts, so listing a forum limits it to that forum's posts.
+posts, so listing a forum limits it to that forum's posts. Add Reactions is optional: it lets the
+bot put ⏳ on a question held back by a limit. Create Public Threads and Send Messages in Threads
+are optional too: they let the Thread button open a thread on an answer.
 
 ## For the operator
 
@@ -92,9 +112,19 @@ posts, so listing a forum limits it to that forum's posts.
 | `AI_CHAT_MODEL`            | Model id (default `qwen4-35b-abliterated`).                                       |
 | `AI_CHAT_DAILY_BUDGET_USD` | Hard cap on spend per UTC day, shared by all servers (default `1`, up to `1000`). |
 | `SEARXNG_URL`              | Optional SearXNG base URL (`http://searxng:8080`). Unset means no web search.     |
+| `AI_CHAT_STREAM`           | `true` streams answers into the reply as they are written (default off).          |
+
+With `AI_CHAT_STREAM=true` the request asks for a stream with usage in its last chunk
+(`stream_options.include_usage`). The reply is posted once there are a few words to show, edited
+at most every 1.2 seconds with a `▍` cursor (only the newest text, never a backlog), and replaced by the finished answer (embed, file and
+buttons included). Reasoning and a `SEARCH:` request are never shown. Regenerate, Shorter and an
+edited question are not streamed: their failure must leave the old answer as it is. A stream cut off before it says it is finished counts as a failed call, not as half an answer. If
+the provider refuses the stream fields, or ends a stream without reporting usage (which would keep each
+answer's worst case reserved all day), the bot logs `streaming turned off` and makes plain
+requests until it restarts.
 
 The provider is an OpenAI-compatible API at `https://api.refuseless.com/v1`, called with plain
-`fetch` (`POST /chat/completions`, 120 second timeout, at most 4000 answer tokens). No reasoning
+`fetch` (`POST /chat/completions`, 180 second timeout, at most 8000 answer tokens). No reasoning
 effort is sent. Prices live in `src/features/ai-chat/config.ts`. The answer cap covers the model's
 own reasoning tokens, which bill as completion, so a much lower cap leaves most answers empty.
 
@@ -109,8 +139,15 @@ answers come back evasive or padded: that is the server's prompt (or the model).
 What the bot does with files attached to the question, or to the message it replies to
 (`/explain` included):
 
-- **Pictures**: always on. Up to three (png, jpeg, webp, gif, at most 8 MB, on Discord's CDN only)
-  are sent to the model as image parts. Each reserves a fixed 4000 tokens of the budget. If the
+- **Pictures**: always on. Up to three, from the question and the message it replies to:
+  attachments (png, jpeg, webp, gif), link-preview images (through Discord's own image proxy) and
+  stickers (not Lottie ones). Each is downloaded from Discord, Tenor or Giphy only (the image
+  commands' allowlist, every redirect rechecked, at most 8 MB, 10 seconds), checked to really be a
+  picture, decoded with a pixel limit, scaled to at most 1568 pixels on its longest side (the first
+  frame of an animation) and sent inline as a JPEG, so the provider never fetches anything itself.
+  A picture that cannot be loaded is left out (an attachment is then named to the model as one it
+  cannot see). Nothing is downloaded on a day that is out of budget. Each reserves a fixed 4000
+  tokens of the budget. If the
   provider rejects a request that carries pictures (a model without image support does), the bot
   asks once more without them and tells the model how many it could not see; the failure is logged
   by kind only. Pictures are never stored: a follow-up sees only the text.
@@ -118,7 +155,7 @@ What the bot does with files attached to the question, or to the message it repl
   `.py`, `.ts`, `.json`, `.md`, `.txt`, `.log` and similar, plus Discord's `message.txt` for long
   pastes) is downloaded from Discord's CDN and its text is given to the model as data, like a
   replied-to message. Limits: at most 3 files, 100 KB each (counted on the decoded download, so a
-  compressed file cannot grow past it), about 12,000 characters in all (a longer file is cut with
+  compressed file cannot grow past it), about 24,000 characters in all (a longer file is cut with
   `[truncated: N of M characters]`), a 10 second download timeout per file, valid UTF-8 only. A file with a
   NUL byte is binary and is refused whatever its name says. Redirects off Discord are refused.
 - **Never opened**: archives (zip, gz, 7z, tar, rar, jar), Office documents (docx, xlsx, pptx are
@@ -169,9 +206,9 @@ thread reads.
 Reply to any message and @-mention the bot with what you want done ("@bot fact check this",
 "@bot explain", "@bot translate"): the replied-to message is fetched and given to the model ahead
 of the question, as data (its text, the text of its embeds, its pictures and readable files, and the
-names of attachments it cannot read; at most 1500 characters of text), with who wrote it. "This" and "that" in the
+names of attachments it cannot read; at most 3000 characters of text), with who wrote it. "This" and "that" in the
 question mean it. For "fact check", "verify", "is this true" and similar, what the message says is
-searched, and links in it are opened like links in the question. The stored turn keeps a short
+searched (only a short message without a code block, so pasted code never reaches a search engine), and links in it are opened like links in the question. The stored turn keeps a short
 excerpt of the message (400 characters), so a follow-up still knows what it was about. A message
 that was deleted or cannot be read is skipped and the question is answered without it. This does
 not apply when you reply to one of the bot's own remembered answers: that is a follow-up and uses

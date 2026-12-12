@@ -34,6 +34,8 @@ export interface SettingsView {
     channelContext: boolean;
     promptLength: number;
     available: boolean;
+    /** The role answered in every channel, and why it can't work. */
+    bypassRole?: { roleId: string; problem?: string };
   };
   honeypot: { channelId?: string; kicks: number; problem?: string };
   gate: {
@@ -576,6 +578,12 @@ export const settingsSections: readonly SectionSpec[] = [
           `AI chat is on but this bot has no API key, so it never answers${cmd('/settings aichat set')}`,
         );
       }
+      const bypass = view.aiChat.bypassRole;
+      if (bypass?.problem) {
+        problems.push(
+          `AI chat bypass role <@&${bypass.roleId}>: ${bypass.problem}${cmd('/settings aichat bypass')}`,
+        );
+      }
       const hall = view.hallOfFame;
       if (hall.channelId && hall.problem) {
         problems.push(
@@ -598,6 +606,7 @@ export const settingsSections: readonly SectionSpec[] = [
         `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : channelList(view.aiChat.channels, channelsShown)}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,
         '-# `/settings aichat add` or `remove` limits it to channels; with none listed it answers in every channel.',
         `**AI chat instructions:** ${view.aiChat.promptLength > 0 ? `set (${view.aiChat.promptLength} characters)` : 'not set (the bot answers with its defaults only)'}${cmd('/settings aichat prompt')}`,
+        `**AI chat bypass role:** ${view.aiChat.bypassRole ? `<@&${view.aiChat.bypassRole.roleId}> (answered in every channel)${warn(view.aiChat.bypassRole.problem)}` : 'not set'}${cmd('/settings aichat bypass')}`,
         `**AI chat reads recent messages:** ${view.aiChat.channelContext ? 'on (only for questions about the conversation)' : 'off'}${cmd('/settings aichat context')}`,
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,

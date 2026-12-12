@@ -4,9 +4,11 @@ import {
   buildRequestBody,
   chatUrl,
   cleanAnswer,
+  type ParsedResponse,
   type PromptInput,
   parseResponse,
 } from './request.js';
+import { readStream } from './stream.js';
 
 /**
  * What came back from one call. `http` and `network` (no response at all) were not billed, so
@@ -15,7 +17,8 @@ import {
  */
 export type AskResult =
   | { kind: 'answer'; text: string; usage: Usage | undefined }
-  | { kind: 'empty'; usage: Usage | undefined }
+  /** No text: `truncated` when the model stopped at the token cap (all of it went on reasoning). */
+  | { kind: 'empty'; usage: Usage | undefined; truncated?: true }
   | { kind: 'http'; status: number }
   | { kind: 'timeout' }
   | { kind: 'network' }
@@ -36,6 +39,10 @@ export interface AskDiagnostics {
   retryAfter?: string;
   /** Characters the model returned before reasoning was stripped. */
   contentChars?: number;
+  /** A streamed request was refused, and the call was made again without streaming. */
+  streamRefused?: boolean;
+  /** A stream ended without reporting usage, so its worst case stays reserved. */
+  streamWithoutUsage?: boolean;
 }
 
 /** A header or error code worth logging: a short identifier, never free text. */
@@ -53,25 +60,40 @@ export interface AskOptions {
   /** The scene, search results and earlier turns, if any. */
   prompt?: PromptInput;
   timeoutMs?: number;
+  /** Ask for a stream; a provider that answers with plain JSON instead is read as usual. */
+  stream?: boolean;
+  /** Receives the content so far while a stream comes in (reasoning included: see `progress.ts`). */
+  onText?: (content: string) => void;
 }
 
-export async function askModel({
-  fetch: fetchImpl,
-  apiKey,
-  model,
-  question,
-  prompt,
-  timeoutMs = aiChat.timeoutMs,
-  diag,
-}: AskOptions): Promise<AskResult> {
+export async function askModel(options: AskOptions): Promise<AskResult> {
+  const {
+    fetch: fetchImpl,
+    apiKey,
+    model,
+    question,
+    prompt,
+    timeoutMs = aiChat.timeoutMs,
+    diag,
+    stream = false,
+    onText,
+  } = options;
   const started = Date.now();
   try {
     const response = await fetchImpl(chatUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(buildRequestBody(model, question, prompt)),
+      body: JSON.stringify(buildRequestBody(model, question, prompt, { stream })),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    // A provider that rejects the stream fields answers once more without them. A refusal of
+    // something else (pictures) is refused again and reported as before.
+    if (stream && response.status >= 400 && response.status < 500 && response.status !== 429) {
+      await response.body?.cancel().catch(() => undefined);
+      const plain = await askModel({ ...options, stream: false });
+      if (diag && plain.kind !== 'http') diag.streamRefused = true;
+      return plain;
+    }
     if (diag) {
       const requestId = token(
         response.headers?.get('x-request-id') ?? response.headers?.get('request-id'),
@@ -92,7 +114,15 @@ export async function askModel({
       await response.body?.cancel().catch(() => undefined);
       return { kind: 'http', status: response.status };
     }
-    const parsed = parseResponse(await response.json());
+    const streamed =
+      stream && (response.headers?.get('content-type') ?? '').includes('text/event-stream');
+    let parsed: ParsedResponse | undefined;
+    if (streamed && response.body) {
+      parsed = await readStream(response.body, onText);
+      if (diag && parsed && !parsed.usage) diag.streamWithoutUsage = true;
+    } else {
+      parsed = parseResponse(await response.json());
+    }
     if (!parsed) return { kind: 'invalid' };
     if (diag) {
       diag.contentChars = parsed.content.length;
@@ -103,7 +133,7 @@ export async function askModel({
     // Mark an answer cut at the token cap instead of posting it as if it were finished.
     const text = parsed.truncated && cleaned !== '' ? cleanAnswer(`${cleaned}…`) : cleaned;
     return text === ''
-      ? { kind: 'empty', usage: parsed.usage }
+      ? { kind: 'empty', usage: parsed.usage, ...(parsed.truncated ? { truncated: true } : {}) }
       : { kind: 'answer', text, usage: parsed.usage };
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
