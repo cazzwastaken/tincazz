@@ -27,16 +27,24 @@ export function redactLogValue(value: unknown, depth = 0): unknown {
   if (depth > maxDepth) return value;
   if (Array.isArray(value)) {
     const items = value.map((item) => redactLogValue(item, depth + 1));
-    return items.some((item, index) => item !== value[index]) ? items : value;
+    return items.some((item, index) => !Object.is(item, value[index])) ? items : value;
   }
   if (isPlainObject(value)) {
-    let changed = false;
+    const entries = Object.entries(value).map(
+      ([key, item]) => [key, item, redactLogValue(item, depth + 1)] as const,
+    );
+    if (entries.every(([, item, next]) => Object.is(next, item))) return value;
     const copy: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      copy[key] = redactLogValue(item, depth + 1);
-      if (copy[key] !== item) changed = true;
+    // Defined, not assigned: an own `__proto__` key must stay a key, not replace the prototype.
+    for (const [key, , next] of entries) {
+      Object.defineProperty(copy, key, {
+        value: next,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
-    return changed ? copy : value;
+    return copy;
   }
   if (!(value instanceof Error)) return value;
 
@@ -50,7 +58,7 @@ export function redactLogValue(value: unknown, depth = 0): unknown {
         : key === 'cause' || key === 'errors'
           ? redactLogValue(item, depth + 1)
           : item;
-    if (next !== item) replaced.set(key, next);
+    if (!Object.is(next, item)) replaced.set(key, next);
   }
   if (!Object.hasOwn(value, 'requestBody') && replaced.size === 0) return value;
 
