@@ -571,6 +571,9 @@ async function recipientsOf(ports: LogTamperPorts, guild: Guild): Promise<string
   for (const member of members) {
     if (member.bot || member.id === botId) continue;
     if (!member.administrator) continue;
+    // The roster can be a minute old: someone demoted since must not get the deleted log's text.
+    const current = guild.members.cache.get(member.id);
+    if (current && !current.permissions.has(PermissionFlagsBits.Administrator)) continue;
     recipients.add(member.id);
   }
   // The owner is told even when the roster does not hold them.

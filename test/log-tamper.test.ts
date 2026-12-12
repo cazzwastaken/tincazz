@@ -67,6 +67,7 @@ beforeEach(() => {
     members: {
       me: { permissions: new PermissionsBitField(PermissionFlagsBits.ViewAuditLog) },
       fetch: vi.fn(async () => new Collection()),
+      cache: new Collection(),
     },
     fetchAuditLogs: vi.fn(async () => ({ entries: new Collection() })),
   };
@@ -164,6 +165,15 @@ it('tells the admins and the owner, but not bots, apps or ordinary members', asy
   expect(dmUsers()).not.toContain(ids.appId);
   expect(dmUsers()).not.toContain(ids.botId);
   expect(dmUsers()).not.toContain(ids.plainId);
+});
+
+it('skips an admin demoted since the roster was read', async () => {
+  (guild.members as unknown as { cache: Collection<string, unknown> }).cache.set(ids.adminId, {
+    permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+  });
+  await onLogMessageDelete(message() as never);
+  expect(dmUsers()).not.toContain(ids.adminId);
+  expect(dmUsers()).toContain(ids.secondAdminId);
 });
 
 it('tells the owner once, even when the owner is an admin as well', async () => {
