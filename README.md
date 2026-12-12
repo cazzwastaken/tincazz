@@ -50,7 +50,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - Staff can warn, time out, kick or ban members with `/warn`, `/timeout`, `/kick` and `/ban` (the
   member gets a DM with the reason unless staff or the server turn it off), ban for a set time
   (`/ban duration:7d`, lifted by Tincazz when it ends), set warnings to time out, kick or ban
-  automatically at a given count (`/settings escalation add`), review private case history with
+  automatically at a given count (`/settings escalation add`), reverse a warning with
+  `/revoke-warning`, keep internal notes with `/note`, review private case history with
   `/case` and `/history` (also from right-click a user > Apps > Mod history), and use `/purge`,
   `/slowmode`, `/lock` and `/unlock` to moderate a channel. Every one of them also works as a
   `?` command (`?warn`, `?kick`, `?purge`, and so on). Configure separate moderation, configuration,
