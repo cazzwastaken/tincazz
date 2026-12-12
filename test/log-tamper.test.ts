@@ -12,6 +12,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  cachedRoster,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperMember,
@@ -698,5 +699,28 @@ describe('deletes of one author that overlap', () => {
     // A card the budget dropped is never settled, yet may have been the moderator's delete.
     recordDelete(ids.guildId, ids.modLogId, ids.authorId, deletedAt - 100);
     expect(resolveAgain(ids.guildId, entry(1), entry(2)).reason).toBe('contested');
+  });
+});
+
+describe('cachedRoster', () => {
+  const member = (id: string, administrator: boolean) => ({
+    id,
+    user: { bot: false },
+    permissions: { has: () => administrator },
+  });
+
+  it('fetches the members of a server at most once a minute', async () => {
+    container.logTamperRosters = undefined;
+    const fetch = vi.fn(async () => [member('1', true), member('2', false)]);
+    const guild = { id: 'g1', members: { fetch } } as never;
+    const first = await cachedRoster(guild, 1_000);
+    expect(first).toEqual([
+      { id: '1', bot: false, administrator: true },
+      { id: '2', bot: false, administrator: false },
+    ]);
+    expect(await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs - 1)).toBe(first);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
