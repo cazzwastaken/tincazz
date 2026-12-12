@@ -298,9 +298,9 @@ prose).
 - Coin faucets (economy `config.ts`: daily, cashback, collect, bailout, chat) are sized so players
   can keep playing at small bets. Cashback stays under every game's edge per coin staked
   (`stakeShareBps`; `test/economy-cashback.test.ts` checks it against dice, coinflip and gamba at
-  its seed pot): a refund on losses alone pays high-variance betting. A new faucet gets its own ledger reason, a claim function in
-  `src/features/economy/` that writes in one transaction, an op in `test/fuzz-economy.test.ts` and a
-  cooldown or rate check in `expectCooldownsHeld`.
+  its seed pot): a refund on losses alone pays high-variance betting. A new faucet gets its own
+  ledger reason, a claim function in `src/features/economy/` that writes in one transaction, an op
+  in `test/fuzz-economy.test.ts` and a cooldown or rate check in `expectCooldownsHeld`.
 - A new way to move coins with user impact should consider an economy log event. Logging is
   fire-and-forget after the transaction commits: it must never block or fail the action.
 
