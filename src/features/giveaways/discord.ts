@@ -140,10 +140,16 @@ export async function eligibleEntrants(
   return [...entrants];
 }
 
+/** Not in the server: left or banned (Unknown Member), or the account was deleted (Unknown User). */
+const absentEntrantCodes: ReadonlySet<unknown> = new Set([
+  RESTJSONErrorCodes.UnknownMember,
+  RESTJSONErrorCodes.UnknownUser,
+]);
+
 /**
  * Picks the winner at random among entrants still in the server. Discord keeps the reactions of
- * people who left or were banned, so each pick is confirmed over REST: Unknown Member drops that
- * entrant and draws again; any other error throws, so the giveaway stays open and is retried.
+ * people who left, were banned or deleted their account, so each pick is confirmed over REST: Unknown
+ * Member or Unknown User drops that entrant and draws again; any other error throws, so the giveaway stays open and is retried.
  */
 export async function drawPresentWinner(
   client: Client<true>,
@@ -159,9 +165,7 @@ export async function drawPresentWinner(
       await client.rest.get(Routes.guildMember(guildId, userId));
       return userId;
     } catch (error) {
-      if (!(error instanceof DiscordAPIError) || error.code !== RESTJSONErrorCodes.UnknownMember) {
-        throw error;
-      }
+      if (!(error instanceof DiscordAPIError) || !absentEntrantCodes.has(error.code)) throw error;
       pool.splice(index, 1);
     }
   }

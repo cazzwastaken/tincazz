@@ -77,11 +77,16 @@ function discord() {
   const list = vi.fn((_query?: URLSearchParams) => [user(7)]);
   /** Entrants no longer in the server: their member lookup answers Unknown Member. */
   const departed = new Set<string>();
+  /** Entrants whose account was deleted: their member lookup answers Unknown User. */
+  const deleted = new Set<string>();
   const member = vi.fn(async (id: string) => {
-    if (!departed.has(id)) return { user: user(Number(id)) };
+    if (!departed.has(id) && !deleted.has(id)) return { user: user(Number(id)) };
+    const code = deleted.has(id)
+      ? RESTJSONErrorCodes.UnknownUser
+      : RESTJSONErrorCodes.UnknownMember;
     throw new DiscordAPIError(
-      { message: 'Unknown Member', code: RESTJSONErrorCodes.UnknownMember },
-      RESTJSONErrorCodes.UnknownMember,
+      { message: 'Unknown', code },
+      code,
       404,
       'GET',
       Routes.guildMember('10', id),
@@ -104,7 +109,7 @@ function discord() {
     rest: { get, put, patch, post },
     isReady: () => true,
   } as unknown as Client<true>;
-  return { client, message, list, get, put, patch, post, history, departed, member };
+  return { client, message, list, get, put, patch, post, history, departed, deleted, member };
 }
 
 describe('giveaway lifecycle', () => {
@@ -272,14 +277,15 @@ describe('giveaway lifecycle', () => {
     });
   });
 
-  it('never draws an entrant who left the server or was banned', async () => {
+  it('never draws an entrant who left, was banned or deleted their account', async () => {
     const row = save(now);
     const api = discord();
     const reaction = api.message.reactions[0];
     if (!reaction) throw new Error('Missing test reaction');
     reaction.count_details = { normal: 3, burst: 0 };
     api.list.mockReturnValue([user(7), user(8), user(9)]);
-    api.departed.add('7').add('8');
+    api.departed.add('7');
+    api.deleted.add('8');
     await syncGiveaway(api.client, db, row, now);
     expect(read()).toMatchObject({ status: 'ended', entryCount: 3, winnerId: '9' });
   });
