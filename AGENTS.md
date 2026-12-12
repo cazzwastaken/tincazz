@@ -364,7 +364,9 @@ prose).
   tracing in the job. Setup, troubleshooting a failed deploy job, backups and rollback are in
   [docs/deploy.md](docs/deploy.md).
 - Dependabot opens weekly PRs for npm, GitHub Actions and the Docker base image, using
-  conventional prefixes (`chore(deps)`, `ci(deps)`, `build(deps)`).
+  conventional prefixes (`chore(deps)`, `ci(deps)`, `build(deps)`). Actions are pinned to a commit
+  SHA with its version as a comment (Dependabot updates both); only the `publish` job may write
+  packages.
 - Node major versions are ignored by Dependabot and upgraded by hand, only to LTS releases (update
   `.node-version`, `package.json` engines and the Dockerfile together). Newer images can drop tools
   the Dockerfile relies on: `node:25` no longer ships corepack, so `corepack enable` fails there.
