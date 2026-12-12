@@ -864,9 +864,12 @@ export class SettingsCommand extends Command {
     const guildId = interaction.guildId as string;
     const me = interaction.guild?.members.me as GuildMember;
     const db = this.container.db;
-    // The honeypot softbans for staff, so it needs staff who could ban. Ban Members is a
-    // server-level permission (no channel overwrite grants it), so the interaction's own is enough.
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.BanMembers)) {
+    // The honeypot softbans for staff, so it needs staff who could ban, checked on the member's
+    // server-level permissions (`memberPermissions` includes the channel's overwrites).
+    if (
+      !interaction.inCachedGuild() ||
+      !interaction.member.permissions.has(PermissionFlagsBits.BanMembers)
+    ) {
       return interaction.reply(errorReply(honeypotNeedsBanMembers));
     }
 

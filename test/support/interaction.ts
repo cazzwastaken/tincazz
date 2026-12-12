@@ -95,7 +95,11 @@ export function makeChatInput(
     },
     guild,
     inCachedGuild: () => true,
-    member: { roles: { add: vi.fn(async () => undefined) } },
+    // The guild-level permissions; the same as `memberPermissions` unless a test overrides one.
+    member: {
+      roles: { add: vi.fn(async () => undefined) },
+      permissions: new PermissionsBitField(permissions),
+    },
     id: '42',
     reply: vi.fn(async () => ({ resource: { message: { id: 'card-1', reply: announce } } })),
     deferReply: vi.fn(async () => undefined),

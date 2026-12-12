@@ -10,6 +10,7 @@ import {
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
   appealsChannelId,
   attachAppealCard,
@@ -103,7 +104,12 @@ function issueSetting(group: string, subcommand: string, options: Record<string,
     options,
     guild: world.guild,
   });
-  Object.assign(interaction, { member: { roles: { highest: { position: 6 } } } });
+  Object.assign(interaction, {
+    member: {
+      roles: { highest: { position: 6 } },
+      permissions: new PermissionsBitField(PermissionsBitField.All),
+    },
+  });
   client.emit(Events.InteractionCreate, interaction as never);
   return interaction;
 }
@@ -362,6 +368,24 @@ describe('/settings gate age', () => {
     await set(channel);
     expect(await run('age', { days: 3, action: 'block' })).toContain("can't verify yet");
     expect(joinGate(container.db, guildId)).toMatchObject({ minAgeDays: 3, ageAction: 'block' });
+  });
+
+  it('refuses a staff member anti-nuke quarantined', async () => {
+    beginQuarantine(container.db, { guildId, userId: '9', roleIds: [], now: 1 });
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      guildId,
+      subcommandGroup: 'gate',
+      subcommand: 'age',
+      options: { days: 7 },
+      guild: world.guild,
+    });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await settle();
+    // Refused before anything is deferred or fetched.
+    expect(JSON.stringify(interaction.reply.mock.calls[0])).toContain('Anti-nuke quarantined you');
+    expect(joinGate(container.db, guildId).minAgeDays).toBe(0);
   });
 
   it('needs Kick Members to turn the kick on, but not to block or turn it off', async () => {

@@ -99,7 +99,10 @@ async function run(
     options,
     ...rest,
   });
-  (interaction as { member: unknown }).member = { roles: { highest: { position: highest } } };
+  (interaction as { member: unknown }).member = {
+    roles: { highest: { position: highest } },
+    permissions: new PermissionsBitField(rest.permissions ?? PermissionsBitField.All),
+  };
   const guild = interaction.guild as { members: object; channels: { cache: Map<string, unknown> } };
   const selectedChannel = options.channel as ReturnType<typeof fakeChannel> | undefined;
   const freshGuild =
@@ -741,6 +744,26 @@ describe('/settings honeypot', () => {
     expect(honeypot(container.db, '2').channelId).toBeUndefined();
   });
 
+  it('refuses Ban Members granted only in the channel', async () => {
+    const channel = honeypotChannel('70');
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      subcommand: 'set',
+      subcommandGroup: 'honeypot',
+      options: { channel },
+      guild: honeypotGuild(),
+    });
+    (interaction as { member: unknown }).member = {
+      roles: { highest: { position: 10 } },
+      permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild),
+    };
+    client.emit(Events.InteractionCreate, interaction as never);
+    await wait(100);
+    expect(JSON.stringify(interaction.reply.mock.calls[0])).toContain('Ban Members');
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
   it('sets the honeypot, posts the card and logs it', async () => {
     const log = logAt('config', '60');
     const channel = honeypotChannel('70');
@@ -918,6 +941,10 @@ describe('/settings honeypot', () => {
       options,
       guild: honeypotGuild(),
     });
+    (interaction as { member: unknown }).member = {
+      roles: { highest: { position: 10 } },
+      permissions: new PermissionsBitField(PermissionsBitField.All),
+    };
     interaction.reply.mockRejectedValue(new Error('Unknown interaction'));
     client.emit(Events.InteractionCreate, interaction as never);
     await wait(100);
