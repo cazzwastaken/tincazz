@@ -45,6 +45,7 @@ import {
   honeypotChannelProblem,
   honeypotClearedReply,
   honeypotConflict,
+  honeypotNeedsBanMembers,
   honeypotNotSet,
   honeypotPostFailed,
   honeypotReposted,
@@ -863,6 +864,11 @@ export class SettingsCommand extends Command {
     const guildId = interaction.guildId as string;
     const me = interaction.guild?.members.me as GuildMember;
     const db = this.container.db;
+    // The honeypot softbans for staff, so it needs staff who could ban. Ban Members is a
+    // server-level permission (no channel overwrite grants it), so the interaction's own is enough.
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.BanMembers)) {
+      return interaction.reply(errorReply(honeypotNeedsBanMembers));
+    }
 
     const conflict = honeypotConflict(db, guildId, channel.id);
     if (conflict) return interaction.reply(errorReply(conflict));

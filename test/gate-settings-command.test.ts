@@ -38,7 +38,10 @@ let send: ReturnType<typeof resetRoleWorld>;
 let guildSeq = 700;
 let guildId: string;
 let world: ReturnType<typeof commandGuild>;
-const staff = PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles;
+const staff =
+  PermissionFlagsBits.ManageGuild |
+  PermissionFlagsBits.ManageRoles |
+  PermissionFlagsBits.KickMembers;
 const everyone = { id: 'everyone' };
 
 function gateChannel(id: string, allowed = true) {
@@ -359,6 +362,17 @@ describe('/settings gate age', () => {
     await set(channel);
     expect(await run('age', { days: 3, action: 'block' })).toContain("can't verify yet");
     expect(joinGate(container.db, guildId)).toMatchObject({ minAgeDays: 3, ageAction: 'block' });
+  });
+
+  it('needs Kick Members to turn the kick on, but not to block or turn it off', async () => {
+    world.join('9', {
+      permissions: PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageRoles,
+      highest: 6,
+    });
+    expect(await run('age', { days: 7 })).toContain('Kick Members');
+    expect(joinGate(container.db, guildId).minAgeDays).toBe(0);
+    setGateAge(container.db, guildId, 7, 'kick', 1);
+    expect(await run('age', { days: 0 })).toContain('Join gate age check: off');
   });
 
   it('refuses a change that changes nothing', async () => {

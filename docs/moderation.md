@@ -316,7 +316,7 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
   also refuse the panel channel. Running `set` again with the same channel and role posts the panel
   again if it is missing; another channel moves it and deletes the old panel.
 - **An account age check.** `/settings gate age days:7` kicks accounts younger than 7 days as they
-  join (up to 365 days; `days:0` turns it off). They get a DM first saying when they can join again,
+  join (up to 365 days; `days:0` turns it off). Turning the kick on also needs Kick Members. They get a DM first saying when they can join again,
   except past the first 10 in a minute, so a raid doesn't make the bot message hundreds of strangers.
   `action:block` instead lets them stay and refuses them at the Verify button until they are old
   enough (it needs the panel). The button also refuses young accounts under `kick`, so one the kick
@@ -500,8 +500,10 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Accept or deny an appeal               | Ban Members, not quarantined                                       | Ban Members to unban                                                                   |
 | Configure the join gate                | Manage Server and Manage Roles                                     | View Channel and Send Messages in the panel's channel                                  |
 | Give the verification role             | None (any member presses Verify)                                   | Manage Roles, and a role above the verification role                                   |
+| Turn on the age kick                   | Manage Server, Manage Roles and Kick Members                       | Kick Members                                                                           |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                                              |
-| Configure anti-nuke                    | Owner or highest-role Administrator                                | None                                                                                   |
+| Set the honeypot channel               | Manage Server and Ban Members                                      | Ban Members, View Channel, Send Messages and Manage Messages in the channel            |
+| Configure anti-nuke                    | Owner or highest-role Administrator, not quarantined               | None                                                                                   |
 | Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                                         |
 | Quarantine, and restore                | (set by `/antinuke enable`; restore needs the same access)         | Manage Roles, and a role above the roles it removes or gives back                      |
 

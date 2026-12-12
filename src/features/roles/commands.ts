@@ -38,6 +38,10 @@ export const manageServer: Requirement = [
   PermissionFlagsBits.ManageGuild,
   settingsNeedsManageServer,
 ];
+export const kickMembers: Requirement = [
+  PermissionFlagsBits.KickMembers,
+  'You need the Kick Members permission to have the gate kick young accounts.',
+];
 
 /**
  * Defers, then reads the caller from a freshly fetched member. Answers and returns undefined when

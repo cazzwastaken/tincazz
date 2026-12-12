@@ -19,7 +19,8 @@ that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `setting
 - View Channel and Send Messages in the panel's channel, Manage Roles for the role, Kick Members
   for the age kick.
 - Its role can never be an auto-role, always-role or the jackpot role (each side refuses the
-  other), and `/settings gate` needs Manage Server and Manage Roles.
+  other), and `/settings gate` needs Manage Server and Manage Roles (and Kick Members to turn the
+  age kick on).
 - Channel permissions stay the admin's job.
 - Successful verifications are not logged; age kicks are automatic cases, the first few per minute
   with a card and the rest in one `gate_kicks` summary.

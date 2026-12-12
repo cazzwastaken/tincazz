@@ -728,6 +728,19 @@ describe('/settings honeypot', () => {
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  it('refuses staff without Ban Members, posting nothing', async () => {
+    const channel = honeypotChannel('70');
+    const result = await run(
+      'honeypot',
+      'set',
+      { channel },
+      { guild: honeypotGuild(), permissions: PermissionFlagsBits.ManageGuild },
+    );
+    expect(result.text).toContain('Ban Members');
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(honeypot(container.db, '2').channelId).toBeUndefined();
+  });
+
   it('sets the honeypot, posts the card and logs it', async () => {
     const log = logAt('config', '60');
     const channel = honeypotChannel('70');
