@@ -54,8 +54,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
   through `runAnimatedGame`, game-channel gate (`gameChannelDenied`), `test/<game>-evaluate.test.ts`,
   `/help` topic, `docs/games.md`.
 - Change gamba or dice odds: see `src/features/gamba/AGENTS.md` and `src/features/dice/AGENTS.md`.
-- Add a coin faucet: `src/features/economy/` (config, claim function, ledger reason),
-  `test/fuzz-economy.test.ts` (op and `expectCooldownsHeld`), help `coins` page.
+- Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
+  `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
 - Add an image source or op: see `src/features/imaging/AGENTS.md`.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
@@ -126,7 +126,7 @@ src/
     economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that
                   changes balances (`features/guilds` `purgeGuild` deletes a departed server's
                   wallets and ledger). Faucets: daily (with cashback on yesterday's gambling
-                  losses), hourly collect, bailout, chat
+                  losses), hourly collect, bailout, chat; details: economy/AGENTS.md
     gamba/        slot spins, odds and the pot; details: gamba/AGENTS.md
     gate/         the join gate; details: gate/AGENTS.md
     giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
