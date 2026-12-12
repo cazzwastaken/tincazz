@@ -145,22 +145,24 @@ function defaultDestinations(guildId: string): LogTamperDestination[] {
   return destinations;
 }
 
-/** The server's members for an alert, fetched at most once per `rosterTtlMs`. */
+/** The server's human administrators for an alert, fetched at most once per `rosterTtlMs`. */
 export async function cachedRoster(
   guild: Pick<Guild, 'id' | 'members'>,
   now = Date.now(),
 ): Promise<LogTamperMember[]> {
   container.logTamperRosters ??= new Map();
   const rosters = container.logTamperRosters;
-  const saved = rosters.get(guild.id);
-  if (saved && now - saved.at < logTamperLimits.rosterTtlMs) return saved.members;
-  const members = (await guild.members.fetch()).map((member) => ({
-    id: member.id,
-    bot: member.user.bot === true,
-    administrator: member.permissions.has(PermissionFlagsBits.Administrator),
-  }));
   for (const [id, entry] of rosters) {
     if (now - entry.at >= logTamperLimits.rosterTtlMs) rosters.delete(id);
+  }
+  const saved = rosters.get(guild.id);
+  if (saved) return saved.members;
+  // Only human administrators are ever alerted, so only they are kept, not the whole server.
+  const members: LogTamperMember[] = [];
+  for (const member of (await guild.members.fetch()).values()) {
+    if (member.user.bot !== true && member.permissions.has(PermissionFlagsBits.Administrator)) {
+      members.push({ id: member.id, bot: false, administrator: true });
+    }
   }
   rosters.set(guild.id, { at: now, members });
   return members;

@@ -709,18 +709,27 @@ describe('cachedRoster', () => {
     permissions: { has: () => administrator },
   });
 
-  it('fetches the members of a server at most once a minute', async () => {
+  it('keeps only human administrators, fetched at most once a minute', async () => {
     container.logTamperRosters = undefined;
-    const fetch = vi.fn(async () => [member('1', true), member('2', false)]);
+    const bot = { ...member('3', true), user: { bot: true } };
+    const fetch = vi.fn(async () => [member('1', true), member('2', false), bot]);
     const guild = { id: 'g1', members: { fetch } } as never;
     const first = await cachedRoster(guild, 1_000);
-    expect(first).toEqual([
-      { id: '1', bot: false, administrator: true },
-      { id: '2', bot: false, administrator: false },
-    ]);
+    expect(first).toEqual([{ id: '1', bot: false, administrator: true }]);
     expect(await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs - 1)).toBe(first);
     expect(fetch).toHaveBeenCalledTimes(1);
     await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops expired rosters of other servers even on a hit', async () => {
+    container.logTamperRosters = undefined;
+    const fetch = vi.fn(async () => [member('1', true)]);
+    await cachedRoster({ id: 'old', members: { fetch } } as never, 0);
+    await cachedRoster({ id: 'g1', members: { fetch } } as never, 30_000);
+    await cachedRoster({ id: 'g1', members: { fetch } } as never, logTamperLimits.rosterTtlMs + 1);
+    const rosters = container.logTamperRosters as Map<string, unknown> | undefined;
+    expect([...(rosters?.keys() ?? [])]).toEqual(['g1']);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
