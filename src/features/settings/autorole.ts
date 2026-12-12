@@ -1,5 +1,5 @@
 import { type Guild, PermissionFlagsBits, type Role } from 'discord.js';
-import { dangerousPermissions } from './config.js';
+import { memberRoleForbiddenPermissions } from './config.js';
 
 export interface RoleFacts {
   id: string;
@@ -43,7 +43,7 @@ export function validateAutoRole(
 
 /** Set when the role has (or has since gained) a moderator permission, so it can't be an auto-role. */
 export function moderatorPermissionProblem(role: RoleFacts): string | undefined {
-  if ((role.permissions & dangerousPermissions) !== 0n) {
+  if ((role.permissions & memberRoleForbiddenPermissions) !== 0n) {
     return "That role has moderator permissions, so it can't be an auto-role.";
   }
   return undefined;

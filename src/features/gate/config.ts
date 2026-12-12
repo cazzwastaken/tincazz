@@ -1,5 +1,5 @@
 import { PermissionFlagsBits } from 'discord.js';
-import { dangerousPermissions } from '../settings/config.js';
+import { memberRoleForbiddenPermissions } from '../settings/config.js';
 
 /**
  * A verification role is given to anyone who presses a public button, so it may carry none of
@@ -8,18 +8,10 @@ import { dangerousPermissions } from '../settings/config.js';
  * Checked when it is set and again at every press.
  */
 export const gateRoleForbiddenPermissions: bigint =
-  dangerousPermissions |
-  PermissionFlagsBits.ManageNicknames |
-  PermissionFlagsBits.ManageThreads |
-  PermissionFlagsBits.ManageEvents |
+  memberRoleForbiddenPermissions |
   PermissionFlagsBits.CreateEvents |
-  PermissionFlagsBits.ManageGuildExpressions |
   PermissionFlagsBits.CreateGuildExpressions |
-  PermissionFlagsBits.MuteMembers |
-  PermissionFlagsBits.DeafenMembers |
-  PermissionFlagsBits.MoveMembers |
   PermissionFlagsBits.PrioritySpeaker |
-  PermissionFlagsBits.ViewAuditLog |
   PermissionFlagsBits.ViewGuildInsights |
   PermissionFlagsBits.ViewCreatorMonetizationAnalytics |
   PermissionFlagsBits.PinMessages |

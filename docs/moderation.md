@@ -307,9 +307,10 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
   The role must be one the bot can give (below its highest role, not managed by an integration),
   below your own highest role, without moderator permissions, and not an auto-role, an always-role
   or the gamba jackpot role, since those would hand it out without verifying. Since anyone can
-  press the button, "moderator permissions" is stricter here than for auto-roles: it also covers
-  Manage Nicknames, Manage Threads, Manage or Create Events and Expressions, Mute, Deafen and Move
-  Members, Priority Speaker, Pin Messages, Bypass Slowmode, View Audit Log and the insight and
+  press the button, "moderator permissions" is stricter here than for auto-roles. Auto-roles,
+  always-roles and `/role` already refuse Manage Nicknames, Threads, Events and Expressions, Mute,
+  Deafen and Move Members and View Audit Log; the verification role also may not have Create
+  Events or Expressions, Priority Speaker, Pin Messages, Bypass Slowmode or the insight and
   monetization views, and a channel overwrite that allows the role any of them is refused too. Those features refuse
   the verification role in turn. The panel's channel can't be a log, honeypot, Hall of Fame or
   appeals channel, even if appeals moved but submissions are still stored there. Those settings

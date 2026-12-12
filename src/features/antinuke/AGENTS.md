@@ -32,8 +32,9 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
 - The default 5 actions in 60 seconds can quarantine a non-owner admin responding to a raid.
 - Quarantine saves the roles before removing them, one request each with the `Tincazz anti-nuke`
   audit prefix, which `moderation/rest.ts` never retries.
-- It removes the same `dangerousPermissions` auto-roles and always-roles refuse, and both also
-  skip a member's held-back roles, so nothing hands a quarantined role straight back.
+- It removes `dangerousPermissions`, which auto-roles and always-roles refuse (their
+  `memberRoleForbiddenPermissions` is a superset), and both also skip a member's held-back roles,
+  so nothing hands a quarantined role straight back.
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
   member moderation commands, channel actions, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
