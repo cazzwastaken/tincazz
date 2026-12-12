@@ -17,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { guildSettings } from '../src/db/schema.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { setGateAge, setJoinGate } from '../src/features/gate/store.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import {
@@ -237,6 +238,19 @@ describe('/setup', () => {
     expect(JSON.stringify(finished.card)).toContain('Setup complete');
     expect(controls(finished.card)).toEqual([]);
     expect(JSON.stringify((await open(guild)).card)).toContain('**Mod log:** not set');
+    expect(rows()).toEqual([]);
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a staff member anti-nuke quarantined, on open and on a press', async () => {
+    const channel = fakeChannel('50');
+    const guild = fakeGuild([channel]);
+    const selected = await selectChannel(guild, (await open(guild)).card, '50');
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+    const denied = await open(guild);
+    expect(JSON.stringify(denied.card)).toContain('Anti-nuke quarantined you');
+    const pressDenied = await press(guild, customId(selected, 'apply'), []);
+    expect(JSON.stringify(pressDenied.reply)).toContain('Anti-nuke quarantined you');
     expect(rows()).toEqual([]);
     expect(channel.send).not.toHaveBeenCalled();
   });

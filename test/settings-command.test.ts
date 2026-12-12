@@ -17,6 +17,7 @@ import {
   aiChatChannels,
   aiChatEnabled,
 } from '../src/features/ai-chat/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
@@ -123,6 +124,17 @@ async function run(
   const [defer] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [{ flags: number }?];
   return { text: JSON.stringify(reply), flags: reply.flags | (defer?.flags ?? 0) };
 }
+
+describe('/settings and anti-nuke quarantine', () => {
+  it('refuses changes from a quarantined staff member but still shows the settings', async () => {
+    beginQuarantine(container.db, { guildId: '2', userId: '9', roleIds: [], now: 1 });
+    const changed = await run('logs', 'set', { type: 'economy', channel: fakeChannel('50') });
+    expect(changed.text).toContain('Anti-nuke quarantined you');
+    expect(logChannelId(container.db, '2', 'economy')).toBeUndefined();
+    const shown = await run(undefined, 'show');
+    expect(shown.text).not.toContain('Anti-nuke quarantined you');
+  });
+});
 
 describe('/settings logs', () => {
   it('registers the config route and opt-in message logging modes', () => {

@@ -21,6 +21,7 @@ import {
   aiChatRemoveCommand,
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
+import { quarantineRefusal } from '../../features/antinuke/store.js';
 import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
 import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
@@ -566,6 +567,12 @@ export class SettingsCommand extends Command {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(settingsNeedsManageServer));
     }
+    // Reading the settings stays open; changing them is a staff action.
+    const quarantined =
+      group === null && sub === 'show'
+        ? undefined
+        : quarantineRefusal(this.container.db, interaction.guildId as string, interaction.user.id);
+    if (quarantined) return interaction.reply(errorReply(quarantined));
     if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
     if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
     if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);

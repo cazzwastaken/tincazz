@@ -127,6 +127,26 @@ describe('/antinuke access', () => {
     },
   );
 
+  it.each(['enable', 'disable', 'trust', 'untrust', 'restore'])(
+    'refuses %s from a highest-role administrator anti-nuke quarantined',
+    async (sub) => {
+      beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+      const reply = await run(sub, { user: user(actorId) }, actorId);
+      expect(reply).toContain('Anti-nuke quarantined you');
+      expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
+      expect(isTrusted(container.db, guildId, actorId)).toBe(false);
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(configEvents()).toEqual([]);
+    },
+  );
+
+  it('still shows status to a quarantined administrator, and lets the owner restore them', async () => {
+    beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
+    expect(await run('status', {}, actorId)).not.toContain('Anti-nuke quarantined you');
+    await run('restore', { user: user(actorId) }, ownerId);
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+  });
+
   it('lets an administrator holding the highest role enable it', async () => {
     const reply = await run('enable', {}, actorId);
     expect(reply).toContain('Anti-nuke is on');
@@ -346,9 +366,13 @@ describe('/settings show', () => {
 });
 
 describe('/antinuke restore', () => {
-  it('lets a highest-role administrator end a quarantine', async () => {
+  it('lets the owner end a quarantine (the quarantined admin cannot end their own)', async () => {
     quarantined();
     expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+      'Anti-nuke quarantined you',
+    );
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    expect(await run('restore', { user: user(actorId) }, ownerId)).toContain(
       'no longer quarantined',
     );
     expect(isQuarantined(container.db, guildId, actorId)).toBe(false);

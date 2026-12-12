@@ -11,9 +11,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { giveaways } from '../src/db/schema.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { giveawayList } from '../src/features/giveaways/cards.js';
 import { giveaway } from '../src/features/giveaways/config.js';
-import { queueGiveaway, updateGiveaway } from '../src/features/giveaways/store.js';
+import { activeGiveaways, queueGiveaway, updateGiveaway } from '../src/features/giveaways/store.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { openGiveaway } from './support/giveaways.js';
@@ -66,6 +67,20 @@ function add(guildId: string, channelId: string, messageId: string, prize: strin
 }
 
 describe('/giveaway', () => {
+  it('refuses to create or cancel for a staff member anti-nuke quarantined', async () => {
+    const pending = add('2', '3', '30', 'Visible');
+    beginQuarantine(container.db, { guildId: '2', userId: '42', roleIds: [], now: 1 });
+    for (const input of [
+      interaction(),
+      interaction({ subcommand: 'cancel', options: { id: pending.id } }),
+    ]) {
+      run(input);
+      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
+      expect(cardText(replyOf(input))).toContain('Anti-nuke quarantined you');
+    }
+    expect(activeGiveaways(container.db, '2').map((row) => row.id)).toEqual([pending.id]);
+  });
+
   it('only lets staff cancel a pending giveaway in its own channel', async () => {
     const visible = add('2', '3', '30', 'Visible');
     const other = add('2', '4', '31', 'Other');

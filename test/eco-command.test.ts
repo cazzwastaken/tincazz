@@ -3,6 +3,7 @@ import { Events, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from '
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
   botsHaveNoWallets,
   ecoNeedsManageServer,
@@ -46,6 +47,13 @@ async function run(
 }
 
 describe('/eco', () => {
+  it('refuses a staff member anti-nuke quarantined, moving nothing', async () => {
+    beginQuarantine(container.db, { guildId: '2', userId: '9', roleIds: [], now: 1 });
+    const result = await run('give', { user: makeUser('1'), amount: 500, reason: 'x' });
+    expect(result.text).toContain('Anti-nuke quarantined you');
+    expect(findWallet(container.db, '2', '1')).toBeUndefined();
+  });
+
   it('refuses a member who left', async () => {
     const result = await run('give', { user: makeUser('1'), amount: 5, reason: 'x' }, undefined, [
       '1',

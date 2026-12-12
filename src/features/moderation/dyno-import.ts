@@ -8,6 +8,7 @@ import {
   Routes,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { quarantineRefusal } from '../antinuke/store.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { type DynoCaseInput, type DynoImportResult, recordDynoCases } from './cases.js';
@@ -70,6 +71,8 @@ export async function dynoImportCommand(interaction: ChatInputCommandInteraction
     });
   const { guild, options } = interaction;
   if (!guild) return reply('Run this in a server where I am installed.');
+  const quarantined = quarantineRefusal(db, guild.id, interaction.user.id);
+  if (quarantined) return reply(quarantined);
   const { id: channelId } = options.getChannel('channel', true);
   const dryRun = options.getBoolean('dry-run') !== false;
   const before = options.getString('before');

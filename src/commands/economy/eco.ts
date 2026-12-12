@@ -4,6 +4,7 @@ import {
   PermissionFlagsBits,
   type SlashCommandSubcommandBuilder,
 } from 'discord.js';
+import { quarantineRefusal } from '../../features/antinuke/store.js';
 import {
   type AdminAction,
   adminAdjust,
@@ -63,6 +64,12 @@ export class EcoCommand extends Command {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply(errorReply(ecoNeedsManageServer));
     }
+    const quarantined = quarantineRefusal(
+      this.container.db,
+      interaction.guildId as string,
+      interaction.user.id,
+    );
+    if (quarantined) return interaction.reply(errorReply(quarantined));
     const action = interaction.options.getSubcommand() as AdminAction;
     const user = interaction.options.getUser('user', true);
     const amount = interaction.options.getInteger('amount', true);

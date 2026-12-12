@@ -4,6 +4,7 @@ import {
   type ChannelSelectMenuInteraction,
   PermissionFlagsBits,
 } from 'discord.js';
+import { quarantineRefusal } from '../features/antinuke/store.js';
 import {
   decodeExemptSelectId,
   type ExemptSelectId,
@@ -37,6 +38,12 @@ export class HallExemptSelectHandler extends ServerInteractionHandler {
       interaction.user.id === id.userId &&
       interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
     if (!allowed) return interaction.reply(errorReply(settingsNeedsManageServer));
+    const quarantined = quarantineRefusal(
+      this.container.db,
+      interaction.guildId as string,
+      interaction.user.id,
+    );
+    if (quarantined) return interaction.reply(errorReply(quarantined));
     return hallExemptSelect(interaction, id.action, {
       db: this.container.db,
       logger: this.container.logger,
