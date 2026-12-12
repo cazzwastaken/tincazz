@@ -43,7 +43,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for chatting
 - `/coins history`: privately see your latest 10 coin changes in this server
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or Stats for theirs)
-- `/eco`: moderators give or take coins
+- `/eco`: staff with Manage Server give or take coins (logged to the economy log)
 
 **Server tools**
 
