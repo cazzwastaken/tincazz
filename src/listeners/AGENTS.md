@@ -7,6 +7,9 @@ One file per listener, auto-loaded. Current groups:
 - Member join, leave, screening and always-role restoration (the member join listener runs the
   gate's age kick first).
 - Channel and role delete cleanup, chat rewards.
+- Anti-nuke: audit log entries counted and held-back roles watched (`antinuke-audit-log.ts`), and
+  protection re-checked when the bot's own member or any role changes (`antinuke-member-update.ts`,
+  `antinuke-role-update.ts`); see `src/features/antinuke/AGENTS.md`.
 - The honeypot trigger and card re-post after a single or bulk delete (`honeypot.ts`,
   `honeypot-card-delete.ts`, `honeypot-card-bulk-delete.ts`).
 - The join gate panel re-post (`gate-panel-delete.ts`, `gate-panel-bulk-delete.ts`).

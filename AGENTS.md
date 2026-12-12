@@ -154,7 +154,8 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md` and
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md`,
+                  `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
@@ -234,7 +235,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `src/features/moderation/AGENTS.md`. Hall of Fame needs no new intent.
 - **`Partials.Message`** (`src/client.ts`) lets `messageDelete` and `messageDeleteBulk` include an
   uncached honeypot card so it can be re-posted. Do not remove it.
-- Pending screening joins persist until role assignment or departure. The hourly job recovers completions missed while offline.
+- **Membership screening**: auto-roles wait until a member passes Discord's screening (and the join
+  gate's age check). Pending joins persist until role assignment or departure, and the hourly job
+  recovers completions missed while offline (`src/features/settings/AGENTS.md`).
 
 ## Conventions
 
@@ -250,15 +253,19 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   only maps the `.js` import specifiers back to `.ts`), and that rejects such syntax, so a listener
   that imports such a module fails to load. Use plain fields and a `const` object (or a union of
   string literals) instead.
-- `/settings` configures, the top-level moderation commands act. Settings subcommands use `set`/`clear` for
-  a single value and `add`/`remove` for a list (deliberate exceptions: `halloffame exempt`/`unexempt`,
-  since `halloffame add` would read like `set`, `halloffame threshold`, `games reset`, `logs messages`
-  `moderation dm`, `aichat set enabled:`, `aichat context enabled:` and `aichat prompt` (a form;
-  submitting it empty clears) and `aichat bypass role:` (no role clears, since `aichat set` is the
-  on/off switch), which change a value of a set feature). A new setting gets a line, naming the command that
-  changes it, in a `settingsSections` section (`features/settings/cards.ts`), and its problems in
-  that section's `problems` so the overview lists them first. Keep `test/settings-card.test.ts`'s
-  maximal configuration under 4000 characters per section.
+- `/settings` configures, the top-level moderation commands act. Settings subcommands use
+  `set`/`clear` for a single value and `add`/`remove` for a list. Deliberate exceptions, each
+  changing one value of a feature that is already set up:
+  - `halloffame exempt`/`unexempt` (`halloffame add` would read like `set`) and `halloffame threshold`
+  - `games reset`, `logs messages`, `moderation dm`
+  - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
+  - `aichat prompt` (a form; submitting it empty clears)
+  - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
+
+  A new setting gets a line, naming the command that changes it, in a `settingsSections` section
+  (`features/settings/cards.ts`), and its problems in that section's `problems` so the overview
+  lists them first. Keep `test/settings-card.test.ts`'s maximal configuration under 4000
+  characters per section.
 - Read configuration only through `parseEnv` in `src/config/env.ts`. Add new variables to the zod
   schema **and** to `.env.example` in the same commit. Do not read `process.env` elsewhere.
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and
