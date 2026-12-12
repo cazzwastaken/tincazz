@@ -6,7 +6,7 @@ import { extractUrls } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
 import { attachmentsBlock, readAttachments } from './attachments.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
-import { type AnswerButtonRows, answerButtonsFor } from './buttons.js';
+import { answerButtons } from './buttons.js';
 import {
   defang,
   formatRecentMessages,
@@ -50,7 +50,7 @@ export interface ReplyOptions {
   allowedMentions: { parse: []; repliedUser: false };
   flags?: number;
   /** The buttons under an answer (see `answerButtons`). */
-  components?: AnswerButtonRows;
+  components?: typeof answerButtons;
   /** An attached file (the whole of an answer too long for an embed). */
   files?: { attachment: Buffer; name: string }[];
   failIfNotExists: false;
@@ -472,30 +472,6 @@ async function webContext(
   return text === '' ? undefined : text;
 }
 
-/**
- * The conversation a mention that replies to nothing continues, or null. In a thread opened from
- * an answer (its ID is the answer's), that is the thread's newest turn, whoever asked it, or the
- * answer itself: the thread is that conversation. Anywhere else it is the asker's own newest turn
- * in the channel, when it is recent (`latestTurn`), so a quick "@bot and X?" keeps its context.
- */
-function continuation(db: Db, message: AiChatMessage, at: number): string | null {
-  const guildId = message.guildId as string;
-  if (message.channel.isThread() && isTurn(db, message.channelId, { guildId, now: at })) {
-    return (
-      latestTurn(db, {
-        guildId,
-        channelId: message.channelId,
-        now: at,
-        withinMs: aiChat.memory.ttlMs,
-      }) ?? message.channelId
-    );
-  }
-  return (
-    latestTurn(db, { guildId, channelId: message.channelId, userId: message.author.id, now: at }) ??
-    null
-  );
-}
-
 /** Why a question got no answer and no reply (`ignored` is simply not a question for the bot). */
 export type SkipReason =
   | 'ignored'
@@ -579,10 +555,16 @@ async function handleMention(
   const given = options.historyId === undefined ? referenced : options.historyId;
   const question = options.question ?? questionOf(message, botId, deps, given, at);
   if (question === undefined) return 'ignored';
-  // A mention that replies to nothing continues the conversation it most likely belongs to.
+  // A mention that replies to nothing continues the asker's own recent conversation here, so a
+  // quick "@bot and what about X?" keeps its context without a reply.
   const parentId =
     given === null && options.historyId === undefined && options.question === undefined
-      ? continuation(db, message, at)
+      ? (latestTurn(db, {
+          guildId: message.guildId,
+          channelId: message.channelId,
+          userId: message.author.id,
+          now: at,
+        }) ?? null)
       : given;
   // What the keyword gates read: the person's words, never an instruction the bot wrote itself.
   const gate = options.question === undefined ? question : (options.gateQuestion ?? '');
@@ -896,7 +878,7 @@ async function handleMention(
     if (planned === undefined && options.keepOnFailure) return 'failed';
     const reply = {
       ...(planned ? replyFor(message, planned) : replyOptions(failureReply(result))),
-      components: answerButtonsFor(message.channel.isThread()),
+      components: answerButtons,
     };
     // A streamed answer may already have its reply: the finished answer replaces what was shown.
     // Otherwise (nothing streamed, or nothing worth showing yet) it is posted now.

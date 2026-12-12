@@ -333,14 +333,6 @@ export const menuReplies = {
   failed: "That didn't work, so the answer is unchanged. Try again in a bit.",
   expired: 'That conversation is too old to continue. Ask again with a mention.',
   notYours: 'Only the person who asked can do that.',
-  alreadyThread: 'This answer is already in a thread: keep asking here.',
-  noThreads:
-    "I can't open a thread here (I need Create Public Threads and Send Messages in Threads).",
-  threadOpened: (id: string) => `Opened <#${id}>. Mention me there to keep going.`,
-  threadExists: (id: string) => `This answer already has a thread: <#${id}>.`,
-  /** The first message in a thread opened from an answer. */
-  threadStart:
-    '-# This thread continues the conversation above. Mention me or reply to one of my answers to keep going.',
 } as const;
 
 export const replies = {

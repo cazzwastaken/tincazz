@@ -23,7 +23,7 @@ export function ownWords(stored: string): string {
 export async function answerAgain(
   interaction: ButtonInteraction,
   deps: AiChatDeps | undefined,
-  action: Exclude<AnswerAction, 'thread'>,
+  action: AnswerAction,
   now: number = Date.now(),
 ) {
   const { guildId, channel, message: posted } = interaction;

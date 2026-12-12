@@ -4,16 +4,12 @@ export const promptModalId = 'aichat:prompt';
 /** Custom ID of the modal's one text input. */
 export const promptInputId = 'text';
 
-/**
- * What the buttons under an answer do: ask again, ask for a shorter version of this answer, or
- * open a thread on it.
- */
-export type AnswerAction = 'redo' | 'short' | 'thread';
+/** What the buttons under an answer do: ask again, or ask for a shorter version of this answer. */
+export type AnswerAction = 'redo' | 'short';
 
 const answerActionIds: Record<AnswerAction, string> = {
   redo: 'aichat:redo',
   short: 'aichat:short',
-  thread: 'aichat:thread',
 };
 
 export const answerActionId = (action: AnswerAction): string => answerActionIds[action];

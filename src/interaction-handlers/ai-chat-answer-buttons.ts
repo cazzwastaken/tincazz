@@ -5,11 +5,10 @@ import {
   answerAgain,
   createAiChatDeps,
   decodeAnswerAction,
-  openAnswerThread,
 } from '../features/ai-chat/index.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 
-/** The Regenerate, Shorter and Thread buttons under an AI chat answer. */
+/** The Regenerate and Shorter buttons under an AI chat answer. */
 export class AiChatAnswerButtonsHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
@@ -28,8 +27,6 @@ export class AiChatAnswerButtonsHandler extends ServerInteractionHandler {
   }
 
   public override async run(interaction: ButtonInteraction, action: AnswerAction) {
-    const deps = createAiChatDeps(this.container);
-    if (action === 'thread') return openAnswerThread(interaction, deps);
-    return answerAgain(interaction, deps, action);
+    return answerAgain(interaction, createAiChatDeps(this.container), action);
   }
 }
