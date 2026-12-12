@@ -34,4 +34,7 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   audit prefix, which `moderation/rest.ts` never retries.
 - It removes the same `dangerousPermissions` auto-roles and always-roles refuse, and both also
   skip a member's held-back roles, so nothing hands a quarantined role straight back.
+- A quarantined member's staff actions through the bot are refused (`isQuarantined`): the member
+  moderation commands, channel actions, appeal decisions and `/role`, whose bulk runs also stop
+  once their starter is quarantined (`roles/bulk.ts`).
 - Keep `test/antinuke-*.test.ts` passing, including the false-positive cases.
