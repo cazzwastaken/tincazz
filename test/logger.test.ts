@@ -52,6 +52,26 @@ describe('redactLogValue', () => {
     expect(shown).not.toContain(secret);
   });
 
+  it('masks a token in an error that has no request body, such as a rate limit', () => {
+    const limited = Object.assign(new Error('Too many requests'), {
+      url: 'https://discord.com/api/v10/webhooks/12/rateToken/messages/@original',
+      route: '/webhooks/12/rateToken/messages/@original',
+    });
+    const shown = inspect(redactLogValue(limited));
+    expect(shown).not.toContain('rateToken');
+    expect(shown).toContain('Too many requests');
+    expect(limited.url).toContain('rateToken');
+  });
+
+  it('redacts Discord errors inside an AggregateError, an array or a plain object', () => {
+    const shown = inspect(
+      redactLogValue([new AggregateError([apiError()], 'all failed'), { error: apiError() }]),
+      { depth: 6 },
+    );
+    expect(shown).toContain('all failed');
+    expect(shown).not.toContain(secret);
+  });
+
   it('returns anything without a request body as it is', () => {
     fc.assert(
       fc.property(fc.anything(), (value) => {
