@@ -236,6 +236,39 @@ export function ownReminder(db: DbOrTx, userId: string, id: number): Reminder | 
     .get();
 }
 
+/**
+ * Snoozes a delivered one-off: pending again, due `ms` after `now`, with its tries reset. Only the
+ * owner's delivered one-off qualifies, and the pending cap is checked in the same transaction.
+ */
+export function snoozeReminder(
+  db: DbOrTx,
+  userId: string,
+  id: number,
+  ms: number,
+  now: number,
+): 'ok' | 'cap' | 'gone' | 'not-yours' | 'not-snoozable' {
+  const result = db.transaction((tx) => {
+    const row = tx.select().from(reminders).where(eq(reminders.id, id)).get();
+    if (!row) return 'gone' as const;
+    if (row.userId !== userId) return 'not-yours' as const;
+    if (row.status !== 'delivered' || row.intervalMs !== null) return 'not-snoozable' as const;
+    const pending =
+      tx
+        .select({ n: count() })
+        .from(reminders)
+        .where(and(eq(reminders.userId, userId), eq(reminders.status, 'pending')))
+        .get()?.n ?? 0;
+    if (pending >= reminderLimits.maxPendingPerUser) return 'cap' as const;
+    tx.update(reminders)
+      .set({ status: 'pending', dueAt: now + ms, nextTryAt: now + ms, tries: 0 })
+      .where(and(eq(reminders.id, id), eq(reminders.status, 'delivered')))
+      .run();
+    return 'ok' as const;
+  });
+  if (result === 'ok') rearmReminders();
+  return result;
+}
+
 /** Deletes the user's pending or delivered reminder. False when there is none of theirs. */
 export function cancelReminder(db: DbOrTx, userId: string, id: number): boolean {
   const { changes } = db

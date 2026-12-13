@@ -1,7 +1,9 @@
-import type { ContainerBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
 import { truncateText } from '../halloffame/index.js';
 import { accents, card, discordTime } from '../ui/index.js';
+import { reminderLimits } from './config.js';
+import { encodeReminderButton } from './custom-ids.js';
 import { remindMessages } from './inputs.js';
 import type { Reminder } from './store.js';
 
@@ -15,6 +17,9 @@ const fallbackLines: Record<ReminderFallback, string> = {
 };
 
 const minute = 60_000;
+
+/** Button labels, one per `reminderLimits.snoozesMs` entry. */
+const snoozeLabels = ['10m', '1h', '1d'] as const;
 
 /**
  * The card a reminder is delivered with. `row` is the claimed row, so a recurring reminder's
@@ -42,7 +47,25 @@ export function deliveredCard(
   const texts = [`**Reminder** for <@${row.userId}>`];
   if (row.text !== '') texts.push(row.text);
   texts.push(details.join('\n'));
-  return card(accents.brand, ...texts);
+  const view = card(accents.brand, ...texts);
+  if (opts.last) return view;
+  const buttons =
+    row.intervalMs === null
+      ? reminderLimits.snoozesMs.map((_ms, preset) =>
+          new ButtonBuilder()
+            .setCustomId(
+              encodeReminderButton({ kind: 'snooze', id: row.id, preset: preset as 0 | 1 | 2 }),
+            )
+            .setLabel(`Snooze ${snoozeLabels[preset]}`)
+            .setStyle(ButtonStyle.Secondary),
+        )
+      : [
+          new ButtonBuilder()
+            .setCustomId(encodeReminderButton({ kind: 'stop', id: row.id }))
+            .setLabel('Stop')
+            .setStyle(ButtonStyle.Danger),
+        ];
+  return view.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons));
 }
 
 /** Discord's full date and time of `ms`, such as "13 December 2026 18:00". */
