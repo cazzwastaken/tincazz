@@ -894,10 +894,42 @@ function withMessageFiles(
   return result;
 }
 
+const reminderVia = {
+  slash: '/remind',
+  prefix: '?remind',
+} as const;
+
+/** What a moderator needs to judge text the bot will post later: who, where, when, and the text. */
+function reminderCard(
+  event: Extract<ModEvent, { type: 'reminder_created' }>,
+  now: number,
+): ContainerBuilder {
+  const how =
+    event.via === 'menu'
+      ? `"Remind me"${event.sourceUrl ? ` on ${event.sourceUrl}` : ''}`
+      : reminderVia[event.via];
+  const header = [
+    '### Reminder set',
+    `**For:** ${mention(event.userId)}    **Reminder:** #${event.reminderId}    **In:** <#${event.channelId}>`,
+    `**Due:** <t:${Math.floor(event.dueAt / 1000)}:f>${event.intervalMs === null ? '' : `    **Repeats:** every ${durationText(event.intervalMs)}`}`,
+    `**Set with:** ${how}`,
+  ].join('\n');
+  return card(accents.brand, header)
+    .addSeparatorComponents(
+      new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(true),
+    )
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(clipMessageBody(event.text)))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`-# <t:${Math.floor(now / 1000)}:f>`),
+    );
+}
+
 export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
   switch (event.type) {
     case 'case':
       return caseCard(event, now);
+    case 'reminder_created':
+      return reminderCard(event, now);
     case 'antinuke':
       return build(
         accents.error,

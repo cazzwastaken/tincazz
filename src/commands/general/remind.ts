@@ -16,6 +16,7 @@ import {
   createdCard,
   createReminder,
   listCard,
+  logReminderCreated,
   type NewReminder,
   oneLine,
   parseReminderDelay,
@@ -165,7 +166,7 @@ export class RemindCommand extends Command {
       if (problem) return interaction.reply(errorReply(problem));
     }
 
-    const saved = this.save({
+    const saved = this.save('slash', {
       userId,
       text: text.text,
       sourceUrl: null,
@@ -225,7 +226,7 @@ export class RemindCommand extends Command {
       if (problem) return message.reply(messageErrorReply(problem));
     }
 
-    const saved = this.save({
+    const saved = this.save('prefix', {
       userId,
       text: parsed.text,
       sourceUrl: null,
@@ -237,9 +238,10 @@ export class RemindCommand extends Command {
   }
 
   /** The one place a reminder is created, for every way of setting one. */
-  private save(input: NewReminder): Saved {
+  private save(via: 'slash' | 'prefix', input: NewReminder): Saved {
     const result = createReminder(this.container.db, input, Date.now());
     if (!result.ok) return { ok: false, error: remindMessages.cap };
+    logReminderCreated(result.reminder, via);
     return { ok: true, card: createdCard(result.reminder) };
   }
 }
