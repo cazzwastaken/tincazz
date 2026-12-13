@@ -290,6 +290,37 @@ describe('reminder timer', () => {
     expect(stub.dmSend).toHaveBeenCalledTimes(1);
   });
 
+  it('retries a failed wake on time however often it is re-armed', async () => {
+    create(dm());
+    const real = container.db;
+    let broken = true;
+    // The claim's write fails, outside a send's try, so the whole wake fails.
+    container.db = new Proxy(real, {
+      get(target, prop) {
+        if (prop === 'update' && broken) {
+          return () => {
+            throw new Error('database is locked');
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    startReminderTimer(stub.client as never);
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(warn).toHaveBeenCalledWith('Delivering reminders failed');
+    broken = false;
+    // Steady traffic: something re-arms the timer every 20 seconds.
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      // Not before the retry wait, measured from the failure.
+      if (i < 2) expect(stub.dmSend).not.toHaveBeenCalled();
+      container.reminderTimer?.rearm();
+    }
+    expect(stub.dmSend).toHaveBeenCalledTimes(1);
+    container.db = real;
+  });
+
   it('wakes for a reminder created while it sleeps', async () => {
     startReminderTimer(stub.client as never);
     await vi.advanceTimersByTimeAsync(minute);

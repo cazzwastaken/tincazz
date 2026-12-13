@@ -52,7 +52,8 @@ export function startReminderTimer(client: Client): () => void {
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let stopped = false;
-  let failed = false;
+  /** After a failed run, when the next run may start: set once, so a re-arm never pushes it. */
+  let retryNotBefore: number | undefined;
 
   const arm = () => {
     if (stopped || running) return;
@@ -68,7 +69,7 @@ export function startReminderTimer(client: Client): () => void {
     if (next === undefined) return;
     let delay = Math.min(Math.max(next - Date.now(), 0), reminderLimits.maxSleepMs);
     // After a failed run, wait before trying the same rows again instead of spinning.
-    if (failed) delay = Math.max(delay, reminderLimits.retryMs);
+    if (retryNotBefore !== undefined) delay = Math.max(delay, retryNotBefore - Date.now());
     timer = setTimeout(() => void wake(), delay);
     timer.unref?.();
   };
@@ -76,11 +77,11 @@ export function startReminderTimer(client: Client): () => void {
   const wake = async () => {
     timer = undefined;
     running = true;
-    failed = false;
+    retryNotBefore = undefined;
     try {
       await deliverDue(client, () => stopped);
     } catch {
-      failed = true;
+      retryNotBefore = Date.now() + reminderLimits.retryMs;
       logger.warn('Delivering reminders failed');
     } finally {
       running = false;
