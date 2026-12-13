@@ -122,7 +122,9 @@ src/
     dice/         2d6 dice game; details: dice/AGENTS.md
     duration/     the shared duration parser (`30m`, `12h`, `7d`, `2w`: one number and one unit,
                   no combinations) used by giveaways and moderation, each with its own units
-                  and bounds, and `durationText` for replies
+                  and bounds, `durationText` for replies, and the compound form (`1h30m`, one
+                  part per unit family, `splitDurationPrefix` for a leading duration) used by
+                  reminders
     economy/      wallets and ledger (incl. `settleStake`: bet then payouts); the only code that
                   changes balances (`features/guilds` `purgeGuild` deletes a departed server's
                   wallets and ledger). Faucets: daily (with cashback on yesterday's gambling
