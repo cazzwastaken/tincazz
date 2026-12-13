@@ -105,8 +105,9 @@ src/
                   details: admin/AGENTS.md
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`,
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
-    general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument), and the
-                  `/explain` (AI, slash only, no prefix form)
+    general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
+                  `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
+                  private `/remind list`), and the `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`

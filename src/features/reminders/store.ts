@@ -1,5 +1,18 @@
 import { container } from '@sapphire/framework';
-import { and, asc, count, eq, inArray, isNotNull, isNull, lt, lte, min, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  min,
+  sql,
+} from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { reminders } from '../../db/schema.js';
 import { reminderLimits } from './config.js';
@@ -197,6 +210,20 @@ export function pendingReminders(db: DbOrTx, userId: string): Reminder[] {
     .from(reminders)
     .where(and(eq(reminders.userId, userId), eq(reminders.status, 'pending')))
     .orderBy(asc(reminders.dueAt), asc(reminders.id))
+    .all();
+}
+
+/**
+ * The user's reminders that `cancelReminder` can delete (pending, then delivered), soonest first,
+ * at most `limit`: the choices of `/remind cancel`.
+ */
+export function cancellableReminders(db: DbOrTx, userId: string, limit: number): Reminder[] {
+  return db
+    .select()
+    .from(reminders)
+    .where(and(eq(reminders.userId, userId), inArray(reminders.status, ['pending', 'delivered'])))
+    .orderBy(desc(eq(reminders.status, 'pending')), asc(reminders.dueAt), asc(reminders.id))
+    .limit(limit)
     .all();
 }
 

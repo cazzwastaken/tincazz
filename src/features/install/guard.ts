@@ -12,6 +12,7 @@ export const utilityCommands: readonly string[] = [
   'quote',
   'help',
   'ping',
+  'remind',
 ];
 
 /** Interaction handlers that serve utilities, so they also answer without the bot in the server. */

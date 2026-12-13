@@ -3,7 +3,9 @@
 `config.ts` has the limits (`reminderLimits`, each value with its reason in a comment) and the
 duration rules for the delay and the repeat interval. `store.ts` is the `reminders` table,
 `access.ts` decides who stops a channel post (`channelBlocker`, used at creation and at delivery),
-`cards.ts` the delivered card, `deliver.ts` one fire, `timer.ts` the delivery timer (started in
+`inputs.ts` reads what `/remind` and `?remind` are given (`parseRemindPrefix`, `chooseTarget`,
+the replies in `remindMessages`), `cards.ts` the created, list and delivered cards, `deliver.ts`
+one fire, `timer.ts` the delivery timer (started in
 `ready.ts` right after the timed ban timer) and `job.ts` the daily `reminders-prune` job.
 
 ## Lifecycle

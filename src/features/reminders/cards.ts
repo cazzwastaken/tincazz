@@ -1,6 +1,7 @@
 import type { ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
 import { accents, card, discordTime } from '../ui/index.js';
+import { remindMessages } from './inputs.js';
 import type { Reminder } from './store.js';
 
 /** Why a channel reminder came by DM instead: the owner, the bot, or the channel being gone. */
@@ -41,4 +42,43 @@ export function deliveredCard(
   if (row.text !== '') texts.push(row.text);
   texts.push(details.join('\n'));
   return card(accents.brand, ...texts);
+}
+
+/** Discord's full date and time of `ms`, such as "13 December 2026 18:00". */
+function fullTime(ms: number): string {
+  return `<t:${Math.floor(ms / 1000)}:f>`;
+}
+
+function whereText(row: Reminder): string {
+  return row.target === 'channel' && row.channelId ? `in <#${row.channelId}>` : 'by DM';
+}
+
+/** The reminder's text on one line, cut to `max` characters. */
+function shortText(row: Reminder, max: number): string {
+  const line = row.text.replace(/\s+/g, ' ').trim();
+  if (line === '') return row.sourceUrl ? `[a message](${row.sourceUrl})` : '';
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** The answer to a new reminder: its number, when and where it fires, and its repeat. */
+export function createdCard(row: Reminder): ContainerBuilder {
+  const lines = [
+    `**Reminder #${row.id} set**`,
+    `${discordTime(row.dueAt)} (${fullTime(row.dueAt)}), ${whereText(row)}`,
+  ];
+  if (row.intervalMs !== null) lines.push(`Repeats every ${durationText(row.intervalMs)}`);
+  const text = shortText(row, 80);
+  if (text !== '') lines.push(`> ${text}`);
+  return card(accents.brand, lines.join('\n'));
+}
+
+/** The user's pending reminders, soonest first: number, when, where, repeat and the text cut. */
+export function listCard(rows: Reminder[], now: number): ContainerBuilder {
+  if (rows.length === 0) return card(accents.brand, remindMessages.listEmpty);
+  const lines = rows.map((row) => {
+    const when = row.dueAt <= now ? 'due now' : discordTime(row.dueAt);
+    const repeat = row.intervalMs === null ? '' : `, every ${durationText(row.intervalMs)}`;
+    return `**#${row.id}** ${when}, ${whereText(row)}${repeat}: ${shortText(row, 80)}`;
+  });
+  return card(accents.brand, `**Your reminders** (${rows.length})`, lines.join('\n'));
 }
