@@ -76,7 +76,7 @@ export class ReminderModalHandler extends InteractionHandler {
       if (problem) {
         chosen = { target: 'dm', guildId: null, channelId: null };
         fallback =
-          problem === remindMessages.youCannotPost
+          problem.kind === 'owner'
             ? remindMessages.menuYouCannotPost
             : remindMessages.menuBotCannotPost;
       }

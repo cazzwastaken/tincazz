@@ -6,17 +6,24 @@ import { remindMessages } from './inputs.js';
 import { logReminderCreated } from './log.js';
 import { createReminder, type NewReminder } from './store.js';
 
-/** What blocks a channel reminder at creation, as the reply's text; null when it can be posted. */
+/** What blocks a channel reminder at creation: who cannot post, and the reply's text. */
+export interface ChannelProblem {
+  kind: 'owner' | 'bot';
+  message: string;
+}
+
+/** What blocks a channel reminder at creation; null when it can be posted. */
 export function channelProblem(
   channel: GuildBasedChannel | null,
   owner: GuildMember | null,
   me: GuildMember | null,
-): string | null {
+): ChannelProblem | null {
+  const bot = { kind: 'bot', message: remindMessages.botCannotPost } as const;
   // An uncached channel or bot member could not be posted in at delivery either.
-  if (!channel || !me) return remindMessages.botCannotPost;
+  if (!channel || !me) return bot;
   const blocker = channelBlocker(channel, owner, me);
-  if (blocker === 'bot') return remindMessages.botCannotPost;
-  if (blocker === 'owner') return remindMessages.youCannotPost;
+  if (blocker === 'bot') return bot;
+  if (blocker === 'owner') return { kind: 'owner', message: remindMessages.youCannotPost };
   return null;
 }
 

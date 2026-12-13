@@ -195,7 +195,7 @@ export class RemindCommand extends Command {
         interaction.inCachedGuild() ? interaction.member : null,
         guild.members.me,
       );
-      if (problem) return interaction.reply(errorReply(problem));
+      if (problem) return interaction.reply(errorReply(problem.message));
     }
 
     const saved = saveReminder(this.container.db, 'slash', {
@@ -255,7 +255,7 @@ export class RemindCommand extends Command {
     if ('error' in chosen) return message.reply(messageErrorReply(chosen.error));
     if (chosen.target === 'channel') {
       const problem = channelProblem(message.channel, message.member, message.guild.members.me);
-      if (problem) return message.reply(messageErrorReply(problem));
+      if (problem) return message.reply(messageErrorReply(problem.message));
     }
 
     const saved = saveReminder(this.container.db, 'prefix', {
