@@ -107,7 +107,7 @@ src/
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
-                  private `/remind list`), and the `/explain` (AI, slash only, no prefix form)
+                  private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
@@ -162,7 +162,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `moderation.md`, `ai-chat.md`,
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `reminders.md`, `moderation.md`, `ai-chat.md`,
                   `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS

@@ -211,6 +211,21 @@ describe('help pages', () => {
     expect(page('home')).not.toContain(`${hallOfFame.defaultThreshold}+`);
   });
 
+  it('documents reminders from their limits and the aliases', () => {
+    const text = page('reminders');
+    expect(text).toContain('25');
+    expect(text).toContain('1 hour');
+    expect(text).toContain('Snooze');
+    expect(text).toContain('/remind set');
+    expect(text).toContain('Remind me');
+    expect(text).toContain('mod log');
+    expect(text).toContain('365 days');
+    for (const alias of ['reminders', 'remind', 'reminder']) {
+      expect(parseTopic(alias)).toBe('reminders');
+    }
+    expect(page('home')).toContain('Reminders');
+  });
+
   it('lists the games with aliases and examples', () => {
     const text = page('games');
     for (const entry of [
