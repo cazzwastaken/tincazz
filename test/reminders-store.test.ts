@@ -208,6 +208,44 @@ describe('retryReminder', () => {
     });
   });
 
+  it('skips the fire of a recurring row at the last try and keeps it going', () => {
+    const reminder = create(dm({ intervalMs: hour }));
+    let original = reminder;
+    let at = now + hour;
+    for (let attempt = 1; attempt < reminderLimits.maxTries; attempt++) {
+      const claimed = claimReminder(container.db, original, at) as Reminder;
+      retryReminder(container.db, original, claimed, at);
+      original = row(reminder.id) as Reminder;
+      at = original.nextTryAt as number;
+    }
+    expect(original).toMatchObject({ dueAt: now + hour, tries: reminderLimits.maxTries - 1 });
+    const claimed = claimReminder(container.db, original, at) as Reminder;
+    retryReminder(container.db, original, claimed, at);
+    const next = nextOccurrence(now + hour, hour, at);
+    expect(next).toBeGreaterThan(at);
+    expect(row(reminder.id)).toMatchObject({
+      status: 'pending',
+      dueAt: next,
+      nextTryAt: next,
+      tries: 0,
+      firedAt: null,
+    });
+  });
+
+  it('does not skip a recurring row changed after its last claim', () => {
+    const reminder = create(dm({ intervalMs: hour }));
+    const worn = { ...reminder, tries: reminderLimits.maxTries - 1 };
+    container.db
+      .update(reminders)
+      .set({ tries: worn.tries })
+      .where(eq(reminders.id, worn.id))
+      .run();
+    const claimed = claimReminder(container.db, worn, now + hour) as Reminder;
+    expect(cancelReminder(container.db, '7', reminder.id)).toBe(true);
+    retryReminder(container.db, worn, claimed, now + hour);
+    expect(row(reminder.id)).toBeUndefined();
+  });
+
   it('leaves a row changed after the claim alone', () => {
     const reminder = create(dm());
     const claimed = claimReminder(container.db, reminder, now + hour) as Reminder;

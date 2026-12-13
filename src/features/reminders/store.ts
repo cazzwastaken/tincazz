@@ -169,8 +169,10 @@ function stillClaimed(claimed: Reminder) {
 
 /**
  * Reverts a claim after a transient failure: the row is pending again at its original `due_at`
- * and tried after a doubling wait, or failed once it used its tries. `original` is the row before
- * the claim, `claimed` the row `claimReminder` returned; nothing changes if the row moved since.
+ * and tried after a doubling wait. Once it used its tries, a one-off fails, and a recurring row
+ * skips this occurrence: it is pending at its next one after `now` with its tries reset, so an
+ * outage never stops it. `original` is the row before the claim, `claimed` the row
+ * `claimReminder` returned; nothing changes if the row moved since.
  */
 export function retryReminder(
   db: DbOrTx,
@@ -179,16 +181,34 @@ export function retryReminder(
   now: number,
 ): void {
   const tries = original.tries + 1;
-  const set =
-    tries >= reminderLimits.maxTries
-      ? { status: 'failed' as const, dueAt: original.dueAt, nextTryAt: null, tries, firedAt: now }
-      : {
-          status: 'pending' as const,
-          dueAt: original.dueAt,
-          nextTryAt: now + reminderLimits.retryMs * 2 ** original.tries,
-          tries,
-          firedAt: original.firedAt,
-        };
+  const set = (() => {
+    if (tries < reminderLimits.maxTries) {
+      return {
+        status: 'pending' as const,
+        dueAt: original.dueAt,
+        nextTryAt: now + reminderLimits.retryMs * 2 ** original.tries,
+        tries,
+        firedAt: original.firedAt,
+      };
+    }
+    if (original.intervalMs === null) {
+      return {
+        status: 'failed' as const,
+        dueAt: original.dueAt,
+        nextTryAt: null,
+        tries,
+        firedAt: now,
+      };
+    }
+    const next = nextOccurrence(original.dueAt, original.intervalMs, now);
+    return {
+      status: 'pending' as const,
+      dueAt: next,
+      nextTryAt: next,
+      tries: 0,
+      firedAt: original.firedAt,
+    };
+  })();
   db.update(reminders).set(set).where(stillClaimed(claimed)).run();
 }
 

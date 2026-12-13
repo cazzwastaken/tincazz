@@ -19,8 +19,10 @@ list and delivered cards, `deliver.ts` one fire, `timer.ts` the delivery timer (
 - A fire: one-off becomes `delivered`, recurring stays `pending` with `due_at` moved to the next
   occurrence after now (missed ones are skipped, never sent in a burst). A terminal failure, or a
   recurring channel reminder that had to come by DM, makes it `failed` (the recurring one stops).
-  A transient failure puts it back to `pending` at its original `due_at` with a doubling backoff,
-  and `failed` after `maxTries`.
+  A transient failure puts it back to `pending` at its original `due_at` with a doubling backoff.
+  After `maxTries` (about 15 minutes of failures) a one-off becomes `failed`; a recurring one skips
+  that occurrence and stays `pending` at its next one with its tries reset, so an outage never
+  stops it.
 - Cancel deletes a pending or delivered row; the daily job deletes delivered and failed rows older
   than `keepDeliveredMs`. Row IDs are `AUTOINCREMENT`, never reused, so an old button or ID cannot
   reach a new row.

@@ -29,7 +29,8 @@ channel, it comes by DM instead.
 A channel reminder pings only you. If, when it is due, you have left the server, are timed out, or
 can no longer post in that channel (or Tincazz cannot), it comes by DM instead with a line saying
 why. A repeating reminder that had to fall back to a DM then stops. If Discord is down, Tincazz
-keeps trying.
+keeps trying for about 15 minutes. After that a one-off reminder gives up, and a repeating one
+skips that time and carries on with the next.
 
 If the bot was offline, a due reminder arrives once when it is back. A repeating reminder does not
 send the ones it missed.
@@ -43,4 +44,4 @@ for 7 days, so you can still snooze one that arrived a while ago.
 ## Privacy
 
 Channel reminders are recorded in the server's mod log (the text, the channel and the time), so
-staff can see what was posted. Reminders by DM are not logged there.
+staff can see what was set to be posted. Reminders by DM are not logged there.
