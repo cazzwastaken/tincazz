@@ -918,7 +918,12 @@ function reminderCard(
     .addSeparatorComponents(
       new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(true),
     )
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(clipMessageBody(event.text)))
+    .addTextDisplayComponents(
+      // A "Remind me" without a note has no text, and a text display cannot be empty.
+      new TextDisplayBuilder().setContent(
+        event.text === '' ? '-# (no note: see the link above)' : clipMessageBody(event.text),
+      ),
+    )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`-# <t:${Math.floor(now / 1000)}:f>`),
     );

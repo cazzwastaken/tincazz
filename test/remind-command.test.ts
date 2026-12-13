@@ -397,6 +397,47 @@ describe('listCard', () => {
     expect(text).toContain('line one');
   });
 
+  it('builds within the text limits for the longest possible rows', () => {
+    const now = Date.UTC(2026, 11, 13);
+    const snowflake = '12345678901234567890';
+    const link = `https://discord.com/channels/${snowflake}/${snowflake}/${snowflake}`;
+    // 364d23h59m59s has no larger whole unit, so durationText spells it in seconds.
+    const interval = 365 * 86_400_000 - 1000;
+    const longest = (i: number, linkRow: boolean): Reminder => ({
+      ...listRow(9_000_000 + i, linkRow ? '' : '😀'.repeat(reminderLimits.maxTextLength / 2), now),
+      userId: snowflake,
+      guildId: snowflake,
+      channelId: snowflake,
+      sourceUrl: linkRow ? link : null,
+      dueAt: now + 364 * 86_400_000,
+      intervalMs: interval,
+    });
+    for (const linkRows of [0, 12, reminderLimits.maxPendingPerUser]) {
+      const rows = Array.from({ length: reminderLimits.maxPendingPerUser }, (_, i) =>
+        longest(i, i < linkRows),
+      );
+      const json = listCard(rows, now).toJSON();
+      const texts = json.components.flatMap((c) =>
+        'content' in c && typeof c.content === 'string' ? [c.content] : [],
+      );
+      for (const text of texts) expect(text.length).toBeLessThanOrEqual(4000);
+      // Discord caps the text of a whole Components V2 message at 4,000 characters.
+      expect(texts.join('').length, `${linkRows} link rows`).toBeLessThanOrEqual(4000);
+      const shown = texts.join('\n');
+      for (const row of rows) expect(shown).toContain(`#${row.id}`);
+      expect(shown).not.toMatch(loneSurrogate);
+    }
+  });
+
+  it('keeps the message link of a link row in a short list', () => {
+    const row = {
+      ...listRow(1, ''),
+      sourceUrl:
+        'https://discord.com/channels/1234567890123456789/1234567890123456789/1234567890123456789',
+    };
+    expect(cardText({ components: [listCard([row], 0)] })).toContain(`(${row.sourceUrl})`);
+  });
+
   it('says so when there is nothing pending', () => {
     expect(cardText({ components: [listCard([], 0)] })).toBe(remindMessages.listEmpty);
   });

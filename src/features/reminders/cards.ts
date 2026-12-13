@@ -105,13 +105,39 @@ export function createdCard(row: Reminder, note?: string): ContainerBuilder {
   return card(accents.brand, lines.join('\n'));
 }
 
-/** The user's pending reminders, soonest first: number, when, where, repeat and the text cut. */
+/** Discord's cap on the text of a whole Components V2 message, every text display together. */
+const messageTextLimit = 4000;
+
+/** A list row's preview is at most this long when there is room. */
+const listPreviewMax = 80;
+
+/**
+ * The user's pending reminders, soonest first: number, when, where, repeat and the text cut. When
+ * the rows do not fit the message's text limit with full previews (the text cut to 80, a "Remind
+ * me" row's link), the previews share what the rest of the rows leave, so even a full list of the
+ * longest rows fits; a link that does not fit its share names the message without the link.
+ */
 export function listCard(rows: Reminder[], now: number): ContainerBuilder {
   if (rows.length === 0) return card(accents.brand, remindMessages.listEmpty);
-  const lines = rows.map((row) => {
+  const header = `**Your reminders** (${rows.length})`;
+  const heads = rows.map((row) => {
     const when = row.dueAt <= now ? 'due now' : discordTime(row.dueAt);
     const repeat = row.intervalMs === null ? '' : `, every ${durationText(row.intervalMs)}`;
-    return `**#${row.id}** ${when}, ${whereText(row)}${repeat}: ${shortText(row, 80)}`;
+    return `**#${row.id}** ${when}, ${whereText(row)}${repeat}: `;
   });
-  return card(accents.brand, `**Your reminders** (${rows.length})`, lines.join('\n'));
+  /** The rows with previews cut to `share`; a link is kept when it fits `linkShare`. */
+  const linesWith = (share: number, linkShare: number) =>
+    rows.map((row, i) => {
+      const line = oneLine(row.text, share);
+      if (line !== '' || !row.sourceUrl) return `${heads[i]}${line}`;
+      const link = `[a message](${row.sourceUrl})`;
+      return `${heads[i]}${link.length <= linkShare ? link : truncateText('a message', share)}`;
+    });
+  const fits = (lines: string[]) => header.length + lines.join('\n').length <= messageTextLimit;
+  const full = linesWith(listPreviewMax, Number.POSITIVE_INFINITY);
+  if (fits(full)) return card(accents.brand, header, full.join('\n'));
+  // Each row after the first adds a newline.
+  const fixed = header.length + heads.reduce((sum, head) => sum + head.length, 0) + rows.length - 1;
+  const share = Math.max(0, Math.floor((messageTextLimit - fixed) / rows.length));
+  return card(accents.brand, header, linesWith(Math.min(listPreviewMax, share), share).join('\n'));
 }

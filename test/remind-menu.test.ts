@@ -296,6 +296,21 @@ describe('the Remind me modal', () => {
     }
   });
 
+  it('logs a channel reminder set without a note', async () => {
+    setLogChannel(container.db, guildId, 'mod', '50', 1);
+    const send = vi.fn(async (_payload: unknown) => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+    try {
+      await submit('23', 'server', modalId, { when: '1h', note: '' });
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const logged = JSON.stringify(send.mock.calls[0]?.[0]);
+      expect(logged).toContain('Remind me');
+      expect(logged).toContain('no note');
+    } finally {
+      client.channels.cache.delete('50');
+    }
+  });
+
   it('does not log a reminder that fell back to DM', async () => {
     setLogChannel(container.db, guildId, 'mod', '50', 1);
     const send = vi.fn(async (_payload: unknown) => ({}));
