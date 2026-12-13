@@ -9,6 +9,7 @@ import {
   claimReminder,
   createReminder,
   dueReminders,
+  failReminder,
   type NewReminder,
   nextOccurrence,
   nextReminderAt,
@@ -177,9 +178,9 @@ describe('retryReminder', () => {
     let at = now + hour;
     const waits: number[] = [];
     for (let attempt = 1; attempt <= reminderLimits.maxTries; attempt++) {
-      const claimed = claimReminder(container.db, original, at);
+      const claimed = claimReminder(container.db, original, at) as Reminder;
       expect(claimed).not.toBeNull();
-      retryReminder(container.db, original, at);
+      retryReminder(container.db, original, claimed, at);
       const after = row(reminder.id) as Reminder;
       expect(after.dueAt).toBe(reminder.dueAt);
       expect(after.tries).toBe(attempt);
@@ -197,14 +198,47 @@ describe('retryReminder', () => {
 
   it('restores a recurring row to the missed occurrence', () => {
     const reminder = create(dm({ intervalMs: hour }));
-    claimReminder(container.db, reminder, now + hour);
-    retryReminder(container.db, reminder, now + hour);
+    const claimed = claimReminder(container.db, reminder, now + hour) as Reminder;
+    retryReminder(container.db, reminder, claimed, now + hour);
     expect(row(reminder.id)).toMatchObject({
       status: 'pending',
       dueAt: now + hour,
       nextTryAt: now + hour + 60_000,
       tries: 1,
     });
+  });
+
+  it('leaves a row changed after the claim alone', () => {
+    const reminder = create(dm());
+    const claimed = claimReminder(container.db, reminder, now + hour) as Reminder;
+    // A snooze-like change while the send was in flight.
+    const changed = {
+      status: 'pending' as const,
+      dueAt: now + 3 * hour,
+      nextTryAt: now + 3 * hour,
+    };
+    container.db.update(reminders).set(changed).where(eq(reminders.id, reminder.id)).run();
+    retryReminder(container.db, reminder, claimed, now + hour);
+    expect(row(reminder.id)).toMatchObject({ ...changed, tries: 0 });
+    failReminder(container.db, claimed, now + hour);
+    expect(row(reminder.id)).toMatchObject({ ...changed, tries: 0 });
+  });
+
+  it('does not bring back a row cancelled after the claim', () => {
+    const reminder = create(dm());
+    const claimed = claimReminder(container.db, reminder, now + hour) as Reminder;
+    expect(cancelReminder(container.db, '7', reminder.id)).toBe(true);
+    retryReminder(container.db, reminder, claimed, now + hour);
+    expect(row(reminder.id)).toBeUndefined();
+  });
+});
+
+describe('failReminder', () => {
+  it('fails a claimed recurring row', () => {
+    const reminder = create(dm({ intervalMs: hour }));
+    const claimed = claimReminder(container.db, reminder, now + hour) as Reminder;
+    failReminder(container.db, claimed, now + hour);
+    expect(row(reminder.id)).toMatchObject({ status: 'failed', nextTryAt: null });
   });
 });
 

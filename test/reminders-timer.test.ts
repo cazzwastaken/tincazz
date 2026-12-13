@@ -129,6 +129,8 @@ describe('reminder timer', () => {
     await vi.advanceTimersByTimeAsync(minute);
     expect(stub.createDM).toHaveBeenCalledWith(ownerId);
     expect(stub.dmSend).toHaveBeenCalledTimes(1);
+    // DMs keep the client's mention default.
+    expect(stub.dmSend.mock.calls[0]?.[0]).not.toHaveProperty('allowedMentions');
     expect(row(reminder.id)).toMatchObject({ status: 'delivered', firedAt: start + minute });
     await vi.advanceTimersByTimeAsync(2 * hour);
     expect(stub.dmSend).toHaveBeenCalledTimes(1);
@@ -155,6 +157,7 @@ describe('reminder timer', () => {
     expect(stub.channelSend).not.toHaveBeenCalled();
     expect(stub.dmSend).toHaveBeenCalledTimes(1);
     expect(cardText(stub.dmSend.mock.calls[0]?.[0])).toMatch(/not posted in the channel/i);
+    expect(stub.dmSend.mock.calls[0]?.[0]).not.toHaveProperty('allowedMentions');
     expect(row(reminder.id)?.status).toBe('delivered');
   });
 
@@ -213,6 +216,17 @@ describe('reminder timer', () => {
     await vi.advanceTimersByTimeAsync(minute);
     expect(stub.channelSend).not.toHaveBeenCalled();
     expect(stub.dmSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries while the server is unavailable instead of calling the channel gone', async () => {
+    stub.guild.available = false;
+    stub.client.channels.cache.delete(channelId);
+    const reminder = create(inChannel());
+    startReminderTimer(stub.client as never);
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(stub.dmSend).not.toHaveBeenCalled();
+    expect(stub.channelSend).not.toHaveBeenCalled();
+    expect(row(reminder.id)).toMatchObject({ status: 'pending', tries: 1, dueAt: reminder.dueAt });
   });
 
   it('falls back to DM after a terminal channel send error', async () => {

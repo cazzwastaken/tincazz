@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { and, asc, count, eq, inArray, isNotNull, lt, lte, min, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, lt, lte, min, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { reminders } from '../../db/schema.js';
 import { reminderLimits } from './config.js';
@@ -139,10 +139,32 @@ export function claimReminder(db: DbOrTx, row: Reminder, now: number): Reminder 
 }
 
 /**
- * Reverts a claim after a transient failure: the row is pending again at its original `due_at`
- * and tried after a doubling wait, or failed once it used its tries.
+ * Matches a row only while it is still exactly as `claimReminder` left it, so a cancel, snooze or
+ * other change made during the send is never overwritten.
  */
-export function retryReminder(db: DbOrTx, original: Reminder, now: number): void {
+function stillClaimed(claimed: Reminder) {
+  return and(
+    eq(reminders.id, claimed.id),
+    eq(reminders.status, claimed.status),
+    eq(reminders.dueAt, claimed.dueAt),
+    claimed.nextTryAt === null
+      ? isNull(reminders.nextTryAt)
+      : eq(reminders.nextTryAt, claimed.nextTryAt),
+    claimed.firedAt === null ? isNull(reminders.firedAt) : eq(reminders.firedAt, claimed.firedAt),
+  );
+}
+
+/**
+ * Reverts a claim after a transient failure: the row is pending again at its original `due_at`
+ * and tried after a doubling wait, or failed once it used its tries. `original` is the row before
+ * the claim, `claimed` the row `claimReminder` returned; nothing changes if the row moved since.
+ */
+export function retryReminder(
+  db: DbOrTx,
+  original: Reminder,
+  claimed: Reminder,
+  now: number,
+): void {
   const tries = original.tries + 1;
   const set =
     tries >= reminderLimits.maxTries
@@ -154,14 +176,17 @@ export function retryReminder(db: DbOrTx, original: Reminder, now: number): void
           tries,
           firedAt: original.firedAt,
         };
-  db.update(reminders).set(set).where(eq(reminders.id, original.id)).run();
+  db.update(reminders).set(set).where(stillClaimed(claimed)).run();
 }
 
-/** Ends a row for good: a terminal failure, or the last fire of a recurring reminder. */
-export function failReminder(db: DbOrTx, id: number, now: number): void {
+/**
+ * Ends a claimed row for good: a terminal failure, or the last fire of a recurring reminder.
+ * Nothing changes if the row moved since the claim.
+ */
+export function failReminder(db: DbOrTx, claimed: Reminder, now: number): void {
   db.update(reminders)
     .set({ status: 'failed', nextTryAt: null, firedAt: now })
-    .where(eq(reminders.id, id))
+    .where(stillClaimed(claimed))
     .run();
 }
 

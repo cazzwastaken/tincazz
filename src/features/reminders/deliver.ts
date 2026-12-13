@@ -33,8 +33,8 @@ function errorCode(error: unknown): string {
   return error instanceof DiscordAPIError ? `${error.code}/${error.status}` : 'no code';
 }
 
-/** The message sent for a fire: pings the owner and nobody else, whatever the text holds. */
-function payload(row: Reminder, view: ContainerBuilder) {
+/** A channel post of a fire: pings the owner and nobody else, whatever the text holds. */
+function channelPayload(row: Reminder, view: ContainerBuilder) {
   return { ...cardReply(view), allowedMentions: { users: [row.userId] } };
 }
 
@@ -45,7 +45,8 @@ async function sendDm(
 ): Promise<'sent' | 'terminal' | 'transient'> {
   try {
     const dm = await client.users.createDM(row.userId);
-    await dm.send(payload(row, view));
+    // A DM keeps the client's mention default.
+    await dm.send(cardReply(view));
     return 'sent';
   } catch (error) {
     container.logger.warn(`Reminder #${row.id}: DM failed (${errorCode(error)})`);
@@ -60,6 +61,8 @@ async function postInChannel(
   view: ContainerBuilder,
 ): Promise<'sent' | 'transient' | ReminderFallback> {
   const guild = row.guildId === null ? undefined : client.guilds.cache.get(row.guildId);
+  // An outage (or a server not yet streamed in at startup) is not a departure: retry later.
+  if (guild && !guild.available) return 'transient';
   const channel = row.channelId === null ? undefined : client.channels.cache.get(row.channelId);
   if (
     !guild ||
@@ -86,7 +89,7 @@ async function postInChannel(
   const blocker = channelBlocker(channel, owner, me);
   if (blocker) return blocker;
   try {
-    await channel.send(payload(row, view));
+    await channel.send(channelPayload(row, view));
     return 'sent';
   } catch (error) {
     container.logger.warn(`Reminder #${row.id}: channel send failed (${errorCode(error)})`);

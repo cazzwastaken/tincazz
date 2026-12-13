@@ -30,8 +30,11 @@ duration rules for the delay and the repeat interval. `store.ts` is the `reminde
 - **`guild_id` only on channel reminders.** A DM reminder stores no server, so it outlives the
   server it was set in and a server without the bot is never written. The table is in
   `guildTables`, so `purgeGuild` deletes only that server's channel reminders.
-- **Delivery pings the owner only** (`allowedMentions: { users: [owner] }`); the text is shown as
-  is. A channel that is gone, a bot or owner that cannot post, a timed-out or departed owner, or a
-  terminal send error sends that fire by DM with a line saying why.
+- **A channel post pings the owner only** (`allowedMentions: { users: [owner] }`); a DM keeps the
+  client's mention default. The text is shown as is. A server that is unavailable is retried like
+  any transient failure. A channel that is gone, a bot or owner that cannot post, a timed-out or
+  departed owner, or a terminal send error sends that fire by DM with a line saying why.
+- **Retry and fail writes match the claimed row** (`retryReminder`, `failReminder`), so a cancel or
+  snooze made while a send was in flight is never overwritten.
 - **Reminder text never reaches the process logger.** Warnings carry the row ID and the Discord
   error code and status only, never the text, the row or the error object.

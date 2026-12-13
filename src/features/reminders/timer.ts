@@ -35,8 +35,8 @@ async function deliverDue(client: Client, stopped: () => boolean) {
       result = 'transient';
     }
     // Outside the try: a database error after a send must never queue that send again.
-    if (result === 'transient') retryReminder(db, row, Date.now());
-    else if (result === 'terminal' || result === 'sent-last') failReminder(db, row.id, Date.now());
+    if (result === 'transient') retryReminder(db, row, claimed, Date.now());
+    else if (result === 'terminal' || result === 'sent-last') failReminder(db, claimed, Date.now());
   }
 }
 

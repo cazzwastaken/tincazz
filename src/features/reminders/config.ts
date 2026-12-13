@@ -30,7 +30,7 @@ export const reminderLimits = {
   /** Tries of one fire before the row is marked failed. */
   maxTries: 5,
   /** The snooze button set. */
-  snoozes: [10 * minute, hour, day],
+  snoozesMs: [10 * minute, hour, day],
 } as const;
 
 const units = {
