@@ -2,7 +2,7 @@ import type { DurationRules } from './parse.js';
 
 /**
  * Reads a sum of number and unit parts, such as `1h30m`, `1h 30m` or `2d 4h`, case-insensitively.
- * Each unit family (seconds, minutes, ...) may appear once, so `1h 60min` and `1h1h` are refused,
+ * Each unit family (seconds, minutes, ...) may appear once, so `1h1h` and `1h 2hrs` are refused,
  * and the total must lie within the rules' bounds. Returns null when the text does not match.
  */
 export function parseCompoundDuration(text: string, rules: DurationRules): number | null {
