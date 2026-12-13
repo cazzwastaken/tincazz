@@ -19,6 +19,9 @@ export const remindMessages = {
   youCannotPost:
     'You cannot send messages in this channel, so the reminder cannot be posted here. Get it by DM instead (`where:dm` or `?remind dm`).',
   cap: `You already have ${reminderLimits.maxPendingPerUser} pending reminders. Cancel one with \`/remind cancel\` first.`,
+  menuBotCannotPost:
+    'Tincazz cannot view or send messages in this channel, so this reminder will come by DM.',
+  menuYouCannotPost: 'You cannot send messages in this channel, so this reminder will come by DM.',
   listPointer: 'Your reminders are private: see them with `/remind list`.',
   listEmpty: 'You have no pending reminders. Set one with `/remind set`.',
   cancelled: (id: number) => `Cancelled #${id}.`,

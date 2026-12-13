@@ -11,6 +11,7 @@ import {
   reminderLimits,
   remindMessages,
 } from '../src/features/reminders/index.js';
+import { setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -45,8 +46,12 @@ afterEach(() => {
 
 const allowed = () => ({ has: () => true });
 const denied = () => ({ has: () => false });
+/** The bot (member 9) can post, the owner cannot. */
+const ownerDenied = (member: { id: string }) => ({ has: () => member.id === '9' });
 
-function channelStub(permissionsFor = allowed) {
+type Permissions = (member: { id: string }) => { has: () => boolean };
+
+function channelStub(permissionsFor: Permissions = allowed) {
   return {
     id: channelId,
     type: 0,
@@ -62,7 +67,7 @@ const memberStub = (id: string) => ({ id, isCommunicationDisabled: () => false }
 type Where = 'dm' | 'no-bot' | 'server';
 
 /** Where an interaction happens: a DM, a server without the bot, or one with it. */
-function place(where: Where, userId: string, permissionsFor = allowed) {
+function place(where: Where, userId: string, permissionsFor: Permissions = allowed) {
   if (where === 'dm') return { guildId: null, guild: null, channel: null };
   if (where === 'no-bot') return { guildId, guild: null, channel: null };
   return {
@@ -120,8 +125,8 @@ async function submit(
   userId: string,
   where: Where,
   customId: string,
-  fields: { when: string; note: string },
-  permissionsFor = allowed,
+  fields: { when: string; note?: string },
+  permissionsFor: Permissions = allowed,
 ) {
   const interaction = {
     isChatInputCommand: () => false,
@@ -142,9 +147,11 @@ async function submit(
     inCachedGuild: () => where === 'server',
     ...place(where, userId, permissionsFor),
     fields: {
+      // Like discord.js: a field the submit left out throws.
       getTextInputValue: (id: string) => {
-        if (id !== 'when' && id !== 'note') throw new Error(`unknown field ${id}`);
-        return fields[id];
+        const value = id === 'when' || id === 'note' ? fields[id] : undefined;
+        if (value === undefined) throw new Error(`unknown field ${id}`);
+        return value;
       },
     },
     reply: vi.fn(async (_options: unknown) => undefined),
@@ -228,10 +235,78 @@ describe('the Remind me modal', () => {
     expect(allRows()).toEqual([]);
   });
 
-  it('refuses a channel the bot cannot post in, like /remind set', async () => {
-    const reply = await submit('16', 'server', modalId, { when: '1h', note: '' }, denied);
-    expect(cardText(reply)).toBe(remindMessages.botCannotPost);
+  it.each([
+    ['the bot', denied, remindMessages.menuBotCannotPost],
+    ['the owner', ownerDenied, remindMessages.menuYouCannotPost],
+  ])(
+    'sends it by DM when %s cannot post in the channel, and says so',
+    async (_who, permissions, line) => {
+      const reply = await submit('16', 'server', modalId, { when: '1h', note: '' }, permissions);
+      const text = cardText(reply);
+      expect(text).toContain('#1');
+      expect(text).toContain(line);
+      expect(pendingReminders(container.db, '16')[0]).toMatchObject({
+        target: 'dm',
+        guildId: null,
+        channelId: null,
+        sourceUrl: `https://discord.com/channels/${guildId}/${channelId}/${messageId}`,
+      });
+    },
+  );
+
+  it('takes a submit that leaves the unfilled note out', async () => {
+    await submit('19', 'dm', modalId, { when: '1h' });
+    expect(pendingReminders(container.db, '19')[0]).toMatchObject({ text: '' });
+  });
+
+  it('ignores a modal ID naming another channel than the one it is submitted in', async () => {
+    const reply = vi.fn(async (_options: unknown) => undefined);
+    client.emit(Events.InteractionCreate, {
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isAutocomplete: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => true,
+      customId: encodeReminderModalId('500000000000000005', messageId),
+      client,
+      channelId,
+      user: makeUser('20'),
+      ...place('dm', '20'),
+      fields: { getTextInputValue: () => '1h' },
+      reply,
+    } as never);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reply).not.toHaveBeenCalled();
     expect(allRows()).toEqual([]);
+  });
+
+  it('logs a channel reminder to the mod log as set from Remind me, with the link', async () => {
+    setLogChannel(container.db, guildId, 'mod', '50', 1);
+    const send = vi.fn(async (_payload: unknown) => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+    try {
+      await submit('21', 'server', modalId, { when: '1h', note: 'look again' });
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const logged = JSON.stringify(send.mock.calls[0]?.[0]);
+      expect(logged).toContain('Remind me');
+      expect(logged).toContain(`https://discord.com/channels/${guildId}/${channelId}/${messageId}`);
+      expect(logged).toContain('look again');
+    } finally {
+      client.channels.cache.delete('50');
+    }
+  });
+
+  it('does not log a reminder that fell back to DM', async () => {
+    setLogChannel(container.db, guildId, 'mod', '50', 1);
+    const send = vi.fn(async (_payload: unknown) => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+    try {
+      await submit('22', 'server', modalId, { when: '1h', note: '' }, denied);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      client.channels.cache.delete('50');
+    }
   });
 
   it('ignores a modal ID it cannot decode', async () => {

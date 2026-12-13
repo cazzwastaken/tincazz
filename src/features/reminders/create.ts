@@ -26,15 +26,16 @@ export type SavedReminder =
 
 /**
  * The one place a reminder is created, for every way of setting one: the cap, the mod log of a
- * channel reminder (after the insert commits) and the reply card.
+ * channel reminder (after the insert commits) and the reply card, with `note` as an extra line.
  */
 export function saveReminder(
   db: Db,
   via: 'slash' | 'prefix' | 'menu',
   input: NewReminder,
+  note?: string,
 ): SavedReminder {
   const result = createReminder(db, input, Date.now());
   if (!result.ok) return { ok: false, error: remindMessages.cap };
   logReminderCreated(result.reminder, via);
-  return { ok: true, card: createdCard(result.reminder) };
+  return { ok: true, card: createdCard(result.reminder, note) };
 }

@@ -93,7 +93,7 @@ function shortText(row: Reminder, max: number): string {
 }
 
 /** The answer to a new reminder: its number, when and where it fires, and its repeat. */
-export function createdCard(row: Reminder): ContainerBuilder {
+export function createdCard(row: Reminder, note?: string): ContainerBuilder {
   const lines = [
     `**Reminder #${row.id} set**`,
     `${discordTime(row.dueAt)} (${fullTime(row.dueAt)}), ${whereText(row)}`,
@@ -101,6 +101,7 @@ export function createdCard(row: Reminder): ContainerBuilder {
   if (row.intervalMs !== null) lines.push(`Repeats every ${durationText(row.intervalMs)}`);
   const text = shortText(row, 80);
   if (text !== '') lines.push(`> ${text}`);
+  if (note) lines.push(note);
   return card(accents.brand, lines.join('\n'));
 }
 
