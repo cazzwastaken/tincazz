@@ -27,7 +27,7 @@ export const reminderLimits = {
   gapMs: 250,
   /** The first wait after a transient failure, doubling with each try. */
   retryMs: minute,
-  /** Tries of one fire before the row is marked failed. */
+  /** Tries of one fire: then a one-off is marked failed and a recurring one skips that fire. */
   maxTries: 5,
   /** The snooze button set. */
   snoozesMs: [10 * minute, hour, day],
