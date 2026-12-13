@@ -6,6 +6,7 @@ export const remindMessages = {
   usage:
     'Start with when, then what: `?remind 2h stretch`, `?remind dm 1h30m read` (1 minute to 365 days). Also `?remind list` and `?remind cancel <number>`.',
   noText: 'Say what to remind you of after the time, like `?remind 2h stretch`.',
+  blankText: 'Say what to remind you of: the text cannot be blank.',
   textTooLong: `Keep the reminder to ${reminderLimits.maxTextLength} characters.`,
   badId: 'Give the reminder number, like `?remind cancel 12` (see `/remind list`).',
   badDelay: 'Give the time like `10m`, `2h`, `1h30m` or `3d`, from 1 minute to 365 days.',
@@ -32,11 +33,21 @@ export type RemindPrefix =
 
 const error = (message: string): RemindPrefix => ({ kind: 'error', message });
 
-/** The reminder's text, trimmed, or the reason it is refused. */
-export function checkReminderText(text: string): { text: string } | { error: string } {
+/**
+ * The reminder's text, trimmed, or the reason it is refused. Its length counts code points, as
+ * Discord counts a slash option's maximum length, so an emoji is one character.
+ */
+export function checkReminderText(
+  text: string,
+  form: 'prefix' | 'slash' = 'prefix',
+): { text: string } | { error: string } {
   const trimmed = text.trim();
-  if (trimmed === '') return { error: remindMessages.noText };
-  if (trimmed.length > reminderLimits.maxTextLength) return { error: remindMessages.textTooLong };
+  if (trimmed === '') {
+    return { error: form === 'slash' ? remindMessages.blankText : remindMessages.noText };
+  }
+  if (Array.from(trimmed).length > reminderLimits.maxTextLength) {
+    return { error: remindMessages.textTooLong };
+  }
   return { text: trimmed };
 }
 

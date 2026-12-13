@@ -82,6 +82,16 @@ describe('parseRemindPrefix examples', () => {
     const text = 'a'.repeat(reminderLimits.maxTextLength);
     expect(parseRemindPrefix(`1h ${text}`)).toMatchObject({ kind: 'set', text });
   });
+
+  it('counts the text limit in code points, so an emoji is one character', () => {
+    const emoji = '😀'.repeat(reminderLimits.maxTextLength);
+    expect(emoji.length).toBe(2 * reminderLimits.maxTextLength);
+    expect(parseRemindPrefix(`1h ${emoji}`)).toMatchObject({ kind: 'set', text: emoji });
+    expect(parseRemindPrefix(`1h ${emoji}😀`)).toEqual({
+      kind: 'error',
+      message: remindMessages.textTooLong,
+    });
+  });
 });
 
 describe('parseRemindPrefix properties', () => {
@@ -103,7 +113,7 @@ describe('parseRemindPrefix properties', () => {
           expect(parsed.delayMs).toBeGreaterThanOrEqual(reminderLimits.minDelayMs);
           expect(parsed.delayMs).toBeLessThanOrEqual(reminderLimits.maxDelayMs);
           expect(parsed.text.length).toBeGreaterThanOrEqual(1);
-          expect(parsed.text.length).toBeLessThanOrEqual(reminderLimits.maxTextLength);
+          expect(Array.from(parsed.text).length).toBeLessThanOrEqual(reminderLimits.maxTextLength);
           expect(parsed.text).toBe(parsed.text.trim());
         }
         if (parsed.kind === 'cancel') {

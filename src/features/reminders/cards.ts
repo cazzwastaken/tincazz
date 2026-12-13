@@ -1,5 +1,6 @@
 import type { ContainerBuilder } from 'discord.js';
 import { durationText } from '../duration/index.js';
+import { truncateText } from '../halloffame/index.js';
 import { accents, card, discordTime } from '../ui/index.js';
 import { remindMessages } from './inputs.js';
 import type { Reminder } from './store.js';
@@ -53,11 +54,19 @@ function whereText(row: Reminder): string {
   return row.target === 'channel' && row.channelId ? `in <#${row.channelId}>` : 'by DM';
 }
 
-/** The reminder's text on one line, cut to `max` characters. */
+/**
+ * Text on one line, cut to at most `max` UTF-16 units with an ellipsis, never inside a surrogate
+ * pair or a mention: reminder previews in cards and the `/remind cancel` choices.
+ */
+export function oneLine(text: string, max: number): string {
+  return truncateText(text.replace(/\s+/g, ' ').trim(), max);
+}
+
+/** The reminder's text on one line, cut to `max`, or its message link when it has no text. */
 function shortText(row: Reminder, max: number): string {
-  const line = row.text.replace(/\s+/g, ' ').trim();
+  const line = oneLine(row.text, max);
   if (line === '') return row.sourceUrl ? `[a message](${row.sourceUrl})` : '';
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  return line;
 }
 
 /** The answer to a new reminder: its number, when and where it fires, and its repeat. */

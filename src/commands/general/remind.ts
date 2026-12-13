@@ -17,6 +17,7 @@ import {
   createReminder,
   listCard,
   type NewReminder,
+  oneLine,
   parseReminderDelay,
   parseReminderInterval,
   parseRemindPrefix,
@@ -34,6 +35,8 @@ import {
 
 /** The most rows autocomplete reads before filtering by what was typed. */
 const autocompleteScan = 200;
+/** Discord's limit for an autocomplete choice's name. */
+const choiceNameMax = 100;
 
 /** What blocks a channel reminder at creation, as the reply's text; null when it can be posted. */
 function channelProblem(
@@ -139,7 +142,7 @@ export class RemindCommand extends Command {
     const every = interaction.options.getString('every');
     const interval = every === null ? null : parseReminderInterval(every);
     if (interval && 'error' in interval) return interaction.reply(errorReply(interval.error));
-    const text = checkReminderText(interaction.options.getString('text', true));
+    const text = checkReminderText(interaction.options.getString('text', true), 'slash');
     if ('error' in text) return interaction.reply(errorReply(text.error));
 
     const requested = interaction.options.getString('where');
@@ -180,9 +183,8 @@ export class RemindCommand extends Command {
     const typed = String(interaction.options.getFocused()).trim().toLowerCase();
     const choices = cancellableReminders(this.container.db, interaction.user.id, autocompleteScan)
       .map((row) => {
-        const text = row.text.replace(/\s+/g, ' ').trim() || 'a message';
-        const name = `#${row.id} · ${text}`;
-        return { name: name.length > 100 ? `${name.slice(0, 99)}…` : name, value: row.id };
+        const name = oneLine(`#${row.id} · ${row.text.trim() || 'a message'}`, choiceNameMax);
+        return { name, value: row.id };
       })
       .filter((choice) => typed === '' || choice.name.toLowerCase().includes(typed))
       .slice(0, 25);

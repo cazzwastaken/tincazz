@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  createdCard,
   createReminder,
   listCard,
   pendingReminders,
@@ -126,6 +127,26 @@ async function run(interaction: Slash) {
 
 const rows = (userId: string) => pendingReminders(container.db, userId);
 
+/** A pending channel reminder with long IDs and a long repeat, as wide as a list line gets. */
+function listRow(id: number, text: string, now = 0): Reminder {
+  return {
+    id,
+    userId: '1',
+    text,
+    sourceUrl: null,
+    target: 'channel',
+    guildId: '123456789012345678',
+    channelId: '123456789012345678',
+    status: 'pending',
+    dueAt: now + 300 * 86_400_000,
+    nextTryAt: now + 300 * 86_400_000,
+    intervalMs: 300 * 86_400_000,
+    tries: 0,
+    firedAt: null,
+    createdAt: now,
+  };
+}
+
 describe('?remind', () => {
   it('sets a channel reminder and answers with its number', async () => {
     const reply = await send('?remind 1h stretch', '11');
@@ -227,10 +248,16 @@ describe('/remind set', () => {
     expect(cardText(await run(slash('set', '26', { in: '1h', text: 'x', every: 'often' })))).toBe(
       remindMessages.badInterval,
     );
-    expect(cardText(await run(slash('set', '26', { in: '1h', text: '   ' })))).toBe(
-      remindMessages.noText,
-    );
+    const blank = cardText(await run(slash('set', '26', { in: '1h', text: '   ' })));
+    expect(blank).toBe(remindMessages.blankText);
+    expect(blank).not.toContain('?remind');
     expect(rows('26')).toEqual([]);
+  });
+
+  it('takes 500 emoji, which Discord counts as 500 characters', async () => {
+    const text = '😀'.repeat(reminderLimits.maxTextLength);
+    await run(slash('set', '29', { in: '1h', text }));
+    expect(rows('29')[0]?.text).toBe(text);
   });
 
   it('stores a repeat interval', async () => {
@@ -312,25 +339,58 @@ describe('/remind list and cancel', () => {
   });
 });
 
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+describe('cutting text around an emoji', () => {
+  const at = (units: number) => `${'a'.repeat(units)}😀${'z'.repeat(200)}`;
+
+  it('never splits an emoji at the autocomplete cut', async () => {
+    // "#1 · " is 5 units: the emoji sits on units 98-99 or 99-100 of the name.
+    await run(slash('set', '36', { in: '1h', text: at(93) }));
+    await run(slash('set', '36', { in: '2h', text: at(94) }));
+    const respond = vi.fn(async (_choices: unknown) => undefined);
+    client.emit(Events.InteractionCreate, {
+      isAutocomplete: () => true,
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      commandName: 'remind',
+      commandId: '1',
+      client,
+      guildId: null,
+      guild: null,
+      user: { id: '36' },
+      options: { getFocused: () => '' },
+      respond,
+    } as never);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    const choices = respond.mock.calls[0]?.[0] as { name: string }[];
+    expect(choices).toHaveLength(2);
+    for (const { name } of choices) {
+      expect(name.length).toBeLessThanOrEqual(100);
+      expect(name).not.toMatch(loneSurrogate);
+      expect(name.endsWith('…')).toBe(true);
+    }
+  });
+
+  it('never splits an emoji at the card cut', () => {
+    for (const units of [77, 78, 79, 80]) {
+      const row = { ...listRow(1, at(units)) };
+      for (const shown of [listCard([row], 0), createdCard(row)]) {
+        const text = cardText({ components: [shown] });
+        expect(text, `emoji at ${units}`).not.toMatch(loneSurrogate);
+      }
+    }
+  });
+});
+
 describe('listCard', () => {
   it('stays within a text display for a full list of long reminders', () => {
     const now = Date.UTC(2026, 11, 13);
-    const full: Reminder[] = Array.from({ length: reminderLimits.maxPendingPerUser }, (_, i) => ({
-      id: 1_000_000 + i,
-      userId: '1',
-      text: `line one\n${'w'.repeat(reminderLimits.maxTextLength)}`,
-      sourceUrl: null,
-      target: 'channel',
-      guildId: '123456789012345678',
-      channelId: '123456789012345678',
-      status: 'pending',
-      dueAt: now + 300 * 86_400_000,
-      nextTryAt: now + 300 * 86_400_000,
-      intervalMs: 300 * 86_400_000,
-      tries: 0,
-      firedAt: null,
-      createdAt: now,
-    }));
+    const full = Array.from({ length: reminderLimits.maxPendingPerUser }, (_, i) =>
+      listRow(1_000_000 + i, `line one\n${'w'.repeat(reminderLimits.maxTextLength)}`, now),
+    );
     const text = cardText({ components: [listCard(full, now)] });
     expect(text.length).toBeLessThan(4000);
     expect(text).not.toContain('w'.repeat(81));
