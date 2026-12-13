@@ -81,6 +81,7 @@ describe('database', () => {
       'pending_screenings',
       'player_stats',
       'pots',
+      'reminders',
       'rolls',
       'spins',
       'wallets',

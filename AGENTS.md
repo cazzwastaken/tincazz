@@ -146,6 +146,9 @@ src/
     moderation/   cases, member and channel actions, mod log; details: moderation/AGENTS.md
     presence/     the bot's rotating status (server count, spins today, command hints), started from
                   the ready listener
+    reminders/    personal reminders: the `reminders` store (claim before send, capped per user),
+                  the delivery timer started after the timed ban timer (channel or DM, falling back
+                  to DM), the daily prune job; details: reminders/AGENTS.md
     roles/        always-roles, `/role`; details: roles/AGENTS.md
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store and `/settings show`; details: settings/AGENTS.md

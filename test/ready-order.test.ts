@@ -40,6 +40,13 @@ vi.mock('../src/features/honeypot/index.js', () => ({
 vi.mock('../src/features/members/job.js', () => ({
   createMemberReconcileJob: record('createMemberReconcileJob'),
 }));
+vi.mock('../src/features/moderation/temp-ban-timer.js', () => ({
+  startTempBanTimer: record('startTempBanTimer'),
+}));
+vi.mock('../src/features/reminders/index.js', () => ({
+  startReminderTimer: record('startReminderTimer'),
+  createReminderPruneJob: record('createReminderPruneJob'),
+}));
 vi.mock('../src/features/presence/index.js', () => ({ startPresence: record('startPresence') }));
 vi.mock('../src/features/roles/index.js', () => ({ alwaysRoleJob: {} }));
 vi.mock('../src/features/scheduler/index.js', () => ({ startJobs: record('startJobs') }));
@@ -62,4 +69,19 @@ it('recovers pending moderation cases before anything else runs at startup', asy
   expect(order[0]).toBe('recoverPendingCases');
   expect(order).toContain('logRecoveredCases');
   expect(order.indexOf('startJobs')).toBeGreaterThan(0);
+});
+
+it('starts the reminder timer right after the timed ban timer and schedules its prune job', async () => {
+  const { ReadyListener } = await import('../src/listeners/ready.js');
+  const listener = Object.create(ReadyListener.prototype) as InstanceType<typeof ReadyListener>;
+  listener.run({
+    user: { tag: 'bot#0' },
+    guilds: { cache: new Map() },
+    application: { emojis: { fetch: async () => new Map() } },
+  } as never);
+  const at = (name: string) => order.indexOf(name);
+  expect(at('startTempBanTimer')).toBeGreaterThan(at('recoverPendingCases'));
+  expect(at('startReminderTimer')).toBe(at('startTempBanTimer') + 1);
+  expect(at('createReminderPruneJob')).toBeGreaterThan(at('startReminderTimer'));
+  expect(at('createReminderPruneJob')).toBeLessThan(at('startJobs'));
 });

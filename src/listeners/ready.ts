@@ -19,6 +19,7 @@ import {
   startTempBanTimer,
 } from '../features/moderation/index.js';
 import { startPresence } from '../features/presence/index.js';
+import { createReminderPruneJob, startReminderTimer } from '../features/reminders/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
 import { screeningJob } from '../features/settings/screening.js';
@@ -50,6 +51,7 @@ export class ReadyListener extends Listener {
     for (const guild of client.guilds.cache.values()) seedAntinukeProtection(guild);
     // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
     startTempBanTimer(client);
+    startReminderTimer(client);
     startPresence(client);
     startHeartbeat(client);
     startJobs(client, [
@@ -59,6 +61,7 @@ export class ReadyListener extends Listener {
       alwaysRoleJob,
       createDatabaseBackupJob(),
       createAiChatPruneJob(),
+      createReminderPruneJob(),
     ]);
     restoreChallengeCards(client);
     startGiveaways(client);
