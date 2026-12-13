@@ -1,30 +1,32 @@
 import { type Args, Command } from '@sapphire/framework';
-import type {
-  AutocompleteInteraction,
-  ChatInputCommandInteraction,
-  GuildBasedChannel,
-  GuildMember,
-  Message,
+import {
+  ApplicationCommandType,
+  type AutocompleteInteraction,
+  type ChatInputCommandInteraction,
+  LabelBuilder,
+  type Message,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
 } from 'discord.js';
 import { everywhere } from '../../features/install/index.js';
 import {
   cancellableReminders,
   cancelReminder,
-  channelBlocker,
+  channelProblem,
   checkReminderText,
   chooseTarget,
-  createdCard,
-  createReminder,
+  encodeReminderModalId,
   listCard,
-  logReminderCreated,
-  type NewReminder,
   oneLine,
   parseReminderDelay,
   parseReminderInterval,
   parseRemindPrefix,
   pendingReminders,
   reminderLimits,
+  reminderModalFields,
   remindMessages,
+  saveReminder,
 } from '../../features/reminders/index.js';
 import {
   accents,
@@ -38,22 +40,10 @@ import {
 const autocompleteScan = 200;
 /** Discord's limit for an autocomplete choice's name. */
 const choiceNameMax = 100;
-
-/** What blocks a channel reminder at creation, as the reply's text; null when it can be posted. */
-function channelProblem(
-  channel: GuildBasedChannel | null,
-  owner: GuildMember | null,
-  me: GuildMember | null,
-): string | null {
-  // An uncached channel or bot member could not be posted in at delivery either.
-  if (!channel || !me) return remindMessages.botCannotPost;
-  const blocker = channelBlocker(channel, owner, me);
-  if (blocker === 'bot') return remindMessages.botCannotPost;
-  if (blocker === 'owner') return remindMessages.youCannotPost;
-  return null;
-}
-
-type Saved = { ok: true; card: ReturnType<typeof createdCard> } | { ok: false; error: string };
+/** The longest duration text taken (`in`, `every` and the "Remind me" modal's when). */
+const durationMaxLength = 40;
+/** The name of the message context menu command (right-click a message > Apps). */
+const remindMessageMenu = 'Remind me';
 
 export class RemindCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -80,7 +70,7 @@ export class RemindCommand extends Command {
                 .setName('in')
                 .setDescription('When: 10m, 2h, 1h30m or 3d (1 minute to 365 days)')
                 .setRequired(true)
-                .setMaxLength(40),
+                .setMaxLength(durationMaxLength),
             )
             .addStringOption((option) =>
               option
@@ -102,7 +92,7 @@ export class RemindCommand extends Command {
               option
                 .setName('every')
                 .setDescription('Repeat: 1h, 1d or 1w (1 hour to 365 days)')
-                .setMaxLength(40),
+                .setMaxLength(durationMaxLength),
             ),
         )
         .addSubcommand((sub) => sub.setName('list').setDescription('Your pending reminders'))
@@ -120,6 +110,48 @@ export class RemindCommand extends Command {
             ),
         ),
     );
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(remindMessageMenu)
+        .setType(ApplicationCommandType.Message)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
+    );
+  }
+
+  /**
+   * "Remind me" on a message: asks when in a modal (no defer: a modal must be the first response).
+   * The modal's ID carries only the channel and message, for the jump link: the message's content
+   * is never read or stored. `reminder-modal.ts` creates the reminder.
+   */
+  public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
+    if (!interaction.isMessageContextMenuCommand()) return;
+    const modal = new ModalBuilder()
+      .setCustomId(encodeReminderModalId(interaction.channelId, interaction.targetId))
+      .setTitle('Remind me')
+      .addLabelComponents(
+        new LabelBuilder()
+          .setLabel('When')
+          .setDescription('10m, 2h, 1h30m or 3d (1 minute to 365 days)')
+          .setTextInputComponent(
+            new TextInputBuilder()
+              .setCustomId(reminderModalFields.when)
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMaxLength(durationMaxLength),
+          ),
+        new LabelBuilder()
+          .setLabel('Note')
+          .setDescription('Optional: the reminder links to the message either way')
+          .setTextInputComponent(
+            new TextInputBuilder()
+              .setCustomId(reminderModalFields.note)
+              .setStyle(TextInputStyle.Paragraph)
+              .setRequired(false)
+              .setMaxLength(reminderLimits.maxTextLength),
+          ),
+      );
+    return interaction.showModal(modal);
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
@@ -166,7 +198,7 @@ export class RemindCommand extends Command {
       if (problem) return interaction.reply(errorReply(problem));
     }
 
-    const saved = this.save('slash', {
+    const saved = saveReminder(this.container.db, 'slash', {
       userId,
       text: text.text,
       sourceUrl: null,
@@ -226,7 +258,7 @@ export class RemindCommand extends Command {
       if (problem) return message.reply(messageErrorReply(problem));
     }
 
-    const saved = this.save('prefix', {
+    const saved = saveReminder(this.container.db, 'prefix', {
       userId,
       text: parsed.text,
       sourceUrl: null,
@@ -235,13 +267,5 @@ export class RemindCommand extends Command {
       intervalMs: null,
     });
     return message.reply(saved.ok ? cardReply(saved.card) : messageErrorReply(saved.error));
-  }
-
-  /** The one place a reminder is created, for every way of setting one. */
-  private save(via: 'slash' | 'prefix', input: NewReminder): Saved {
-    const result = createReminder(this.container.db, input, Date.now());
-    if (!result.ok) return { ok: false, error: remindMessages.cap };
-    logReminderCreated(result.reminder, via);
-    return { ok: true, card: createdCard(result.reminder) };
   }
 }

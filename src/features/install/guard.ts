@@ -20,6 +20,7 @@ export const utilityHandlers: readonly string[] = [
   'caption-modal',
   'help-components',
   'reminder-buttons',
+  'reminder-modal',
 ];
 
 /**

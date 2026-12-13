@@ -81,15 +81,16 @@ describe('install types and contexts', () => {
       'Greentext message',
       'Mod history',
       'Quote message',
+      'Remind me',
       'Stats',
     ]);
   });
 
-  it('stays within Discord limit of five message and five user context menus', () => {
+  it('stays within Discord limit of 15 message and 15 user context menus', () => {
     const menus = built.filter((entry) => entry.menu) as unknown as { data: { type: number } }[];
     // 2 is a user menu, 3 a message menu.
-    expect(menus.filter((m) => m.data.type === 3).length).toBeLessThanOrEqual(5);
-    expect(menus.filter((m) => m.data.type === 2).length).toBeLessThanOrEqual(5);
+    expect(menus.filter((m) => m.data.type === 3).length).toBeLessThanOrEqual(15);
+    expect(menus.filter((m) => m.data.type === 2).length).toBeLessThanOrEqual(15);
   });
 
   it('hides the Mod history menu like /history, from members without Manage Messages', () => {

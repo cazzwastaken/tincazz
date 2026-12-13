@@ -4,7 +4,9 @@
 duration rules for the delay and the repeat interval. `store.ts` is the `reminders` table,
 `access.ts` decides who stops a channel post (`channelBlocker`, used at creation and at delivery),
 `inputs.ts` reads what `/remind` and `?remind` are given (`parseRemindPrefix`, `chooseTarget`,
-the replies in `remindMessages`), `cards.ts` the created, list and delivered cards, `deliver.ts`
+`messageLink`, the replies in `remindMessages`), `create.ts` the one create path of every way of
+setting a reminder (`saveReminder`: cap, mod log, card) and the channel check at creation
+(`channelProblem`), `custom-ids.ts` the button and "Remind me" modal IDs, `cards.ts` the created, list and delivered cards, `deliver.ts`
 one fire, `timer.ts` the delivery timer (started in
 `ready.ts` right after the timed ban timer) and `job.ts` the daily `reminders-prune` job.
 
@@ -38,5 +40,8 @@ one fire, `timer.ts` the delivery timer (started in
   departed owner, or a terminal send error sends that fire by DM with a line saying why.
 - **Retry and fail writes match the claimed row** (`retryReminder`, `failReminder`), so a cancel or
   snooze made while a send was in flight is never overwritten.
+- **"Remind me" stores only a link.** The menu never reads the target message's content; the modal
+  ID carries the channel and message for the jump link only, and the target and channel checks
+  come from the modal interaction.
 - **Reminder text never reaches the process logger.** Warnings carry the row ID and the Discord
   error code and status only, never the text, the row or the error object.

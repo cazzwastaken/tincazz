@@ -100,8 +100,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `menu.ts` (`/explain message:<link or ID>`, the `explain` command): the message must be in the
   channel it is used in. It defers publicly, asks through `answerMention`, and on a skip deletes the
   placeholder and answers privately (`menuReplies`). It is a slash command, not a message context
-  menu, because Discord allows five message context menus per app and the image commands use all
-  five (`test/install-types.test.ts` counts them: do not add a sixth).
+  menu: Discord allows 15 message context menus per app (`test/install-types.test.ts` counts
+  them), and each one crowds the Apps menu of every message.
 - `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts`: Regenerate and Shorter under every
   answer (`aichat:redo`, `aichat:short`; the turn is looked up from the message ID, so the
   custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same

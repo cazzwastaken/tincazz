@@ -32,3 +32,27 @@ export function decodeReminderButton(customId: string): ReminderButton | null {
   }
   return null;
 }
+
+const snowflake = /^\d{17,20}$/;
+
+/** The custom ID of the "Remind me" modal, `rem:modal:<channelId>:<messageId>`. */
+export function encodeReminderModalId(channelId: string, messageId: string): string {
+  return `${prefix}:modal:${channelId}:${messageId}`;
+}
+
+/**
+ * The channel and message carried by a "Remind me" modal ID; null for anything else. Never throws.
+ * The ID comes back from the client, so it only ever builds the reminder's link: where the
+ * reminder goes and who may post there come from the modal interaction itself.
+ */
+export function decodeReminderModalId(
+  customId: string,
+): { channelId: string; messageId: string } | null {
+  const parts = customId.split(':');
+  if (parts.length !== 4 || parts[0] !== prefix || parts[1] !== 'modal') return null;
+  const [, , channelId, messageId] = parts as [string, string, string, string];
+  return snowflake.test(channelId) && snowflake.test(messageId) ? { channelId, messageId } : null;
+}
+
+/** The "Remind me" modal's fields: when (a duration) and an optional note. */
+export const reminderModalFields = { when: 'when', note: 'note' } as const;

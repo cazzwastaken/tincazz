@@ -113,3 +113,8 @@ export function chooseTarget(ctx: {
   if (!inChannel) return { error: remindMessages.channelWithoutBot };
   return { target: 'channel', guildId: ctx.guildId, channelId: ctx.channelId };
 }
+
+/** A message's jump link; `@me` for a message outside a server (a DM or group DM). */
+export function messageLink(guildId: string | null, channelId: string, messageId: string): string {
+  return `https://discord.com/channels/${guildId ?? '@me'}/${channelId}/${messageId}`;
+}
