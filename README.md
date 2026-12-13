@@ -60,6 +60,9 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   replaying them. Staff need access to the original channel to see them in case history.
   See [import Dyno history](docs/moderation.md#import-dyno-history).
 - Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
+- Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and a "Remind me" message context
+  menu) posts it in the channel or DMs you, once or repeating, with snooze buttons. Channel reminders are
+  recorded in the server's mod log. See [reminders](docs/reminders.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in
   a channel of your choice as a card with the author, the text, pictures (uploaded ones are copied, linked ones are shown through Discord's proxy) and a link back,
   with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's

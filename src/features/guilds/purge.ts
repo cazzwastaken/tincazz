@@ -26,6 +26,7 @@ import {
   pendingScreenings,
   playerStats,
   pots,
+  reminders,
   rolls,
   spins,
   wallets,
@@ -62,6 +63,7 @@ export const guildTables = [
   antinukeQuarantines,
   antinukeQuarantineRoles,
   pendingScreenings,
+  reminders,
   departedGuilds,
 ] as const;
 

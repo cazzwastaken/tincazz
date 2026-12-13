@@ -249,6 +249,17 @@ export type AiChatFailure = (
 export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
 
 export type ModEvent =
+  | {
+      type: 'reminder_created';
+      userId: string;
+      reminderId: number;
+      channelId: string;
+      dueAt: number;
+      intervalMs: number | null;
+      via: 'slash' | 'prefix' | 'menu';
+      sourceUrl: string | null;
+      text: string;
+    }
   | { type: 'antinuke'; report: NukeReport }
   | { type: 'antinuke_protection'; title: string; lines: string[] }
   | ({ type: 'antinuke_restored'; actorId: string; userId: string } & RestoreResult)

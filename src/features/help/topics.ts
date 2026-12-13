@@ -7,6 +7,7 @@ export const helpPages = [
   'flipdice',
   'giveaways',
   'halloffame',
+  'reminders',
   'moderation',
   'aichat',
 ] as const;
@@ -56,6 +57,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     emoji: '🏛️',
     label: 'Hall of Fame',
     description: 'Messages many people reacted to, kept in one channel',
+  },
+  reminders: {
+    emoji: '⏰',
+    label: 'Reminders',
+    description: 'Set, repeat, snooze and cancel personal reminders',
   },
   moderation: {
     emoji: '🛡️',
@@ -107,6 +113,9 @@ const aliases: Record<string, HelpPage> = {
   fame: 'halloffame',
   starboard: 'halloffame',
   star: 'halloffame',
+  reminders: 'reminders',
+  remind: 'reminders',
+  reminder: 'reminders',
   moderation: 'moderation',
   mod: 'moderation',
   warn: 'moderation',

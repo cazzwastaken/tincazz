@@ -672,3 +672,42 @@ export const aiChatTurns = sqliteTable(
     ),
   ],
 );
+
+/**
+ * Personal reminders (`/remind`). A DM reminder has no `guild_id`, so it outlives the server it
+ * was set in; a channel reminder has both `guild_id` and `channel_id`. IDs are never reused, so an
+ * old button cannot reach a new row.
+ */
+export const reminders = sqliteTable(
+  'reminders',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The owner, the only person the delivery pings. */
+    userId: text('user_id').notNull(),
+    /** Up to 500 characters; empty only when `source_url` is set. */
+    text: text('text').notNull(),
+    /** Jump link of the message a "Remind me" was set on; never that message's text. */
+    sourceUrl: text('source_url'),
+    target: text('target', { enum: ['dm', 'channel'] }).notNull(),
+    guildId: text('guild_id'),
+    channelId: text('channel_id'),
+    /** The scheduled fire, never moved by retries. */
+    dueAt: integer('due_at').notNull(),
+    /** When the timer next handles the row; null when it is not pending. */
+    nextTryAt: integer('next_try_at'),
+    /** Null for a one-off. */
+    intervalMs: integer('interval_ms'),
+    status: text('status', { enum: ['pending', 'delivered', 'failed'] })
+      .notNull()
+      .default('pending'),
+    /** Transient failures of the current fire. */
+    tries: integer('tries').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    /** The last delivery; drives pruning. */
+    firedAt: integer('fired_at'),
+  },
+  (table) => [
+    index('reminders_next_try_idx').on(table.nextTryAt),
+    index('reminders_user_status_idx').on(table.userId, table.status),
+  ],
+);

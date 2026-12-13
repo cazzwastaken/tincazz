@@ -12,10 +12,16 @@ export const utilityCommands: readonly string[] = [
   'quote',
   'help',
   'ping',
+  'remind',
 ];
 
 /** Interaction handlers that serve utilities, so they also answer without the bot in the server. */
-export const utilityHandlers: readonly string[] = ['caption-modal', 'help-components'];
+export const utilityHandlers: readonly string[] = [
+  'caption-modal',
+  'help-components',
+  'reminder-buttons',
+  'reminder-modal',
+];
 
 /**
  * Handlers of a server feature that are used in a DM, where there is no server: the Appeal button
