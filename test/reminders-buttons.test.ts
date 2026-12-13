@@ -154,6 +154,47 @@ describe('reminder buttons', () => {
     expect(json(interaction.followUp.mock.calls[0]?.[0])).toContain(`Stopped #${source.id}`);
   });
 
+  /** Presses a button whose card edit fails, optionally after Discord took the acknowledgement. */
+  async function pressFailingEdit(customId: string, source: Reminder, acknowledged: boolean) {
+    const interaction = makeButton(client, { customId, userId: '1' });
+    const view = deliveredCard(source, { lateMs: 0, fallback: null, last: false, now: NOW });
+    (interaction.message as { components?: unknown }).components = [
+      { toJSON: () => view.toJSON() },
+    ];
+    interaction.update.mockImplementation(async () => {
+      if (acknowledged) interaction.replied = true;
+      throw new Error('edit failed');
+    });
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() =>
+      expect(interaction.reply.mock.calls.length + interaction.followUp.mock.calls.length).toBe(1),
+    );
+    const [answer] = (acknowledged ? interaction.followUp : interaction.reply).mock.calls[0] as [
+      { flags: number },
+    ];
+    expect(answer.flags & MessageFlags.Ephemeral).toBeTruthy();
+    return json(answer);
+  }
+
+  it('still says a snooze was saved when the card edit fails', async () => {
+    const source = delivered();
+    const answer = await pressFailingEdit(snooze(source.id, 0), source, false);
+    expect(row(source.id)?.status).toBe('pending');
+    expect(answer).toContain(`Snoozed #${source.id}`);
+    expect(answer).not.toContain('error');
+  });
+
+  it('still says a stop was saved when the card edit fails after the acknowledgement', async () => {
+    const source = delivered({ intervalMs: 3_600_000 });
+    const answer = await pressFailingEdit(
+      encodeReminderButton({ kind: 'stop', id: source.id }),
+      source,
+      true,
+    );
+    expect(row(source.id)).toBeUndefined();
+    expect(answer).toContain(`Stopped #${source.id}`);
+  });
+
   it('runs in a DM, where there is no server', async () => {
     const source = delivered();
     const interaction = await press(snooze(source.id, 2), '1', source, null);

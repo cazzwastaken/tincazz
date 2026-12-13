@@ -49,6 +49,21 @@ export class ReminderButtonsHandler extends InteractionHandler {
           : { components: [], flags: MessageFlags.IsComponentsV2 },
       );
     };
+    /**
+     * Retires the buttons, then says privately what was saved. The change is already saved, so a
+     * failed edit still gets that answer instead of the generic error.
+     */
+    const done = async (text: string) => {
+      let acknowledged = true;
+      try {
+        await retire();
+      } catch {
+        this.container.logger.warn(`Reminder #${button.id}: could not retire its buttons`);
+        acknowledged = interaction.replied || interaction.deferred;
+      }
+      const answer = cardReply(card(accents.brand, text), { ephemeral: true });
+      return acknowledged ? interaction.followUp(answer) : interaction.reply(answer);
+    };
 
     // Ownership comes from the row, never from the custom ID.
     const row = db.select().from(reminders).where(eq(reminders.id, button.id)).get();
@@ -57,26 +72,14 @@ export class ReminderButtonsHandler extends InteractionHandler {
 
     if (button.kind === 'stop') {
       if (!cancelReminder(db, userId, button.id)) return refuse('This reminder is gone.');
-      await retire();
-      return interaction.followUp(
-        cardReply(card(accents.brand, `Stopped #${button.id}`), { ephemeral: true }),
-      );
+      return done(`Stopped #${button.id}`);
     }
 
     const ms = reminderLimits.snoozesMs[button.preset];
     const outcome = snoozeReminder(db, userId, button.id, ms, now);
     switch (outcome) {
       case 'ok':
-        await retire();
-        return interaction.followUp(
-          cardReply(
-            card(
-              accents.brand,
-              `Snoozed #${button.id} for ${durationText(ms)}, ${discordTime(now + ms)}`,
-            ),
-            { ephemeral: true },
-          ),
-        );
+        return done(`Snoozed #${button.id} for ${durationText(ms)}, ${discordTime(now + ms)}`);
       case 'cap':
         return refuse(
           `You already have ${reminderLimits.maxPendingPerUser} pending reminders. Cancel one with /remind cancel first.`,
