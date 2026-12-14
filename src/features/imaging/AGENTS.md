@@ -4,8 +4,9 @@ The URL allowlist (`urls.ts`), the capped downloader with redirect checks, sourc
 (attachment, link, reply, message link, avatar, sticker), message-link parsing, decode, bubble and
 caption rendering with sharp, the Discord-style message screenshot (`message.ts`), the quote card
 (`quote.ts`: greyscale avatar, fancy text, attribution), GIF encoding with a size ladder,
-effects (`effects.ts`: pure frame to frame functions such as deepfry, mirrors, spin, reverse and
-uncaption, with `effectNames` and `effectInfo`; the `effect`, `motivate`, `meme` and `petpet`
+effects (the registry in `effect-registry.ts`, implementations in `effects.ts`, `tint.ts` and
+the like, shared helpers in `effect-kit.ts`, parameters in `effect-params.ts`, `/effect`
+autocomplete in `effect-choices.ts`; see below), the `effect`, `motivate`, `meme` and `petpet`
 operations in `render.ts`; `motivate` decodes its photo at `motivateDecodeBudget` of the page
 height and strip limits, since the poster around it is up to 2.5 times its pixels, and the ladder
 predicts a rung's width in proportion for ops that follow the rung, `rungOutputWidth`), the job
@@ -19,3 +20,29 @@ minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters.
 Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the `urls.ts`
 allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`. The allowlist and font
 rules are in the root "Images".
+
+## Effects
+
+`effect-registry.ts` is the one list of effects: each `defineEffect` entry declares its label,
+description, `family`, `needsAnimation` (still images refused), `upscales` (default true), an
+optional `param` and `apply`. `effectNames`, `effectInfo`, the prefix aliases, the help aliases and
+the `/help images` list, `/effect` autocomplete and the usage text all derive from it.
+
+To add an effect:
+
+1. Write `(frames: Frames, ...) => Frames | Promise<Frames>` in any file of this folder
+   (`effects.ts`, or a new one like `warp.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
+   `motionFrames`, ...). Never import the registry from it.
+2. Add one entry to `registry` under its family's comment (a new family also goes in
+   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`.
+3. For a value, set `param`: `{ kind: 'colour', default: 'red' }` or `{ kind: 'integer', name:
+   'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
+   or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
+   value)`. Parsing, errors and suggestions come from `effect-params.ts`; no other file changes.
+4. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
+   effect already) and, for a new value kind, `effect-params.ts` with its tests.
+
+The name must be one lower-case word that no other command uses as a name or alias
+(`test/image-effect-commands.test.ts` checks it). The prefix form reads the value from the word
+right after the effect name (`?tint red <link>`; a link or user there is a source instead, so a
+17-20 digit number is a user ID); `/effect` has a `value` option, checked in `chatInputRun`.
