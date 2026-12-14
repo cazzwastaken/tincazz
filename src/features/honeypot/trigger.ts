@@ -5,6 +5,7 @@ import {
   type MessageCreateOptions,
   MessageFlags,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
@@ -86,6 +87,25 @@ export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 
 export const banRequestFailed = 'the ban request failed';
 export const memberBusy = 'a moderation action for them was already running';
+export const memberUnchecked =
+  "I couldn't check whether they're staff (Discord didn't return the member)";
+
+/**
+ * The member who used a user-installed app: fetched, since the message's member is the app's.
+ * Unknown Member means they left (`null`); any other failure is `undefined`, so the caller can't
+ * mistake a moderator for a plain member when Discord is down.
+ */
+async function fetchAppUser(
+  guild: HoneypotGuild,
+  userId: string,
+): Promise<HoneypotMember | null | undefined> {
+  try {
+    return await guild.members.fetch(userId);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return code === RESTJSONErrorCodes.UnknownMember ? null : undefined;
+  }
+}
 
 async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   markOwnDelete(message.channelId, message.id);
@@ -177,11 +197,16 @@ export async function handleHoneypotMessage(
 
     const { user: author, viaApp } = honeypotCulprit(message, deps.botUserId);
     // On an app's message, `message.member` is the app's, not the culprit's.
-    const member =
-      (viaApp === undefined ? message.member : null) ??
-      (await Promise.resolve()
-        .then(() => guild.members.fetch(author.id))
-        .catch(() => null));
+    const fetched =
+      viaApp === undefined
+        ? (message.member ??
+          (await Promise.resolve()
+            .then(() => guild.members.fetch(author.id))
+            .catch(() => null)))
+        : await fetchAppUser(guild, author.id);
+    // Undefined only when an app user's member couldn't be checked: fails closed below.
+    const unchecked = fetched === undefined;
+    const member = fetched ?? null;
 
     const decision = classifyAuthor({
       isBot: author.bot,
@@ -230,6 +255,10 @@ export async function handleHoneypotMessage(
         });
         return 'failed';
       };
+
+      if (unchecked) {
+        return await failed(memberUnchecked);
+      }
 
       const me = guild.members.me;
       const problem = banProblem({

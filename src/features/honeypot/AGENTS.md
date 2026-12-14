@@ -13,7 +13,9 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
 - A message counts against its author, or for the reply of an app installed only on the user's
   account (`interactionMetadata`, `userInstalledOnly`) against the member who used it
   (`honeypotCulprit`); a server-installed bot's replies are ignored like any bot. Then the
-  member is fetched (the message's `member` is the app's), the DM goes to that member, and the
+  member is fetched (the message's `member` is the app's): Unknown Member means they left, any
+  other fetch error fails closed (`memberUnchecked`) so a moderator is never taken for a plain
+  member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
 - The kick count and last catch are written in one upsert (`incrementKicks`). The card shows the

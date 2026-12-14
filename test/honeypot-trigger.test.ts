@@ -17,6 +17,7 @@ import {
   handleHoneypotMessage,
   honeypot,
   honeypotConfig,
+  memberUnchecked,
   resetCardSync,
   resetDmBudget,
   resetGuard,
@@ -338,6 +339,43 @@ describe('handleHoneypotMessage', () => {
         '2',
         expect.objectContaining({ viaApp: { appId: 'app', appMessageDeleted: false } }),
       );
+    });
+
+    it('fails closed when Discord does not return the member, so a moderator is never softbanned', async () => {
+      const { m, invoker } = appReply(author);
+      m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+      expect(m.delete).toHaveBeenCalledOnce();
+      expect(deps.log).toHaveBeenCalledWith('2', {
+        type: 'honeypot_failed',
+        userId: '5',
+        channelId: '70',
+        reason: memberUnchecked,
+        messageDeleted: true,
+      });
+      // The burst guard holds: a second message is only deleted, not logged again.
+      const { m: next } = appReply(author);
+      next.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(next, deps)).toBe('busy');
+      expect(deps.log).toHaveBeenCalledOnce();
+    });
+
+    it('softbans an app user who already left (Unknown Member)', async () => {
+      const { m } = appReply(author);
+      m.guild.members.fetch.mockRejectedValue(
+        new DiscordAPIError(
+          { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
+          RESTJSONErrorCodes.UnknownMember,
+          404,
+          'GET',
+          '/guilds/2/members/5',
+          {},
+        ),
+      );
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
     });
 
     it('notifies staff who used an app instead of kicking them', async () => {
