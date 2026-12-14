@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyEffect,
+  applyMeme,
+  applyMotivate,
   type EffectName,
   type Frames,
   mapBytes,
   renderPages,
 } from '../src/features/imaging/index.js';
+import { yieldToLoop } from '../src/features/imaging/raster.js';
+
+// Counts the turns the modules take through the shared helper; it still yields as before.
+vi.mock('../src/features/imaging/raster.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/features/imaging/raster.js')>();
+  return { ...actual, yieldToLoop: vi.fn(actual.yieldToLoop) };
+});
 
 // Image work runs on the bot's event loop: per-pixel JavaScript must give timers and I/O a turn
 // between pages, without changing a single output byte.
@@ -147,6 +156,39 @@ describe('per-pixel effects', () => {
       const out = await applyEffect(frames, effect as EffectName);
       expect(turns.stop()).toBeGreaterThanOrEqual(frames.pages);
       expect(createHash('sha256').update(out.data).digest('hex')).toBe(hash);
+    });
+  }
+});
+
+describe('meme and poster pages', () => {
+  /** Page `index` of `frames` as a strip of its own. */
+  const page = (frames: Frames, index: number): Frames => {
+    const bytes = frames.width * frames.pageHeight * 4;
+    return {
+      ...frames,
+      data: Buffer.from(frames.data.subarray(index * bytes, (index + 1) * bytes)),
+      pages: 1,
+      delay: [frames.delay[index] ?? 0],
+    };
+  };
+  const ops = {
+    meme: (frames: Frames) => applyMeme(frames, 'top', 'bottom'),
+    motivate: (frames: Frames) => applyMotivate(frames, 'TITLE', 'a line under it'),
+  };
+
+  for (const [name, apply] of Object.entries(ops)) {
+    it(`${name} yields once per page and draws each page as it would alone`, async () => {
+      const frames = strip(160, 120, 5);
+      const yields = vi.mocked(yieldToLoop);
+      yields.mockClear();
+      const out = await apply(frames);
+      expect(yields.mock.calls.length).toBeGreaterThanOrEqual(frames.pages);
+      const outBytes = out.width * out.pageHeight * 4;
+      for (let index = 0; index < frames.pages; index++) {
+        const alone = await apply(page(frames, index));
+        const drawn = out.data.subarray(index * outBytes, (index + 1) * outBytes);
+        expect(drawn.equals(alone.data)).toBe(true);
+      }
     });
   }
 });

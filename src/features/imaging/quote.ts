@@ -857,9 +857,9 @@ interface EncodeStep {
   halve?: boolean;
 }
 
-/** Cheaper encodes, tried in order until the GIF fits. */
+/** Cheaper encodes, tried in order until the GIF fits; the first is `encodeGif`'s own (effort 4). */
 const steps: readonly EncodeStep[] = [
-  { tuning: { effort: 5 } },
+  {},
   { tuning: { dither: 0, interFrameMaxError: 12, effort: 4 } },
   { tuning: { dither: 0, interFrameMaxError: 24, effort: 4 }, halve: true },
 ];
