@@ -256,7 +256,7 @@ const registry = {
     description: 'Flatten the colours into a few bold bands.',
     family: 'colour',
     param: { kind: 'integer', name: 'levels', min: 2, max: 8, default: 4 },
-    apply: (frames, { value }) => posterize(frames, value),
+    apply: (frames, { value, signal }) => posterize(frames, value, signal),
   }),
   rainbow: defineEffect({
     label: 'Rainbow',

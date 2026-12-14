@@ -7,10 +7,18 @@ import { rawInput } from './raster.js';
 // Filters beyond deepfry, jpeg, pixelate and blur: sharpen, vignette, ordered dithering and the
 // (moving) glitch. Each keeps alpha.
 
-/** A still image becomes this many frames of `delay` ms for `glitch`. */
+/**
+ * A still image becomes this many frames of `delay` ms for `glitch`; on an animation each glitch
+ * also holds for `delay` ms of playback, so a fast GIF does not flicker faster than a still.
+ */
 const glitchMotion = { frames: 6, delay: 100 } as const;
 
-/** A 3x3 sharpening kernel (sums to 1): `sharpen()` works in LAB and costs ten times as much. */
+/**
+ * A 3x3 sharpening kernel (sums to 1): `sharpen()` works in LAB and costs ten times as much. It is
+ * fixed rather than following the width, unlike the other filters' sizes: sharpening works on
+ * detail one pixel across, and a smaller ladder rung is the same picture resampled with its own
+ * one-pixel detail, so the same kernel sharpens it as much (a wider one would only add halos).
+ */
 const sharpenKernel = [-0.5, -0.5, -0.5, -0.5, 5, -0.5, -0.5, -0.5, -0.5];
 
 export function sharpen(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
@@ -77,12 +85,14 @@ const bayer8 = (() => {
 
 /**
  * Ordered (Bayer) dithering to `levels` levels per channel: 2 is the eight-colour retro palette.
- * The pattern's dots are a 256th of the width (at least a pixel), so it reads the same at every
- * output size.
+ * The pattern's dots are 2 px on every ladder rung (512, 384 and 256 wide), so a smaller rung looks
+ * the same: one-pixel dots shimmer into moiré when Discord scales the GIF, and dots that grow with
+ * the width (4 px at 512) break a photo up past recognising. Only a source over 640 px wide (never
+ * from the ladder) gets bigger ones.
  */
 export function dither(frames: Frames, levels: number, signal: AbortSignal | undefined) {
   const { width } = frames;
-  const dot = Math.max(1, Math.round(width / 256));
+  const dot = Math.max(2, Math.round(width / 256));
   const steps = levels - 1;
   const step = 255 / steps;
   return mapPagePixels(frames, signal, (src, dst) => {
@@ -139,8 +149,9 @@ export function glitch(frames: Frames, signal: AbortSignal | undefined): Promise
   // Planned for the most frames an output can have; frames past the output's count are unused.
   const plans = glitchFrames(limits.maxFrames, width, pageHeight);
   const rowShift = new Int32Array(pageHeight);
-  return animate(frames, glitchMotion, signal, ({ page, index }) => {
-    const { split, bands } = plans[index % plans.length] ?? { split: 0, bands: [] };
+  return animate(frames, glitchMotion, signal, ({ page, start }) => {
+    const plan = Math.floor(start / glitchMotion.delay) % plans.length;
+    const { split, bands } = plans[plan] ?? { split: 0, bands: [] };
     const shifts = rowShift.slice();
     for (const band of bands) shifts.fill(band.shift, band.top, band.bottom);
     const out = Buffer.alloc(page.length);

@@ -1,4 +1,4 @@
-import { animate, loopCycles, mapBytes, mapPagePixels } from './effect-kit.js';
+import { animate, loopCycles, mapPagePixels } from './effect-kit.js';
 import type { Frames } from './frames.js';
 
 // Colour effects beyond invert, greyscale and tint: hue rotation, posterizing and the cycling
@@ -85,13 +85,23 @@ export function posterizeLevels(levels: number): Uint8Array {
   );
 }
 
-/** Flattens each channel to `levels` levels, for a poster or screen-print look. */
-export function posterize(frames: Frames, levels: number): Promise<Frames> {
+/**
+ * Flattens each channel to `levels` levels, for a poster or screen-print look. A byte table, but
+ * one page at a time: a whole 100-frame strip at once holds the event loop for a quarter second.
+ */
+export function posterize(
+  frames: Frames,
+  levels: number,
+  signal: AbortSignal | undefined,
+): Promise<Frames> {
   const table = posterizeLevels(levels);
-  return mapBytes(frames, (src, dst, i) => {
-    dst[i] = table[src[i] ?? 0] ?? 0;
-    dst[i + 1] = table[src[i + 1] ?? 0] ?? 0;
-    dst[i + 2] = table[src[i + 2] ?? 0] ?? 0;
+  return mapPagePixels(frames, signal, (src, dst) => {
+    for (let i = 0; i < src.length; i += 4) {
+      dst[i] = table[src[i] ?? 0] ?? 0;
+      dst[i + 1] = table[src[i + 1] ?? 0] ?? 0;
+      dst[i + 2] = table[src[i + 2] ?? 0] ?? 0;
+      dst[i + 3] = src[i + 3] ?? 0;
+    }
   });
 }
 

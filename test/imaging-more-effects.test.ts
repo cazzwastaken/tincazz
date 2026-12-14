@@ -127,7 +127,7 @@ describe('alpha and determinism', () => {
   });
 
   it('per-pixel effects give the event loop a turn between pages', async () => {
-    for (const effect of ['vignette', 'dither', 'hue', 'glitch'] as const) {
+    for (const effect of ['vignette', 'dither', 'hue', 'glitch', 'posterize'] as const) {
       let ran = false;
       setImmediate(() => {
         ran = true;
@@ -289,6 +289,44 @@ describe('filters', () => {
         expect(band.bottom).toBeLessThanOrEqual(30);
       }
     }
+  });
+
+  it('dither dots are 2 px on every ladder rung, never 1 px', async () => {
+    // A flat mid grey dithers to a pattern of dots: each dot one colour, its neighbour not always.
+    const dotOf = async (width: number) => {
+      const out = await applyEffect(flat(width, 16, [100, 100, 100, 255]), 'dither');
+      const row = Array.from({ length: width }, (_, x) => pixelAt(out, 0, x, 0)[0]);
+      // The first run of one value along the top row is one dot wide.
+      return row.findIndex((v) => v !== row[0]);
+    };
+    expect(await dotOf(512)).toBe(2);
+    expect(await dotOf(384)).toBe(2);
+    expect(await dotOf(256)).toBe(2);
+    expect(await dotOf(32)).toBe(2);
+  });
+
+  it('glitch holds each glitch for 100 ms of a fast animation', async () => {
+    // Twelve identical 20 ms frames: a glitch per frame would flicker five times as fast.
+    const page = gradient(40, 30);
+    const src: Frames = {
+      ...page,
+      data: Buffer.concat(Array.from({ length: 12 }, () => page.data)),
+      pages: 12,
+      delay: Array.from({ length: 12 }, () => 20),
+    };
+    const out = await applyEffect(src, 'glitch');
+    const bytes = 40 * 30 * 4;
+    const frame = (p: number) => out.data.subarray(p * bytes, (p + 1) * bytes);
+    for (let p = 1; p < 5; p++) expect(frame(p).equals(frame(0))).toBe(true);
+    for (let p = 6; p < 10; p++) expect(frame(p).equals(frame(5))).toBe(true);
+    // A still keeps one glitch per 100 ms frame.
+    const still = await applyEffect(page, 'glitch');
+    const differ = Array.from({ length: 5 }, (_, p) =>
+      still.data
+        .subarray(p * bytes, (p + 1) * bytes)
+        .equals(still.data.subarray((p + 1) * bytes, (p + 2) * bytes)),
+    );
+    expect(differ.some((same) => !same)).toBe(true);
   });
 });
 

@@ -155,14 +155,15 @@ Effects run on the bot's event loop, so:
   `copyAlpha` after one that changes it (`convolve`). `modulate` is slow: a hue turn in JavaScript
   is faster.
 - Per-pixel JavaScript heavier than a byte table runs one page at a time with a turn of the event
-  loop between pages: `mapPagePixels` for same-size pages, `animate` for a moving effect (frames
-  from `motionFrames`, the loop from `motionLoop`). `mapBytes` (whole strip at once) is only for
-  table lookups. Avoid allocating per pixel (no arrays or destructuring in the inner loop).
+  loop between pages: `mapPagePixels` for same-size pages (a byte table over a long strip too),
+  `animate` for a moving effect (frames from `motionFrames`, the loop from `motionLoop`).
+  `mapBytes` (whole strip at once) is only for table lookups on a few pages. Avoid allocating per
+  pixel (no arrays or destructuring in the inner loop).
 - A moving effect on a still gets at most `stillMotionPixels` (frames x width x height, never under
   `minStillMotionFrames` frames): `motionFrames` gives a tall still fewer, longer frames over the
   same loop. Its cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about
   one per `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that
-  changes at its own pace reads `MotionFrame.start` (ms from the start of the output).
+  changes at its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch 100 ms.
 - Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
   render at once), so the output is the same every time.
 - Keep the output within the decode limits: no wider than the source, or than the context's
@@ -170,7 +171,8 @@ Effects run on the bot's event loop, so:
   proportion, `rungOutputWidth`; check a new one with a `renderImage` test that steps down, as for
   `rotate` in `test/imaging-render.test.ts`), at most `limits.maxFrames` frames and
   `limits.maxStripPixels` in all (see `boomerangPlan`, `rotatedSize`), and sizes derived from the
-  width so a smaller ladder rung looks the same.
+  width so a smaller ladder rung looks the same (pixel-scale detail is the exception: `sharpen`'s
+  3x3 kernel, and `dither`'s 2 px dots, which would break a photo up if they grew).
 - A still turned into motion loops forever (`motionLoop`); an animation keeps its loop count.
 
 With nothing typed, `/effect` offers `popularEffects` (`effect-choices.ts`): hand-picked favourites
