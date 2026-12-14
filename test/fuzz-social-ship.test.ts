@@ -72,12 +72,72 @@ describe('name properties', () => {
     );
   });
 
-  it('markdown names never carry mention syntax or unescaped markdown', () => {
+  // Names stitched from link, mention and markdown pieces, so the property meets them often.
+  const linkyText = fc
+    .array(
+      fc.oneof(
+        fc.constantFrom(
+          '[',
+          '](',
+          ')',
+          '://',
+          'https',
+          'discord.gg/',
+          'discord.com/invite/',
+          '<',
+          '>',
+          '@',
+          'id:',
+          'customize',
+          '#',
+          '*',
+          '_',
+          '\\',
+          ' ',
+          '\u200b',
+          '.',
+          '/',
+        ),
+        fc.string({ maxLength: 4 }),
+      ),
+      { maxLength: 16 },
+    )
+    .map((parts) => parts.join(''));
+
+  it('markdown names never carry a link, mention or unescaped markdown', () => {
     fc.assert(
-      fc.property(messyText, (raw) => {
+      fc.property(fc.oneof(messyText, linkyText), (raw) => {
         const name = markdownName(raw);
-        expect(name).not.toMatch(/<[@#:/]|<a:|<t:/);
+        expect(name).not.toContain('<');
+        expect(name).not.toContain('](');
+        expect(name).not.toContain('://');
+        expect(name).not.toMatch(/\.\p{L}{2,}\//u);
         expect(name).not.toMatch(/(^|[^\\])\*\*/);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('a name with nothing visible becomes someone', () => {
+    const invisible = fc.constantFrom(
+      ' ',
+      '\u3164',
+      '\u2800',
+      '\u115f',
+      '\u1160',
+      '\uffa0',
+      '\u200d',
+      '\u200c',
+      '\u200b',
+      '\u202e',
+      '\ufe0f',
+      '\u0301',
+      '\u180e',
+      '\t',
+    );
+    fc.assert(
+      fc.property(fc.array(invisible, { maxLength: 12 }), (parts) => {
+        expect(cleanDisplayName(parts.join(''))).toBe('someone');
       }),
     );
   });

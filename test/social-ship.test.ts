@@ -103,13 +103,23 @@ describe('names', () => {
     expect(cleanDisplayName('  a\tb\u200b  ')).toBe('a b');
     expect(cleanDisplayName('\u200b\u202e')).toBe('someone');
     expect(cleanDisplayName('👨‍👩‍👧')).toBe('👨‍👩‍👧');
+    // Fillers that draw as nothing, a lone joiner.
+    expect(cleanDisplayName('\u3164\u3164')).toBe('someone');
+    expect(cleanDisplayName('\u2800 \u200d')).toBe('someone');
+    expect(cleanDisplayName('a\u3164b')).toBe('a b');
   });
 
   it('makes names safe for message text', () => {
     expect(markdownName('**bold**')).toBe('\\*\\*bold\\*\\*');
     expect(markdownName('<@123456789012345678>')).not.toContain('<@');
     expect(markdownName('<#1> <:x:1> <t:1>')).not.toMatch(/<[#:t]/);
-    expect(markdownName('I <3 you')).toBe('I <3 you');
+    expect(markdownName('I <3 you')).toBe('I ‹3 you');
+    // Links never come out clickable, masked or bare, and invites never embed.
+    expect(markdownName('[free nitro](https://x.co)')).toBe(
+      '\\[free nitro]\u200b(https:\u200b//x.co)',
+    );
+    expect(markdownName('discord.gg/abc')).toBe('discord.gg\u200b/abc');
+    expect(markdownName('<id:customize>')).toBe('‹id:customize>');
   });
 
   it('prefers the nickname, then the global name, then the username', () => {

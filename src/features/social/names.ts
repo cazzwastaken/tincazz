@@ -16,27 +16,44 @@ function joins(char: string): boolean {
   return code === 0x200c || code === 0x200d || (code >= 0xe0020 && code <= 0xe007f);
 }
 
+// Characters that draw as nothing but are not whitespace or format characters (Hangul fillers,
+// the blank braille pattern, the Mongolian vowel separator): treated as spaces.
+const blanks = /[\u115F\u1160\u180E\u2800\u3164\uFFA0]/gu;
+
+/** Whether `text` has something visible: not only spaces, joiners, marks or variation selectors. */
+function visible(text: string): boolean {
+  return text.replace(/[\s\p{Cf}\p{M}]/gu, '').length > 0;
+}
+
 /**
  * A display name as one clean line: control characters and invisible format characters (bidi
- * overrides and the like) removed, whitespace collapsed, cut to `nameGraphemes`. Never empty.
+ * overrides and the like) removed, blank characters and whitespace collapsed, cut to
+ * `nameGraphemes`. `someone` when nothing visible is left, so never empty.
  */
 export function cleanDisplayName(name: string): string {
   const flat = name
     .replace(/\p{Cc}|\p{Cf}/gu, (char) => (joins(char) ? char : ' '))
+    .replace(blanks, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const parts = graphemes(flat);
   const cut = parts.length > nameGraphemes ? parts.slice(0, nameGraphemes).join('').trim() : flat;
-  return cut.length > 0 ? cut : 'someone';
+  return visible(cut) ? cut : 'someone';
 }
 
+const zwsp = '\u200b';
+
 /**
- * A cleaned name made safe for message text: markdown escaped, and anything that Discord would
- * turn into a mention, channel, emoji or timestamp broken with a zero-width space (mentions are
- * also suppressed when sent, this only keeps the text as written).
+ * A cleaned name made safe for message text: markdown and masked links escaped, `<` replaced (no
+ * mention, channel, emoji, timestamp or `<id:...>` markup renders; mentions are also suppressed
+ * when sent) and links broken with a zero-width space (`://`, `](`, and `domain.tld/` such as an
+ * invite), so the bot never posts a link or an invite embed in its own voice.
  */
 export function markdownName(name: string): string {
-  return escapeMarkdown(cleanDisplayName(name)).replace(/<(?=[@#:/]|a:|t:)/g, '<​');
+  return escapeMarkdown(cleanDisplayName(name).replaceAll('<', '‹'), { maskedLink: true })
+    .replaceAll('](', `]${zwsp}(`)
+    .replaceAll('://', `:${zwsp}//`)
+    .replace(/(\.\p{L}{2,})\//gu, `$1${zwsp}/`);
 }
 
 /** What `displayNameOf` reads from a member: a cached `GuildMember` or a raw API member. */
