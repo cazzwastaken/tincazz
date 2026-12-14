@@ -38,7 +38,8 @@ export function vflip(frames: Frames): Frames {
 /**
  * The size of a frame of `width` x `height` turned by `degrees` (clockwise) with its corners kept:
  * the turned bounding box, shrunk when needed to be no wider than `width`, no taller than
- * `limits.maxPageHeight` and to hold at most `maxPixels`. A quarter turn never shrinks.
+ * `limits.maxPageHeight` and to hold at most `maxPixels` (so a portrait frame turned on its side
+ * shrinks).
  */
 export function rotatedSize(
   width: number,

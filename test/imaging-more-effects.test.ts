@@ -10,6 +10,7 @@ import {
   jumbleOrder,
   limits,
   messages,
+  parseEffectArgs,
   posterizeLevels,
   rotatedSize,
   vignetteMask,
@@ -269,6 +270,17 @@ describe('mirror and shape', () => {
     const half = await applyEffect(src, 'rotate', integer(180));
     expect([half.width, half.pageHeight]).toEqual([16, 12]);
     expect(pixelAt(half, 0, 0, 0)).toEqual(pixelAt(src, 0, 15, 11));
+  });
+
+  it('reads a negative turn after ?rotate, or after the source', () => {
+    const value = { kind: 'integer', amount: -90 };
+    expect(parseEffectArgs('-90', 'rotate')).toEqual({ effect: 'rotate', value });
+    expect(parseEffectArgs('rotate -90')).toEqual({ effect: 'rotate', value });
+    expect(parseEffectArgs('<@12345678901234567> -90', 'rotate')).toMatchObject({
+      effect: 'rotate',
+      value,
+    });
+    expect(parseEffectArgs('-360', 'rotate')).toMatchObject({ error: 'value' });
   });
 
   it('rotate keeps any angle within the source width and pixel count', () => {
