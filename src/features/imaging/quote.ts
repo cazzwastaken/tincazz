@@ -6,6 +6,14 @@ import { downloadImage, type Fetcher } from './fetch.js';
 import { ensureFonts, messageFont, quoteFont, signatureFont } from './fonts.js';
 import { type Frames, halveFrames } from './frames.js';
 import { cleanName, type MessageSnapshot } from './message.js';
+import {
+  defaultQuoteTheme,
+  hexRgb,
+  type QuoteTheme,
+  type QuoteThemeName,
+  quoteThemes,
+} from './quote-themes.js';
+import type { Raster } from './raster.js';
 import { cleanMessageText, escapeMarkup, type MentionNames, runsText } from './text.js';
 import { checkUrl } from './urls.js';
 
@@ -47,15 +55,8 @@ export const quoteCard = {
   metaGap: 5,
 } as const;
 
-export const quoteColors = {
-  quote: '#f3f0ea',
-  signature: '#e6e1d6',
-  meta: '#8c8c8c',
-  /** a spoiler is a dark bar, drawn as both text and background so nothing shows */
-  spoiler: '#2e2e2e',
-  /** dust motes and the writing nib */
-  gold: [226, 192, 122],
-} as const;
+/** The default theme's colours. */
+const classic: QuoteTheme = quoteThemes[defaultQuoteTheme];
 
 /** Unicode block that stands in for each hidden character of a spoiler. */
 const spoilerBlock = '█';
@@ -111,22 +112,35 @@ export function quoteYear(ms: number): number {
  * becomes a bar of letters drawn in the bar's own colour (the block glyph is in none of the bundled
  * fonts, so it is never drawn itself).
  */
-export function quoteMarkup(text: string): string {
-  const body = escapeMarkup(text).replace(
+export function quoteMarkup(text: string, theme: QuoteTheme = classic): string {
+  return `<span foreground="${theme.quote}">“${spoilerMarkup(escapeMarkup(text), theme)}”</span>`;
+}
+
+/** Escaped text with each run of spoiler blocks drawn as a bar (see {@link quoteMarkup}). */
+export function spoilerMarkup(escaped: string, theme: QuoteTheme = classic): string {
+  return escaped.replace(
     /█+/gu,
     (blocks) =>
-      `<span foreground="${quoteColors.spoiler}" background="${quoteColors.spoiler}">${'n'.repeat([...blocks].length)}</span>`,
+      `<span foreground="${theme.spoiler}" background="${theme.spoiler}">${'n'.repeat([...blocks].length)}</span>`,
   );
-  return `<span foreground="${quoteColors.quote}">“${body}”</span>`;
 }
 
-export function signatureMarkup(name: string): string {
-  return `<span foreground="${quoteColors.signature}">— ${escapeMarkup(cleanName(name))}</span>`;
+export function signatureMarkup(name: string, theme: QuoteTheme = classic): string {
+  return `<span foreground="${theme.signature}">— ${escapeMarkup(cleanName(name))}</span>`;
 }
 
-export function metaMarkup(username: string, createdTimestamp: number): string {
+/** `@handle  ·  year`, the handle without leading `@`s, escaped. */
+export function metaText(username: string, createdTimestamp: number): string {
   const handle = cleanName(username).replace(/^@+/, '');
-  return `<span foreground="${quoteColors.meta}" letter_spacing="600">@${escapeMarkup(handle)}  ·  ${quoteYear(createdTimestamp)}</span>`;
+  return `@${escapeMarkup(handle)}  ·  ${quoteYear(createdTimestamp)}`;
+}
+
+export function metaMarkup(
+  username: string,
+  createdTimestamp: number,
+  theme: QuoteTheme = classic,
+): string {
+  return `<span foreground="${theme.meta}" letter_spacing="600">${metaText(username, createdTimestamp)}</span>`;
 }
 
 interface Size {
@@ -173,13 +187,25 @@ export interface QuoteLayout {
   meta: Placed;
 }
 
+/** Where the text column starts: right of the avatar, or left of it when it sits on the right. */
+export function columnLeftFor(side: QuoteTheme['avatarSide']): number {
+  const { width, columnLeft, columnWidth } = quoteCard;
+  return side === 'left' ? columnLeft : width - columnLeft - columnWidth;
+}
+
 /**
  * Stacks the quote, signature and meta line, each centred in the column, the group centred
  * vertically. Every box is shrunk to the column and card (callers scale their images to the box
  * size) and clamped so nothing is placed outside the card.
  */
-export function layoutQuote(quote: Size, signature: Size, meta: Size): QuoteLayout {
-  const { width, height, columnLeft, columnWidth, quoteGap, metaGap } = quoteCard;
+export function layoutQuote(
+  quote: Size,
+  signature: Size,
+  meta: Size,
+  side: QuoteTheme['avatarSide'] = 'left',
+): QuoteLayout {
+  const { width, height, columnWidth, quoteGap, metaGap } = quoteCard;
+  const columnLeft = columnLeftFor(side);
   const clampSize = (size: Size): Size => ({
     width: Math.max(1, Math.min(size.width, columnWidth)),
     height: Math.max(1, Math.min(size.height, height)),
@@ -479,7 +505,8 @@ export function wipeCoverage(
   return Math.min(1, Math.max(0, (head.x - x) / wipeSoftness));
 }
 
-interface Layer {
+/** An RGBA image placed on a frame, its left and top in frame pixels. */
+export interface Layer {
   data: Buffer;
   width: number;
   height: number;
@@ -487,15 +514,9 @@ interface Layer {
   top: number;
 }
 
-interface Raster {
-  data: Buffer;
-  width: number;
-  height: number;
-}
-
 const sharpTimeout = { seconds: limits.jobTimeoutMs / 1000 };
 
-async function renderText(
+export async function renderText(
   markup: string,
   font: string,
   options: { width?: number; align?: 'left' | 'centre' } = {},
@@ -519,7 +540,7 @@ async function renderText(
 }
 
 /** Scales a raster down (never up) to fit `box`, keeping its aspect. */
-async function shrinkTo(raster: Raster, box: Size): Promise<Raster> {
+export async function shrinkTo(raster: Raster, box: Size): Promise<Raster> {
   if (raster.width <= box.width && raster.height <= box.height) return raster;
   const { data, info } = await sharp(raster.data, {
     raw: { width: raster.width, height: raster.height, channels: 4 },
@@ -555,14 +576,20 @@ async function renderFitted(
   return { ...fitted, size: (size * fitted.height) / rendered.height };
 }
 
-/** The placeholder portrait: a soft silhouette in a dim spotlight. */
-function placeholderSvg(size: number): Buffer {
+/**
+ * The placeholder portrait: a soft silhouette in a dim spotlight, in the theme's colours (the
+ * classic one keeps its original grey spotlight and shaded figure).
+ */
+function placeholderSvg(size: number, theme: QuoteTheme): Buffer {
+  const { figure, backdrop } = theme.placeholder;
+  const isClassic = theme === classic;
+  const [glow, edge] = isClassic ? ['#3a3a3a', '#060606'] : [backdrop, backdrop];
   return Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 320 320">` +
       '<defs><radialGradient id="g" cx="50%" cy="42%" r="62%">' +
-      '<stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#060606"/></radialGradient>' +
+      `<stop offset="0" stop-color="${glow}"/><stop offset="1" stop-color="${edge}"/></radialGradient>` +
       '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#5a5a5a"/><stop offset="1" stop-color="#1a1a1a"/></linearGradient></defs>' +
+      `<stop offset="0" stop-color="${figure}"/><stop offset="1" stop-color="${isClassic ? backdrop : figure}"/></linearGradient></defs>` +
       '<rect width="320" height="320" fill="url(#g)"/>' +
       '<circle cx="160" cy="132" r="54" fill="url(#s)"/>' +
       '<path d="M40 330 C48 240 100 205 160 205 C220 205 272 240 280 330 Z" fill="url(#s)"/>' +
@@ -570,31 +597,48 @@ function placeholderSvg(size: number): Buffer {
   );
 }
 
-/** The avatar as a greyscale square, or the placeholder when there is none or it does not decode. */
-async function portrait(input: Buffer | null): Promise<{ data: Buffer; channels: number }> {
-  const size = quoteCard.avatarSize;
-  const grey = async (source: Buffer) => {
-    const { data, info } = await sharp(source, {
-      limitInputPixels: limits.maxSourceSide ** 2,
-      pages: 1,
-    })
+/**
+ * The avatar as an opaque RGB square of `size` pixels, drawn the theme's way (greyscale, duotone or
+ * colour), or the placeholder when there is none or it does not decode.
+ */
+export async function portrait(
+  input: Buffer | null,
+  size: number,
+  theme: QuoteTheme,
+): Promise<Buffer> {
+  const { avatar } = theme;
+  const draw = async (source: Buffer): Promise<Buffer> => {
+    let pipeline = sharp(source, { limitInputPixels: limits.maxSourceSide ** 2, pages: 1 })
       .timeout(sharpTimeout)
       .resize(size, size, { fit: 'cover', position: 'attention' })
-      .flatten({ background: '#000000' })
-      .greyscale()
-      .linear(1.08, -6)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    return { data, channels: info.channels };
+      .flatten({ background: '#000000' });
+    pipeline =
+      avatar.kind === 'colour'
+        ? pipeline.modulate({ saturation: avatar.saturation })
+        : pipeline.greyscale().linear(1.08, -6);
+    const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
+    const rgb = Buffer.alloc(size * size * 3);
+    const shadow = avatar.kind === 'duotone' ? hexRgb(avatar.shadow) : null;
+    const highlight = avatar.kind === 'duotone' ? hexRgb(avatar.highlight) : null;
+    for (let i = 0; i < size * size; i++) {
+      for (let c = 0; c < 3; c++) {
+        const v = data[i * info.channels + (info.channels >= 3 ? c : 0)] ?? 0;
+        const low = shadow?.[c];
+        const high = highlight?.[c];
+        rgb[i * 3 + c] =
+          low === undefined || high === undefined ? v : Math.round(low + ((high - low) * v) / 255);
+      }
+    }
+    return rgb;
   };
   if (input) {
     try {
-      return await grey(input);
+      return await draw(input);
     } catch {
       // fall through to the placeholder
     }
   }
-  return grey(placeholderSvg(size));
+  return draw(placeholderSvg(size, theme));
 }
 
 /** How much of the avatar shows at column `x`: full on the left, easing into the black. */
@@ -608,28 +652,73 @@ export function avatarFade(x: number): number {
   return (1 - s) ** 1.4;
 }
 
-/** The black card with the faded avatar, opaque RGBA. */
-async function background(avatar: Buffer | null): Promise<Buffer> {
+/**
+ * The theme's background as an opaque RGBA frame: a solid fill, or a gradient from the top left
+ * corner to the bottom right one, drawn through SVG.
+ */
+export async function themeBackground(theme: QuoteTheme, width: number, height: number) {
+  const [first] = theme.background;
+  if (theme.background.length === 1 && first) {
+    const [r, g, b] = hexRgb(first);
+    const canvas = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < canvas.length; i += 4) {
+      canvas[i] = r;
+      canvas[i + 1] = g;
+      canvas[i + 2] = b;
+      canvas[i + 3] = 255;
+    }
+    return canvas;
+  }
+  const last = theme.background.length - 1;
+  const stops = theme.background
+    .map((color, i) => `<stop offset="${last === 0 ? 0 : i / last}" stop-color="${color}"/>`)
+    .join('');
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+    `<defs><linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${width}" y2="${height}">${stops}</linearGradient></defs>` +
+    `<rect width="${width}" height="${height}" fill="url(#b)"/></svg>`;
+  return sharp(Buffer.from(svg)).timeout(sharpTimeout).ensureAlpha().raw().toBuffer();
+}
+
+/** The card with the faded avatar on the theme's side, opaque RGBA. */
+async function background(avatar: Buffer | null, theme: QuoteTheme): Promise<Buffer> {
   const { width, height, avatarSize } = quoteCard;
-  const canvas = Buffer.alloc(width * height * 4);
-  for (let i = 3; i < canvas.length; i += 4) canvas[i] = 255;
-  const { data, channels } = await portrait(avatar);
-  const fade = Array.from({ length: avatarSize }, (_, x) => avatarFade(x) * 0.92);
+  const [canvas, data] = await Promise.all([
+    themeBackground(theme, width, height),
+    portrait(avatar, avatarSize, theme),
+  ]);
+  const right = theme.avatarSide === 'right';
+  const left = right ? width - avatarSize : 0;
+  // the avatar fades towards the text: mirrored when it sits on the right
+  const fade = Array.from(
+    { length: avatarSize },
+    (_, x) => avatarFade(right ? avatarSize - 1 - x : x) * 0.92,
+  );
   for (let y = 0; y < Math.min(avatarSize, height); y++) {
     for (let x = 0; x < Math.min(avatarSize, width); x++) {
-      const v = Math.round((data[(y * avatarSize + x) * channels] ?? 0) * (fade[x] ?? 0));
-      const o = (y * width + x) * 4;
-      canvas[o] = v;
-      canvas[o + 1] = v;
-      canvas[o + 2] = v;
+      const f = fade[x] ?? 0;
+      const o = (y * width + left + x) * 4;
+      const s = (y * avatarSize + x) * 3;
+      for (let c = 0; c < 3; c++) {
+        const d = canvas[o + c] ?? 0;
+        canvas[o + c] = Math.round(d + ((data[s + c] ?? 0) - d) * f);
+      }
     }
   }
   return canvas;
 }
 
-/** Draws `layer` over `out` (a card-sized RGBA frame) with each pixel's opacity scaled by `cover`. */
-function blendLayer(out: Buffer, layer: Layer, cover: (x: number, y: number) => number): void {
-  const { width, height } = quoteCard;
+/**
+ * Draws `layer` over `out` (an RGBA frame `frameWidth` wide and `frameHeight` tall) with each
+ * pixel's opacity scaled by `cover`.
+ */
+export function blendLayer(
+  out: Buffer,
+  frame: Size,
+  layer: Layer,
+  cover: (x: number, y: number) => number,
+): void {
+  const { width, height } = frame;
   for (let y = 0; y < layer.height; y++) {
     const cy = layer.top + y;
     if (cy < 0 || cy >= height) continue;
@@ -650,12 +739,21 @@ function blendLayer(out: Buffer, layer: Layer, cover: (x: number, y: number) => 
   }
 }
 
-/** A soft gold glow centred at (x, y). */
-function drawGlow(out: Buffer, x: number, y: number, radius: number, alpha: number): void {
+/**
+ * A soft glow of the theme's dust colour centred at (x, y). A lighten blend on dark themes (dust
+ * brightens what is behind it and never darkens text), a darken blend on light ones.
+ */
+export function drawGlow(
+  out: Buffer,
+  frame: Size,
+  dust: QuoteTheme['dust'],
+  glow: { x: number; y: number; radius: number; alpha: number },
+): void {
+  const { x, y, radius, alpha } = glow;
   if (alpha <= 0.01) return;
-  const { width, height } = quoteCard;
+  const { width, height } = frame;
   const reach = Math.ceil(radius * 3);
-  const [r, g, b] = quoteColors.gold;
+  const keep = dust.blend === 'lighten' ? Math.max : Math.min;
   for (let py = Math.floor(y) - reach; py <= Math.ceil(y) + reach; py++) {
     if (py < 0 || py >= height) continue;
     for (let px = Math.floor(x) - reach; px <= Math.ceil(x) + reach; px++) {
@@ -664,21 +762,15 @@ function drawGlow(out: Buffer, x: number, y: number, radius: number, alpha: numb
       const a = alpha * Math.exp(-d2 / (2 * radius * radius));
       if (a < 0.02) continue;
       const o = (py * width + px) * 4;
-      // a lighten blend: dust brightens what is behind it and never darkens text
-      out[o] = Math.max(out[o] ?? 0, Math.round((out[o] ?? 0) + (r - (out[o] ?? 0)) * a));
-      out[o + 1] = Math.max(
-        out[o + 1] ?? 0,
-        Math.round((out[o + 1] ?? 0) + (g - (out[o + 1] ?? 0)) * a),
-      );
-      out[o + 2] = Math.max(
-        out[o + 2] ?? 0,
-        Math.round((out[o + 2] ?? 0) + (b - (out[o + 2] ?? 0)) * a),
-      );
+      for (let c = 0; c < 3; c++) {
+        const d = out[o + c] ?? 0;
+        out[o + c] = keep(d, Math.round(d + ((dust.color[c] ?? 0) - d) * a));
+      }
     }
   }
 }
 
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+export const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Draws every frame of the loop into one RGBA strip. */
 async function drawFrames(
@@ -687,6 +779,7 @@ async function drawFrames(
   /** the quote's font size in pixels */
   fontSize: number,
   seed: number,
+  theme: QuoteTheme,
   signal?: AbortSignal,
 ): Promise<Frames> {
   const timeline = quoteTimeline();
@@ -705,6 +798,8 @@ async function drawFrames(
     for (let y = band.top; y <= band.bottom; y++) rowBand[y] = i;
   }
   const motes = makeMotes(seed);
+  // the motes gather over the text side, which is the left one when the avatar is on the right
+  const moteX = (x: number) => (theme.avatarSide === 'right' ? quoteCard.width - x : x);
   for (const [page, frame] of timeline.entries()) {
     signal?.throwIfAborted();
     const out = data.subarray(page * frameBytes, (page + 1) * frameBytes);
@@ -713,28 +808,34 @@ async function drawFrames(
       const head = wipeHead(bands, frame.reveal);
       blendLayer(
         out,
+        quoteCard,
         quote,
         (x, y) => frame.quote * wipeCoverage(head, frame.reveal, rowBand[y] ?? 0, x),
       );
       const band = head ? bands[head.band] : undefined;
       if (head && band) {
-        // the nib: a small gold glint just behind the wipe's edge
+        // the nib: a small glint just behind the wipe's edge
         const nibX = quote.left + Math.min(head.x - wipeSoftness / 2, band.right);
         const nibY = quote.top + (band.top + band.bottom) / 2;
-        drawGlow(out, nibX, nibY, 2.6, 0.75);
+        drawGlow(out, quoteCard, theme.dust, { x: nibX, y: nibY, radius: 2.6, alpha: 0.75 });
       }
     }
     if (frame.signature > 0) {
       const a = frame.signature;
       // the signature settles into place as it appears
       const lift = Math.round((1 - a) * 4);
-      blendLayer(out, { ...signature, top: signature.top + lift }, () => a);
-      blendLayer(out, meta, () => a);
+      blendLayer(out, quoteCard, { ...signature, top: signature.top + lift }, () => a);
+      blendLayer(out, quoteCard, meta, () => a);
     }
     const t = frame.time / total;
     for (const mote of motes) {
       const p = motePosition(mote, t);
-      drawGlow(out, p.x, p.y, mote.radius, p.alpha);
+      drawGlow(out, quoteCard, theme.dust, {
+        x: moteX(p.x),
+        y: p.y,
+        radius: mote.radius,
+        alpha: p.alpha,
+      });
     }
     await tick();
   }
@@ -761,51 +862,14 @@ const steps: readonly EncodeStep[] = [
 ];
 
 /**
- * Draws the poster and encodes it as a looping GIF that starts on the finished card. Throws the
- * {@link quoteText} errors, and `outputTooBig` when no encode step fits `maxBytes`.
+ * Encodes `frames` with the cheapest step that fits `maxBytes`, or throws `outputTooBig`. Shared by
+ * the single quote and the conversation.
  */
-export async function composeQuote(
-  parts: QuoteParts,
-  options: { signal?: AbortSignal; maxBytes?: number } = {},
+export async function encodeQuoteFrames(
+  frames: Frames,
+  maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<QuoteResult> {
-  const { signal } = options;
-  const maxBytes = options.maxBytes ?? limits.outputBytes;
-  const text = quoteText(parts.text, parts.names);
-  signal?.throwIfAborted();
-  const { columnWidth, height } = quoteCard;
-
-  const [base, signatureRaster, metaRaster] = await Promise.all([
-    background(parts.avatar),
-    renderFitted(quoteCard.signatureSizes, { width: columnWidth, height: 64 }, (size) =>
-      renderText(signatureMarkup(parts.name), signatureFont(size)),
-    ),
-    renderText(
-      metaMarkup(parts.username, parts.createdTimestamp),
-      messageFont(quoteCard.metaSize),
-    ).then((raster) => shrinkTo(raster, { width: columnWidth, height: height / 8 })),
-  ]);
-  signal?.throwIfAborted();
-  const markup = quoteMarkup(text);
-  const quoteRaster = await renderFitted(
-    quoteCard.quoteSizes,
-    quoteBox(signatureRaster, metaRaster),
-    (size) => renderText(markup, quoteFont(size), { width: columnWidth }),
-  );
-  signal?.throwIfAborted();
-
-  const layout = layoutQuote(quoteRaster, signatureRaster, metaRaster);
-  const frames = await drawFrames(
-    base,
-    {
-      quote: { ...quoteRaster, left: layout.quote.left, top: layout.quote.top },
-      signature: { ...signatureRaster, left: layout.signature.left, top: layout.signature.top },
-      meta: { ...metaRaster, left: layout.meta.left, top: layout.meta.top },
-    },
-    quoteRaster.size,
-    seedOf(`${parts.username}\n${text}`),
-    signal,
-  );
-
   for (const [step, rung] of steps.entries()) {
     signal?.throwIfAborted();
     const current = rung.halve ? halveFrames(frames) : frames;
@@ -818,22 +882,89 @@ export async function composeQuote(
   throw new ImagingError(messages.outputTooBig);
 }
 
+export interface QuoteOptions {
+  signal?: AbortSignal;
+  maxBytes?: number;
+  /** the look of the card, `classic` by default */
+  theme?: QuoteThemeName;
+}
+
+/**
+ * Draws the poster and encodes it as a looping GIF that starts on the finished card. Throws the
+ * {@link quoteText} errors, and `outputTooBig` when no encode step fits `maxBytes`.
+ */
+export async function composeQuote(
+  parts: QuoteParts,
+  options: QuoteOptions = {},
+): Promise<QuoteResult> {
+  const { signal } = options;
+  const maxBytes = options.maxBytes ?? limits.outputBytes;
+  const theme: QuoteTheme = quoteThemes[options.theme ?? defaultQuoteTheme];
+  const text = quoteText(parts.text, parts.names);
+  signal?.throwIfAborted();
+  const { columnWidth, height } = quoteCard;
+
+  const [base, signatureRaster, metaRaster] = await Promise.all([
+    background(parts.avatar, theme),
+    renderFitted(quoteCard.signatureSizes, { width: columnWidth, height: 64 }, (size) =>
+      renderText(signatureMarkup(parts.name, theme), signatureFont(size)),
+    ),
+    renderText(
+      metaMarkup(parts.username, parts.createdTimestamp, theme),
+      messageFont(quoteCard.metaSize),
+    ).then((raster) => shrinkTo(raster, { width: columnWidth, height: height / 8 })),
+  ]);
+  signal?.throwIfAborted();
+  const markup = quoteMarkup(text, theme);
+  const quoteRaster = await renderFitted(
+    quoteCard.quoteSizes,
+    quoteBox(signatureRaster, metaRaster),
+    (size) => renderText(markup, quoteFont(size), { width: columnWidth }),
+  );
+  signal?.throwIfAborted();
+
+  const layout = layoutQuote(quoteRaster, signatureRaster, metaRaster, theme.avatarSide);
+  const frames = await drawFrames(
+    base,
+    {
+      quote: { ...quoteRaster, left: layout.quote.left, top: layout.quote.top },
+      signature: { ...signatureRaster, left: layout.signature.left, top: layout.signature.top },
+      meta: { ...metaRaster, left: layout.meta.left, top: layout.meta.top },
+    },
+    quoteRaster.size,
+    seedOf(`${parts.username}\n${text}`),
+    theme,
+    signal,
+  );
+  return encodeQuoteFrames(frames, maxBytes, signal);
+}
+
+/**
+ * Downloads an avatar best effort: `null` (the placeholder) when there is none, it is off the
+ * allowlist or the download fails. Only an abort is thrown.
+ */
+export async function downloadAvatar(
+  url: string | null,
+  options: { fetch: Fetcher; signal?: AbortSignal },
+): Promise<Buffer | null> {
+  const check = url ? checkUrl(url) : null;
+  if (!check?.ok) return null;
+  return downloadImage(check, options).catch((error: unknown) => {
+    if (options.signal?.aborted) throw error;
+    return null;
+  });
+}
+
 /**
  * Checks the text first (so a message with nothing to quote fails before any download), then
  * downloads the avatar best effort (a failure draws the placeholder) and draws the poster.
  */
 export async function renderQuote(
   snapshot: MessageSnapshot,
-  options: { fetch: Fetcher; signal?: AbortSignal },
+  options: { fetch: Fetcher; signal?: AbortSignal; theme?: QuoteThemeName },
 ): Promise<QuoteResult> {
   quoteText(snapshot.message.content, snapshot.names);
-  const avatarCheck = snapshot.author.avatarUrl ? checkUrl(snapshot.author.avatarUrl) : null;
-  const avatar = avatarCheck?.ok
-    ? await downloadImage(avatarCheck, options).catch((error: unknown) => {
-        if (options.signal?.aborted) throw error;
-        return null;
-      })
-    : null;
+  const avatar = await downloadAvatar(snapshot.author.avatarUrl, options);
   options.signal?.throwIfAborted();
   return composeQuote(
     {
@@ -844,6 +975,6 @@ export async function renderQuote(
       names: snapshot.names,
       avatar,
     },
-    { signal: options.signal },
+    { signal: options.signal, ...(options.theme ? { theme: options.theme } : {}) },
   );
 }

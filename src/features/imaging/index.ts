@@ -197,11 +197,23 @@ export {
 } from './petpet.js';
 export {
   composeQuote,
+  type QuoteOptions,
   type QuoteParts,
   type QuoteResult,
   quoteText,
   renderQuote,
 } from './quote.js';
+export {
+  contrastRatio,
+  defaultQuoteTheme,
+  isQuoteThemeName,
+  nextQuoteTheme,
+  type QuoteTheme,
+  type QuoteThemeName,
+  quoteThemeNames,
+  quoteThemes,
+  randomQuoteTheme,
+} from './quote-themes.js';
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   type ImageOperation,
