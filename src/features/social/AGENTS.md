@@ -55,8 +55,8 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
   than the grace period, stalest first, each confirmed absent (Unknown Member) first and still
   stale inside the purge transaction. `purgesPerRun` caps purges, not lookups (a user Discord
-  still has must not hold back the ones behind), and `failedChecksPerRun` failed lookups end the
-  run. A wallet-less member who comes back after that starts from zero.
+  still has must not hold back the ones behind), and `failedChecksPerRun` failed lookups in a row
+  end the run. A wallet-less member who comes back after that starts from zero.
 - `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and
   `produceAction` (both avatars through `producePairImage`; with an `ActionCounter`, counted after
   the GIF is made, never in a DM or a server without the bot) and the message text.

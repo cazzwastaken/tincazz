@@ -208,6 +208,22 @@ it('keeps wallet-less counts when the lookup fails with another error, and stops
   expect(countUsers().size).toBe(5);
 });
 
+it('gets past users whose lookup keeps failing when the next ones answer', async () => {
+  const old = now - members.graceMs - 1;
+  const failing = Array.from({ length: socialLimits.failedChecksPerRun + 2 }, (_, i) => `1${i}`);
+  // failing users interleaved with absent ones, all stalest first
+  failing.forEach((userId, i) => {
+    poke(userId, '4', old - 100 + 2 * i);
+    poke(`2${i}`, '4', old - 99 + 2 * i);
+  });
+  const { roster } = rosterOf(async (userId) => {
+    if (userId.startsWith('1')) throw Object.assign(new Error('timeout'), { code: 50001 });
+    throw unknownMember();
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(countUsers()).toEqual(new Set(failing));
+});
+
 it('keeps wallet-less counts made while the lookup was in flight', async () => {
   const old = now - members.graceMs - 1;
   poke('7', '4', old);
