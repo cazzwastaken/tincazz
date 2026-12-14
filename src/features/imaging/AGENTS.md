@@ -32,15 +32,22 @@ Avatar templates (`templates/`): one `ImageOperation` kind, `template`, carries 
 (triggered, wanted, jail, rip, watermark, frame) whose text the command already sanitised and
 resolved (`sanitizeTemplateText` limits in `templateText`, `wantedOp` and `ripOp` fill names, the
 per-user bounty `defaultBounty` and `ripYears`), so rendering looks nothing up. `ops.ts` routes a
-template to its decode options (the photo box's width for the rung, so outputs follow the rung for
-`rungOutputWidth`) and its renderer. Everything is drawn procedurally: SVG shapes and fixed labels
+template to its decode options and its renderer. Scenes are sized from the rung, never the source,
+so outputs follow the rung for `rungOutputWidth`; a photo in a box of a clamped shape decodes at
+twice the box's width, capped at the rung (`photoDecode`), so a wide source is cropped and scaled
+down rather than up. Decode keeps only the frames the op can use (`maxFrames`, from `frameCap` of
+the scene; `firstMs` for triggered, which plays only an animation's start). `framePhoto` yields to
+the event loop every few frames. Display lines (names, rewards, the TV subtitle) use
+`displayFont`, so Cyrillic and Greek fall back to Noto Sans SemiBold instead of the thin regular
+face; long names wrap onto two lines (`fitName`) and the painting's placard grows with its title
+(`placardText`). Everything is drawn procedurally: SVG shapes and fixed labels
 (`label`, with the bundled faces registered for librsvg by `ensureTemplateFonts`), seeded noise
 textures (`valueNoise`, `fractalNoise`), and user text through Pango (`renderTextRaster`) for its
 emoji fallback. Production has no system fonts, only `assets/fonts`: user text and display names
 pass `drawableText` (`glyphs.ts`, the bundled faces' `cmap` tables), which leaves out graphemes no
 bundled face draws (CJK, Arabic, Hebrew, Thai would be boxes) and cuts colour emoji sequences the
 monochrome emoji font shows as blobs (ZWJ to the first emoji, flags to a plain flag, skin tones
-dropped). Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
+dropped). `||Spoilers||` are left out. Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
 text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`
 pointing at a config whose only `<dir>` is `assets/fonts`. Never add logos, brand art or template pictures: the watermarks are text-only
 parodies. A still source gives a still GIF (triggered always moves); an animation keeps its frames

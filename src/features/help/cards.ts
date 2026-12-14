@@ -246,7 +246,7 @@ function templatesPage(prefix: string): Page {
       ].join('\n'),
       [
         '### 💧 Watermark',
-        `\`/watermark\` or \`${prefix}watermark <style>\` (or just \`${prefix}<style>\`): ${watermarkStyles.join(', ')}. Parodies drawn as text, no logos.`,
+        `\`/watermark\` or \`${prefix}watermark <style>\` (or just \`${prefix}<style>\`): ${watermarkStyles.join(', ')}. Parodies drawn as text, no logos, not affiliated with these services.`,
       ].join('\n'),
       [
         '### 🖼️ Frame',

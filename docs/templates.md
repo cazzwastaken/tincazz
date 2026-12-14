@@ -15,9 +15,12 @@ Every template uses, in this order:
 4. otherwise your own avatar.
 
 Animated GIFs and avatars stay animated (the frame around them stays still). Long animations are
-sampled down to fewer frames so the result stays quick to make.
+sampled down to fewer frames so the result stays quick to make; `/triggered` keeps its shake fast
+and plays only the first two seconds of a long animation, looping.
 
 ## Templates
+
+The watermarks are parodies, drawn as text only: Tincazz is not affiliated with these services.
 
 | Command                                                           | What it makes                                                                                                                                                              |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +46,9 @@ sampled down to fewer frames so the result stays quick to make.
 With a `?` command, put the name before a `|`: `?wanted my cat | $1m`, `?rip @someone Bob | gg`.
 Without a `|`, all the text is the reward or the epitaph: `?wanted @someone 5 cookies`.
 
-Mentions in the text become names, and `||spoilers||` are blocked out, as in captions.
+Mentions in the text become names, as in captions, and count as those names towards the length
+limit. `||Spoilers||` are left out, so text that is all spoiler counts as empty. With a `?` command,
+a 17 to 20 digit number before the text is read as a user ID, not as text.
 
 The templates draw Latin (including accented letters), Cyrillic and Greek text, numbers and emoji.
 Other scripts (such as Chinese, Japanese, Korean, Arabic, Hebrew or Thai) are left out: a name
