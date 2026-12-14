@@ -20,7 +20,8 @@ export interface RenameableChannel {
   id: string;
   name: string;
   permissionsFor(member: GuildMember): Readonly<PermissionsBitField> | null;
-  setName(name: string, reason?: string): Promise<unknown>;
+  /** Resolves with the channel as Discord saved it (Discord may adjust the name). */
+  setName(name: string, reason?: string): Promise<{ name: string }>;
 }
 
 /** Why the bot can't rename the channel, or undefined when it can. */
@@ -44,6 +45,11 @@ export function honeypotRenameProblem(
  */
 export type RenameOutcome = 'renamed' | 'rate-limited' | 'refused' | 'unknown';
 
+/** With `renamed`, the name Discord saved. */
+export type RenameResult =
+  | { outcome: 'renamed'; name: string }
+  | { outcome: Exclude<RenameOutcome, 'renamed'> };
+
 /**
  * Renames the channel without waiting out a rate limit: discord.js would otherwise hold the request
  * for up to 10 minutes (two renames per channel per 10 minutes) and stall the reply or the job.
@@ -52,13 +58,15 @@ export async function renameChannel(
   channel: Pick<RenameableChannel, 'setName'>,
   name: string,
   reason: string,
-): Promise<RenameOutcome> {
+): Promise<RenameResult> {
   try {
-    await withModerationDispatch({ retryRateLimit: false }, () => channel.setName(name, reason));
-    return 'renamed';
+    const saved = await withModerationDispatch({ retryRateLimit: false }, () =>
+      channel.setName(name, reason),
+    );
+    return { outcome: 'renamed', name: saved?.name ?? name };
   } catch (error) {
-    if (error instanceof ModerationDispatchRefused) return 'rate-limited';
-    return classifyDiscordError(error) === 'refused' ? 'refused' : 'unknown';
+    if (error instanceof ModerationDispatchRefused) return { outcome: 'rate-limited' };
+    return { outcome: classifyDiscordError(error) === 'refused' ? 'refused' : 'unknown' };
   }
 }
 
@@ -94,14 +102,16 @@ export async function rotateHoneypotName(
   }
   const claim = claimHoneypotRename(db, guildId, now, honeypotConfig.renameCooldownMs);
   if (!claim.claimed) return 'cooling-down';
-  const outcome = await renameChannel(
+  const { outcome } = await renameChannel(
     channel,
     pickHoneypotName(channel.name, deps.random),
     honeypotConfig.rotationReason,
   );
   if (outcome === 'renamed') setHoneypotRotationBlocked(db, guildId, false, now);
-  // Nothing changed, so the next hourly run may try again.
-  if (outcome === 'rate-limited') releaseHoneypotRename(db, guildId, now, claim.previous);
+  // Nothing changed, so the next hourly run may try again rather than a day or a week later.
+  if (outcome === 'rate-limited' || outcome === 'refused') {
+    releaseHoneypotRename(db, guildId, now, claim.previous);
+  }
   if (outcome === 'refused') alert('Discord refused the rename.');
   return outcome;
 }

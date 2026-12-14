@@ -30,7 +30,7 @@ function channel(id: string, bits = renameBits, name = 'do-not-post') {
     id,
     name,
     permissionsFor: () => new PermissionsBitField(bits),
-    setName: vi.fn(async (_name: string, _reason?: string): Promise<unknown> => ({})),
+    setName: vi.fn(async (name: string, _reason?: string) => ({ name })),
   };
 }
 
@@ -58,14 +58,23 @@ const apiError = (status: number) =>
 describe('renameChannel', () => {
   it('tells a rename, a rate limit, a refusal and an unconfirmed request apart', async () => {
     const c = channel('70');
-    expect(await renameChannel(c, 'quiet-zone', 'why')).toBe('renamed');
+    expect(await renameChannel(c, 'quiet-zone', 'why')).toEqual({
+      outcome: 'renamed',
+      name: 'quiet-zone',
+    });
     expect(c.setName).toHaveBeenCalledWith('quiet-zone', 'why');
     c.setName.mockRejectedValueOnce(new ModerationDispatchRefused('limited'));
-    expect(await renameChannel(c, 'x', 'why')).toBe('rate-limited');
+    expect(await renameChannel(c, 'x', 'why')).toEqual({ outcome: 'rate-limited' });
     c.setName.mockRejectedValueOnce(apiError(403));
-    expect(await renameChannel(c, 'x', 'why')).toBe('refused');
+    expect(await renameChannel(c, 'x', 'why')).toEqual({ outcome: 'refused' });
     c.setName.mockRejectedValueOnce(new Error('socket hang up'));
-    expect(await renameChannel(c, 'x', 'why')).toBe('unknown');
+    expect(await renameChannel(c, 'x', 'why')).toEqual({ outcome: 'unknown' });
+    // The name Discord saved wins over the one asked for.
+    c.setName.mockResolvedValueOnce({ name: 'quiet-zone-2' });
+    expect(await renameChannel(c, 'quiet-zone', 'why')).toEqual({
+      outcome: 'renamed',
+      name: 'quiet-zone-2',
+    });
   });
 
   it('does not wait out a rename rate limit or retry it', async () => {
@@ -81,11 +90,13 @@ describe('renameChannel', () => {
     const route = Routes.channel('100000000000000070');
     const started = Date.now();
     const outcome = await renameChannel(
-      { setName: (name) => rest.patch(route, { body: { name } }) },
+      {
+        setName: async (name) => (await rest.patch(route, { body: { name } })) as { name: string },
+      },
       'quiet-zone',
       'why',
     );
-    expect(outcome).toBe('rate-limited');
+    expect(outcome).toEqual({ outcome: 'rate-limited' });
     expect(transport).toHaveBeenCalledOnce();
     expect(Date.now() - started).toBeLessThan(5_000);
   });
@@ -117,6 +128,11 @@ describe('rotateHoneypotName', () => {
     const refused = channel('70');
     refused.setName.mockRejectedValue(apiError(403));
     expect(await rotateHoneypotName('2', refused, me, deps(400_000_000))).toBe('refused');
+    // Nothing changed, so the claim goes back and the next hourly run tries again.
+    expect(honeypotNaming(container.db, '2')).toMatchObject({
+      renamedAt: 200_000_000,
+      blocked: true,
+    });
     expect(log).toHaveBeenCalledTimes(2);
     expect(log).toHaveBeenLastCalledWith(
       '2',
@@ -124,7 +140,7 @@ describe('rotateHoneypotName', () => {
     );
   });
 
-  it('gives back the claim after a rate limit, keeps it after an unconfirmed rename', async () => {
+  it('gives back the claim after a rate limit or a refusal, keeps it after an unconfirmed rename', async () => {
     claimHoneypotRename(container.db, '2', 10, 0);
     const limited = channel('70');
     limited.setName.mockRejectedValue(new ModerationDispatchRefused('limited'));

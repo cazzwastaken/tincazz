@@ -46,7 +46,7 @@ function setup({ staff = renameBits, bot = renameBits, name = 'do-not-post' } = 
     name,
     // Staff and the bot are checked separately in the honeypot channel.
     permissionsFor: (who: unknown) => new PermissionsBitField(who === me ? bot : staff),
-    setName: vi.fn(async (_name: string, _reason?: string): Promise<unknown> => ({})),
+    setName: vi.fn(async (name: string, _reason?: string) => ({ name })),
   };
   const guild = {
     id: '2',
@@ -104,6 +104,26 @@ describe('/settings honeypot rename', () => {
     expect(bad.text).toContain('Use letters, numbers, dashes');
   });
 
+  it('reports and logs the name Discord saved', async () => {
+    const { channel, guild } = setup();
+    channel.setName.mockResolvedValueOnce({ name: 'quiet-corner-2' });
+    const { text } = await run('rename', { name: 'quiet-corner' }, guild);
+    expect(text).toContain('to **#quiet-corner-2**');
+    await wait(0);
+    expect(logged()).toContain('quiet-corner-2');
+  });
+
+  it('does not claim a rename when Discord kept the old name, and gives the claim back', async () => {
+    const { channel, guild } = setup({ name: 'quiet-corner' });
+    channel.setName.mockResolvedValueOnce({ name: 'quiet-corner' });
+    const { text } = await run('rename', { name: 'calm-corner' }, guild);
+    expect(text).toContain('already called **#quiet-corner**');
+    expect(text).not.toContain('Renamed');
+    expect(honeypotNaming(container.db, '2').renamedAt).toBeUndefined();
+    await wait(0);
+    expect(logged()).not.toContain('calm-corner');
+  });
+
   it('says so when the name would not change', async () => {
     const { channel, guild } = setup({ name: 'quiet-corner' });
     const { text } = await run('rename', { name: 'quiet-corner' }, guild);
@@ -129,7 +149,7 @@ describe('/settings honeypot rename', () => {
     claimHoneypotRename(container.db, '2', now - 1_000, 0);
     const { channel, guild } = setup();
     const { text } = await run('rename', {}, guild);
-    expect(text).toContain('I renamed the honeypot <t:');
+    expect(text).toContain('I last tried to rename the honeypot <t:');
     expect(text).toContain(
       `try again <t:${Math.floor((now - 1_000 + honeypotConfig.renameCooldownMs) / 1000)}:R>`,
     );

@@ -40,7 +40,7 @@ export const honeypotStaffNeedsManageChannels = (id: string) =>
 export const honeypotAlreadyNamed = (name: string) =>
   `The honeypot is already called **#${escapeMarkdown(name)}**.`;
 export const honeypotRenameCooling = (renamedAt: number) =>
-  `I renamed the honeypot ${discordTime(renamedAt)}. Discord allows only a couple of renames per channel every 10 minutes, so try again ${discordTime(renamedAt + honeypotConfig.renameCooldownMs)}.`;
+  `I last tried to rename the honeypot ${discordTime(renamedAt)}. Discord allows only a couple of renames per channel every 10 minutes, so try again ${discordTime(renamedAt + honeypotConfig.renameCooldownMs)}.`;
 export const honeypotRenamed = (id: string, name: string) =>
   `Renamed the honeypot <#${id}> to **#${escapeMarkdown(name)}**.`;
 export const honeypotRenameLimited = (id: string) =>
@@ -124,12 +124,18 @@ export async function honeypotRenameCommand(
     return interaction.reply(errorReply(honeypotRenameCooling(claim.renamedAt)));
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const outcome = await renameChannel(
+  const result = await renameChannel(
     channel,
     name,
     `Honeypot: renamed with /settings by ${interaction.user.username}`,
   );
-  if (outcome === 'renamed') {
+  const { outcome } = result;
+  if (result.outcome === 'renamed' && result.name === from) {
+    // Discord normalised the name back to the current one: nothing changed.
+    releaseHoneypotRename(db, guildId, at, claim.previous);
+    return interaction.editReply(editedError(honeypotAlreadyNamed(from)));
+  }
+  if (result.outcome === 'renamed') {
     void logConfig(
       guildId,
       {
@@ -137,11 +143,11 @@ export async function honeypotRenameCommand(
         actorId: interaction.user.id,
         channelId: channel.id,
         from,
-        to: name,
+        to: result.name,
       },
       at,
     );
-    return interaction.editReply(edited(honeypotRenamed(channel.id, name)));
+    return interaction.editReply(edited(honeypotRenamed(channel.id, result.name)));
   }
   if (outcome === 'rate-limited' || outcome === 'refused') {
     // Discord changed nothing, so the next try isn't held back by the cooldown.

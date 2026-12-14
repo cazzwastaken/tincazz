@@ -123,7 +123,10 @@ export function buildSettingsView(
       potReachGaps = honeypotReachGaps(channel as never, everyone);
     }
     if (channel && potNaming.rotation !== 'off') {
-      potRenameProblem = honeypotRenameProblem(channel as never, me);
+      // A refused scheduled rename stays reported until a rename works or the rotation changes.
+      potRenameProblem =
+        honeypotRenameProblem(channel as never, me) ??
+        (potNaming.blocked ? 'Discord refused its last scheduled rename' : undefined);
     }
   }
   const hall = hallSettings(db, guildId);

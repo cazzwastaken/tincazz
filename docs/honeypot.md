@@ -82,12 +82,14 @@ carry words spam scripts may look for, such as chat, general, links or media.
 Discord allows two renames of a channel every 10 minutes, renames by staff in Discord included.
 Tincazz renames a channel at most once per 10 minutes, and never waits out Discord's limit: if
 Discord refuses for now, nothing changes and the reply says so (a scheduled rename tries again the
-next hour). A rename Discord refused doesn't count towards those 10 minutes.
+next hour). A rename Discord rate limited or rejected (a missing permission, say) doesn't count
+towards those 10 minutes; one Discord didn't confirm does, since it may have gone through.
 
 Renaming needs **Manage Channels** in the honeypot, for the bot and for the staff member using
 `rename` or turning `rotate` on. If a scheduled rename can't happen, Tincazz posts one
-**Honeypot rename failed** card to the config log and lists the problem in `/settings show`; it
-alerts again only after a rename has worked or the rotation was changed. Scheduled renames are
+**Honeypot rename failed** card to the config log and lists the problem in `/settings show` until
+a rename works or the rotation is changed; it alerts again only after one of those. A rejected
+scheduled rename is retried each hour, quietly. Scheduled renames are
 otherwise quiet; renames and rotation changes by staff go to the config log.
 
 ## Permissions

@@ -24,6 +24,7 @@ import {
   incrementKicks,
   setHoneypot,
   setHoneypotRotation,
+  setHoneypotRotationBlocked,
 } from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
@@ -939,6 +940,24 @@ describe('/settings honeypot', () => {
     // Without a rotation, the replies stay as they were.
     const again = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
     expect(again.text).not.toContain('rotation');
+  });
+
+  it('lists a refused scheduled rename in show until it is cleared', async () => {
+    const channels = new Map<string, unknown>([['70', honeypotChannel('70')]]);
+    setHoneypot(container.db, '2', '70', 'card-70', 1);
+    setHoneypotRotation(container.db, '2', 'daily', 1);
+    const guild = honeypotGuild(undefined, channels);
+    const show = () => run(undefined, 'show', { section: 'protection' }, { guild });
+    const refused = 'Discord refused its last scheduled rename';
+    expect((await show()).text).not.toContain(refused);
+    setHoneypotRotationBlocked(container.db, '2', true, 2);
+    expect((await show()).text).toContain(`daily ⚠️ ${refused}`);
+    // The overview lists it first, with the command that changes it.
+    expect((await run(undefined, 'show', {}, { guild })).text).toContain(
+      `its daily rename can't happen: ${refused}`,
+    );
+    setHoneypotRotationBlocked(container.db, '2', false, 3);
+    expect((await show()).text).not.toContain(refused);
   });
 
   it('autocompletes honeypot names from the list', async () => {
