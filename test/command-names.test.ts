@@ -20,5 +20,9 @@ describe('prefix command names', () => {
     }
     expect(clashes).toEqual([]);
     expect(owners.get('ship')).toBe('ship');
+    for (const word of ['triggered', 'wanted', 'jail', 'rip', 'watermark', 'frame']) {
+      expect(owners.get(word), word).toBe(word);
+    }
+    expect(owners.get('ifunny')).toBe('watermark');
   });
 });

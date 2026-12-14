@@ -36,7 +36,7 @@
   They default to the invoker's avatar and follow petpet's precedence (attachment or link, user,
   reply image else its author, you) through `runSlashTemplate` / `runPrefixTemplate`, which also
   resolve the subject's name. No context menus: the six commands keep the user menus free.
-  `test/command-aliases.test.ts` fails when a new alias takes a word another command already has.
+  `test/command-names.test.ts` fails when a new alias takes a word another command already has.
 
 All image processing is in `src/features/imaging/` (see its AGENTS.md). The image commands'
 `messageRun` returns early outside a guild, and when invoked by mentioning the bot where AI chat
