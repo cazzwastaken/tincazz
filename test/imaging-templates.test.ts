@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { leadingPages } from '../src/features/imaging/decode.js';
 import {
   applyTemplate,
@@ -31,7 +31,7 @@ import {
   watermarkStripHeight,
   watermarkStyles,
 } from '../src/features/imaging/index.js';
-import { photoDecode } from '../src/features/imaging/templates/draw.js';
+import { ensureTemplateFonts, photoDecode } from '../src/features/imaging/templates/draw.js';
 import { placardText } from '../src/features/imaging/templates/painting.js';
 import { displayMarkup, fitName } from '../src/features/imaging/templates/paper.js';
 import { makeGif, makePng } from './support/images.js';
@@ -395,6 +395,8 @@ describe('template decoding', () => {
 });
 
 describe('template text layout', () => {
+  beforeAll(ensureTemplateFonts);
+
   it('sizes the painting placard from its title, with the medium line under it', async () => {
     for (const width of [384, 512]) {
       for (const caption of ['', 'The Persistence of Memory', 'x'.repeat(80), 'w '.repeat(40)]) {

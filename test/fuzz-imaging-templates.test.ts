@@ -156,11 +156,16 @@ describe('template text', () => {
     expect(sanitizeTemplateText('my ||secret|| cat', 'name', noMentionNames)).toBe('my cat');
     expect(sanitizeTemplateText('||secret||', 'name', noMentionNames)).toBe('');
     expect(sanitizeTemplateText('||a\nb||', 'epitaph', noMentionNames)).toBe('');
+    // a spoiler ends at the first closing pair, like Discord's
+    expect(sanitizeTemplateText('a ||b||c|| d', 'name', noMentionNames)).toBe('a c|| d');
     fc.assert(
-      fc.property(fc.string({ maxLength: 60 }), (inner) => {
-        const text = sanitizeTemplateText(`a ||${inner}x|| b`, 'caption', noMentionNames);
-        expect(text).toBe('a b');
-      }),
+      fc.property(
+        fc.string({ maxLength: 60 }).filter((inner) => !inner.includes('|')),
+        (inner) => {
+          const text = sanitizeTemplateText(`a ||${inner}x|| b`, 'caption', noMentionNames);
+          expect(text).toBe('a b');
+        },
+      ),
     );
   });
 
