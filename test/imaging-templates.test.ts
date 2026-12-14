@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import sharp from 'sharp';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { leadingPages } from '../src/features/imaging/decode.js';
 import {
   applyTemplate,
@@ -31,7 +31,11 @@ import {
   watermarkStripHeight,
   watermarkStyles,
 } from '../src/features/imaging/index.js';
-import { ensureTemplateFonts, photoDecode } from '../src/features/imaging/templates/draw.js';
+import {
+  ensureTemplateFonts,
+  framePhoto,
+  photoDecode,
+} from '../src/features/imaging/templates/draw.js';
 import { placardText } from '../src/features/imaging/templates/painting.js';
 import { displayMarkup, fitName, lineAdvance } from '../src/features/imaging/templates/paper.js';
 import { stackTops } from '../src/features/imaging/templates/rip.js';
@@ -438,6 +442,22 @@ describe('template text layout', () => {
     // a block taller than the area starts at its top
     expect(stackTops(area, [60, 40], 5)).toEqual([100, 165]);
     expect(stackTops(area, [], 5)).toEqual([]);
+  });
+
+  it('framing an animation yields to the event loop between batches of frames', async () => {
+    const frames = gradient(16, 16, 12);
+    const spy = vi.spyOn(globalThis, 'setImmediate');
+    try {
+      await framePhoto(
+        frames,
+        { width: 32, height: 32 },
+        { background: Buffer.alloc(32 * 32 * 4), box: { left: 8, top: 8, width: 16, height: 16 } },
+      );
+      // every four frames after the first batch: before frames 4 and 8
+      expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('measures a line advance once, and again after a failed measure', async () => {
