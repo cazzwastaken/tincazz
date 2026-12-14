@@ -2,7 +2,8 @@ import { limits } from './config.js';
 import { frameBytes, seededRandom } from './effect-kit.js';
 import { type Frames, sampleGroups } from './frames.js';
 
-// GIF timing effects that reorder frames: boomerang and jumble. Both need an animation.
+// GIF timing effects that reorder frames: boomerang and jumble. Both need an animation (at least 3
+// and 4 frames, `minFrames` in the registry).
 
 /** Builds frames from the source pages and delays listed, in that order. */
 function pick(frames: Frames, pages: readonly number[], delay: readonly number[]): Frames {
@@ -46,9 +47,16 @@ export function boomerang(frames: Frames): Frames {
   return pick(frames, pages, delay);
 }
 
+/** Whether `order` plays as the original when looped: a cyclic shift of 0, 1, 2... */
+function loopsAsOriginal(order: readonly number[]): boolean {
+  const first = order[0] ?? 0;
+  return order.every((page, i) => page === (first + i) % order.length);
+}
+
 /**
- * A shuffled order of `count` frames, the same every time, never the original order (for 2 or
- * more frames).
+ * A shuffled order of `count` frames, the same every time, never one that loops as the original
+ * (the original order or a shift of it), for 4 or more frames. Fewer can only loop as the original
+ * or reversed, so `jumble` refuses them.
  */
 export function jumbleOrder(count: number): number[] {
   const order = Array.from({ length: count }, (_, i) => i);
@@ -57,8 +65,10 @@ export function jumbleOrder(count: number): number[] {
     const j = Math.floor(random() * (i + 1));
     [order[i], order[j]] = [order[j] ?? j, order[i] ?? i];
   }
-  // A shuffle can land on the original order: then each frame moves one place instead.
-  if (count > 1 && order.every((page, i) => page === i)) order.push(order.shift() ?? 0);
+  // A shuffle can land on a shift of the original: then its first two frames swap places.
+  if (count > 1 && loopsAsOriginal(order)) {
+    [order[0], order[1]] = [order[1] ?? 1, order[0] ?? 0];
+  }
   return order;
 }
 

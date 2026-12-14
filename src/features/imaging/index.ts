@@ -139,7 +139,7 @@ export {
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
 export { encodeGif, type GifTuning, maxGifDelayMs } from './encode.js';
-export { ImagingError, messages } from './errors.js';
+export { fewFramesMessage, ImagingError, messages } from './errors.js';
 export {
   downloadBytes,
   downloadImage,

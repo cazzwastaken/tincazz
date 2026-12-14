@@ -123,7 +123,8 @@ passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 ## Effects
 
 `effect-registry.ts` is the one list of effects: each `defineEffect` entry declares its label,
-description, `family`, `needsAnimation` (still images refused), `upscales` (default true), an
+description, `family`, `needsAnimation` (still images refused), `minFrames` (shorter animations
+refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `upscales` (default true), an
 optional `param` and `apply`. `effectNames`, `effectInfo`, the prefix aliases, the help aliases and
 the `/help effects` list, `/effect` autocomplete and the usage text all derive from it.
 Player-facing descriptions live in `docs/effects.md` (one table per family): add a row there too.

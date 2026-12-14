@@ -19,7 +19,7 @@ import {
   spin,
   uncaption,
 } from './effects.js';
-import { ImagingError, messages } from './errors.js';
+import { fewFramesMessage, ImagingError, messages } from './errors.js';
 import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import type { Frames } from './frames.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
@@ -50,6 +50,11 @@ export interface EffectSpec<P extends EffectParam | undefined> {
   /** only changes an animation (timing): a still image is refused with `messages.notAnimated` */
   needsAnimation?: boolean;
   /**
+   * The fewest frames an animation needs for the effect to show (more than 2, with
+   * `needsAnimation`); a shorter one is refused with `fewFramesMessage`.
+   */
+  minFrames?: number;
+  /**
    * Whether the decoder enlarges a small source to the usual working width (default true). Effects
    * that only retime or crop keep the source's own size, like a plain conversion.
    */
@@ -79,6 +84,7 @@ export interface EffectDefinition {
   readonly description: string;
   readonly family: EffectFamily;
   readonly needsAnimation: boolean;
+  readonly minFrames: number;
   readonly upscales: boolean;
   readonly param: EffectParam | undefined;
   readonly apply: (
@@ -101,6 +107,7 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     description: spec.description,
     family: spec.family,
     needsAnimation: spec.needsAnimation ?? false,
+    minFrames: spec.minFrames ?? (spec.needsAnimation ? 2 : 1),
     upscales: spec.upscales ?? true,
     param,
     apply: async (frames, value, context) =>
@@ -391,6 +398,8 @@ const registry = {
     description: 'Play a GIF forwards, then backwards.',
     family: 'timing',
     needsAnimation: true,
+    // Two frames played forwards then backwards are the same two frames.
+    minFrames: 3,
     upscales: false,
     apply: boomerang,
   }),
@@ -399,6 +408,8 @@ const registry = {
     description: "Shuffle a GIF's frames.",
     family: 'timing',
     needsAnimation: true,
+    // Any order of three frames loops as the original or as it reversed.
+    minFrames: 4,
     upscales: false,
     apply: jumble,
   }),
@@ -460,9 +471,10 @@ export function effectParam(effect: EffectName): EffectParam | undefined {
 /**
  * Applies `effect` to every frame, with `value` (already parsed for its parameter) or the
  * parameter's default. An effect that needs an animation throws `messages.notAnimated` for a still
- * source; an effect may throw its own `ImagingError` (`uncaption`: `messages.noCaptionBar`).
- * `signal` is checked between pages. `maxWidth` is the widest the output may be (the size ladder
- * passes its rung's width); without it, the source's width.
+ * source, and `fewFramesMessage` for one shorter than its `minFrames`; an effect may throw its own
+ * `ImagingError` (`uncaption`: `messages.noCaptionBar`). `signal` is checked between pages.
+ * `maxWidth` is the widest the output may be (the size ladder passes its rung's width); without
+ * it, the source's width.
  */
 export async function applyEffect(
   frames: Frames,
@@ -471,6 +483,9 @@ export async function applyEffect(
 ): Promise<Frames> {
   const definition = registry[effect];
   if (definition.needsAnimation && frames.pages < 2) throw new ImagingError(messages.notAnimated);
+  if (frames.pages < definition.minFrames) {
+    throw new ImagingError(fewFramesMessage(definition.minFrames));
+  }
   return definition.apply(frames, options.value, {
     signal: options.signal,
     maxWidth: Math.max(frames.width, options.maxWidth ?? frames.width),

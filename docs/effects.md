@@ -82,7 +82,8 @@ rather than shrinking to its old width.
 
 ## GIF timing
 
-These need a GIF and keep its size.
+These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jumble` at least 4
+(fewer would look the same as the original).
 
 | Effect      | What it does                                                                  |
 | ----------- | ----------------------------------------------------------------------------- |

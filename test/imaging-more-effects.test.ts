@@ -5,6 +5,7 @@ import {
   boomerangPlan,
   type EffectName,
   type Frames,
+  fewFramesMessage,
   glitchFrames,
   ImagingError,
   jumbleOrder,
@@ -643,7 +644,14 @@ describe('boomerang and jumble', () => {
     [0, 1, 2, 3, 4, 3, 2, 1].forEach((from, page) => {
       expect(pixelAt(out, page)).toEqual(pixelAt(src, from));
     });
-    expect((await applyEffect(gradient(4, 4, 2), 'boomerang')).pages).toBe(2);
+  });
+
+  it('refuses animations too short to show boomerang or jumble', async () => {
+    expect(await rejected(applyEffect(gradient(4, 4, 2), 'boomerang'))).toBe(fewFramesMessage(3));
+    expect((await applyEffect(gradient(4, 4, 3), 'boomerang')).pages).toBe(4);
+    expect(await rejected(applyEffect(gradient(4, 4, 2), 'jumble'))).toBe(fewFramesMessage(4));
+    expect(await rejected(applyEffect(gradient(4, 4, 3), 'jumble'))).toBe(fewFramesMessage(4));
+    expect((await applyEffect(gradient(4, 4, 4), 'jumble')).pages).toBe(4);
   });
 
   it('boomerang samples a long animation down to stay within the limits', () => {
@@ -678,14 +686,16 @@ describe('boomerang and jumble', () => {
     expect(plan.pages[50]).toBe(98);
   });
 
-  it('jumble shuffles every frame once, never in order, the same every time', async () => {
+  it('jumble shuffles every frame once, never looping as the original, the same every time', async () => {
     fc.assert(
-      fc.property(fc.integer({ min: 2, max: limits.maxFrames }), (count) => {
+      fc.property(fc.integer({ min: 4, max: limits.maxSourcePages }), (count) => {
         const order = jumbleOrder(count);
         expect([...order].sort((a, b) => a - b)).toEqual(
           Array.from({ length: count }, (_, i) => i),
         );
-        expect(order.some((page, i) => page !== i)).toBe(true);
+        // Not the original order, nor a shift of it (which loops the same).
+        const first = order[0] ?? 0;
+        expect(order.some((page, i) => page !== (first + i) % count)).toBe(true);
         expect(jumbleOrder(count)).toEqual(order);
       }),
     );
