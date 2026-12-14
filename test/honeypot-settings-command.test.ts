@@ -104,6 +104,17 @@ describe('/settings honeypot rename', () => {
     expect(bad.text).toContain('Use letters, numbers, dashes');
   });
 
+  it('ends a blocked rotation episode once a manual rename works', async () => {
+    setHoneypotRotationBlocked(container.db, '2', true, 1);
+    const { guild } = setup();
+    const failed = setup();
+    failed.channel.setName.mockRejectedValueOnce(new ModerationDispatchRefused('limited'));
+    await run('rename', {}, failed.guild);
+    expect(honeypotNaming(container.db, '2').blocked).toBe(true);
+    await run('rename', {}, guild);
+    expect(honeypotNaming(container.db, '2').blocked).toBe(false);
+  });
+
   it('reports and logs the name Discord saved', async () => {
     const { channel, guild } = setup();
     channel.setName.mockResolvedValueOnce({ name: 'quiet-corner-2' });

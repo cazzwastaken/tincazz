@@ -19,6 +19,7 @@ import {
   honeypotNaming,
   releaseHoneypotRename,
   setHoneypotRotation,
+  setHoneypotRotationBlocked,
 } from './store.js';
 
 /**
@@ -136,6 +137,8 @@ export async function honeypotRenameCommand(
     return interaction.editReply(editedError(honeypotAlreadyNamed(from)));
   }
   if (result.outcome === 'renamed') {
+    // A rename that works ends a blocked rotation's episode, as a scheduled one does.
+    setHoneypotRotationBlocked(db, guildId, false, at);
     void logConfig(
       guildId,
       {

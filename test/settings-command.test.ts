@@ -948,7 +948,7 @@ describe('/settings honeypot', () => {
     setHoneypotRotation(container.db, '2', 'daily', 1);
     const guild = honeypotGuild(undefined, channels);
     const show = () => run(undefined, 'show', { section: 'protection' }, { guild });
-    const refused = 'Discord refused its last scheduled rename';
+    const refused = 'its last scheduled rename failed';
     expect((await show()).text).not.toContain(refused);
     setHoneypotRotationBlocked(container.db, '2', true, 2);
     expect((await show()).text).toContain(`daily ⚠️ ${refused}`);
