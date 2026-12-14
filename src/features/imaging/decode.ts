@@ -22,7 +22,8 @@ export type DecodeOptions = {
   budget?: number;
   /**
    * Most frames the op can use from pages of the decoded size (an op that caps its output frames),
-   * so the strip only keeps those. Sampled like the strip cap.
+   * so the strip only keeps those (sampled like the strip cap): it trims the frames kept, not the
+   * pages read, which every page still is.
    */
   maxFrames?: (width: number, pageHeight: number) => number;
   /**

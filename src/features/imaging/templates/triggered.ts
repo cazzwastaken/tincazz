@@ -16,7 +16,8 @@ import {
 /**
  * A still source shakes for `frames` frames of `delay` ms, looping. An animation plays at `delay`
  * to `maxDelay` ms a frame, in at most `maxFrames` frames: a long one shows its first two seconds,
- * looping, so the shake stays fast. Every frame of a shake is new, so the frame cap keeps the GIF
+ * looping, so the shake stays fast. A GIF whose first frame lasts two seconds or more is decoded as
+ * that one frame, so it shakes like a still. Every frame of a shake is new, so the frame cap keeps the GIF
  * encode of a long animation within the job time.
  */
 export const triggeredCycle = { frames: 10, delay: 20, maxDelay: 40, maxFrames: 50 } as const;

@@ -16,7 +16,8 @@ Every template uses, in this order:
 
 Animated GIFs and avatars stay animated (the frame around them stays still). Long animations are
 sampled down to fewer frames so the result stays quick to make; `/triggered` keeps its shake fast
-and plays only the first two seconds of a long animation, looping.
+and plays only the first two seconds of a long animation, looping (a GIF whose first frame lasts
+two seconds or more shakes like a still picture).
 
 ## Templates
 

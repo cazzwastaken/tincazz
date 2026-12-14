@@ -35,11 +35,13 @@ per-user bounty `defaultBounty` and `ripYears`), so rendering looks nothing up. 
 template to its decode options and its renderer. Scenes are sized from the rung, never the source,
 so outputs follow the rung for `rungOutputWidth`; a photo in a box of a clamped shape decodes at
 twice the box's width, capped at the rung (`photoDecode`), so a wide source is cropped and scaled
-down rather than up. Decode keeps only the frames the op can use (`maxFrames`, from `frameCap` of
-the scene; `firstMs` for triggered, which plays only an animation's start). `framePhoto` yields to
-the event loop every few frames. Display lines (names, rewards, the TV subtitle) use
-`displayFont`, so Cyrillic and Greek fall back to Noto Sans SemiBold instead of the thin regular
-face; long names wrap onto two lines (`fitName`) and the painting's placard grows with its title
+down rather than up. `maxFrames` (from `frameCap` of the scene) trims the frames decode keeps, so
+the strip holds only what the op draws; every page is still read. Only `firstMs` skips reading:
+triggered plays only an animation's first two seconds, so a GIF whose first frame lasts that long
+becomes one frame and shakes like a still. `framePhoto` yields to the event loop every four
+frames. Lines in Barlow Condensed (`displayFont`) or DM Serif Display (names, rewards, the TV
+subtitle, the rip stone, the painting's title) use `displayMarkup`, so Cyrillic and Greek are set
+in Noto Sans SemiBold instead of the thin regular face Pango's fallback picks; long names wrap onto two lines (`fitName`) and the painting's placard grows with its title
 (`placardText`). Everything is drawn procedurally: SVG shapes and fixed labels
 (`label`, with the bundled faces registered for librsvg by `ensureTemplateFonts`), seeded noise
 textures (`valueNoise`, `fractalNoise`), and user text through Pango (`renderTextRaster`) for its
