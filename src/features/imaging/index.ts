@@ -80,6 +80,7 @@ export {
   effectChoice,
   effectChoices,
   effectValueChoices,
+  popularEffects,
   rankEffects,
 } from './effect-choices.js';
 export {

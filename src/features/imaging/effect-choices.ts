@@ -1,5 +1,6 @@
 import { choiceSeparator, paramSuggestions, type ValueChoice } from './effect-params.js';
 import {
+  type EffectFamily,
   type EffectName,
   effectFamilies,
   effectNames,
@@ -17,12 +18,60 @@ export function effectChoice(name: EffectName): ValueChoice {
 }
 
 /**
+ * The favourites offered when nothing is typed: with this many effects, the first 25 in registry
+ * order would leave whole families out. At most 25 (with room for a family none of them covers).
+ */
+const popularPicks: readonly EffectName[] = [
+  'deepfry',
+  'jpeg',
+  'pixelate',
+  'blur',
+  'glitch',
+  'haah',
+  'woow',
+  'invert',
+  'tint',
+  'hue',
+  'rainbow',
+  'circle',
+  'uncaption',
+  'tile',
+  'stretch',
+  'spin',
+  'shake',
+  'zoom',
+  'bounce',
+  'reverse',
+  'speed',
+  'boomerang',
+];
+
+/**
+ * The effects listed when nothing is typed, in registry order: the hand-picked favourites, plus
+ * the first effect of any family none of them covers, so every family shows.
+ */
+export const popularEffects: readonly EffectName[] = (() => {
+  const covered = new Set(popularPicks.map((name) => effectRegistry[name].family));
+  const firsts = new Set(
+    Object.keys(effectFamilies).flatMap((family) =>
+      covered.has(family as EffectFamily)
+        ? []
+        : effectNames.filter((name) => effectRegistry[name].family === family).slice(0, 1),
+    ),
+  );
+  return effectNames
+    .filter((name) => popularPicks.includes(name) || firsts.has(name))
+    .slice(0, maxChoices);
+})();
+
+/**
  * `/effect`'s `effect` suggestions for what was typed: the effect of exactly that name, then those
  * whose name or label starts with it, then those whose name, label or family contains it, each in
- * registry order. Nothing typed lists the first 25 in registry order.
+ * registry order. Nothing typed lists `popularEffects`.
  */
 export function effectChoices(typed: string): ValueChoice[] {
-  return rankEffects(effectNames, typed).slice(0, maxChoices).map(effectChoice);
+  const names = typed.trim() ? rankEffects(effectNames, typed) : popularEffects;
+  return names.slice(0, maxChoices).map(effectChoice);
 }
 
 /** The ranking behind `effectChoices`, over any list of effect names (exported for tests). */
