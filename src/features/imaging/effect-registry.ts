@@ -22,6 +22,7 @@ import {
 import { fewFramesMessage, ImagingError, messages } from './errors.js';
 import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import type { Frames } from './frames.js';
+import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, jumble } from './timing-effects.js';
@@ -385,6 +386,13 @@ const registry = {
     family: 'warp',
     param: strength,
     apply: (frames, { value, signal }) => explode(frames, value, signal),
+  }),
+  magik: defineEffect({
+    label: 'Magik',
+    description: 'Melt it with seam carving, the classic magik.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => magik(frames, value, signal),
   }),
   wave: defineEffect({
     label: 'Wave',

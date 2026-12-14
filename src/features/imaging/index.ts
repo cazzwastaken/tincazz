@@ -166,6 +166,17 @@ export {
 } from './frames.js';
 export { ImageJobs, imageJobs } from './jobs.js';
 export { type MessageLink, messageLinkUrl, parseMessageLink } from './links.js';
+export {
+  type CarvedGrid,
+  carvedField,
+  carveGrid,
+  magik,
+  magikFraction,
+  magikGrid,
+  magikGridSize,
+  makeGrid,
+  removeSeam,
+} from './magik.js';
 export { applyMeme, outlinedText } from './meme.js';
 export {
   attachmentPreview,
