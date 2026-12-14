@@ -143,8 +143,11 @@ export async function honeypotRenameCommand(
     );
     return interaction.editReply(edited(honeypotRenamed(channel.id, name)));
   }
-  if (outcome === 'rate-limited') {
+  if (outcome === 'rate-limited' || outcome === 'refused') {
+    // Discord changed nothing, so the next try isn't held back by the cooldown.
     releaseHoneypotRename(db, guildId, at, claim.previous);
+  }
+  if (outcome === 'rate-limited') {
     return interaction.editReply(editedError(honeypotRenameLimited(channel.id)));
   }
   return interaction.editReply(

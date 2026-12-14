@@ -18,7 +18,13 @@ import {
   aiChatEnabled,
 } from '../src/features/ai-chat/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
-import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
+import {
+  honeypot,
+  honeypotNaming,
+  incrementKicks,
+  setHoneypot,
+  setHoneypotRotation,
+} from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
   escalationLimits,
@@ -916,6 +922,53 @@ describe('/settings honeypot', () => {
       lastCaughtAt: 2,
     });
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> cleared the honeypot (was <#70>)');
+  });
+
+  it('turns the name rotation off on a move or a clear, and says so', async () => {
+    const channel = honeypotChannel('70');
+    setHoneypot(container.db, '2', '69', 'card-69', 1);
+    honeypotChannel('69');
+    setHoneypotRotation(container.db, '2', 'daily', 1);
+    const moved = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
+    expect(moved.text).toContain('Its name rotation is off now');
+    expect(honeypotNaming(container.db, '2').rotation).toBe('off');
+    setHoneypotRotation(container.db, '2', 'weekly', 2);
+    const cleared = await run('honeypot', 'clear', {}, { guild: honeypotGuild() });
+    expect(cleared.text).toContain('Its name rotation is off now');
+    expect(honeypotNaming(container.db, '2').rotation).toBe('off');
+    // Without a rotation, the replies stay as they were.
+    const again = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
+    expect(again.text).not.toContain('rotation');
+  });
+
+  it('autocompletes honeypot names from the list', async () => {
+    const respond = vi.fn(async (_choices: unknown) => undefined);
+    const interaction = {
+      isAutocomplete: () => true,
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      commandName: 'settings',
+      commandId: '1',
+      client,
+      guildId: '2',
+      guild: null,
+      user: { id: '9' },
+      options: {
+        getFocused: () => ({ name: 'name', value: 'Chat' }),
+        getSubcommandGroup: () => 'honeypot',
+      },
+      respond,
+    };
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    const choices = respond.mock.calls[0]?.[0] as { name: string; value: string }[];
+    expect(choices.length).toBeGreaterThan(0);
+    for (const choice of choices) {
+      expect(choice.name).toBe(choice.value);
+      expect(choice.value).toContain('chat');
+    }
   });
 
   it('explains clearing an unset honeypot', async () => {

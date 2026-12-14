@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { DiscordAPIError, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -147,6 +147,23 @@ describe('/settings honeypot rename', () => {
     await wait(50);
     expect(log.send).not.toHaveBeenCalled();
   });
+});
+
+it('gives the claim back when Discord refuses the rename', async () => {
+  const { channel, guild } = setup();
+  channel.setName.mockRejectedValue(
+    new DiscordAPIError(
+      { code: 50013, message: 'Missing Permissions' },
+      50013,
+      403,
+      'PATCH',
+      '/x',
+      {},
+    ),
+  );
+  const { text } = await run('rename', {}, guild);
+  expect(text).toContain('Discord refused to rename <#70>');
+  expect(honeypotNaming(container.db, '2').renamedAt).toBeUndefined();
 });
 
 describe('/settings honeypot rotate', () => {

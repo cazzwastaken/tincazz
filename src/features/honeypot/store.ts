@@ -138,28 +138,29 @@ export function honeypotRotatingGuilds(
     );
 }
 
+/**
+ * A name rotation was approved for one channel by staff who could rename it, so a move, a clear or
+ * a deleted channel turns it off rather than carrying it to a channel nobody approved.
+ */
+const rotationOff = { honeypotRotation: 'off', honeypotRotationBlocked: false } as const;
+
 function writeHoneypot(
   db: DbOrTx,
   guildId: string,
   channelId: string | null,
   messageId: string | null,
   now: number,
+  previousChannelId: string | undefined,
 ): void {
+  const naming = channelId === (previousChannelId ?? null) ? {} : rotationOff;
+  const values = { honeypotChannelId: channelId, honeypotMessageId: messageId, ...naming };
   db.insert(guildSettings)
-    .values({
-      guildId,
-      honeypotChannelId: channelId,
-      honeypotMessageId: messageId,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: guildSettings.guildId,
-      set: { honeypotChannelId: channelId, honeypotMessageId: messageId, updatedAt: now },
-    })
+    .values({ guildId, ...values, updatedAt: now })
+    .onConflictDoUpdate({ target: guildSettings.guildId, set: { ...values, updatedAt: now } })
     .run();
 }
 
-/** Sets channel + card ID (kicks untouched); returns the previous state. */
+/** Sets channel + card ID (kicks untouched, rotation off on a move); returns the previous state. */
 export function setHoneypot(
   db: DbOrTx,
   guildId: string,
@@ -168,7 +169,7 @@ export function setHoneypot(
   now: number,
 ): HoneypotState {
   const previous = honeypot(db, guildId);
-  writeHoneypot(db, guildId, channelId, messageId, now);
+  writeHoneypot(db, guildId, channelId, messageId, now, previous.channelId);
   return previous;
 }
 
@@ -188,10 +189,10 @@ export function setHoneypotMessage(
   return result.changes > 0;
 }
 
-/** Nulls channel and message (kicks kept); returns the previous state. */
+/** Nulls channel and message and turns rotation off (kicks kept); returns the previous state. */
 export function clearHoneypot(db: DbOrTx, guildId: string, now: number): HoneypotState {
   const previous = honeypot(db, guildId);
-  writeHoneypot(db, guildId, null, null, now);
+  writeHoneypot(db, guildId, null, null, now, previous.channelId);
   return previous;
 }
 
@@ -221,7 +222,7 @@ export function clearHoneypotChannelEverywhere(
 ): string[] {
   return db
     .update(guildSettings)
-    .set({ honeypotChannelId: null, honeypotMessageId: null, updatedAt: now })
+    .set({ honeypotChannelId: null, honeypotMessageId: null, ...rotationOff, updatedAt: now })
     .where(eq(guildSettings.honeypotChannelId, channelId))
     .returning({ guildId: guildSettings.guildId })
     .all()

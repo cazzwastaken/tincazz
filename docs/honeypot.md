@@ -62,11 +62,13 @@ Some spam scripts skip a channel called "honeypot". The bot can rename the chann
 
 - `/settings honeypot rename` picks a name from Tincazz's list, different from the current one.
   `/settings honeypot rename name:` uses yours instead (letters, numbers, dashes, underscores
-  and emoji; spaces become dashes).
+  and emoji; spaces become dashes); while you type, it suggests names from the list.
 - `/settings honeypot rotate every:daily` (or `weekly`) gives it a new name from the list on a
   schedule, checked every hour. The first comes within the hour, or a day (a week) after the last
   rename by the bot if that was more recent.
-  `every:off` stops it, keeping the current name.
+  `every:off` stops it, keeping the current name. Moving the honeypot to another channel,
+  clearing it or deleting its channel turns the rotation off too (the reply says so), since it was
+  approved for that channel.
 
 Every name on the list tells people not to post there (`do-not-post`, `chat-closed`,
 `general-do-not-post`, `links-not-here`, `quiet-zone` and so on), and none says "honeypot". Some
@@ -75,7 +77,7 @@ carry words spam scripts may look for, such as chat, general, links or media.
 Discord allows two renames of a channel every 10 minutes, renames by staff in Discord included.
 Tincazz renames a channel at most once per 10 minutes, and never waits out Discord's limit: if
 Discord refuses for now, nothing changes and the reply says so (a scheduled rename tries again the
-next hour).
+next hour). A rename Discord refused doesn't count towards those 10 minutes.
 
 Renaming needs **Manage Channels** in the honeypot, for the bot and for the staff member using
 `rename` or turning `rotate` on. If a scheduled rename can't happen, Tincazz posts one

@@ -171,6 +171,24 @@ describe('honeypot store', () => {
     expect(claimHoneypotRename(db, '1', 900, 600).claimed).toBe(true);
   });
 
+  it('turns rotation off when the honeypot moves, is cleared or its channel is deleted', () => {
+    setHoneypot(db, '1', '70', 'm1', 1);
+    setHoneypotRotation(db, '1', 'daily', 1);
+    setHoneypotRotationBlocked(db, '1', true, 1);
+    // The same channel again (a re-post) keeps it.
+    setHoneypot(db, '1', '70', 'm2', 2);
+    expect(honeypotNaming(db, '1')).toMatchObject({ rotation: 'daily', blocked: true });
+    setHoneypot(db, '1', '71', 'm3', 3);
+    expect(honeypotNaming(db, '1')).toMatchObject({ rotation: 'off', blocked: false });
+    setHoneypotRotation(db, '1', 'weekly', 4);
+    clearHoneypot(db, '1', 5);
+    expect(honeypotNaming(db, '1').rotation).toBe('off');
+    setHoneypot(db, '1', '72', 'm4', 6);
+    setHoneypotRotation(db, '1', 'weekly', 7);
+    clearHoneypotChannelEverywhere(db, '72', 8);
+    expect(honeypotNaming(db, '1').rotation).toBe('off');
+  });
+
   it('lists only rotating guilds that still have a honeypot', () => {
     setHoneypot(db, '1', '70', 'm1', 1);
     setHoneypot(db, '2', '71', 'm2', 1);

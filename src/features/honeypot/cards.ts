@@ -52,6 +52,8 @@ export const honeypotCardCheckFailed = (id: string) =>
 export const honeypotSetReply = (id: string) =>
   `Set the honeypot to <#${id}>. Anyone without Manage Messages who posts there is softbanned.`;
 export const honeypotClearedReply = 'Cleared the honeypot. The kick total is kept.';
+export const honeypotRotationStopped =
+  'Its name rotation is off now: turn it on again with `/settings honeypot rotate`.';
 export const honeypotNotSet = "The honeypot isn't set.";
 export const honeypotNeedsBanMembers =
   'You need the Ban Members permission to set the honeypot: it softbans for staff.';

@@ -76,6 +76,12 @@ export function parseChannelName(input: string): ChannelNameResult {
   return { ok: true, name };
 }
 
+/** Names from the list containing what staff typed so far, for autocomplete (at most 25). */
+export function honeypotNameSuggestions(typed: string): string[] {
+  const needle = typed.trim().toLowerCase().replace(/\s+/g, '-');
+  return honeypotNames.filter((name) => name.includes(needle)).slice(0, 25);
+}
+
 /** A random name from the list that differs from `current`; `random` returns [0, 1). */
 export function pickHoneypotName(current: string | undefined, random: () => number): string {
   const choices = honeypotNames.filter((name) => name !== current);

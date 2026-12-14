@@ -1,5 +1,6 @@
 import { Command } from '@sapphire/framework';
 import {
+  type AutocompleteInteraction,
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
@@ -46,12 +47,15 @@ import {
   honeypotChannelProblem,
   honeypotClearedReply,
   honeypotConflict,
+  honeypotNameSuggestions,
+  honeypotNaming,
   honeypotNeedsBanMembers,
   honeypotNotSet,
   honeypotPostFailed,
   honeypotRenameCommand,
   honeypotReposted,
   honeypotRotateCommand,
+  honeypotRotationStopped,
   honeypotSetReply,
   honeypotTaken,
   honeypotWarningCard,
@@ -456,8 +460,9 @@ export class SettingsCommand extends Command {
                 .addStringOption((o) =>
                   o
                     .setName('name')
-                    .setDescription('The new channel name')
-                    .setMaxLength(channelNameMax),
+                    .setDescription('The new channel name (suggestions come from the list)')
+                    .setMaxLength(channelNameMax)
+                    .setAutocomplete(true),
                 ),
             )
             .addSubcommand((sub) =>
@@ -587,6 +592,16 @@ export class SettingsCommand extends Command {
             ),
         ),
     );
+  }
+
+  /** Suggests names from the honeypot list for `/settings honeypot rename name:`. */
+  public override async autocompleteRun(interaction: AutocompleteInteraction) {
+    const focused = interaction.options.getFocused(true);
+    const choices =
+      interaction.options.getSubcommandGroup(false) === 'honeypot' && focused.name === 'name'
+        ? honeypotNameSuggestions(String(focused.value))
+        : [];
+    return interaction.respond(choices.map((name) => ({ name, value: name })));
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
@@ -949,6 +964,7 @@ export class SettingsCommand extends Command {
     }
 
     const now = Date.now();
+    const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
     const previous = setHoneypot(db, guildId, channel.id, sent.id, now);
     // After the write, so the message delete listener sees a card that is no longer stored.
     // Before the reply, so a failed reply (an expired interaction) cannot orphan the old card.
@@ -965,8 +981,15 @@ export class SettingsCommand extends Command {
       },
       now,
     );
+    const setText = honeypotSetReply(channel.id);
     await interaction.reply(
-      cardReply(card(accents.brand, honeypotSetReply(channel.id)), { ephemeral: true }),
+      cardReply(
+        card(
+          accents.brand,
+          wasRotating && previous.channelId ? `${setText} ${honeypotRotationStopped}` : setText,
+        ),
+        { ephemeral: true },
+      ),
     );
   }
 
@@ -977,6 +1000,7 @@ export class SettingsCommand extends Command {
       return interaction.reply(errorReply(honeypotNotSet));
     }
     const now = Date.now();
+    const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
     const previous = clearHoneypot(db, guildId, now);
     if (previous.channelId && previous.messageId) {
       void deleteCard(previous.channelId, previous.messageId);
@@ -993,7 +1017,13 @@ export class SettingsCommand extends Command {
       );
     }
     await interaction.reply(
-      cardReply(card(accents.brand, honeypotClearedReply), { ephemeral: true }),
+      cardReply(
+        card(
+          accents.brand,
+          wasRotating ? `${honeypotClearedReply} ${honeypotRotationStopped}` : honeypotClearedReply,
+        ),
+        { ephemeral: true },
+      ),
     );
   }
 

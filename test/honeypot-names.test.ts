@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   channelNameMax,
+  honeypotNameSuggestions,
   honeypotNames,
   parseChannelName,
   pickHoneypotName,
@@ -65,6 +66,21 @@ describe('parseChannelName', () => {
         expect(name).toBe(name.toLowerCase());
         expect(name).not.toMatch(/[@#<>:*`|~\\/.,!?'"()[\]{}]/);
         expect(parseChannelName(name)).toEqual({ ok: true, name });
+      }),
+    );
+  });
+});
+
+describe('honeypotNameSuggestions', () => {
+  it('offers names containing what was typed, spaces as dashes, at most 25', () => {
+    expect(honeypotNameSuggestions('')).toHaveLength(Math.min(25, honeypotNames.length));
+    expect(honeypotNameSuggestions('Do Not')).toContain('do-not-post');
+    expect(honeypotNameSuggestions('zzz')).toEqual([]);
+    fc.assert(
+      fc.property(fc.string({ maxLength: 120 }), (typed) => {
+        const out = honeypotNameSuggestions(typed);
+        expect(out.length).toBeLessThanOrEqual(25);
+        for (const name of out) expect(honeypotNames).toContain(name);
       }),
     );
   });
