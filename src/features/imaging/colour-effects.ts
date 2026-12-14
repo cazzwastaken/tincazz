@@ -86,8 +86,8 @@ export function posterizeLevels(levels: number): Uint8Array {
 }
 
 /**
- * Flattens each channel to `levels` levels, for a poster or screen-print look. A byte table, but
- * one page at a time: a whole 100-frame strip at once holds the event loop for a quarter second.
+ * Flattens each channel to `levels` levels, for a poster or screen-print look. A byte table run
+ * one page at a time, with `signal` checked between pages.
  */
 export function posterize(
   frames: Frames,

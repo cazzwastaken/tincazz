@@ -4,6 +4,7 @@ import {
   applyEffect,
   boomerangPlan,
   type EffectName,
+  encodeStride,
   type Frames,
   fewFramesMessage,
   glitchFrames,
@@ -12,13 +13,11 @@ import {
   limits,
   loopCycles,
   messages,
-  minStillMotionFrames,
   motionFrames,
   parseEffectArgs,
   posterizeLevels,
   rotatedSize,
   spreadDelay,
-  stillMotionPixels,
   vignetteMask,
   zoomCrop,
 } from '../src/features/imaging/index.js';
@@ -513,19 +512,19 @@ describe('motion', () => {
     },
   );
 
-  it('turns a tall still into fewer, longer frames with the same loop length', () => {
+  it('turns a tall still into fewer, longer frames that the encode budget keeps', () => {
     const rainbowStill = { frames: 24, delay: 50 };
     const at = (width: number, pageHeight: number, still = rainbowStill) =>
       motionFrames({ width, pageHeight, pages: 1, delay: [0] }, still);
-    // Up to 512 x 1024, every frame stays.
-    expect(at(512, 1024).delay).toEqual(Array.from({ length: 24 }, () => 50));
-    expect(at(512, 1000).source).toHaveLength(24);
-    // Twice as tall: half the frames, twice as long, the same 1.2 s.
-    const tall = at(512, 2048);
-    expect(tall.source).toHaveLength(12);
-    expect(tall.delay).toEqual(Array.from({ length: 12 }, () => 100));
-    // Never fewer than the floor, and an effect asking for fewer keeps its own count.
-    expect(at(2048, 2048).source).toHaveLength(minStillMotionFrames);
+    // Up to 512 x 651 (24 frames within limits.encodePixels), every frame stays.
+    expect(at(512, 651).delay).toEqual(Array.from({ length: 24 }, () => 50));
+    expect(at(512, 652).source).toHaveLength(23);
+    // 512 x 1024: 15 frames of 80 ms, the same 1.2 s.
+    const tall = at(512, 1024);
+    expect(tall.source).toHaveLength(15);
+    expect(tall.delay).toEqual(Array.from({ length: 15 }, () => 80));
+    // The tallest page still moves, in 7 frames; an effect asking for fewer keeps its count.
+    expect(at(512, limits.maxPageHeight).source).toHaveLength(7);
     expect(at(512, 2048, { frames: 6, delay: 100 }).delay).toEqual(
       Array.from({ length: 6 }, () => 100),
     );
@@ -539,10 +538,10 @@ describe('motion', () => {
           const out = at(width, pageHeight, { frames, delay });
           const count = out.source.length;
           expect(count).toBeLessThanOrEqual(frames);
-          expect(count).toBeGreaterThanOrEqual(Math.min(frames, minStillMotionFrames));
-          if (count > minStillMotionFrames) {
-            expect(count * width * pageHeight).toBeLessThanOrEqual(stillMotionPixels);
-          }
+          expect(count).toBeGreaterThanOrEqual(Math.min(frames, 7));
+          // The encode never drops a frame it was given (stride 1).
+          expect(count * width * pageHeight).toBeLessThanOrEqual(limits.encodePixels);
+          expect(encodeStride(count, width * pageHeight)).toBe(1);
           expect(out.delay.reduce((a, b) => a + b, 0)).toBe(frames * delay);
           expect(out.delay.every((d) => d % 10 === 0 && d > 0)).toBe(true);
         },
@@ -573,7 +572,7 @@ describe('motion', () => {
     const tall = { ...flat(1, 1, [0, 0, 0, 255]), width: 512, pageHeight: 2048 };
     tall.data = Buffer.alloc(512 * 2048 * 4, 200);
     const cut = await applyEffect(tall, 'rainbow');
-    expect(cut.pages).toBe(12);
+    expect(cut.pages).toBe(7);
     expect(cut.delay.reduce((a, b) => a + b, 0)).toBe(1200);
   });
 

@@ -107,9 +107,9 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
 - The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
-  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors,
-  the meme and poster loops, the templates; `pixelate` does not yet). A 100-frame strip is 26
-  million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
+  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors, the
+  meme and poster loops, the templates; the effects' `mapPagePixels` and `animate`). A 100-frame
+  strip is 26 million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
   `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
 
 ## Quotes
@@ -156,16 +156,16 @@ Effects run on the bot's event loop, so:
 - Prefer a sharp operation per page (`mapPages`; it runs in libvips's threads). Restore alpha with
   `copyAlpha` after one that changes it (`convolve`). `modulate` is slow: a hue turn in JavaScript
   is faster.
-- Per-pixel JavaScript heavier than a byte table runs one page at a time with a turn of the event
-  loop between pages: `mapPagePixels` for same-size pages (a byte table over a long strip too),
-  `animate` for a moving effect (frames from `motionFrames`, the loop from `motionLoop`).
-  `mapBytes` (whole strip at once) is only for table lookups on a few pages. Avoid allocating per
-  pixel (no arrays or destructuring in the inner loop).
-- A moving effect on a still gets at most `stillMotionPixels` (frames x width x height, never under
-  `minStillMotionFrames` frames): `motionFrames` gives a tall still fewer, longer frames over the
-  same loop. Its cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about
-  one per `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that
-  changes at its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch 100 ms.
+- Per-pixel JavaScript runs one page at a time with a turn of the event loop between pages:
+  `mapBytes` for a per-pixel colour map, `mapPagePixels` for any other same-size page work (it also
+  checks `signal`), `animate` for a moving effect (frames from `motionFrames`, the loop from
+  `motionLoop`). Avoid allocating per pixel (no arrays or destructuring in the inner loop).
+- A moving effect on a still gets at most `limits.encodePixels` (frames x width x height):
+  `motionFrames` gives a tall still fewer, longer frames over the same loop, so the encode budget
+  never drops frames it rendered (rainbow keeps its 24 up to 512 x 651; 512 x 2048 gets 7). Its
+  cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about one per
+  `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that changes at
+  its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch 100 ms.
 - Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
   render at once), so the output is the same every time.
 - Keep the output within the decode limits: no wider than the source, or than the context's

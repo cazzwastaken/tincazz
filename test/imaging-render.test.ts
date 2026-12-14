@@ -298,6 +298,15 @@ describe('encode budget', () => {
   }, 60_000);
 });
 
+describe('moving effects on a tall still', () => {
+  it('render only frames the encode budget keeps', async () => {
+    // 500 x 1000: 16 frames fit limits.encodePixels, so rainbow's 24 become 16 and none is dropped.
+    const input = await makePng({ width: 500, height: 1000 });
+    const result = await renderImage(input, { kind: 'effect', effect: 'rainbow' });
+    expect(result).toMatchObject({ step: 0, width: 500, pages: 16 });
+  }, 60_000);
+});
+
 describe('frame-wise ops', () => {
   /** A strip whose pixels all differ (odd sizes, so block and cell edges fall mid-page). */
   const strip = (pages: number, loop: number): Frames => {

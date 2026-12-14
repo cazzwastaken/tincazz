@@ -47,8 +47,8 @@ export async function mapBytes(
 
 /**
  * Per-pixel JavaScript, one page at a time: `run` fills `dst` (zeroed, the page's size) from the
- * page `src`. Unlike `mapBytes`, the event loop gets a turn between pages, so work heavier than a
- * byte map cannot stall the bot for a whole animation. `signal` is checked between pages.
+ * page `src`, with the page's index. The event loop gets a turn between pages, so the work cannot
+ * stall the bot for a whole animation, and `signal` is checked between pages.
  */
 export async function mapPagePixels(
   frames: Frames,
@@ -72,16 +72,6 @@ export function copyAlpha(src: Buffer, dst: Buffer): Buffer {
 }
 
 /**
- * Pixels (frames x width x page height) a still turned into motion may have: GIF encoding costs
- * about this per pixel whatever the frame, so a tall still gets fewer, longer frames (the loop keeps
- * its length). 24 frames of 512 x 1024, so rainbow on any usual photo keeps all its frames.
- */
-export const stillMotionPixels = 24 * 512 * 1024;
-
-/** The fewest frames a tall still's motion is cut to (an effect asking for fewer keeps its count). */
-export const minStillMotionFrames = 8;
-
-/**
  * `count` delays in whole centiseconds (all a GIF stores) adding up to `total` ms, as even as they
  * can be.
  */
@@ -95,8 +85,9 @@ export function spreadDelay(total: number, count: number): number[] {
 
 /**
  * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms, or fewer and longer ones (the same loop length) when that would pass `stillMotionPixels`,
- * never fewer than `minStillMotionFrames`; an animation of fewer than `still.frames` frames is
+ * ms, or fewer and longer ones (the same loop length) when that would pass the encode budget
+ * (`limits.encodePixels`), so the encode never drops frames it rendered: rainbow keeps all 24 up
+ * to 512 x 651, and the tallest page (512 x 2048) still gets 7. An animation of fewer than `still.frames` frames is
  * repeated until it has at least as many (as far as the frame and pixel limits allow), so the
  * motion stays smooth. Returns the source page and delay of each output frame.
  */
@@ -105,8 +96,8 @@ export function motionFrames(
   still: { frames: number; delay: number },
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
-    const fit = Math.floor(stillMotionPixels / (frames.width * frames.pageHeight));
-    const count = Math.min(still.frames, Math.max(minStillMotionFrames, fit));
+    const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
+    const count = Math.min(still.frames, fit);
     return {
       source: Array.from({ length: count }, () => 0),
       delay:
