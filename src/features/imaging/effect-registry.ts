@@ -55,6 +55,14 @@ export interface EffectSpec<P extends EffectParam | undefined> {
    */
   minFrames?: number;
   /**
+   * Every output frame comes from its own source frame alone, at one size for all, with the delays
+   * and loop kept (no motion, retiming, reordering or reading one frame for all), so dropping
+   * frames before it gives the same bytes as after: the encode budget's stride then runs first
+   * (`frameWise` in `render.ts`) and it only works on the frames kept. Default false; the
+   * frame-wise test in `test/imaging-render.test.ts` checks every effect that sets it.
+   */
+  frameWise?: boolean;
+  /**
    * Whether the decoder enlarges a small source to the usual working width (default true). Effects
    * that only retime or crop keep the source's own size, like a plain conversion.
    */
@@ -85,6 +93,7 @@ export interface EffectDefinition {
   readonly family: EffectFamily;
   readonly needsAnimation: boolean;
   readonly minFrames: number;
+  readonly frameWise: boolean;
   readonly upscales: boolean;
   readonly param: EffectParam | undefined;
   readonly apply: (
@@ -108,6 +117,7 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     family: spec.family,
     needsAnimation: spec.needsAnimation ?? false,
     minFrames: spec.minFrames ?? (spec.needsAnimation ? 2 : 1),
+    frameWise: spec.frameWise ?? false,
     upscales: spec.upscales ?? true,
     param,
     apply: async (frames, value, context) =>
@@ -124,18 +134,21 @@ const registry = {
     label: 'Deep fry',
     description: 'Crank the colours and fry it to a crispy JPEG.',
     family: 'filter',
+    frameWise: true,
     apply: (frames, { signal }) => deepfry(frames, signal),
   }),
   jpeg: defineEffect({
     label: 'JPEG',
     description: 'Crush it through a very low quality JPEG.',
     family: 'filter',
+    frameWise: true,
     apply: (frames, { signal }) => jpeg(frames, signal),
   }),
   pixelate: defineEffect({
     label: 'Pixelate',
     description: 'Turn it into big chunky pixels.',
     family: 'filter',
+    frameWise: true,
     param: {
       kind: 'integer',
       name: 'blocks',
@@ -150,6 +163,7 @@ const registry = {
     label: 'Blur',
     description: 'Blur it.',
     family: 'filter',
+    frameWise: true,
     param: {
       kind: 'integer',
       name: 'strength',
@@ -191,24 +205,28 @@ const registry = {
     label: 'Haah (mirror left)',
     description: 'Mirror the left half onto the right.',
     family: 'mirror',
+    frameWise: true,
     apply: (frames) => mirrorColumns(frames, true),
   }),
   waaw: defineEffect({
     label: 'Waaw (mirror right)',
     description: 'Mirror the right half onto the left.',
     family: 'mirror',
+    frameWise: true,
     apply: (frames) => mirrorColumns(frames, false),
   }),
   hooh: defineEffect({
     label: 'Hooh (mirror bottom)',
     description: 'Mirror the bottom half onto the top.',
     family: 'mirror',
+    frameWise: true,
     apply: (frames) => mirrorRows(frames, false),
   }),
   woow: defineEffect({
     label: 'Woow (mirror top)',
     description: 'Mirror the top half onto the bottom.',
     family: 'mirror',
+    frameWise: true,
     apply: (frames) => mirrorRows(frames, true),
   }),
   hflip: defineEffect({
@@ -229,18 +247,21 @@ const registry = {
     label: 'Invert',
     description: 'Invert the colours.',
     family: 'colour',
+    frameWise: true,
     apply: invert,
   }),
   greyscale: defineEffect({
     label: 'Greyscale',
     description: 'Drain the colour out.',
     family: 'colour',
+    frameWise: true,
     apply: greyscale,
   }),
   tint: defineEffect({
     label: 'Tint',
     description: 'Recolour it in shades of one colour.',
     family: 'colour',
+    frameWise: true,
     param: { kind: 'colour', default: 'red' },
     apply: (frames, { value }) => tint(frames, value),
   }),
@@ -277,6 +298,7 @@ const registry = {
     label: 'Circle',
     description: 'Crop it to a circle.',
     family: 'shape',
+    frameWise: true,
     apply: circle,
   }),
   uncaption: defineEffect({
@@ -453,6 +475,11 @@ export function resolveEffectName(text: string): EffectName | undefined {
 
 export function effectNeedsAnimation(effect: EffectName): boolean {
   return registry[effect].needsAnimation;
+}
+
+/** Whether `effect` maps each frame on its own, so frames can be dropped before it (`frameWise`). */
+export function effectFrameWise(effect: EffectName): boolean {
+  return registry[effect].frameWise;
 }
 
 /**

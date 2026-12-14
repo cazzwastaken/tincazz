@@ -85,8 +85,8 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   hold. The stride is a whole number, so the cut comes in steps: 100 frames of 512 x 512 keep
   25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
   it (498 x 280 up to 57 frames).
-- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects in
-  `frameWiseEffects`) get the stride before they run, learnt from their first two frames, so
+- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects marked
+  `frameWise` in the registry) get the stride before they run, learnt from their first two frames, so
   they only work on the frames kept; the bytes are the same as dropping frames at encode
   (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
   own drop frames at encode, after running on all of them.
@@ -124,10 +124,11 @@ passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 
 `effect-registry.ts` is the one list of effects: each `defineEffect` entry declares its label,
 description, `family`, `needsAnimation` (still images refused), `minFrames` (shorter animations
-refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `upscales` (default true), an
-optional `param` and `apply`. `effectNames`, `effectInfo`, the prefix aliases, the help aliases and
-the `/help effects` list, `/effect` autocomplete and the usage text all derive from it.
-Player-facing descriptions live in `docs/effects.md` (one table per family): add a row there too.
+refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `frameWise` (frames can be dropped
+before it, default false), `upscales` (default true), an optional `param` and `apply`.
+`effectNames`, `effectInfo`, the prefix aliases, the help aliases and the `/help effects` list,
+`/effect` autocomplete and the usage text all derive from it. Player-facing descriptions live in
+`docs/effects.md` (one table per family): add a row there too.
 
 To add an effect:
 
@@ -142,10 +143,10 @@ To add an effect:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
    value)`. Parsing, errors and suggestions come from `effect-params.ts`; no other file changes.
-4. If every output frame comes from its own source frame alone (no motion, retiming or reading
-   one frame for all), add it to `frameWiseEffects` in `render.ts`, so frames over the encode
-   budget are dropped before it runs; the frame-wise test in `test/imaging-render.test.ts` then
-   checks its bytes.
+4. If every output frame comes from its own source frame alone, at one size whatever the frame
+   count (no motion, retiming or reading one frame for all), set `frameWise: true`, so frames
+   over the encode budget are dropped before it runs; the frame-wise test in
+   `test/imaging-render.test.ts` then checks its bytes.
 5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts` (output; the
    registry and render checks run over every effect already) and, for a new value kind,
    `effect-params.ts` with its tests.

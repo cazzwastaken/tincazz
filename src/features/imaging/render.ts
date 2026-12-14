@@ -4,7 +4,12 @@ import { applyCaption } from './caption.js';
 import { limits } from './config.js';
 import { type DecodeOptions, decodeFrames } from './decode.js';
 import type { EffectValue } from './effect-params.js';
-import { applyEffect, type EffectName, effectUpscales } from './effect-registry.js';
+import {
+  applyEffect,
+  type EffectName,
+  effectFrameWise,
+  effectUpscales,
+} from './effect-registry.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, halveFrames, keptPage } from './frames.js';
@@ -151,32 +156,9 @@ const ladder: readonly LadderStep[] = [
 ];
 
 /**
- * Effects whose every output frame comes from the same source frame alone, at one size for all,
- * with the delays and loop kept: dropping frames before them gives the same bytes as after, so
- * the encode stride runs first and the effect only works on the frames kept. Effects that move,
- * retime, reorder or read one frame for all (uncaption) drop frames at encode instead, as does
- * any effect not listed (a new one too, until it is added here and passes the test that checks
- * this in `test/imaging-render.test.ts`).
- */
-const frameWiseEffects: ReadonlySet<EffectName> = new Set<EffectName>([
-  'deepfry',
-  'jpeg',
-  'pixelate',
-  'blur',
-  'haah',
-  'waaw',
-  'hooh',
-  'woow',
-  'invert',
-  'greyscale',
-  'tint',
-  'circle',
-]);
-
-/**
- * Whether `op` maps each frame on its own (see `frameWiseEffects`), so frames can be dropped
- * before it runs. Greentext sizes its page by the frame count; petpet and the templates draw
- * frames of their own.
+ * Whether `op` maps each frame on its own, so frames can be dropped before it runs (an effect
+ * says so with `frameWise` in its registry entry). Greentext sizes its page by the frame count;
+ * petpet and the templates draw frames of their own.
  */
 export function frameWise(op: ImageOperation): boolean {
   switch (op.kind) {
@@ -187,7 +169,7 @@ export function frameWise(op: ImageOperation): boolean {
     case 'motivate':
       return true;
     case 'effect':
-      return frameWiseEffects.has(op.effect);
+      return effectFrameWise(op.effect);
     default:
       return false;
   }

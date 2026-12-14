@@ -129,6 +129,7 @@ export {
   type EffectName,
   type EffectSpec,
   effectFamilies,
+  effectFrameWise,
   effectInfo,
   effectNames,
   effectNeedsAnimation,
