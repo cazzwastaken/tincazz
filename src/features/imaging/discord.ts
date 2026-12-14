@@ -25,6 +25,7 @@ import { greentextText } from './greentext-input.js';
 import { type ImageJobs, imageJobs } from './jobs.js';
 import { parseMessageLink } from './links.js';
 import { type MessageSnapshot, renderScreenshot } from './message.js';
+import type { DrawnResult } from './pair.js';
 import { quoteText, renderQuote } from './quote.js';
 import type { QuoteThemeName } from './quote-themes.js';
 import { type ImageOperation, renderImage } from './render.js';
@@ -289,7 +290,11 @@ export function interactionMentionNames(
   return { users, roles, channels };
 }
 
-export type Produced = { file: AttachmentBuilder } | { error: string | null };
+/**
+ * What a produce function hands back: the file (with message text to send alongside, for an op
+ * that has some), or an error (`null`: nothing was given, show the usage).
+ */
+export type Produced = { file: AttachmentBuilder; content?: string } | { error: string | null };
 export type ProduceDeps = { fetch?: Fetcher; jobs?: ImageJobs };
 
 /** What a queued job hands back: the GIF, its size-ladder step and, when known, the input size. */
@@ -689,9 +694,46 @@ export async function replyWithImage(
     throw error;
   }
   if ('file' in result) {
-    await interaction.editReply({ files: [result.file] });
+    await interaction.editReply({
+      files: [result.file],
+      ...(result.content === undefined ? {} : { content: result.content }),
+    });
     return;
   }
   await interaction.deleteReply().catch(() => undefined);
   await interaction.followUp(errorReply(result.error ?? usage));
+}
+
+/**
+ * Downloads two avatars and draws them with `render`, as one queued job (see `queuedJob`): a
+ * two-image op such as `/ship` or `/act`. Both go through the allowlist and the capped downloader
+ * (once when both are the same URL). A missing, refused or broken avatar is `null` (the op draws a
+ * placeholder), so one bad avatar never fails the whole image.
+ */
+export async function producePairImage(
+  urls: readonly [string, string],
+  render: (
+    avatars: [Buffer | null, Buffer | null],
+    signal: AbortSignal,
+  ) => Promise<Pick<DrawnResult, 'gif' | 'step'>>,
+  options: { kind: string; fileName: string; userId: string },
+  deps: ProduceDeps = {},
+): Promise<Produced> {
+  return queuedJob(options.kind, options.fileName, options.userId, deps, async (fetch, signal) => {
+    const download = async (url: string): Promise<Buffer | null> => {
+      const pick = pickSource({ avatarUrl: url });
+      if (!pick.ok) return null;
+      return downloadImage(pick.check, { fetch, signal }).catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        return null;
+      });
+    };
+    const [first, second] = urls;
+    const a = download(first);
+    const b = second === first ? a : download(second);
+    const avatars: [Buffer | null, Buffer | null] = [await a, await b];
+    signal.throwIfAborted();
+    const result = await render(avatars, signal);
+    return { gif: result.gif, step: result.step };
+  });
 }
