@@ -107,7 +107,7 @@ export async function placardText(width: number, caption: string) {
     color: '#5a5040',
     maxWidth: maxInner,
   });
-  const gap = Math.round(Math.max(3, 1.2 * u));
+  const gap = Math.round(Math.max(3, 1.2 * u)) + 2;
   const inner = Math.max(title.width, medium.width, Math.round(26 * u));
   return {
     title,

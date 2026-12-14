@@ -19,7 +19,15 @@ import {
   tone,
   valueNoise,
 } from './draw.js';
-import { displayMarkup, fitName, inkBounds, inked, oneLine, trimRaster } from './paper.js';
+import {
+  displayMarkup,
+  fitName,
+  inkBounds,
+  inked,
+  lineAdvance,
+  oneLine,
+  trimRaster,
+} from './paper.js';
 
 /** Said on a stone with no epitaph given. */
 export const defaultEpitaph = 'Gone but not forgotten';
@@ -71,8 +79,8 @@ export function ripLayout(width: number) {
       left: Math.round((width - photo.width) / 2),
       top: Math.round(stone.top + 20.5 * u),
     },
-    /** where the name, years and epitaph are cut, centred together */
-    text: { top: stone.top + 60.5 * u, height: 23.5 * u },
+    /** where the name, years and epitaph are cut, centred together, above the grass */
+    text: { top: stone.top + 60.5 * u, height: 21.5 * u },
   };
 }
 
@@ -243,28 +251,72 @@ function engrave(
   blendOver(page, canvas, inked(raster, '#2a2c2f'), left, top);
 }
 
-/** Sanitised text wrapped in `width`, shrunk until it fits `maxHeight` (at least 9 px). */
+/**
+ * Sanitised text wrapped in `width`, shrunk until it fits `maxHeight` (at least 9 px, then scaled).
+ * When a line of it has to wrap, its line breaks give way to one paragraph, and the width narrows
+ * as far as the line count allows, so the lines are balanced and none is left with one word.
+ */
 async function wrapped(
   text: string,
   font: (size: number) => string,
   size: number,
   width: number,
   maxHeight: number,
-) {
-  let current = size;
-  for (;;) {
-    const raster = trimRaster(
-      await renderTextRaster(displayMarkup(text, 'white'), {
-        font: font(current),
-        width,
+): Promise<Raster> {
+  const flat = text.replace(/\s*\n\s*/g, ' ');
+  const paragraphs = text.split('\n').length;
+  const render = async (t: string, s: number, w: number) =>
+    trimRaster(
+      await renderTextRaster(displayMarkup(t, 'white'), {
+        font: font(s),
+        width: Math.max(1, Math.round(w)),
       }),
     );
-    if (raster.height <= maxHeight || current <= 9) {
-      if (raster.height <= maxHeight) return raster;
-      return resizeRaster(raster, raster.width * (maxHeight / raster.height), maxHeight);
-    }
+  const lines = async (r: Raster, s: number) => Math.ceil(r.height / (await lineAdvance(font(s))));
+  const layout = async (s: number) => {
+    const kept = await render(text, s, width);
+    if (paragraphs === 1 || (await lines(kept, s)) <= paragraphs) return { text, raster: kept };
+    return { text: flat, raster: await render(flat, s, width) };
+  };
+  let current = size;
+  let laid = await layout(current);
+  while (laid.raster.height > maxHeight && current > 9) {
     current = Math.max(9, Math.floor(current * 0.88));
+    laid = await layout(current);
   }
+  let best = laid.raster;
+  const count = await lines(best, current);
+  if (count > 1) {
+    let lo = width / 2;
+    let hi = width;
+    for (let i = 0; i < 6; i++) {
+      const mid = (lo + hi) / 2;
+      const raster = await render(laid.text, current, mid);
+      if ((await lines(raster, current)) === count) {
+        best = raster;
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+  }
+  if (best.height <= maxHeight) return best;
+  return resizeRaster(best, best.width * (maxHeight / best.height), maxHeight);
+}
+
+/** Tops of blocks `heights` tall stacked with `gap` between them, centred in `area`. */
+export function stackTops(
+  area: { top: number; height: number },
+  heights: readonly number[],
+  gap: number,
+): number[] {
+  const total = heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, heights.length - 1);
+  let top = area.top + Math.max(0, (area.height - total) / 2);
+  return heights.map((h) => {
+    const at = Math.round(top);
+    top += h + gap;
+    return at;
+  });
 }
 
 /**
@@ -318,16 +370,24 @@ export async function applyRip(
   const epitaphSize = Math.max(9, Math.round((alone ? 4.6 : 3.6) * u));
   const usedBy = (n: Raster | undefined) =>
     (n ? n.height + gap : 0) + (years ? years.height + gap : 0);
+  // The epitaph's starting size, never larger than the name.
+  let epitaphStart = epitaphSize;
   if (name && options.name) {
-    // A long epitaph keeps its size: a wrapped name then goes back to one smaller line.
+    // A long epitaph keeps its size: a wrapped name then goes back to one line, and the epitaph
+    // is never set larger than that line.
     const natural = await wrapped(epitaphText, quoteFont, epitaphSize, textWidth, Infinity);
     if (usedBy(name) + natural.height > layout.text.height) {
+      const nameSize = 6.4 * u;
       const line = await oneLine(options.name, {
         ...nameStyle,
-        font: quoteFont(Math.round(6.4 * u)),
-        maxWidth: textWidth,
+        font: quoteFont(Math.round(nameSize)),
+        maxWidth: Number.POSITIVE_INFINITY,
       });
-      if (line.height < name.height) name = line;
+      const scale = Math.min(1, textWidth / line.width);
+      if (line.height * scale < name.height) {
+        name = await resizeRaster(line, line.width * scale, Math.max(1, line.height * scale));
+        epitaphStart = Math.max(9, Math.min(epitaphSize, Math.floor(nameSize * scale)));
+      }
     }
   }
   const used = usedBy(name);
@@ -335,17 +395,20 @@ export async function applyRip(
     await wrapped(
       epitaphText,
       quoteFont,
-      epitaphSize,
+      epitaphStart,
       textWidth,
       Math.round(Math.max(3.6 * u, layout.text.height - used)),
     ),
   );
-  let top = layout.text.top + Math.max(0, (layout.text.height - used - epitaph.height) / 2);
-  for (const raster of [name, years, epitaph]) {
-    if (!raster) continue;
-    engrave(background, canvas, raster, centre(raster), Math.round(top));
-    top += raster.height + gap;
-  }
+  const blocks = [name, years, epitaph].filter((r): r is Raster => r !== undefined);
+  const tops = stackTops(
+    layout.text,
+    blocks.map((r) => r.height),
+    gap,
+  );
+  blocks.forEach((raster, i) => {
+    engrave(background, canvas, raster, centre(raster), tops[i] ?? 0);
+  });
   const overlay = await svgRaster(foregroundSvg(width, height, layout));
   signal?.throwIfAborted();
 

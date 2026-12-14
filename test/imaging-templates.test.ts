@@ -34,6 +34,7 @@ import {
 import { ensureTemplateFonts, photoDecode } from '../src/features/imaging/templates/draw.js';
 import { placardText } from '../src/features/imaging/templates/painting.js';
 import { displayMarkup, fitName, lineAdvance } from '../src/features/imaging/templates/paper.js';
+import { stackTops } from '../src/features/imaging/templates/rip.js';
 import { makeGif, makePng } from './support/images.js';
 
 /** A still RGBA gradient, opaque unless `alpha`. */
@@ -426,6 +427,17 @@ describe('template text layout', () => {
     expect(long.height).toBeGreaterThan(short.height * 1.3);
     const word = await fitName('x'.repeat(32), style, { size: 40, width: 100 });
     expect(word.width).toBeLessThanOrEqual(100);
+  });
+
+  it('centres the rip text as one block, so missing lines leave no band', () => {
+    const area = { top: 100, height: 80 };
+    // name, years and epitaph
+    expect(stackTops(area, [20, 10, 30], 5)).toEqual([105, 130, 145]);
+    // the epitaph alone sits in the middle, not where it would be under a name
+    expect(stackTops(area, [30], 5)).toEqual([125]);
+    // a block taller than the area starts at its top
+    expect(stackTops(area, [60, 40], 5)).toEqual([100, 165]);
+    expect(stackTops(area, [], 5)).toEqual([]);
   });
 
   it('measures a line advance once, and again after a failed measure', async () => {
