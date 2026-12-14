@@ -302,12 +302,9 @@ export async function applyRip(
   engrave(background, canvas, rip, centre(rip), Math.round(layout.rip.top));
   // The name, the years and the epitaph as one block centred in the text area, so a stone with
   // fewer lines has no empty band, and the epitaph is larger when it is alone.
-  const name = options.name
-    ? await fitName(
-        options.name,
-        { font: quoteFont, color: 'white' },
-        { size: 6.4 * u, width: textWidth },
-      )
+  const nameStyle = { font: quoteFont, color: 'white' };
+  let name = options.name
+    ? await fitName(options.name, nameStyle, { size: 6.4 * u, width: textWidth })
     : undefined;
   const years = options.years
     ? await oneLine(options.years, {
@@ -317,13 +314,29 @@ export async function applyRip(
       })
     : undefined;
   const gap = 1.6 * u;
-  const used = (name ? name.height + gap : 0) + (years ? years.height + gap : 0);
   const alone = !name && !years;
+  const epitaphText = options.epitaph || defaultEpitaph;
+  const epitaphSize = Math.max(9, Math.round((alone ? 4.6 : 3.6) * u));
+  const usedBy = (n: Raster | undefined) =>
+    (n ? n.height + gap : 0) + (years ? years.height + gap : 0);
+  if (name && options.name) {
+    // A long epitaph keeps its size: a wrapped name then goes back to one smaller line.
+    const natural = await wrapped(epitaphText, quoteFont, epitaphSize, textWidth, Infinity);
+    if (usedBy(name) + natural.height > layout.text.height) {
+      const line = await oneLine(options.name, {
+        ...nameStyle,
+        font: quoteFont(Math.round(6.4 * u)),
+        maxWidth: textWidth,
+      });
+      if (line.height < name.height) name = line;
+    }
+  }
+  const used = usedBy(name);
   const epitaph = inkBounds(
     await wrapped(
-      options.epitaph || defaultEpitaph,
+      epitaphText,
       quoteFont,
-      Math.max(9, Math.round((alone ? 4.6 : 3.6) * u)),
+      epitaphSize,
       textWidth,
       Math.round(Math.max(3.6 * u, layout.text.height - used)),
     ),
