@@ -22,7 +22,7 @@ import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
 import { classifyAuthor } from './decide.js';
 import { takeDm } from './dm-budget.js';
-import { finish, guardKey, tryBegin } from './guard.js';
+import { finish, guardKey, tryBegin, tryNotify } from './guard.js';
 import { honeypot, incrementKicks } from './store.js';
 
 export interface HoneypotMember {
@@ -152,12 +152,8 @@ export function honeypotCulprit(
   return { user: author };
 }
 
-/**
- * Sends the DM, giving up after `timeoutMs`; true only when the send resolved first. Skipped when
- * the bot-wide DM budget is spent (a raid).
- */
-async function sendDm(user: HoneypotUser, dm: ContainerBuilder, timeoutMs: number, now: number) {
-  if (!takeDm(now)) return false;
+/** Sends the DM, giving up after `timeoutMs`; true only when the send resolved first. */
+async function sendDm(user: HoneypotUser, dm: ContainerBuilder, timeoutMs: number) {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(false), timeoutMs);
@@ -222,8 +218,11 @@ export async function handleHoneypotMessage(
     }
     const dmTimeoutMs = deps.dmTimeoutMs ?? honeypotConfig.dmTimeoutMs;
     if (decision === 'notify') {
+      // Its own per-member cooldown, outside the raid budget: staff posting there must never use up
+      // the DMs meant for the accounts being softbanned.
+      const notify = tryNotify(guardKey(guildId, author.id), deps.now());
       await Promise.all([
-        sendDm(author, honeypotExemptDm(guild.name), dmTimeoutMs, deps.now()),
+        notify ? sendDm(author, honeypotExemptDm(guild.name), dmTimeoutMs) : undefined,
         // Discord decides whether the bot can add this reaction in the channel.
         Promise.resolve()
           .then(() => message.react(honeypotConfig.emoji))
@@ -277,7 +276,9 @@ export async function handleHoneypotMessage(
         return await failed(memberBusy);
       }
       try {
-        const dmSent = await sendDm(author, honeypotDm(guild.name), dmTimeoutMs, deps.now());
+        // Skipped once the bot-wide DM budget is spent (a raid).
+        const dmSent =
+          takeDm(deps.now()) && (await sendDm(author, honeypotDm(guild.name), dmTimeoutMs));
 
         // The one hour wipe is the bot's own deletion: keep it out of the message logs.
         markOwnBanPurge(guildId, author.id);

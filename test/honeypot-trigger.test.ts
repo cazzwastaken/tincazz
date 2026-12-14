@@ -408,6 +408,40 @@ describe('handleHoneypotMessage', () => {
     });
   });
 
+  describe('exempt notifications', () => {
+    const staff = {
+      ...plain,
+      permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+    };
+
+    it('DM the same staff member once per cooldown, but react every time', async () => {
+      const first = makeMessage({ member: staff });
+      expect(await handleHoneypotMessage(first, deps)).toBe('ignored');
+      expect(first.author.send).toHaveBeenCalledOnce();
+      clock += honeypotConfig.notifyCooldownMs - 1;
+      const again = makeMessage({ member: staff });
+      expect(await handleHoneypotMessage(again, deps)).toBe('ignored');
+      expect(again.author.send).not.toHaveBeenCalled();
+      expect(again.react).toHaveBeenCalledWith(honeypotConfig.emoji);
+      clock += 1;
+      const later = makeMessage({ member: staff });
+      await handleHoneypotMessage(later, deps);
+      expect(later.author.send).toHaveBeenCalledOnce();
+    });
+
+    it('never use up the raid DM budget meant for softbanned accounts', async () => {
+      const [first] = honeypotConfig.dmBudget;
+      for (let i = 0; i <= (first?.max ?? 0); i++) {
+        const m = makeMessage({ author: { ...author, id: `staff-${i}` }, member: staff });
+        await handleHoneypotMessage(m, deps);
+        expect(m.author.send).toHaveBeenCalledOnce();
+      }
+      const caught = makeMessage();
+      expect(await handleHoneypotMessage(caught, deps)).toBe('softbanned');
+      expect(caught.author.send).toHaveBeenCalledOnce();
+    });
+  });
+
   it('still notifies an exempt member when Discord refuses the reaction', async () => {
     const m = makeMessage({ guildOwner: '5' });
     m.react.mockRejectedValue(new Error('Missing Permissions'));

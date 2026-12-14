@@ -18,6 +18,9 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
+- The bot-wide DM budget (`takeDm`) is for softban DMs only. Exempt members' DMs have their own
+  per-member cooldown (`tryNotify`, `notifyCooldownMs`), so staff posting there can't use up the
+  DMs meant for a raid.
 - The kick count and last catch are written in one upsert (`incrementKicks`). The card shows the
   last catch as a `<t:…:R>` timestamp, so time passing never needs an edit.
 - Names on the list must tell people not to post, must not contain "honeypot", and must be valid

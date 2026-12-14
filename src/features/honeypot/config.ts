@@ -4,6 +4,8 @@ export const honeypotConfig = {
   deleteMessageSeconds: 3600,
   staffPermission: PermissionFlagsBits.ManageMessages,
   cooldownMs: 60_000,
+  /** How long staff who post in the honeypot wait for another explanation DM. */
+  notifyCooldownMs: 600_000,
   cardDebounceMs: 3_000,
   dmTimeoutMs: 2_000,
   /** Honeypot DMs the bot sends across every server: at most `max` per `windowMs`. */

@@ -36,6 +36,8 @@ so the account can rejoin once its owner has secured it. Staff set it up with
   waits at most 2 seconds for it. During a raid the bot sends at most 10 honeypot DMs per
   10 seconds and 40 per minute across all servers, so it doesn't look like a DM spammer itself;
   past that the softban still happens and the mod log card says the DM was not delivered.
+- **Staff and the owner** get their explanation DM at most once per 10 minutes each (the 🍯
+  reaction comes every time), and those DMs don't count towards the raid limit.
 - **The softban** wipes the member's messages from the last hour in every channel. If the unban
   fails, the card says the member is still banned.
 - **User-installed apps**: an app a member added to their own account can post for a hijacked
