@@ -1,3 +1,4 @@
+import { type EffectName, effectNames, isEffectName } from './effects.js';
 import { parseMessageLink } from './links.js';
 
 export type BubbleStyle = 'transparent' | 'white';
@@ -90,6 +91,99 @@ export function parseQuoteArgs(rest: string): { link?: string } | { error: 'usag
   return { link: trimmed };
 }
 
+export interface EffectArgs {
+  effect: EffectName;
+  url?: string;
+  userId?: string;
+}
+
+/**
+ * Parses the words after `?effect` (an effect name, then an optional link or user, in any order) or
+ * after an effect's own alias such as `?deepfry`, which is passed as `invoked` and then takes no
+ * effect name. A repeated kind, an unknown word or no effect at all is a usage error.
+ */
+export function parseEffectArgs(
+  rest: string,
+  invoked?: EffectName,
+): EffectArgs | { error: 'usage' } {
+  let effect = invoked;
+  let url: string | undefined;
+  let userId: string | undefined;
+
+  for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
+    const lower = token.toLowerCase();
+    const urlMatch = urlToken.exec(token);
+    const userMatch = userToken.exec(token);
+    if (isEffectName(lower)) {
+      if (effect) return { error: 'usage' };
+      effect = lower;
+    } else if (urlMatch?.[1]) {
+      if (url) return { error: 'usage' };
+      url = urlMatch[1];
+    } else if (userMatch) {
+      if (userId) return { error: 'usage' };
+      userId = userMatch[1] ?? userMatch[2];
+    } else {
+      return { error: 'usage' };
+    }
+  }
+
+  if (!effect) return { error: 'usage' };
+  const args: EffectArgs = { effect };
+  if (url) args.url = url;
+  if (userId) args.userId = userId;
+  return args;
+}
+
+/** A `||spoiler||` span, matched as `sanitizeCaption` matches it. */
+const spoilerSpan = /\|\|[\s\S]+?\|\|/g;
+/** A lone `|`: not part of a `||` marker. */
+const lonePipe = /(?<!\|)\|(?!\|)/g;
+
+/**
+ * Index of the `|` that splits the top line from the bottom one: the first lone `|` outside every
+ * `||spoiler||` span, so a pipe inside a spoiler never cuts it in two (and leaves it unhidden).
+ */
+export function topBottomSplitIndex(text: string): number | undefined {
+  const spans = [...text.matchAll(spoilerSpan)].map((m) => [m.index, m.index + m[0].length]);
+  for (const match of text.matchAll(lonePipe)) {
+    if (!spans.some(([start = 0, end = 0]) => match.index >= start && match.index < end)) {
+      return match.index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parses `?meme` / `?motivate` text: an optional leading link, then `<top> | <bottom>`. Without a
+ * `|` everything is the top line. Both lines empty, or an empty top with `requireTop`, is a usage
+ * error. Sanitising (and the length check) happens later, with `sanitizeTopBottom`.
+ */
+export function parseTopBottomArgs(
+  rest: string,
+  options: { requireTop?: boolean } = {},
+): { url?: string; top: string; bottom: string } | { error: 'usage' } {
+  const { url, text } = parseImageTextArgs(rest);
+  const split = topBottomSplitIndex(text);
+  const top = (split === undefined ? text : text.slice(0, split)).trim();
+  const bottom = split === undefined ? '' : text.slice(split + 1).trim();
+  if (!top && (options.requireTop || !bottom)) return { error: 'usage' };
+  return url === undefined ? { top, bottom } : { url, top, bottom };
+}
+
+/** Parses the words after `?petpet`: nothing, or one link, mention or user ID. */
+export function parsePetpetArgs(
+  rest: string,
+): { url?: string; userId?: string } | { error: 'usage' } {
+  const trimmed = rest.trim();
+  if (!trimmed) return {};
+  const url = urlToken.exec(trimmed)?.[1];
+  if (url) return { url };
+  const match = userToken.exec(trimmed);
+  const userId = match?.[1] ?? match?.[2];
+  return userId ? { userId } : { error: 'usage' };
+}
+
 export function gifUsage(prefix: string): string {
   return `Use \`${prefix}gif [link]\` with an image attached, an image link, or as a reply to an image. Or use \`/gif\`.`;
 }
@@ -98,6 +192,15 @@ export function gifUsage(prefix: string): string {
  * The text after the prefix and the invoked command name or alias, newlines preserved (Sapphire's
  * lexer drops them). Empty when the content is not that command.
  */
+/**
+ * Whether a prefix command was invoked by mentioning the bot (`@Tincazz pet ...`) rather than with
+ * the text prefix. Image commands ignore those: their arguments only parse after the text prefix,
+ * and words like `pet`, `meme` or `reverse` usually start a question for AI chat.
+ */
+export function mentionPrefixed(prefix: unknown): boolean {
+  return typeof prefix === 'string' && /^<@[!&]?\d+>$/.test(prefix);
+}
+
 export function commandRemainder(content: string, prefix: string, commandName: string): string {
   if (!content.toLowerCase().startsWith((prefix + commandName).toLowerCase())) return '';
   const after = content.slice(prefix.length + commandName.length);
@@ -115,6 +218,22 @@ export function bubbleUsage(prefix: string): string {
 
 export function captionUsage(prefix: string): string {
   return `Usage: \`${prefix}caption <text>\`, with an image attached or as a reply to one. Or use \`/caption\`.`;
+}
+
+export function effectUsage(prefix: string): string {
+  return `Usage: \`${prefix}effect <effect> [link | @user]\`, or the effect as the command (like \`${prefix}deepfry\`), with an image attached or as a reply to one. Effects: ${effectNames.join(', ')}. Or use \`/effect\`.`;
+}
+
+export function motivateUsage(prefix: string): string {
+  return `Usage: \`${prefix}motivate [link] <title> | <line under it>\` (the second line is optional), with an image attached or as a reply to one. Or use \`/motivate\`.`;
+}
+
+export function memeUsage(prefix: string): string {
+  return `Usage: \`${prefix}meme [link] <top text> | <bottom text>\` (either side can be empty, like \`${prefix}meme | bottom only\`), with an image attached or as a reply to one. Or use \`/meme\`.`;
+}
+
+export function petpetUsage(prefix: string): string {
+  return `Usage: \`${prefix}petpet [@user | link]\` (or \`${prefix}pet\`), or reply to a message with it (pets its image, or its author when it has none). Or use \`/petpet\`, or right-click a user > Apps > Pet.`;
 }
 
 export function quoteUsage(prefix: string): string {

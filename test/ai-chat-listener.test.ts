@@ -350,6 +350,25 @@ describe('AI chat listener', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('leaves an image prefix command sent as a reply to an answer to the command', async () => {
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    for (const word of ['pet', 'quote', 'reverse']) {
+      await emit(
+        makeMessage(`${testEnv.COMMAND_PREFIX}${word}`, { reference: { messageId: 'r1' } }),
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers "@bot <image command> ..." as a question: image commands leave mentions to AI chat', async () => {
+    const message = makeMessage(`<@${BOT}> pet names for a dog?`);
+    await emit(message);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a forward or any reference that is not a plain reply', async () => {
     setRuntime({ limits: createLimits(0, 20) });
     await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
@@ -2201,6 +2220,21 @@ describe('AI chat disabled notice', () => {
       },
       { keepOnFailure: true },
     );
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('sends no notice for "@bot <image command> ..." while off: the command answers it', async () => {
+    const message = makeMessage(`<@${BOT}> pet names for a dog?`);
+    const outcome = await answerMention(message as never, {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: (word) => word === 'pet',
+      yieldsMention: (word) => word === 'pet',
+      logger: logger as never,
+      now: () => CREATED,
+    });
+    expect(outcome).toEqual({ status: 'skipped', reason: 'not_allowed' });
     expect(message.reply).not.toHaveBeenCalled();
   });
 

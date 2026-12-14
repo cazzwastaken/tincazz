@@ -2,7 +2,7 @@ import { MessageFlags, MessageReferenceType, PermissionFlagsBits } from 'discord
 import type { Db } from '../../db/index.js';
 import { helpClaimsMention, mentionHelpRest } from '../help/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
-import { extractUrls } from '../imaging/index.js';
+import { extractUrls, mentionPrefixed } from '../imaging/index.js';
 import { type AiChatFailure, logMod } from '../logs/index.js';
 import { attachmentsBlock, readAttachments } from './attachments.js';
 import { budgetState, claimBudgetNotice, release, reserve, settle } from './budget.js';
@@ -166,6 +166,12 @@ export interface AiChatDeps {
   botId: string;
   /** Whether a word is a command name or alias, so "@bot help" stays the command. */
   isCommand(word: string): boolean;
+  /**
+   * Whether a command word after a mention is still a question for AI chat: the image commands
+   * stand aside when AI chat takes the mention (`mentionLeftToAiChat`). A prefixed `?pet` stays
+   * the command either way.
+   */
+  yieldsMention?(word: string): boolean;
   /** The bot's own commands as a prompt block (`buildCommandSummary`), so it can explain itself. */
   commandSummary?: string;
   /** The prefix of prefix commands: a follow-up that starts with it is a command, not a question. */
@@ -206,6 +212,20 @@ export function aiChatTakesMention(
     aiChatAllowed(db, message.guildId, message.channelId, message.channel, message.member) &&
     !isHoneypotChannel(db, message.guildId, message.channelId)
   );
+}
+
+/**
+ * Whether a prefix command invoked by mentioning the bot (`@bot pet names for a dog?`) leaves the
+ * message to AI chat: only when AI chat will take it, so nobody is left without a reply. The
+ * image commands ask this; their names and aliases are common words that start questions.
+ */
+export function mentionLeftToAiChat(
+  runtime: unknown,
+  db: Db,
+  message: Parameters<typeof aiChatTakesMention>[2],
+  prefix: unknown,
+): boolean {
+  return mentionPrefixed(prefix) && aiChatTakesMention(runtime, db, message);
 }
 
 /** A provider refusal (not a rate limit) of a request that carried pictures: probably the pictures. */
@@ -617,7 +637,9 @@ async function handleMention(
   // command answers it itself, so the off notice would be a second reply.
   const commandWord =
     word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()));
-  if (commandWord) {
+  const yields =
+    commandWord && (deps.yieldsMention?.(word) || deps.yieldsMention?.(word.toLowerCase()));
+  if (commandWord && !yields) {
     // "@bot help me with this code" runs the help command in the framework's eyes but is a question.
     const helpRest =
       options.question === undefined ? mentionHelpRest(message.content, botId) : undefined;

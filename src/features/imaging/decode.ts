@@ -12,9 +12,14 @@ const playedDelay = (ms: number | undefined) =>
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-type DecodeOptions = {
+export type DecodeOptions = {
   maxWidth: number;
   signal?: AbortSignal;
+  /**
+   * Share (0-1] of `limits.maxPageHeight` and `limits.maxStripPixels` the decoded frames may use,
+   * for an op whose output is much larger than its source (a poster around the photo). Default 1.
+   */
+  budget?: number;
 } & ({ upscale?: boolean; maxHeight?: never } | { maxHeight: number; upscale?: never });
 
 /**
@@ -60,10 +65,11 @@ export function decodeGeometry(
   srcPageHeight: number,
   maxWidth: number,
   upscale = true,
+  maxPageHeight: number = limits.maxPageHeight,
 ) {
   let width = upscale ? clamp(srcWidth, limits.minWidth, maxWidth) : Math.min(srcWidth, maxWidth);
-  if ((srcPageHeight * width) / srcWidth > limits.maxPageHeight) {
-    width = Math.floor((srcWidth * limits.maxPageHeight) / srcPageHeight);
+  if ((srcPageHeight * width) / srcWidth > maxPageHeight) {
+    width = Math.floor((srcWidth * maxPageHeight) / srcPageHeight);
   }
   const minWidth = upscale ? limits.minPageWidth : Math.min(srcWidth, limits.minPageWidth);
   if (width < minWidth) throw new ImagingError(messages.tooManyPixels);
@@ -86,6 +92,8 @@ function thumbnailGeometry(width: number, height: number, maxWidth: number, maxH
 
 async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
   const { maxWidth, maxHeight, signal } = options;
+  const budget = clamp(options.budget ?? 1, Number.MIN_VALUE, 1);
+  const maxStripPixels = limits.maxStripPixels * budget;
   signal?.throwIfAborted();
   const head = await sharp(input).metadata();
   signal?.throwIfAborted();
@@ -96,10 +104,16 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
 
   const { width, pageHeight } =
     maxHeight === undefined
-      ? decodeGeometry(srcWidth, srcPageHeight, maxWidth, options.upscale)
+      ? decodeGeometry(
+          srcWidth,
+          srcPageHeight,
+          maxWidth,
+          options.upscale,
+          Math.floor(limits.maxPageHeight * budget),
+        )
       : thumbnailGeometry(srcWidth, srcPageHeight, maxWidth, maxHeight);
   const chunkPages = decodeChunkPages(width, pageHeight);
-  const cap = Math.min(limits.maxFrames, Math.floor(limits.maxStripPixels / (width * pageHeight)));
+  const cap = Math.min(limits.maxFrames, Math.floor(maxStripPixels / (width * pageHeight)));
   if (cap < 1) throw new ImagingError(messages.tooManyPixels);
 
   const groups = sampleGroups(total, cap);

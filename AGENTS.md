@@ -108,7 +108,8 @@ src/
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
                   private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
-    image/        bubble, caption, quote, greentext, gif, avatar; details: image/AGENTS.md
+    image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
+                  an alias), motivate, meme, petpet; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)

@@ -80,6 +80,7 @@ describe('install types and contexts', () => {
       'Convert to GIF',
       'Greentext message',
       'Mod history',
+      'Pet',
       'Quote message',
       'Remind me',
       'Stats',

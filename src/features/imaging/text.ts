@@ -89,6 +89,26 @@ export function sanitizeCaption(raw: string, names: MentionNames): string {
   return result;
 }
 
+/**
+ * Sanitises the two lines of a meme or poster like {@link sanitizeCaption}. A part with no text
+ * stays empty; at least one part needs text, and the top one does with `requireTop`. Each part is
+ * capped at `limits.captionChars`. Throws `ImagingError`s with user-safe messages.
+ */
+export function sanitizeTopBottom(
+  raw: { top: string; bottom: string },
+  names: MentionNames,
+  options: { requireTop?: boolean } = {},
+): { top: string; bottom: string } {
+  const part = (text: string) => (text.trim().length === 0 ? '' : sanitizeCaption(text, names));
+  const top = part(raw.top);
+  const bottom = part(raw.bottom);
+  if (!top && (options.requireTop || !bottom)) throw new ImagingError(messages.emptyCaption);
+  if (top.length > limits.captionChars || bottom.length > limits.captionChars) {
+    throw new ImagingError(messages.captionTooLongChars);
+  }
+  return { top, bottom };
+}
+
 /** A piece of message text; mentions are styled like Discord's highlighted pills. */
 export interface TextRun {
   text: string;

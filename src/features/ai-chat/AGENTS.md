@@ -42,6 +42,10 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
 - `deps.ts` (`createAiChatDeps`) builds `AiChatDeps` from the container for the listener, the menu
   and the buttons. `isCommand` counts only commands with a `messageRun`: a slash-only command must
   never swallow "@bot explain ...": `/explain` is slash-only, so "@bot explain this code" is still a question.
+  `yieldsMention` marks image commands (category `image`): after a mention they are a question
+  (their names and aliases, `pet`, `meme`, `reverse`, `slow`, start questions), and the command
+  stands aside itself through `mentionLeftToAiChat` only when `aiChatTakesMention`. They stay
+  commands for everything else: the off notice and a `?pet` reply to an answer.
 - `context.ts`: `formatScene` builds the "Where/Who/When" block appended to the system message
   (server, channel, thread, asker, send time). It is data, so names are one line and cut short.
 - `history.ts`: `recordTurn` (one row per answer, keyed by the answer's message ID, with the answer

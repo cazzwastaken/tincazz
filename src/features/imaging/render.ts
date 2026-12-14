@@ -2,17 +2,27 @@ import type { BubbleStyle, TailSide } from './args.js';
 import { applyBubble, type BubbleShape } from './bubble.js';
 import { applyCaption } from './caption.js';
 import { limits } from './config.js';
-import { decodeFrames } from './decode.js';
+import { type DecodeOptions, decodeFrames } from './decode.js';
+import { applyEffect, type EffectName, effectUpscales } from './effects.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, halveFrames } from './frames.js';
 import { applyGreentext, greentextPhotoBounds } from './greentext.js';
+import { applyMeme } from './meme.js';
+import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
+import { applyPetpet, petpetSize } from './petpet.js';
 
 export type ImageOperation =
   | { kind: 'bubble'; style: BubbleStyle; tail: TailSide; shape?: BubbleShape }
   | { kind: 'caption'; text: string }
   | { kind: 'greentext'; text: string }
-  | { kind: 'gif' };
+  | { kind: 'gif' }
+  | { kind: 'effect'; effect: EffectName }
+  /** `bottom` may be empty */
+  | { kind: 'motivate'; top: string; bottom: string }
+  /** at least one of the two has text */
+  | { kind: 'meme'; top: string; bottom: string }
+  | { kind: 'petpet' };
 
 export interface RenderResult {
   gif: Buffer;
@@ -33,6 +43,27 @@ const squeezed: GifTuning = { dither: 0, interFrameMaxError: 32, effort: 4 };
 
 /** Predictions may be this much too high before a rung is skipped (squeezing shrinks it more). */
 const predictionSafety = 0.9;
+
+/**
+ * Output width expected at a rung of `maxWidth`, from an encode `measured` at a rung of
+ * `measuredMaxWidth`. An op that enlarges its source (`scales`) has an output that shrinks with
+ * the rung, even when it is narrower than the rung (petpet's canvas is half of it, a circle is the
+ * short side), so its width is scaled in proportion. A plain conversion keeps a narrow source's
+ * width. Too low is safe (the rung is decoded, not skipped); too high would skip rungs that fit.
+ */
+export function rungOutputWidth(
+  maxWidth: number,
+  measured: MeasuredEncode,
+  measuredMaxWidth: number,
+  scales: boolean,
+): number {
+  if (!scales) return Math.min(maxWidth, measured.width);
+  return Math.min(
+    maxWidth,
+    measured.width,
+    Math.max(1, Math.floor((measured.width * maxWidth) / measuredMaxWidth)),
+  );
+}
 
 /** Size of an encode that went over the limit, the base for predicting later rungs. */
 export interface MeasuredEncode {
@@ -84,6 +115,41 @@ async function operate(
       return applyGreentext(frames, op.text, width, signal);
     case 'gif':
       return frames;
+    case 'effect':
+      return applyEffect(frames, op.effect, signal);
+    case 'motivate':
+      return applyMotivate(frames, op.top, op.bottom, signal);
+    case 'meme':
+      return applyMeme(frames, op.top, op.bottom, signal);
+    case 'petpet':
+      return applyPetpet(frames, petpetSize(width), signal);
+  }
+}
+
+/**
+ * How a rung decodes the source for `op`: a greentext thumbnail, a poster's photo (narrower, so
+ * the poster fits the rung), the petpet canvas, or the rung's width. Overlays enlarge small images;
+ * a plain conversion and the retiming or cropping effects keep their size.
+ */
+function decodeOptions(op: ImageOperation, maxWidth: number, signal?: AbortSignal): DecodeOptions {
+  switch (op.kind) {
+    case 'greentext':
+      return { ...greentextPhotoBounds(maxWidth), signal };
+    case 'gif':
+      return { maxWidth, upscale: false, signal };
+    case 'effect':
+      return { maxWidth, upscale: effectUpscales(op.effect), signal };
+    case 'motivate':
+      return {
+        maxWidth: motivatePhotoWidth(maxWidth),
+        upscale: true,
+        budget: motivateDecodeBudget,
+        signal,
+      };
+    case 'petpet':
+      return { maxWidth: petpetSize(maxWidth), upscale: true, signal };
+    default:
+      return { maxWidth, upscale: true, signal };
   }
 }
 
@@ -103,18 +169,19 @@ export async function renderImage(
   let frameMaxWidth = 0;
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
+  let measuredMaxWidth = 0;
+  // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
+  const probe = decodeOptions(op, limits.maxWidth);
+  const scales = probe.upscale !== false;
   for (const [step, rung] of ladder.entries()) {
     // Measure the encoded canvas, not the thumbnail on a greentext post.
-    const width = Math.min(rung.maxWidth, measured?.width ?? rung.maxWidth);
+    const width = measured
+      ? rungOutputWidth(rung.maxWidth, measured, measuredMaxWidth, scales)
+      : rung.maxWidth;
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
-      const decoded = await decodeFrames(
-        input,
-        op.kind === 'greentext'
-          ? { ...greentextPhotoBounds(rung.maxWidth), signal }
-          : { maxWidth: rung.maxWidth, upscale: op.kind !== 'gif', signal },
-      );
+      const decoded = await decodeFrames(input, decodeOptions(op, rung.maxWidth, signal));
       // A narrow source can land on the width it already encoded at. Skip the rung unless
       // it halves the frames.
       frames = await operate(decoded, op, rung.maxWidth, signal);
@@ -131,6 +198,7 @@ export async function renderImage(
       return { gif, width: current.width, pages: current.pages, step };
     }
     measured = { bytes: gif.length, width: current.width };
+    measuredMaxWidth = rung.maxWidth;
   }
   signal?.throwIfAborted();
   throw new ImagingError(messages.outputTooBig);

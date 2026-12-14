@@ -8,6 +8,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
+import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
   captionModalTextId,
@@ -154,8 +155,19 @@ export class CaptionCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server; DMs and the like have the slash commands.
+    // Prefix commands need the bot in the server; DMs and the like have the slash commands. A
+    // mention (`@Tincazz pet ...`) is left to AI chat when AI chat answers there.
     if (!message.inGuild()) return;
+    if (
+      mentionLeftToAiChat(
+        this.container.aiChat,
+        this.container.db,
+        message,
+        args.commandContext.prefix,
+      )
+    ) {
+      return;
+    }
     const prefix = commandPrefix(this.container.client);
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));

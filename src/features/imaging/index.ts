@@ -5,20 +5,36 @@ export {
   bubbleUsage,
   captionUsage,
   commandRemainder,
+  type EffectArgs,
+  effectUsage,
   gifUsage,
+  memeUsage,
+  mentionPrefixed,
+  motivateUsage,
   parseAvatarArgs,
   parseBubbleArgs,
+  parseEffectArgs,
   parseGifArgs,
   parseImageTextArgs,
+  parsePetpetArgs,
   parseQuoteArgs,
+  parseTopBottomArgs,
+  petpetUsage,
   quoteUsage,
   type TailSide,
+  topBottomSplitIndex,
 } from './args.js';
 export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './bubble.js';
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
 export { limits } from './config.js';
 export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from './custom-ids.js';
-export { decodeChunkPages, decodeFrames, decodeGeometry, sourceTooLarge } from './decode.js';
+export {
+  type DecodeOptions,
+  decodeChunkPages,
+  decodeFrames,
+  decodeGeometry,
+  sourceTooLarge,
+} from './decode.js';
 export {
   attachmentData,
   authorAvatar,
@@ -38,6 +54,7 @@ export {
   prefixContext,
   prefixImageError,
   prefixImageFailure,
+  prefixImageInputs,
   prefixImageUsage,
   produceAvatarImage,
   produceGreentextImage,
@@ -51,6 +68,21 @@ export {
   slashUsage,
   writtenByPerson,
 } from './discord.js';
+export {
+  applyEffect,
+  captionBarHeight,
+  cropCentre,
+  type EffectInfo,
+  type EffectName,
+  effectInfo,
+  effectNames,
+  effectNeedsAnimation,
+  effectUpscales,
+  isEffectName,
+  motionFrames,
+  motionLoop,
+  seededRandom,
+} from './effects.js';
 export { encodeGif, type GifTuning } from './encode.js';
 export { ImagingError, messages } from './errors.js';
 export {
@@ -68,9 +100,17 @@ export {
   messageFont,
   messageFontFiles,
 } from './fonts.js';
-export { type Frames, fromSharp, halveFrames, sampleGroups, toSharp } from './frames.js';
+export {
+  type Frames,
+  fromSharp,
+  halveFrames,
+  pageOf,
+  sampleGroups,
+  toSharp,
+} from './frames.js';
 export { ImageJobs, imageJobs } from './jobs.js';
 export { type MessageLink, messageLinkUrl, parseMessageLink } from './links.js';
+export { applyMeme, outlinedText } from './meme.js';
 export {
   attachmentPreview,
   avatarCircle,
@@ -91,11 +131,25 @@ export {
   screenshot,
 } from './message.js';
 export {
+  applyMotivate,
+  motivateDecodeBudget,
+  motivateLayout,
+  motivatePhotoWidth,
+} from './motivate.js';
+export {
   pendingCaptionLimit,
   pendingCaptionTtlMs,
   stashCaptionTarget,
   takeCaptionTarget,
 } from './pending-captions.js';
+export {
+  applyPetpet,
+  petpetBox,
+  petpetCycle,
+  petpetSize,
+  petpetSqueeze,
+  petpetTimeline,
+} from './petpet.js';
 export {
   composeQuote,
   type QuoteParts,
@@ -103,12 +157,14 @@ export {
   quoteText,
   renderQuote,
 } from './quote.js';
+export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   type ImageOperation,
   type MeasuredEncode,
   predictRungBytes,
   type RenderResult,
   renderImage,
+  rungOutputWidth,
   rungPredictedOver,
 } from './render.js';
 export {
@@ -130,6 +186,7 @@ export {
   noMentionNames,
   runsText,
   sanitizeCaption,
+  sanitizeTopBottom,
   stripMarkdown,
   type TextRun,
 } from './text.js';

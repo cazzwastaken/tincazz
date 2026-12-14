@@ -66,7 +66,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'games':
       return `\`/gamba\`, \`/coinflip\`, \`/dice\` and their \`${prefix}\` forms`;
     case 'images':
-      return 'Add bubbles or captions, quote messages, save avatars, or convert images to GIF';
+      return 'Add bubbles or captions, make memes, apply effects, pet avatars, quote messages, or convert images to GIF';
     case 'coins':
       return `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`;
     case 'gamba':
@@ -139,6 +139,20 @@ function images(prefix: string): Page {
       [
         '### Avatar',
         `\`/avatar [user]\` or \`${prefix}avatar [@user]\` (alias \`${prefix}av\`) sends an avatar as a GIF to save (animated avatars stay animated). **Reply** to a message with it for its author's avatar, or right-click a user, then **Apps**, then **Avatar**.`,
+      ].join('\n'),
+      [
+        '### ✨ Effects',
+        `\`/effect\` or \`${prefix}effect <name> [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF: deepfry, jpeg, invert, greyscale, pixelate, blur, circle, haah, waaw, hooh, woow, spin, shake and uncaption (removes a caption bar).`,
+        `On GIFs also reverse, speed, slow and freeze. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+      ].join('\n'),
+      [
+        '### 📢 Motivate & meme',
+        `\`/motivate\` or \`${prefix}motivate [link] <top> | <bottom>\` makes a demotivational poster.`,
+        `\`/meme\` or \`${prefix}meme [link] <top> | <bottom>\` puts white outlined text on the image, e.g. \`${prefix}meme one does not | simply\`.`,
+      ].join('\n'),
+      [
+        '### 🐾 Pet',
+        `\`/petpet [user]\` or \`${prefix}petpet [@user | link]\` (alias \`${prefix}pet\`) pets an avatar or image as a GIF. **Reply** to a message to pet its author, or right-click a user, then **Apps**, then **Pet**.`,
       ].join('\n'),
       [
         '### Convert to GIF',

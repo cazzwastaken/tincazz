@@ -7,6 +7,7 @@ import {
   type MessageCommandDeniedPayload,
   type UserError,
 } from '@sapphire/framework';
+import { mentionLeftToAiChat } from '../features/ai-chat/index.js';
 import { accents, card, cardReply, errorReply } from '../features/ui/index.js';
 
 /** A precondition can opt out of the reply (for example when it already answered). */
@@ -70,8 +71,18 @@ export class MessageCommandDeniedListener extends Listener {
     super(context, { name: 'MessageCommandDeniedReply', event: Events.MessageCommandDenied });
   }
 
-  public override async run(error: UserError, { message }: MessageCommandDeniedPayload) {
+  public override async run(
+    error: UserError,
+    { message, command, context }: MessageCommandDeniedPayload,
+  ) {
     if (isSilent(error)) return;
+    // "@bot pet names?" is AI chat's question: an image command's cooldown must not answer it too.
+    if (
+      command?.category === 'image' &&
+      mentionLeftToAiChat(container.aiChat, container.db, message, context?.prefix)
+    ) {
+      return;
+    }
     try {
       // A prefix reply cannot be ephemeral, so the card is public.
       await message.reply(cardReply(card(accents.error, error.message)));
