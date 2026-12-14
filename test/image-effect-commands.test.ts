@@ -297,9 +297,10 @@ describe('/effect', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('applies the effect with its value, the name in any case', async () => {
+  it('applies the effect with its value, both typed as the suggestions show them', async () => {
     stubFetch();
-    const run = slash({ effect: ' Tint ', value: 'BLUE', url: attachment.url }, 'tint-slash');
+    const options = { effect: 'Tint · Colour', value: 'BLUE · #1e88e5', url: attachment.url };
+    const run = slash(options, 'tint-slash');
     client.emit(Events.InteractionCreate, run as never);
     await vi.waitFor(() => expect(run.editReply).toHaveBeenCalled(), { timeout: 5000 });
     const reply = run.editReply.mock.calls[0]?.[0] as { files: AttachmentBuilder[] };

@@ -13,7 +13,8 @@
   `features/imaging/effect-registry.ts`; every effect name is also a prefix alias (`?deepfry`,
   `?tint blue`...), and the invoked alias picks the effect. `/effect` autocompletes `effect` and
   `value` (`autocompleteRun`, which runs without preconditions, so in DMs too) and re-checks both in
-  `chatInputRun`. With no source `/effect` shows the usage; an explicit `user` uses that user's
+  `chatInputRun`. Discord sends the typed text when no suggestion is clicked, so a label or a
+  suggestion's name as shown also works (`resolveEffectName`, `valueTextOf`). With no source `/effect` shows the usage; an explicit `user` uses that user's
   avatar. A new effect needs no change here (see `features/imaging/AGENTS.md`).
 - `?motivate` / `/motivate` (demotivational poster) and `?meme` / `/meme` (top and bottom text) take
   `<top> | <bottom>`.

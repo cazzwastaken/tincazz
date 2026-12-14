@@ -1,10 +1,17 @@
-import { type EffectValue, paramName, parseEffectValue, shownInput } from './effect-params.js';
+import {
+  type EffectValue,
+  paramName,
+  parseEffectValue,
+  shownInput,
+  valueTextOf,
+} from './effect-params.js';
 import {
   type EffectName,
   effectInfo,
   effectNames,
   effectParam,
   isEffectName,
+  resolveEffectName,
 } from './effect-registry.js';
 import { parseMessageLink } from './links.js';
 
@@ -162,15 +169,16 @@ export function parseEffectArgs(rest: string, invoked?: EffectName): EffectArgs 
 }
 
 /**
- * Checks `/effect`'s options (never trusting autocomplete): the effect name (any case), and the
- * optional value text for its parameter. Errors are whole sentences for a private reply.
+ * Checks `/effect`'s options (never trusting autocomplete): the effect (`resolveEffectName`: a
+ * name, a label or a choice name as shown), and the optional value text for its parameter (a
+ * suggestion's name as shown works too). Errors are whole sentences for a private reply.
  */
 export function parseEffectOptions(
   effectText: string,
   valueText: string | null,
 ): { effect: EffectName; value?: EffectValue } | { error: string } {
-  const name = effectText.trim().toLowerCase();
-  if (!isEffectName(name)) {
+  const name = resolveEffectName(effectText);
+  if (!name) {
     return {
       error: `There is no effect called \`${shownInput(effectText)}\`. Pick one from the list.`,
     };
@@ -183,7 +191,7 @@ export function parseEffectOptions(
       error: `${effectInfo[name].label} takes no value. Leave \`value\` empty.`,
     };
   }
-  const parsed = parseEffectValue(param, text);
+  const parsed = parseEffectValue(param, valueTextOf(text));
   return 'error' in parsed ? parsed : { effect: name, value: parsed.value };
 }
 

@@ -1,10 +1,10 @@
-import { paramSuggestions, type ValueChoice } from './effect-params.js';
+import { choiceSeparator, paramSuggestions, type ValueChoice } from './effect-params.js';
 import {
   type EffectName,
   effectFamilies,
   effectNames,
   effectRegistry,
-  isEffectName,
+  resolveEffectName,
 } from './effect-registry.js';
 
 /** The most choices Discord takes in one autocomplete answer. */
@@ -13,7 +13,7 @@ const maxChoices = 25;
 /** An effect as an autocomplete choice: its label and family, e.g. `Deep fry · Filter`. */
 export function effectChoice(name: EffectName): ValueChoice {
   const { label, family } = effectRegistry[name];
-  return { name: `${label} · ${effectFamilies[family]}`, value: name };
+  return { name: `${label}${choiceSeparator}${effectFamilies[family]}`, value: name };
 }
 
 /**
@@ -50,12 +50,12 @@ export function rankEffects<N extends string>(
 
 /**
  * `/effect`'s `value` suggestions: values of the chosen effect's parameter matching what was typed.
- * The `effect` option is whatever was typed there (any case), so an unknown effect, or one without
- * a parameter, gets none.
+ * The `effect` option is whatever was typed there, read by `resolveEffectName`; an unknown effect,
+ * or one without a parameter, gets none.
  */
 export function effectValueChoices(effectText: string | null, typed: string): ValueChoice[] {
-  const name = (effectText ?? '').trim().toLowerCase();
-  if (!isEffectName(name)) return [];
+  const name = resolveEffectName(effectText ?? '');
+  if (!name) return [];
   const { param } = effectRegistry[name];
   return param ? paramSuggestions(param, typed).slice(0, maxChoices) : [];
 }

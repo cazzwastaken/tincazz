@@ -14,7 +14,9 @@ import {
   parseEffectValue,
   parsePetpetArgs,
   parseTopBottomArgs,
+  resolveEffectName,
   topBottomSplitIndex,
+  valueTextOf,
 } from '../src/features/imaging/index.js';
 
 const effect = fc.constantFrom(...effectNames);
@@ -182,7 +184,7 @@ describe('effect args fuzz', () => {
         } else if (!param) {
           expect(result).toEqual({ error: expect.stringContaining('takes no value') });
         } else {
-          const parsed = parseEffectValue(param, text);
+          const parsed = parseEffectValue(param, valueTextOf(text));
           expect(result).toEqual('error' in parsed ? parsed : { effect: e, value: parsed.value });
         }
       }),
@@ -190,7 +192,7 @@ describe('effect args fuzz', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary' }), fc.string(), (name, text) => {
         const result = parseEffectOptions(name, text);
-        if (!isEffectName(name.trim().toLowerCase())) {
+        if (!resolveEffectName(name)) {
           expect(result).toEqual({ error: expect.stringContaining('There is no effect called') });
           expect('error' in result && result.error.length).toBeLessThan(120);
         }

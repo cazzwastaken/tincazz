@@ -107,6 +107,15 @@ function parseWhole(input: string): number | undefined {
   return Number(text) + 0;
 }
 
+/**
+ * The value part of text typed in `/effect`'s `value`: a suggestion's name as shown
+ * (`red · #e53935 (default)`, `4 (default)`) is read as its value (`red`, `4`).
+ */
+export function valueTextOf(text: string): string {
+  const cut = text.indexOf(choiceSeparator);
+  return (cut >= 0 ? text.slice(0, cut) : text).replace(/\s*\(default\)\s*$/i, '').trim();
+}
+
 /** The name of a parameter in usage text: `colour`, or the integer's own name. */
 export function paramName(param: EffectParam): string {
   return param.kind === 'colour' ? 'colour' : param.name;
@@ -172,6 +181,9 @@ export function resolveParamValue<P extends EffectParam | undefined>(
   return (chosen.kind === 'colour' ? chosen.rgb : chosen.amount) as ParamValue<P>;
 }
 
+/** Separates an autocomplete choice's parts as shown: `Deep fry · Filter`, `red · #e53935`. */
+export const choiceSeparator = ' · ';
+
 export interface ValueChoice {
   name: string;
   value: string;
@@ -187,7 +199,7 @@ export function paramSuggestions(param: EffectParam, typed: string): ValueChoice
   const choices: ValueChoice[] = [];
   if (param.kind === 'colour') {
     const named = colourNames.map((name) => ({
-      name: `${name} · ${colourTable[name]}${name === param.default ? ' (default)' : ''}`,
+      name: `${name}${choiceSeparator}${colourTable[name]}${name === param.default ? ' (default)' : ''}`,
       value: name as string,
     }));
     const rgb = parseColour(text);

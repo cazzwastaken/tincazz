@@ -1,5 +1,5 @@
 import type { EffectParam, EffectValue, ParamValue } from './effect-params.js';
-import { resolveParamValue } from './effect-params.js';
+import { choiceSeparator, resolveParamValue } from './effect-params.js';
 import {
   blur,
   circle,
@@ -255,6 +255,21 @@ export const effectInfo: { readonly [E in EffectName]: EffectInfo } = registry;
 
 export function isEffectName(value: string): value is EffectName {
   return Object.hasOwn(registry, value);
+}
+
+/**
+ * The effect `text` names in `/effect`: its name, its label in any case, or an autocomplete choice
+ * name as shown (`Deep fry · Filter`). Discord sends the typed text when no suggestion was
+ * clicked, so all of them must work. Undefined for anything else.
+ */
+export function resolveEffectName(text: string): EffectName | undefined {
+  const lookup = (part: string) => {
+    const key = part.trim().toLowerCase();
+    if (isEffectName(key)) return key;
+    return effectNames.find((name) => registry[name].label.toLowerCase() === key);
+  };
+  const cut = text.indexOf(choiceSeparator);
+  return lookup(text) ?? (cut >= 0 ? lookup(text.slice(0, cut)) : undefined);
 }
 
 export function effectNeedsAnimation(effect: EffectName): boolean {

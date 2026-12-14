@@ -90,6 +90,7 @@ export {
   acceptedValues,
   type ColourName,
   type ColourParam,
+  choiceSeparator,
   colourNames,
   defaultEffectValue,
   type EffectParam,
@@ -106,6 +107,7 @@ export {
   resolveParamValue,
   shownInput,
   type ValueChoice,
+  valueTextOf,
 } from './effect-params.js';
 export {
   applyEffect,
@@ -123,6 +125,7 @@ export {
   effectRegistry,
   effectUpscales,
   isEffectName,
+  resolveEffectName,
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
 export { encodeGif, type GifTuning } from './encode.js';

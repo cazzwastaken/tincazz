@@ -11,6 +11,8 @@ import {
   isEffectName,
   parseEffectOptions,
   rankEffects,
+  resolveEffectName,
+  valueTextOf,
 } from '../src/features/imaging/index.js';
 
 const values = (choices: { value: string }[]) => choices.map((choice) => choice.value);
@@ -98,6 +100,60 @@ describe('value autocomplete', () => {
         expect(choices.length).toBeLessThanOrEqual(25);
         for (const choice of choices) {
           expect(parseEffectOptions(effect, choice.value)).toHaveProperty('value');
+        }
+      }),
+    );
+  });
+});
+
+describe('typed text in /effect', () => {
+  it('resolves an effect by name, label or choice name as shown, in any case', () => {
+    for (const text of ['deepfry', ' DEEPFRY ', 'Deep fry', 'deep FRY', 'Deep fry · Filter']) {
+      expect(resolveEffectName(text), text).toBe('deepfry');
+    }
+    expect(resolveEffectName('Haah (mirror left) · Mirror')).toBe('haah');
+    expect(resolveEffectName('speed up')).toBe('speed');
+    for (const text of ['', 'nope', 'sparkle · Filter', 'Deep', ' · Filter', 'constructor']) {
+      expect(resolveEffectName(text), text).toBeUndefined();
+    }
+  });
+
+  it('reads a value suggestion typed as shown', () => {
+    expect(valueTextOf('red · #e53935 (default)')).toBe('red');
+    expect(valueTextOf('4 (default)')).toBe('4');
+    expect(valueTextOf(' #ff8800 ')).toBe('#ff8800');
+    expect(parseEffectOptions('Tint · Colour', 'red · #e53935 (default)')).toEqual(
+      parseEffectOptions('tint', 'red'),
+    );
+    expect(parseEffectOptions('Deep fry', null)).toEqual({ effect: 'deepfry' });
+    expect(values(effectValueChoices('Tint · Colour', 'bl'))).toEqual(['blue', 'blurple']);
+    expect(values(effectValueChoices('tint', ''))).toEqual(colourNames);
+  });
+
+  it('every effect choice resolves, whether its name or its value is submitted', () => {
+    fc.assert(
+      fc.property(fc.string(), (typed) => {
+        for (const choice of effectChoices(typed)) {
+          expect(resolveEffectName(choice.name)).toBe(choice.value);
+          expect(resolveEffectName(choice.value)).toBe(choice.value);
+          expect(parseEffectOptions(choice.name, null)).toEqual({ effect: choice.value });
+        }
+      }),
+    );
+  });
+
+  it('every value choice resolves to the same value, as name or value, under any effect text', () => {
+    const valued = effectNames.filter((name) => effectParam(name));
+    fc.assert(
+      fc.property(fc.constantFrom(...valued), fc.string(), (effect, typed) => {
+        const effectTexts = [effect, effectChoice(effect).name, effectRegistry[effect].label];
+        for (const effectText of effectTexts) {
+          for (const choice of effectValueChoices(effectText, typed)) {
+            const expected = parseEffectOptions(effect, choice.value);
+            expect(expected).toHaveProperty('value');
+            expect(parseEffectOptions(effectText, choice.name)).toEqual(expected);
+            expect(parseEffectOptions(effectText, choice.value)).toEqual(expected);
+          }
         }
       }),
     );
