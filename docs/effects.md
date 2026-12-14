@@ -11,8 +11,9 @@ the default. The value can also come after the link or user: `?tint @someone blu
 
 The moving effects (the Motion family, `glitch` and `rainbow`) turn a still image into a short
 looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
-stays smooth). The GIF timing effects only work on a GIF. Large images may be resized and long
-animations may lose frames to stay within the limits.
+stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames). A very
+tall image gets fewer, longer frames over the same loop. The GIF timing effects only work on a GIF.
+Large images may be resized and long animations may lose frames to stay within the limits.
 
 ## Filter
 

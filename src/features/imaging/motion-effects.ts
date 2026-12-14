@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { animate, cyclesIn } from './effect-kit.js';
+import { animate, loopCycles } from './effect-kit.js';
 import type { Frames } from './frames.js';
 import { rawInput } from './raster.js';
 
@@ -78,7 +78,7 @@ export function bounce(frames: Frames, signal: AbortSignal | undefined): Promise
   const baseWidth = Math.max(1, Math.round(width * 0.75));
   const baseHeight = Math.max(1, Math.round(pageHeight * 0.75));
   return animate(frames, motion.bounce, signal, async ({ page, index, count, total }) => {
-    const bounces = frames.pages === 1 ? 1 : cyclesIn(total, motion.bounce.msPerCycle);
+    const bounces = loopCycles(total, motion.bounce.msPerCycle, count);
     // 0 on the ground, 1 at the top of the bounce.
     const height = Math.abs(Math.sin((Math.PI * bounces * index) / count));
     const squash = height < 0.3 ? 0.15 * (1 - height / 0.3) : 0;
@@ -100,7 +100,7 @@ export function slide(frames: Frames, signal: AbortSignal | undefined): Promise<
   const { width } = frames;
   const rowBytes = width * 4;
   return animate(frames, motion.slide, signal, ({ page, index, count, total }) => {
-    const passes = frames.pages === 1 ? 1 : cyclesIn(total, motion.slide.msPerCycle);
+    const passes = loopCycles(total, motion.slide.msPerCycle, count);
     const shift = Math.round((width * passes * index) / count) % width;
     if (shift === 0) return Buffer.from(page);
     const out = Buffer.alloc(page.length);
@@ -116,7 +116,7 @@ export function slide(frames: Frames, signal: AbortSignal | undefined): Promise<
 /** Fades to black and back in a smooth loop, about once per 1.2 s. */
 export function fade(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   return animate(frames, motion.fade, signal, ({ page, index, count, total }) => {
-    const cycles = frames.pages === 1 ? 1 : cyclesIn(total, motion.fade.msPerCycle);
+    const cycles = loopCycles(total, motion.fade.msPerCycle, count);
     const keep = Math.round(128 * (1 + Math.cos((2 * Math.PI * cycles * index) / count)));
     const out = Buffer.alloc(page.length);
     for (let i = 0; i < page.length; i += 4) {

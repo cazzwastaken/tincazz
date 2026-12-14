@@ -9,10 +9,15 @@ import {
   ImagingError,
   jumbleOrder,
   limits,
+  loopCycles,
   messages,
+  minStillMotionFrames,
+  motionFrames,
   parseEffectArgs,
   posterizeLevels,
   rotatedSize,
+  spreadDelay,
+  stillMotionPixels,
   vignetteMask,
   zoomCrop,
 } from '../src/features/imaging/index.js';
@@ -406,6 +411,97 @@ describe('motion', () => {
       expect(short.pages).toBeLessThanOrEqual(limits.maxFrames);
     },
   );
+
+  it('turns a tall still into fewer, longer frames with the same loop length', () => {
+    const rainbowStill = { frames: 24, delay: 50 };
+    const at = (width: number, pageHeight: number, still = rainbowStill) =>
+      motionFrames({ width, pageHeight, pages: 1, delay: [0] }, still);
+    // Up to 512 x 1024, every frame stays.
+    expect(at(512, 1024).delay).toEqual(Array.from({ length: 24 }, () => 50));
+    expect(at(512, 1000).source).toHaveLength(24);
+    // Twice as tall: half the frames, twice as long, the same 1.2 s.
+    const tall = at(512, 2048);
+    expect(tall.source).toHaveLength(12);
+    expect(tall.delay).toEqual(Array.from({ length: 12 }, () => 100));
+    // Never fewer than the floor, and an effect asking for fewer keeps its own count.
+    expect(at(2048, 2048).source).toHaveLength(minStillMotionFrames);
+    expect(at(512, 2048, { frames: 6, delay: 100 }).delay).toEqual(
+      Array.from({ length: 6 }, () => 100),
+    );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 512 }),
+        fc.integer({ min: 1, max: limits.maxPageHeight }),
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 2, max: 20 }).map((cs) => cs * 10),
+        (width, pageHeight, frames, delay) => {
+          const out = at(width, pageHeight, { frames, delay });
+          const count = out.source.length;
+          expect(count).toBeLessThanOrEqual(frames);
+          expect(count).toBeGreaterThanOrEqual(Math.min(frames, minStillMotionFrames));
+          if (count > minStillMotionFrames) {
+            expect(count * width * pageHeight).toBeLessThanOrEqual(stillMotionPixels);
+          }
+          expect(out.delay.reduce((a, b) => a + b, 0)).toBe(frames * delay);
+          expect(out.delay.every((d) => d % 10 === 0 && d > 0)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('spreads a loop over whole centiseconds as evenly as it can', () => {
+    expect(spreadDelay(1200, 12)).toEqual(Array.from({ length: 12 }, () => 100));
+    expect(spreadDelay(1260, 8)).toEqual([160, 160, 150, 160, 160, 160, 150, 160]);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 10, max: 10_000 }),
+        fc.integer({ min: 1, max: 100 }),
+        (total, count) => {
+          const delay = spreadDelay(total, count);
+          expect(delay).toHaveLength(count);
+          expect(delay.reduce((a, b) => a + b, 0)).toBe(10 * Math.round(total / 10));
+          expect(Math.max(...delay) - Math.min(...delay)).toBeLessThanOrEqual(10);
+        },
+      ),
+    );
+  });
+
+  it('a tall still keeps its loop length through a moving effect', async () => {
+    const out = await applyEffect(flat(64, 1024, [128, 128, 128, 255]), 'rainbow');
+    expect(out.pages).toBe(24);
+    const tall = { ...flat(1, 1, [0, 0, 0, 255]), width: 512, pageHeight: 2048 };
+    tall.data = Buffer.alloc(512 * 2048 * 4, 200);
+    const cut = await applyEffect(tall, 'rainbow');
+    expect(cut.pages).toBe(12);
+    expect(cut.delay.reduce((a, b) => a + b, 0)).toBe(1200);
+  });
+
+  it('cycles a slow animation at most once per 6 frames, so it never aliases', async () => {
+    expect(loopCycles(1200, 1200, 24)).toBe(1);
+    expect(loopCycles(36_000, 1200, 18)).toBe(3);
+    expect(loopCycles(100, 1200, 2)).toBe(1);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 1_000_000 }),
+        fc.integer({ min: 100, max: 5000 }),
+        fc.integer({ min: 1, max: limits.maxFrames }),
+        (total, period, frames) => {
+          const cycles = loopCycles(total, period, frames);
+          expect(cycles).toBeGreaterThanOrEqual(1);
+          expect(cycles).toBeLessThanOrEqual(Math.max(1, frames / 6));
+        },
+      ),
+    );
+    // A slideshow: three 2 s frames, repeated to 18. Fade goes to black every 6 frames, not every
+    // frame or two (30 cycles over 18 frames would land on near the same brightness each time).
+    const slideshow = flat(4, 4, [200, 200, 200, 255], 3);
+    slideshow.delay = [2000, 2000, 2000];
+    const out = await applyEffect(slideshow, 'fade');
+    expect(out.pages).toBe(18);
+    const brightness = Array.from({ length: 18 }, (_, p) => pixelAt(out, p)[0] ?? 0);
+    for (const p of [0, 6, 12]) expect(brightness[p]).toBe(200);
+    for (const p of [3, 9, 15]) expect(brightness[p]).toBe(0);
+  });
 
   it('zoom starts on the source, closes in and holds the last frame of a still', async () => {
     const src = gradient(40, 30);

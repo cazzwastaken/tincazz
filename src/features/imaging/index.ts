@@ -86,11 +86,15 @@ export {
 export {
   cropCentre,
   frameBytes,
+  loopCycles,
   mapBytes,
   mapPages,
+  minStillMotionFrames,
   motionFrames,
   motionLoop,
   seededRandom,
+  spreadDelay,
+  stillMotionPixels,
 } from './effect-kit.js';
 export {
   acceptedValues,

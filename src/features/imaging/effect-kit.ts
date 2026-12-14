@@ -72,19 +72,47 @@ export function copyAlpha(src: Buffer, dst: Buffer): Buffer {
 }
 
 /**
+ * Pixels (frames x width x page height) a still turned into motion may have: GIF encoding costs
+ * about this per pixel whatever the frame, so a tall still gets fewer, longer frames (the loop keeps
+ * its length). 24 frames of 512 x 1024, so rainbow on any usual photo keeps all its frames.
+ */
+export const stillMotionPixels = 24 * 512 * 1024;
+
+/** The fewest frames a tall still's motion is cut to (an effect asking for fewer keeps its count). */
+export const minStillMotionFrames = 8;
+
+/**
+ * `count` delays in whole centiseconds (all a GIF stores) adding up to `total` ms, as even as they
+ * can be.
+ */
+export function spreadDelay(total: number, count: number): number[] {
+  const ticks = Math.round(total / 10);
+  return Array.from(
+    { length: count },
+    (_, i) => 10 * (Math.round(((i + 1) * ticks) / count) - Math.round((i * ticks) / count)),
+  );
+}
+
+/**
  * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms; an animation of fewer than that many frames is repeated until it has at least as many (as
- * far as the frame and pixel limits allow), so the motion stays smooth. Returns the source page
- * and delay of each output frame.
+ * ms, or fewer and longer ones (the same loop length) when that would pass `stillMotionPixels`,
+ * never fewer than `minStillMotionFrames`; an animation of fewer than `still.frames` frames is
+ * repeated until it has at least as many (as far as the frame and pixel limits allow), so the
+ * motion stays smooth. Returns the source page and delay of each output frame.
  */
 export function motionFrames(
   frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
   still: { frames: number; delay: number },
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
+    const fit = Math.floor(stillMotionPixels / (frames.width * frames.pageHeight));
+    const count = Math.min(still.frames, Math.max(minStillMotionFrames, fit));
     return {
-      source: Array.from({ length: still.frames }, () => 0),
-      delay: Array.from({ length: still.frames }, () => still.delay),
+      source: Array.from({ length: count }, () => 0),
+      delay:
+        count === still.frames
+          ? Array.from({ length: count }, () => still.delay)
+          : spreadDelay(still.frames * still.delay, count),
     };
   }
   const cap = Math.min(
@@ -116,6 +144,8 @@ export interface MotionFrame {
   index: number;
   /** how many frames the output has */
   count: number;
+  /** when this frame starts, in ms from the start of the output */
+  start: number;
   /** total play time of the output, in ms */
   total: number;
 }
@@ -133,7 +163,12 @@ export async function animate(
   draw: (frame: MotionFrame) => Buffer | Promise<Buffer>,
 ): Promise<Frames> {
   const { source, delay } = motionFrames(frames, still);
-  const total = delay.reduce((sum, d) => sum + d, 0);
+  const starts: number[] = [];
+  let total = 0;
+  for (const d of delay) {
+    starts.push(total);
+    total += d;
+  }
   // Turns are chained, so each frame's JavaScript gets its own pass of the event loop even though
   // `renderPages` starts several at once (sharp work in a frame still overlaps).
   let turns = Promise.resolve();
@@ -143,14 +178,20 @@ export async function animate(
     await turn;
     signal?.throwIfAborted();
     const page = pageOf(frames, source[index] ?? 0);
-    return draw({ page, index, count: source.length, total });
+    return draw({ page, index, count: source.length, start: starts[index] ?? 0, total });
   });
   return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-/** Whole cycles of a looping motion in `total` ms, about one per `msPerCycle` and at least one. */
-export function cyclesIn(total: number, msPerCycle: number): number {
-  return Math.max(1, Math.round(total / msPerCycle));
+/**
+ * Whole cycles of a looping motion over `total` ms of `frames` output frames: about one per
+ * `msPerCycle` (one for a still's loop), at least one, and at most one per 6 frames. Without that
+ * cap a slow animation (a slideshow of 2 s frames) would get dozens of cycles over a handful of
+ * frames, and the motion would alias into jumps or stand still.
+ */
+export function loopCycles(total: number, msPerCycle: number, frames: number): number {
+  const most = Math.max(1, Math.floor(frames / 6));
+  return Math.min(most, Math.max(1, Math.round(total / msPerCycle)));
 }
 
 /**

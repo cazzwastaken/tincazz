@@ -158,6 +158,11 @@ Effects run on the bot's event loop, so:
   loop between pages: `mapPagePixels` for same-size pages, `animate` for a moving effect (frames
   from `motionFrames`, the loop from `motionLoop`). `mapBytes` (whole strip at once) is only for
   table lookups. Avoid allocating per pixel (no arrays or destructuring in the inner loop).
+- A moving effect on a still gets at most `stillMotionPixels` (frames x width x height, never under
+  `minStillMotionFrames` frames): `motionFrames` gives a tall still fewer, longer frames over the
+  same loop. Its cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about
+  one per `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that
+  changes at its own pace reads `MotionFrame.start` (ms from the start of the output).
 - Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
   render at once), so the output is the same every time.
 - Keep the output within the decode limits: no wider than the source, or than the context's

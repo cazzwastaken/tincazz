@@ -1,4 +1,4 @@
-import { animate, cyclesIn, mapBytes, mapPagePixels } from './effect-kit.js';
+import { animate, loopCycles, mapBytes, mapPagePixels } from './effect-kit.js';
 import type { Frames } from './frames.js';
 
 // Colour effects beyond invert, greyscale and tint: hue rotation, posterizing and the cycling
@@ -103,7 +103,7 @@ export function posterize(frames: Frames, levels: number): Promise<Frames> {
  */
 export function rainbow(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   return animate(frames, rainbowMotion, signal, ({ page, index, count, total }) => {
-    const cycles = frames.pages === 1 ? 1 : cyclesIn(total, rainbowMotion.msPerCycle);
+    const cycles = loopCycles(total, rainbowMotion.msPerCycle, count);
     const shift = ((6 * cycles * index) / count) % 6;
     const out = Buffer.alloc(page.length);
     for (let i = 0; i < page.length; i += 4) {
