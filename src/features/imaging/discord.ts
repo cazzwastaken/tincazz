@@ -731,7 +731,8 @@ export async function producePairImage(
     const [first, second] = urls;
     const a = download(first);
     const b = second === first ? a : download(second);
-    const avatars: [Buffer | null, Buffer | null] = [await a, await b];
+    // Both at once: awaiting one by one would leave the second rejection unhandled on abort.
+    const avatars: [Buffer | null, Buffer | null] = await Promise.all([a, b]);
     signal.throwIfAborted();
     const result = await render(avatars, signal);
     return { gif: result.gif, step: result.step };

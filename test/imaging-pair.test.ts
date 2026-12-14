@@ -162,6 +162,32 @@ describe('producePairImage', () => {
     expect(render.mock.calls[0]?.[0]).toEqual([null, null]);
   });
 
+  it('a timed-out job leaves no download rejection unhandled', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      // Both downloads hang until the job's signal aborts, then reject.
+      const fetch = vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const result = await producePairImage(
+        [`${cdn}/avatars/1/a.png`, `${cdn}/avatars/2/b.png`],
+        async () => ({ gif: await gifOf(), step: 0 }),
+        { kind: 'pair', fileName: 'p.gif', userId: 'u6' },
+        { fetch: fetch as never, jobs: new ImageJobs({ timeoutMs: 20 }) },
+      );
+      expect('error' in result).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('an imaging error from the renderer is a user-safe error', async () => {
     const result = await producePairImage(
       [`${cdn}/avatars/1/a.png`, `${cdn}/avatars/1/a.png`],
