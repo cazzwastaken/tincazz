@@ -278,6 +278,9 @@ describe('help pages', () => {
       expect(parseTopic(name), name).toBe('images');
       expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('images');
     }
+    const gifSentence = /, and ([a-z, ]+) need a GIF\./.exec(text)?.[1] ?? '';
+    const gifOnly = gifSentence.split(/, | and /);
+    expect(gifOnly).toEqual(effectNames.filter((name) => effectRegistry[name].needsAnimation));
     expect(text).toContain('Some take a value right after the name');
     expect(page('images', '!')).toContain('`!tint [colour]`');
     for (const label of Object.values(effectFamilies)) {

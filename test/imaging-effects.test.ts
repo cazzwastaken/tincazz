@@ -120,13 +120,20 @@ describe('effect registry', () => {
     }
   });
 
-  it('only the timing effects need an animation, and they and uncaption keep the size', () => {
-    for (const name of effectNames) {
-      const timing = effectRegistry[name].family === 'timing';
-      expect(effectNeedsAnimation(name), name).toBe(timing);
-      if (timing || name === 'uncaption') expect(effectUpscales(name), name).toBe(false);
+  it('an effect that needs an animation refuses a still image', async () => {
+    const needing = effectNames.filter((name) => effectNeedsAnimation(name));
+    expect(needing).toEqual(expect.arrayContaining(['reverse', 'speed', 'slow', 'freeze']));
+    for (const name of needing) {
+      expect(await rejected(applyEffect(gradient(), name)), name).toBe(messages.notAnimated);
+    }
+  });
+
+  it('retiming and cropping effects keep the source size; the others upscale', () => {
+    for (const name of ['reverse', 'speed', 'slow', 'freeze', 'uncaption'] as const) {
+      expect(effectUpscales(name), name).toBe(false);
     }
     expect(effectUpscales('deepfry')).toBe(true);
+    expect(effectUpscales('tint')).toBe(true);
   });
 
   it('defineEffect passes the default value, or the given one, to the implementation', async () => {

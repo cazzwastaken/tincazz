@@ -112,6 +112,11 @@ function games(prefix: string): Page {
   };
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function andList(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
 /**
  * Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`, then the
  * effects that take a value.
@@ -126,8 +131,10 @@ function effectList(prefix: string): string {
     const { param } = effectRegistry[name];
     return param ? [`\`${prefix}${name} [${paramName(param)}]\``] : [];
   });
+  const gifOnly = effectNames.filter((name) => effectRegistry[name].needsAnimation);
+  const needsGif = gifOnly.length > 0 ? `, and ${andList(gifOnly)} need a GIF` : '';
   return [
-    `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar, and the GIF timing ones need a GIF.`,
+    `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar${needsGif}.`,
     `Some take a value right after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
   ].join('\n');
 }
