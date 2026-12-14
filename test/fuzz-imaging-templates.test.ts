@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   cleanSubjectName,
+  formatBounty,
   frameStyles,
   frameUsage,
   ImagingError,
@@ -10,6 +11,7 @@ import {
   parseNamedTemplateArgs,
   parseSourceOnlyArgs,
   parseWatermarkArgs,
+  rewardText,
   ripUsage,
   sanitizeTemplateText,
   type TemplateField,
@@ -184,6 +186,40 @@ describe('template text', () => {
         const clean = cleanSubjectName(name);
         expect(clean).not.toMatch(/\n/);
         expect([...clean].length).toBeLessThanOrEqual(templateText.name.chars);
+      }),
+    );
+  });
+});
+
+describe('wanted rewards', () => {
+  const seed = '123';
+  const amount = fc.integer({ min: 0, max: 999_999_999_999 });
+
+  it('reads any typed amount back as the same dollars', () => {
+    fc.assert(
+      fc.property(amount, fc.boolean(), (n, dollar) => {
+        const prefix = dollar ? '$' : '';
+        expect(rewardText(`${prefix}${n}`, seed)).toBe(formatBounty(n));
+        expect(rewardText(`${prefix}${n.toLocaleString('en-US')}`, seed)).toBe(formatBounty(n));
+      }),
+    );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 999 }),
+        fc.constantFrom(['k', 1e3], ['m', 1e6], ['b', 1e9], ['K', 1e3], ['M', 1e6]),
+        (n, [suffix, multiplier]) => {
+          expect(rewardText(`${n}${suffix}`, seed)).toBe(formatBounty(n * Number(multiplier)));
+        },
+      ),
+    );
+  });
+
+  it('never throws, never returns nothing, and keeps text that is not an amount', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 60 }), fc.string({ maxLength: 20 }), (text, id) => {
+        const reward = rewardText(text, id);
+        expect(reward.length).toBeGreaterThan(0);
+        if (!/\d/.test(text) && text.trim()) expect(reward).toBe(text.trim());
       }),
     );
   });
