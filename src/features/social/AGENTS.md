@@ -38,8 +38,11 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   avatars as ringed discs posed per frame, SVG behind and in front, popping words) and
   `scenes.ts` (one declarative scene per action, `renderAction` with `actionLadder`). A new
   action is an entry in `actions.ts` and a scene; render it to PNG frames and look at them.
-- Sizes: 360 x 220 at scale 1, 20-28 frames of 50-70 ms. Encoding is most of a render, so the
-  first rung already uses effort 4.
+- Sizes: 360 x 220 at scale 1, 16-24 frames of 50-80 ms, name tags under the avatars (`cardName`,
+  left off when undrawable) and popped words kept inside the edges by `drawScene`. Encoding is most
+  of a render (drawing all frames takes about 0.1 s), so the first rung already encodes at effort 2
+  without dithering (dithering also speckled the avatars). A render takes about 0.4-0.5 s on an
+  idle machine; keep a new action near that, and look at its frames.
 - `counts.ts`: the `social_actions` table (server, actor, target, action, count, updated at),
   in `guildTables`. `recordAction` is one upsert that adds 1 unless the row was counted within
   `socialLimits.countCooldownMs` (not farmable with the image cooldown alone), then the count.

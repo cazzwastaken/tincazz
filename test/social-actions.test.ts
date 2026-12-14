@@ -10,6 +10,7 @@ import {
   actionText,
   bump,
   castOf,
+  drawScene,
   ease,
   frameTime,
   parseActArgs,
@@ -111,6 +112,23 @@ describe('scenes', () => {
       expect(result.gif.length, action).toBeLessThan(1024 ** 2);
     }
   }, 60_000);
+
+  it('draws name tags under the avatars, and none for a name left off', async () => {
+    const scene = actionScenes.poke;
+    const tagRows = (frames: { data: Buffer; width: number }) => {
+      // The band the tags sit in, in the first frame.
+      const top = (stage.nameY - 8) * frames.width * 4;
+      return frames.data.subarray(top, top + 16 * frames.width * 4);
+    };
+    const [plain, named, oneLeftOff] = await Promise.all([
+      drawScene(scene, [null, null], 1),
+      drawScene(scene, [null, null], 1, undefined, ['Alice', 'Bob']),
+      drawScene(scene, [null, null], 1, undefined, ['Alice', null]),
+    ]);
+    expect(tagRows(named).equals(tagRows(plain))).toBe(false);
+    expect(tagRows(oneLeftOff).equals(tagRows(named))).toBe(false);
+    expect(tagRows(oneLeftOff).equals(tagRows(plain))).toBe(false);
+  });
 
   it('draws placeholders for missing avatars and one avatar for a self-action', async () => {
     const result = await renderAction('slap', [null, null]);

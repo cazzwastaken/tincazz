@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { avatarDisc, type Frames, type Raster, rawInput, renderPages } from '../imaging/index.js';
 import { frameTime } from './anim.js';
-import { blendAt, label, scaled, svgDocument, svgRaster } from './draw.js';
+import { blendAt, fittedLabel, label, scaled, svgDocument, svgRaster } from './draw.js';
 
 /**
  * The stage the actions play on: two avatars (the actor on the left, the target on the right) as
@@ -21,6 +21,12 @@ export const stage = {
   ground: 192,
   actor: { x: 100, y: 122 },
   target: { x: 260, y: 122 },
+  /** name tags: centre line and widest */
+  nameY: 205,
+  nameWidth: 150,
+  nameSizes: [15, 13, 11],
+  /** popped words stay this far inside the edges */
+  margin: 4,
 } as const;
 
 /** Where and how an avatar is drawn: centre, squash (`sx`, `sy`) and turn in degrees clockwise. */
@@ -144,12 +150,35 @@ function transformer(base: Raster) {
   };
 }
 
-/** Draws every frame of `scene` with the two avatars (actor, target) at `scale`. */
+/** A name tag under an avatar: small white text with a dark outline, on one line. */
+function nameTag(name: string, scale: number): Promise<Raster> {
+  return fittedLabel(
+    name,
+    stage.nameSizes.map((size) => Math.max(1, Math.round(size * scale))),
+    {
+      width: Math.round(stage.nameWidth * scale),
+      height: Math.round(stage.nameSizes[0] * 1.6 * scale),
+    },
+    { fill: '#ffffff', outline: '#2a1a3a', stroke: Math.max(1, Math.round(2 * scale)) },
+    true,
+  );
+}
+
+/** Where a raster `size` wide is placed so its centre is as near `at` as the margins allow. */
+function inside(at: number, size: number, page: number, margin: number): number {
+  return Math.min(Math.max(at - size / 2, margin), Math.max(margin, page - margin - size));
+}
+
+/**
+ * Draws every frame of `scene` with the two avatars (actor, target) at `scale`, and their names
+ * (already checked against the fonts; `null` draws none) on tags under them.
+ */
 export async function drawScene(
   scene: ActionScene,
   avatars: readonly [Buffer | null, Buffer | null],
   scale = 1,
   signal?: AbortSignal,
+  names: readonly [string | null, string | null] = [null, null],
 ): Promise<Frames> {
   const width = Math.round(stage.width * scale);
   const height = Math.round(stage.height * scale);
@@ -157,7 +186,7 @@ export async function drawScene(
   const svg = (body: string) =>
     svgRaster(svgDocument(width, height, stage.width, stage.height, body));
   const same = avatars[0] === avatars[1];
-  const [background, actorToken, targetToken, labels] = await Promise.all([
+  const [background, actorToken, targetToken, labels, tags] = await Promise.all([
     svg(backgroundSvg(scene.background)),
     token(avatars[0], scale),
     same ? Promise.resolve(null) : token(avatars[1], scale),
@@ -171,6 +200,7 @@ export async function drawScene(
         }),
       ),
     ),
+    Promise.all(names.map((name) => (name ? nameTag(name, scale) : null))),
   ]);
   signal?.throwIfAborted();
   const actorAt = transformer(actorToken);
@@ -204,12 +234,32 @@ export async function drawScene(
       );
     }
     if (state.front) blendAt(out, page, await svg(state.front), 0, 0);
+    const margin = stage.margin * scale;
+    for (const [tag, pose] of [
+      [tags[0], state.actor],
+      [tags[1], state.target],
+    ] as const) {
+      if (!tag) continue;
+      blendAt(
+        out,
+        page,
+        tag,
+        inside(pose.x * scale, tag.width, width, margin),
+        stage.nameY * scale - tag.height / 2,
+      );
+    }
     for (const [index, at] of (state.labels ?? []).entries()) {
       const k = at?.scale ?? 1;
       // A word smaller than a third of its size is unreadable: it pops in from there.
       if (!at || k < 0.3 || index >= labels.length) continue;
       const raster = await labelAt(index, k);
-      blendAt(out, page, raster, at.x * scale - raster.width / 2, at.y * scale - raster.height / 2);
+      blendAt(
+        out,
+        page,
+        raster,
+        inside(at.x * scale, raster.width, width, margin),
+        inside(at.y * scale, raster.height, height, margin),
+      );
     }
     return out;
   });

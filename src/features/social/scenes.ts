@@ -21,7 +21,6 @@ import {
   speedLines,
   star,
   sweat,
-  wrapArm,
 } from './sprites.js';
 import { type ActionScene, drawScene, type Pose, squashed, stage } from './stage.js';
 
@@ -31,6 +30,7 @@ import { type ActionScene, drawScene, type Pose, squashed, stage } from './stage
  */
 
 const r = stage.avatar / 2;
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const home = { actor: stage.actor, target: stage.target };
 
 /** Blush placed on an avatar, following its pose. */
@@ -75,83 +75,101 @@ function risingHearts(t: number, x: number, y: number, from: number, to: number,
 }
 
 const hug: ActionScene = {
-  frames: 24,
+  frames: 22,
   delay: 60,
   background: ['#ffb3c7', '#ff7aa2'],
   frame(t) {
     const together = track([
       [0, 0],
-      [0.22, 1, ease.outBack],
+      [0.24, 1, ease.outBack],
       [0.78, 1],
       [1, 0, ease.inOutQuad],
     ])(t);
-    const squeeze = bump(t, 0.28, 0.5) + bump(t, 0.5, 0.72);
+    const squeeze = bump(t, 0.3, 0.52) + bump(t, 0.52, 0.74);
     const actor: Pose = {
-      x: home.actor.x + 54 * together,
-      y: home.actor.y,
-      sx: 1 - 0.07 * squeeze,
+      x: home.actor.x + 48 * together,
+      y: home.actor.y - 2 * squeeze,
+      sx: 1 - 0.08 * squeeze,
       sy: 1 + 0.05 * squeeze,
-      rot: 10 * together,
+      rot: 12 * together,
     };
     const target: Pose = {
-      x: home.target.x - 46 * together,
-      y: home.target.y,
-      sx: 1 - 0.07 * squeeze,
+      x: home.target.x - 40 * together,
+      y: home.target.y - 2 * squeeze,
+      sx: 1 - 0.08 * squeeze,
       sy: 1 + 0.05 * squeeze,
-      rot: -10 * together,
+      rot: -8 * together,
     };
-    const reach = progress(together, 0.5, 1);
-    // The actor's arms run round the outside of the target, hands meeting on its far side.
-    const around = r + 6;
-    const wrap = 150 * reach;
+    // Both of the actor's arms reach out from its shoulders and close round the target's back:
+    // one over its head, one under it, hands meeting on its far side.
+    const close = ease.inOutQuad(progress(together, 0.25, 1));
+    const shoulderTop = { x: actor.x + r * 0.45, y: actor.y - r * 0.62 };
+    const shoulderLow = { x: actor.x + r * 0.5, y: actor.y + r * 0.58 };
+    const backX = target.x + r * 0.78 - 3 * squeeze;
+    const handTop = {
+      x: lerp(actor.x + r + 30, backX, close),
+      y: lerp(actor.y - 34, target.y - 16, close),
+    };
+    const handLow = {
+      x: lerp(actor.x + r + 30, backX - 4, close),
+      y: lerp(actor.y + 26, target.y + 22, close),
+    };
     const arms =
-      reach > 0
-        ? `<g opacity="${Math.min(1, reach * 2).toFixed(2)}">${wrapArm(target, around, 232, 232 + wrap)}${wrapArm(
-            target,
-            around,
-            128,
-            128 - wrap * 0.85,
-          )}</g>`
-        : '';
+      arm(
+        shoulderTop,
+        { x: lerp(handTop.x - 10, target.x, close), y: target.y - r - 22 * close },
+        handTop,
+      ) +
+      arm(
+        shoulderLow,
+        { x: lerp(handLow.x - 10, target.x, close), y: target.y + r + 16 * close },
+        handLow,
+      );
     return {
       actor,
       target,
+      targetOnTop: true,
       front:
         arms +
         cheeks(target, together) +
-        risingHearts(t, (actor.x + target.x) / 2, 62, 0.22, 0.95, 4),
+        cheeks(actor, together * 0.8) +
+        risingHearts(t, (actor.x + target.x) / 2, 58, 0.26, 0.95, 4),
     };
   },
 };
 
 const cuddle: ActionScene = {
-  frames: 28,
-  delay: 70,
+  frames: 16,
+  delay: 80,
   background: ['#c7b3ff', '#ff9ec4'],
   frame(t) {
-    const sway = wiggle(t, 1, 1);
-    const bob = wiggle(t, 2, 2.5);
-    const actor: Pose = { x: 146 + 6 * sway, y: 116 + bob, rot: 14 + 6 * sway };
-    const target: Pose = { x: 220 + 6 * sway, y: 116 - bob, rot: -14 + 6 * sway };
+    // They rock together twice a loop and snuggle in on each rock; a heart pops between them.
+    const rock = wiggle(t, 2, 1);
+    const squeeze = Math.max(bump(t, 0.06, 0.4), bump(t, 0.56, 0.9));
+    const actor: Pose = {
+      x: 146 + 8 * rock + 6 * squeeze,
+      y: 118 - 5 * squeeze,
+      sx: 1 - 0.06 * squeeze,
+      sy: 1 + 0.05 * squeeze,
+      rot: 14 + 10 * rock,
+    };
+    const target: Pose = {
+      x: 222 + 8 * rock - 6 * squeeze,
+      y: 118 - 5 * squeeze + 3 * rock,
+      sx: 1 - 0.06 * squeeze,
+      sy: 1 + 0.05 * squeeze,
+      rot: -14 + 10 * rock,
+    };
+    const between = { x: (actor.x + target.x) / 2, y: 54 };
+    const popped = Math.max(bump(t, 0.12, 0.46), bump(t, 0.62, 0.96));
     const twinkle = [0, 1, 2, 3]
       .map((k) => {
-        const p = (t + k / 4) % 1;
+        const p = (t * 2 + k / 4) % 1;
         return place(sparkle(7), {
-          x: [72, 300, 110, 270][k] ?? 0,
-          y: [52, 60, 34, 30][k] ?? 0,
+          x: [64, 306, 100, 276][k] ?? 0,
+          y: [50, 58, 30, 28][k] ?? 0,
           scale: Math.sin(Math.PI * p),
-          rot: 45 * p,
-        });
-      })
-      .join('');
-    const floating = [0, 1, 2]
-      .map((k) => {
-        const p = (t + k / 3) % 1;
-        return place(heart(15), {
-          x: 183 + wiggle(p, 1, 10, k / 3),
-          y: 60 - 40 * p,
-          alpha: Math.sin(Math.PI * p),
-          scale: 0.8 + 0.3 * p,
+          rot: 90 * p,
         });
       })
       .join('');
@@ -160,10 +178,16 @@ const cuddle: ActionScene = {
       target,
       targetOnTop: true,
       front:
-        cheeks(actor, 0.9) +
-        cheeks(target, 0.9) +
-        place(blanket(260, 4 * sway), { x: 183, y: 162 }) +
-        floating +
+        cheeks(actor, 0.7 + 0.3 * squeeze) +
+        cheeks(target, 0.7 + 0.3 * squeeze) +
+        place(blanket(260, 6 * rock), { x: 184, y: 164 }) +
+        place(heart(30), {
+          x: between.x,
+          y: between.y - 6 * popped,
+          scale: 0.4 + 0.8 * ease.outBack(popped),
+          alpha: Math.min(1, popped * 2),
+          rot: 8 * rock,
+        }) +
         twinkle,
     };
   },
@@ -258,17 +282,23 @@ const slap: ActionScene = {
   background: ['#9ad0ff', '#4f8df5'],
   labels: [{ text: 'SLAP!', size: 46, fill: '#ff3b3b', outline: '#3a0d0d' }],
   frame(t) {
-    const hit = 0.4;
-    const lunge = bump(t, 0.2, 0.62);
+    const hit = 0.42;
+    const lunge = bump(t, 0.2, 0.64);
     const actor: Pose = {
-      x: home.actor.x + 16 * lunge,
+      x: home.actor.x + 18 * lunge,
       y: home.actor.y,
-      rot: 10 * lunge,
+      rot: track([
+        [0, 0],
+        [0.26, -10, ease.outQuad],
+        [hit, 14, ease.inQuad],
+        [0.7, 8],
+        [0.92, 0],
+      ])(t),
     };
     const recoil = track([
       [hit, 0],
       [hit + 0.05, 1, ease.outQuad],
-      [0.62, 0.85],
+      [0.64, 0.85],
       [0.92, 0, ease.outBack],
     ])(t);
     const target: Pose = {
@@ -277,31 +307,28 @@ const slap: ActionScene = {
       sx: 1 - 0.1 * bump(t, hit, hit + 0.14),
       rot: 30 * recoil,
     };
-    const handX = track([
-      [0, 120],
-      [0.24, 104, ease.outQuad],
-      [hit, 226, ease.inQuad],
-      [hit + 0.12, 262, ease.outQuad],
+    // The actor's arm winds back and up, then swings across into the target's cheek.
+    const swing = track([
+      [0, 0],
+      [0.26, -1, ease.outQuad],
+      [hit, 1, ease.inQuad],
+      [0.6, 1],
+      [0.9, 0, ease.inOutQuad],
     ])(t);
-    const handAlpha = track([
-      [0.04, 0],
-      [0.12, 1],
-      [hit + 0.08, 1],
-      [hit + 0.16, 0],
-    ])(t);
-    const handRot = track([
-      [0, -10],
-      [0.24, -40, ease.outQuad],
-      [hit, 95, ease.inQuad],
-      [hit + 0.12, 110],
-    ])(t);
-    const swipe = bump(t, 0.28, hit + 0.04);
-    // The hand is raised above the actor, then comes down across to the target's cheek.
-    const handY = track([
-      [0, 96],
-      [0.24, 62, ease.outQuad],
-      [hit, 106, ease.inQuad],
-    ])(t);
+    // From the actor's right edge, so the arm never crosses its face.
+    const shoulder = { x: actor.x + r * 0.88, y: actor.y + 2 };
+    const rest = { x: actor.x + r + 18, y: actor.y + 24 };
+    const raised = { x: actor.x + r * 0.6, y: actor.y - r - 26 };
+    const cheek = { x: target.x - r - 6, y: target.y - 4 };
+    const hand =
+      swing < 0
+        ? { x: lerp(rest.x, raised.x, -swing), y: lerp(rest.y, raised.y, -swing) }
+        : {
+            x: lerp(rest.x, cheek.x, swing),
+            y: lerp(rest.y, cheek.y, swing) - 30 * bump(swing, 0, 1),
+          };
+    const handRot = swing < 0 ? lerp(60, -20, -swing) : lerp(60, 100, swing);
+    const swipe = bump(t, 0.3, hit + 0.04);
     const impact = bump(t, hit - 0.01, hit + 0.22);
     const print = track([
       [hit, 0],
@@ -312,16 +339,18 @@ const slap: ActionScene = {
     return {
       actor,
       target,
-      back: place(burst(48, '#ffffff'), { x: 206, y: 106, scale: impact, rot: 12 }),
+      back: place(burst(48, '#ffffff'), { x: 204, y: 112, scale: impact, rot: 12 }),
       front:
         place(handprint(), {
-          x: target.x - 14,
-          y: target.y + 6,
+          x: target.x - 12,
+          y: target.y + 4,
           rot: (target.rot ?? 0) - 10,
           alpha: print,
+          scale: 1.1,
         }) +
-        place(speedLines(70, swipe), { x: handX - 20, y: handY, alpha: swipe }) +
-        place(openHand(), { x: handX, y: handY, rot: handRot, alpha: handAlpha, scale: 1.15 }),
+        place(speedLines(60, swipe), { x: hand.x - 26, y: hand.y + 4, alpha: swipe }) +
+        arm(shoulder, { x: (shoulder.x + hand.x) / 2, y: Math.min(shoulder.y, hand.y) - 8 }, hand) +
+        place(openHand(), { x: hand.x, y: hand.y, rot: handRot, scale: 1.05 }),
       labels: [{ x: 262, y: 34, scale: 1.1 * impact }],
     };
   },
@@ -400,21 +429,20 @@ const bonk: ActionScene = {
   labels: [{ text: 'BONK!', size: 46, fill: '#ffe14d', outline: '#2d1560' }],
   frame(t) {
     const hit = 0.42;
-    // At rest the mallet is held forward so its head stays in frame; only the quick windup
-    // swings it over the top edge.
+    // Held forward, raised (never past the top edge) and brought down on the target's head.
     const angle = track([
-      [0, -20],
-      [0.3, -72, ease.outQuad],
-      [hit, 10, ease.inCubic],
-      [hit + 0.06, 2, ease.outQuad],
-      [0.66, 2],
-      [0.9, -20, ease.inOutQuad],
+      [0, -22],
+      [0.3, -40, ease.outQuad],
+      [hit, 12, ease.inCubic],
+      [hit + 0.06, 4, ease.outQuad],
+      [0.66, 4],
+      [0.9, -22, ease.inOutQuad],
     ])(t);
     const hop = bump(t, 0.24, 0.6);
     const actor: Pose = {
       x: home.actor.x + 12 * hop,
-      y: home.actor.y - 10 * hop,
-      rot: 6 * hop,
+      y: home.actor.y - 8 * hop,
+      rot: -6 * bump(t, 0.1, 0.36) + 8 * hop,
     };
     const squish = track([
       [hit, 1],
@@ -423,18 +451,18 @@ const bonk: ActionScene = {
       [0.86, 1, ease.outElastic],
     ])(t);
     const target = squashed(home.target, squish);
-    const pivot = { x: 150, y: 62 + 6 * hop };
-    const hand = { x: pivot.x, y: pivot.y + 6 };
+    const pivot = { x: 168 + 6 * hop, y: 84 + 4 * hop };
+    const hand = { x: pivot.x, y: pivot.y + 4 };
     const impact = bump(t, hit - 0.01, hit + 0.22);
     return {
       actor,
       target,
-      back: place(burst(40, '#ffffff'), { x: 262, y: 64, scale: impact }),
+      back: place(burst(38, '#ffffff'), { x: 250, y: 96, scale: impact }),
       front:
-        arm({ x: actor.x + r * 0.62, y: actor.y - 10 }, { x: actor.x + 44, y: 76 }, hand) +
-        place(mallet(), { x: pivot.x, y: pivot.y, rot: angle, scale: 0.82 }) +
+        arm({ x: actor.x + r * 0.6, y: actor.y - 8 }, { x: actor.x + 50, y: 92 }, hand) +
+        place(mallet(), { x: pivot.x, y: pivot.y, rot: angle, scale: 0.72 }) +
         dizzy(target, t, bump(t, 0.5, 0.96)),
-      labels: [{ x: 300, y: 112, scale: 1.05 * impact }],
+      labels: [{ x: 300, y: 40, scale: 1.05 * impact }],
     };
   },
 };
@@ -487,82 +515,72 @@ const poke: ActionScene = {
   },
 };
 
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-
 const highfive: ActionScene = {
-  frames: 22,
+  frames: 20,
   delay: 55,
   background: ['#fff1a8', '#ffb347'],
   labels: [{ text: 'HIGH FIVE!', size: 34, fill: '#ffffff', outline: '#a34a00' }],
   frame(t) {
-    const clap = 0.44;
-    const up = track([
+    const clap = 0.42;
+    // Each raises a hand beside its head, then both swing in and meet palm to palm between them.
+    const swing = track([
       [0, 0],
-      [0.1, 0],
-      [clap, 1, ease.outBack],
-      [0.62, 1],
-      [0.86, 0, ease.inOutQuad],
+      [0.14, 0],
+      [clap, 1, ease.inCubic],
+      [0.66, 1],
+      [0.92, 0, ease.inOutQuad],
     ])(t);
-    const jump = bump(t, 0.14, 0.7);
+    const jump = bump(t, 0.16, 0.72);
     const actor: Pose = {
-      x: home.actor.x + 14 * up,
-      y: home.actor.y - 16 * jump,
-      rot: 6 * up,
+      x: home.actor.x + 12 * swing,
+      y: home.actor.y - 14 * jump,
+      rot: 8 * swing,
     };
     const target: Pose = {
-      x: home.target.x - 14 * up,
-      y: home.target.y - 16 * jump,
-      rot: -6 * up,
+      x: home.target.x - 12 * swing,
+      y: home.target.y - 14 * jump,
+      rot: -8 * swing,
     };
-    const meet = { x: 180, y: 42 };
-    const size = 0.85;
-    // Each hand rises from beside its avatar to meet the other's above them.
+    const meet = { x: 180, y: 76 };
+    const knock = bump(t, clap, clap + 0.14);
     const side = (pose: Pose, dir: 1 | -1) => {
+      const raised = { x: pose.x + dir * (r - 4), y: pose.y - r - 28 };
       const hand = {
-        x: lerp(pose.x + dir * (r + 14), meet.x - dir * 15, up),
-        y: lerp(pose.y + 10, meet.y, up),
+        x: lerp(raised.x, meet.x - dir * (20 + 3 * knock), swing),
+        y: lerp(raised.y, meet.y, swing),
       };
-      const shoulder = { x: pose.x + dir * r * 0.62, y: pose.y - r * 0.5 };
-      const wrist = { x: hand.x, y: hand.y + 34 };
+      const shoulder = { x: pose.x + dir * r * 0.62, y: pose.y - r * 0.25 };
+      const wrist = { x: hand.x - dir * 4, y: hand.y + 30 };
       return (
-        arm(
-          shoulder,
-          { x: lerp(shoulder.x, wrist.x, 0.5) + dir * 10, y: Math.min(shoulder.y, wrist.y) - 6 },
-          wrist,
-        ) +
+        arm(shoulder, { x: shoulder.x + dir * 14, y: (shoulder.y + wrist.y) / 2 }, wrist) +
         place(openHand(), {
           x: hand.x,
           y: hand.y,
-          rot: dir * lerp(70, 14, up),
-          scale: size,
+          rot: dir * lerp(-12, 10, swing),
+          scale: 0.8,
           sx: dir,
         })
       );
     };
-    const visible = progress(up, 0.02, 0.25);
-    const impact = bump(t, clap - 0.02, clap + 0.24);
+    const impact = bump(t, clap - 0.02, clap + 0.26);
     const sparkles = [0, 1, 2, 3, 4, 5]
       .map((k) => {
         const angle = (Math.PI * 2 * k) / 6 + 0.3;
         const p = progress(t, clap, clap + 0.3);
         if (p <= 0 || p >= 1) return '';
         return place(sparkle(9), {
-          x: meet.x + Math.cos(angle) * (24 + 50 * p),
-          y: meet.y - 10 + Math.sin(angle) * (16 + 34 * p),
+          x: meet.x + Math.cos(angle) * (30 + 46 * p),
+          y: meet.y - 6 + Math.sin(angle) * (22 + 30 * p),
           scale: Math.sin(Math.PI * p) * 1.2,
         });
       })
       .join('');
-    const limbs =
-      visible > 0
-        ? `<g opacity="${visible.toFixed(2)}">${side(actor, 1)}${side(target, -1)}</g>`
-        : '';
     return {
       actor,
       target,
-      back: place(burst(40, '#ffffff'), { x: meet.x, y: meet.y - 12, scale: impact }),
-      front: limbs + sparkles,
-      labels: [{ x: 180, y: 196, scale: impact }],
+      back: place(burst(44, '#ffffff', 12), { x: meet.x, y: meet.y - 6, scale: impact }),
+      front: side(actor, 1) + side(target, -1) + sparkles,
+      labels: [{ x: 180, y: 22, scale: impact }],
     };
   },
 };
@@ -686,11 +704,12 @@ export const actionScenes: Record<ActionName, ActionScene> = {
 const squeezed: GifTuning = { dither: 0, interFrameMaxError: 32, effort: 4 };
 
 /**
- * The actions' ladder. Their flat cartoon frames quantise well at a lower encoder effort, which
- * halves the encode time (the largest part of a render), so even the first rung uses it.
+ * The actions' ladder. Their flat cartoon frames quantise well at a low encoder effort and without
+ * dithering (which only speckled the avatars), the largest part of a render, so even the first
+ * rung uses both.
  */
 export const actionLadder: readonly DrawnStep[] = [
-  { scale: 1, tuning: { effort: 4 } },
+  { scale: 1, tuning: { effort: 2, dither: 0 } },
   { scale: 1, tuning: squeezed },
   { scale: 0.75, tuning: squeezed },
   { scale: 0.75, tuning: squeezed, halve: true },
@@ -700,9 +719,16 @@ export const actionLadder: readonly DrawnStep[] = [
 export function renderAction(
   action: ActionName,
   avatars: readonly [Buffer | null, Buffer | null],
-  options: { signal?: AbortSignal; maxBytes?: number } = {},
+  options: {
+    signal?: AbortSignal;
+    maxBytes?: number;
+    /** name tags under the avatars, already checked against the fonts (`cardName`) */
+    names?: readonly [string | null, string | null];
+  } = {},
 ): Promise<DrawnResult> {
-  return encodeDrawn((scale) => drawScene(actionScenes[action], avatars, scale, options.signal), {
+  const draw = (scale: number) =>
+    drawScene(actionScenes[action], avatars, scale, options.signal, options.names);
+  return encodeDrawn(draw, {
     ...options,
     steps: actionLadder,
   });

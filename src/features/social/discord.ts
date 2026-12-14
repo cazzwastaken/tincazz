@@ -22,7 +22,8 @@ import {
   countLine,
 } from './actions.js';
 import { type PairCounts, recordAction } from './counts.js';
-import { displayNameOf, markdownName } from './names.js';
+import { cardName } from './coverage.js';
+import { cleanDisplayName, displayNameOf, markdownName } from './names.js';
 import { renderAction } from './scenes.js';
 import { ship } from './ship.js';
 import { renderShipCard } from './ship-card.js';
@@ -219,7 +220,11 @@ export async function produceAction(
   const [left, right] = actionParties(castOf(action, actor, target, bot), actor, target, bot);
   const result = await producePairImage(
     [left.avatarUrl, right.avatarUrl],
-    (avatars, signal) => renderAction(action, avatars, { signal }),
+    (avatars, signal) =>
+      renderAction(action, avatars, {
+        signal,
+        names: [cardName(cleanDisplayName(left.name)), cardName(cleanDisplayName(right.name))],
+      }),
     { kind: action, fileName: `${action}.gif`, userId },
     deps,
   );

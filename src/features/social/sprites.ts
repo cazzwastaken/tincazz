@@ -194,12 +194,13 @@ export function blush(d: number, alpha: number): string {
 
 /** A red handprint (after a slap). */
 export function handprint(): string {
-  return `<g fill="#ff3b3b" opacity="0.65">
-  <ellipse cx="0" cy="6" rx="13" ry="11"/>
+  const shape = `<ellipse cx="0" cy="6" rx="13" ry="11"/>
   <rect x="-13" y="-18" width="5.5" height="18" rx="2.75"/><rect x="-6" y="-21" width="5.5" height="21" rx="2.75"/>
   <rect x="1" y="-20" width="5.5" height="20" rx="2.75"/><rect x="8" y="-16" width="5.5" height="16" rx="2.75"/>
-  <rect x="11" y="0" width="5.5" height="13" rx="2.75" transform="rotate(-40 13 6)"/>
-</g>`;
+  <rect x="11" y="0" width="5.5" height="13" rx="2.75" transform="rotate(-40 13 6)"/>`;
+  // A white halo under a dark-edged red print, so it shows on a red or busy avatar too.
+  return `<g fill="#ffffff" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" opacity="0.8">${shape}</g>
+<g fill="#ff2d2d" stroke="#5a0a0a" stroke-width="1.5" stroke-linejoin="round">${shape}</g>`;
 }
 
 /** A cosy blanket draped over the bottom of the scene, `width` wide. */
@@ -231,30 +232,6 @@ export function arm(
   return `<path d="${d}" fill="none" stroke="${palette.ink}" stroke-width="19" stroke-linecap="round"/>
 <path d="${d}" fill="none" stroke="${palette.skin}" stroke-width="14" stroke-linecap="round"/>
 <circle cx="${n(to.x)}" cy="${n(to.y)}" r="10" fill="${palette.skin}" stroke="${palette.ink}" stroke-width="2.5"/>`;
-}
-
-/**
- * An arm hugging round a circle of radius `radius` at `center`: it runs along the outside of the
- * circle from `from` degrees to `to` degrees (0 is right, clockwise), ending in a round hand.
- */
-export function wrapArm(
-  center: { x: number; y: number },
-  radius: number,
-  from: number,
-  to: number,
-): string {
-  const at = (deg: number) => ({
-    x: center.x + radius * Math.cos((deg * Math.PI) / 180),
-    y: center.y + radius * Math.sin((deg * Math.PI) / 180),
-  });
-  const start = at(from);
-  const end = at(to);
-  const sweep = to > from ? 1 : 0;
-  const large = Math.abs(to - from) > 180 ? 1 : 0;
-  const d = `M${n(start.x)} ${n(start.y)} A${n(radius)} ${n(radius)} 0 ${large} ${sweep} ${n(end.x)} ${n(end.y)}`;
-  return `<path d="${d}" fill="none" stroke="${palette.ink}" stroke-width="17" stroke-linecap="round"/>
-<path d="${d}" fill="none" stroke="${palette.skin}" stroke-width="12" stroke-linecap="round"/>
-<circle cx="${n(end.x)}" cy="${n(end.y)}" r="9.5" fill="${palette.skin}" stroke="${palette.ink}" stroke-width="2.5"/>`;
 }
 
 /** A blue sweat drop. */

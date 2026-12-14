@@ -28,17 +28,18 @@ Reply to someone's message with `?hug` (no name) to do it to them.
 | Action     | What happens                                               |
 | ---------- | ---------------------------------------------------------- |
 | `hug`      | you rush in and wrap your arms round them, hearts float up |
-| `cuddle`   | the two of you snuggle under a blanket                     |
+| `cuddle`   | the two of you rock and snuggle under a blanket            |
 | `kiss`     | a smooch, they blush                                       |
-| `slap`     | a hand swipes in, they spin with a red handprint           |
+| `slap`     | your arm winds up and swings in, leaving a red handprint   |
 | `punch`    | a cartoon punch knocks them back, seeing stars             |
 | `bonk`     | a squeaky mallet squashes them flat                        |
 | `poke`     | three pokes, then an annoyed sweat drop                    |
-| `highfive` | you both jump and clap hands                               |
+| `highfive` | you both jump and your raised hands meet in the air        |
 | `bite`     | chomp                                                      |
 | `tickle`   | a feather, and they cannot stop giggling                   |
 
-- The GIF loops and shows both avatars (the first frame of an animated one).
+- The GIF loops and shows both avatars (the first frame of an animated one), with your names
+  under them. A name in a script the GIF cannot draw is left off it.
 - Do a kind action (hug, cuddle, kiss, poke, high five, tickle) to yourself and Tincazz does it to
   you instead; a rough one you do to yourself. Do one to Tincazz and it answers.
 - Nobody is pinged: names are written in bold.
