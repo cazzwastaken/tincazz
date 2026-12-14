@@ -29,6 +29,14 @@
   `?bonk`...; the invoked alias picks the action): an animated GIF of the two avatars. A prefix
   reply targets the replied message's author. `pat` is `?petpet`'s, not an action. Counted only in
   a server with the bot (`botMissing` for slash); `/act stats` / `?act stats` read the counts.
+- Avatar templates (`features/imaging/templates/`, player guide `docs/templates.md`):
+  `?triggered` / `/triggered`, `?wanted` / `/wanted`, `?jail` / `/jail`, `?rip` / `/rip`,
+  `?watermark <style>` / `/watermark` (every style is also a prefix alias, `?ifunny`, picked by
+  the invoked alias like effects) and `?frame <style>` / `/frame` (frame styles are not aliases).
+  They default to the invoker's avatar and follow petpet's precedence (attachment or link, user,
+  reply image else its author, you) through `runSlashTemplate` / `runPrefixTemplate`, which also
+  resolve the subject's name. No context menus: the six commands keep the user menus free.
+  `test/command-aliases.test.ts` fails when a new alias takes a word another command already has.
 
 All image processing is in `src/features/imaging/` (see its AGENTS.md). The image commands'
 `messageRun` returns early outside a guild, and when invoked by mentioning the bot where AI chat
