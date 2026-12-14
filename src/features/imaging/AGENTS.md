@@ -134,7 +134,11 @@ To add an effect:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
    value)`. Parsing, errors and suggestions come from `effect-params.ts`; no other file changes.
-4. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
+4. If every output frame comes from its own source frame alone (no motion, retiming or reading
+   one frame for all), add it to `frameWiseEffects` in `render.ts`, so frames over the encode
+   budget are dropped before it runs; the frame-wise test in `test/imaging-render.test.ts` then
+   checks its bytes.
+5. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
    effect already) and, for a new value kind, `effect-params.ts` with its tests.
 
 The name must be one lower-case word that no other command uses as a name or alias
