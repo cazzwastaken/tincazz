@@ -23,6 +23,7 @@ import {
   topicInfo,
   topicPages,
 } from '../src/features/help/index.js';
+import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -267,6 +268,26 @@ describe('help pages', () => {
       '?av',
     ]) {
       expect(text).toContain(entry);
+    }
+  });
+
+  it('lists every effect from the registry, and each name opens the images page', () => {
+    const text = page('images');
+    for (const name of effectNames) {
+      expect(text, name).toMatch(new RegExp(`[ ,]${name}[,. ]`));
+      expect(parseTopic(name), name).toBe('images');
+      expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('images');
+    }
+    const gifSentence = /, and ([a-z, ]+) need a GIF\./.exec(text)?.[1] ?? '';
+    const gifOnly = gifSentence.split(/, | and /);
+    expect(gifOnly).toEqual(effectNames.filter((name) => effectRegistry[name].needsAnimation));
+    expect(text).toContain('Some take a value after the name');
+    expect(page('images', '!')).toContain('`!tint [colour]`');
+    for (const label of Object.values(effectFamilies)) {
+      const used = effectNames.some(
+        (name) => effectFamilies[effectRegistry[name].family] === label,
+      );
+      expect(text.includes(`**${label}:**`), label).toBe(used);
     }
   });
 

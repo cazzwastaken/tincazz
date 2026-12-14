@@ -37,10 +37,11 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   reply to an image with `?gif`, or right-click a message > Apps > Convert to GIF.
 - `/avatar`, `?avatar` or `?av`: get a user's avatar as a GIF you can save, animated if the avatar
   is (name them, reply to their message, or right-click them > Apps > Avatar).
-- `/effect` or `?effect <name>` (every effect is also its own prefix command, e.g. `?deepfry`): apply
-  a fun effect to an image, GIF or avatar: deepfry, jpeg, haah, waaw, hooh, woow, invert, greyscale,
-  pixelate, blur, circle, spin, shake, uncaption (removes a caption bar) and, for GIFs only, reverse,
-  speed, slow and freeze.
+- `/effect` or `?effect <name> [value]` (every effect is also its own prefix command, e.g.
+  `?deepfry`): apply a fun effect to an image, GIF or avatar: filters like deepfry, jpeg and blur,
+  mirrors (haah, woow...), colour effects like `tint` (`?tint blue`, `?tint #ff8800`), spin, shake,
+  uncaption and, for GIFs only, timing effects like reverse and speed. `/effect` autocompletes the
+  effect and its value; `/help images` lists them all.
 - `/motivate` or `?motivate [link] <top> | <bottom>`: make a demotivational poster from an image.
 - `/meme` or `?meme [link] <top> | <bottom>`: put white outlined meme text at the top and bottom.
 - `/petpet`, `?petpet` or `?pet`: pet an avatar or image with a drawn hand, as a GIF (also

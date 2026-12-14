@@ -1,79 +1,20 @@
 import sharp from 'sharp';
-import { limits } from './config.js';
+import {
+  cropCentre,
+  frameBytes,
+  mapBytes,
+  mapPages,
+  motionFrames,
+  motionLoop,
+  seededRandom,
+  transparent,
+} from './effect-kit.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, pageOf } from './frames.js';
 import { rawInput, renderPages } from './raster.js';
 
-/** Every `/effect` (and `?effect`, each also its own prefix alias), in menu order. */
-export const effectNames = [
-  'deepfry',
-  'jpeg',
-  'haah',
-  'waaw',
-  'hooh',
-  'woow',
-  'invert',
-  'greyscale',
-  'pixelate',
-  'blur',
-  'circle',
-  'spin',
-  'shake',
-  'reverse',
-  'speed',
-  'slow',
-  'freeze',
-  'uncaption',
-] as const;
-
-export type EffectName = (typeof effectNames)[number];
-
-export interface EffectInfo {
-  /** the slash command choice name */
-  label: string;
-  /** one player-facing line */
-  description: string;
-}
-
-export const effectInfo: { readonly [E in EffectName]: EffectInfo } = {
-  deepfry: { label: 'Deep fry', description: 'Crank the colours and fry it to a crispy JPEG.' },
-  jpeg: { label: 'JPEG', description: 'Crush it through a very low quality JPEG.' },
-  haah: { label: 'Haah (mirror left)', description: 'Mirror the left half onto the right.' },
-  waaw: { label: 'Waaw (mirror right)', description: 'Mirror the right half onto the left.' },
-  hooh: { label: 'Hooh (mirror bottom)', description: 'Mirror the bottom half onto the top.' },
-  woow: { label: 'Woow (mirror top)', description: 'Mirror the top half onto the bottom.' },
-  invert: { label: 'Invert', description: 'Invert the colours.' },
-  greyscale: { label: 'Greyscale', description: 'Drain the colour out.' },
-  pixelate: { label: 'Pixelate', description: 'Turn it into big chunky pixels.' },
-  blur: { label: 'Blur', description: 'Blur it.' },
-  circle: { label: 'Circle', description: 'Crop it to a circle.' },
-  spin: { label: 'Spin', description: 'Make it spin.' },
-  shake: { label: 'Shake', description: 'Make it shake.' },
-  reverse: { label: 'Reverse', description: 'Play a GIF backwards.' },
-  speed: { label: 'Speed up', description: 'Play a GIF twice as fast.' },
-  slow: { label: 'Slow down', description: 'Play a GIF at half speed.' },
-  freeze: { label: 'Freeze', description: 'Play a GIF once, then stop.' },
-  uncaption: { label: 'Uncaption', description: 'Cut the white caption bar off the top.' },
-};
-
-export function isEffectName(value: string): value is EffectName {
-  return (effectNames as readonly string[]).includes(value);
-}
-
-/** Effects that only change an animation's timing: a still image is refused. */
-const timingEffects: ReadonlySet<EffectName> = new Set(['reverse', 'speed', 'slow', 'freeze']);
-
-export function effectNeedsAnimation(effect: EffectName): boolean {
-  return timingEffects.has(effect);
-}
-
-/**
- * Whether the decoder should enlarge a small source to the usual working width. Effects that only
- * retime or crop keep the source's own size, like a plain conversion.
- */
-export function effectUpscales(effect: EffectName): boolean {
-  return !timingEffects.has(effect) && effect !== 'uncaption';
-}
+// The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
+// where it processes page by page) and returns new frames.
 
 /** The fastest delay GIF players honour; shorter ones are played at 100 ms. */
 const minDelayMs = 20;
@@ -86,88 +27,52 @@ const motion = {
   shake: { frames: 12, delay: 40 },
 } as const;
 
-/**
- * Applies `effect` to every frame. The timing effects need an animated source and throw
- * `messages.notAnimated` for a still one; `uncaption` throws `messages.noCaptionBar` when there is
- * no caption bar. `signal` is checked between pages.
- */
-export async function applyEffect(
-  frames: Frames,
-  effect: EffectName,
-  signal?: AbortSignal,
-): Promise<Frames> {
-  if (timingEffects.has(effect) && frames.pages < 2) throw new ImagingError(messages.notAnimated);
-  switch (effect) {
-    case 'deepfry':
-      return mapPages(frames, signal, deepfryPage);
-    case 'jpeg':
-      return mapPages(frames, signal, jpegPage);
-    case 'haah':
-    case 'waaw':
-      return mirrorColumns(frames, effect === 'haah');
-    case 'hooh':
-    case 'woow':
-      return mirrorRows(frames, effect === 'woow');
-    case 'invert':
-      return mapBytes(frames, (src, dst, i) => {
-        dst[i] = 255 - (src[i] ?? 0);
-        dst[i + 1] = 255 - (src[i + 1] ?? 0);
-        dst[i + 2] = 255 - (src[i + 2] ?? 0);
-      });
-    case 'greyscale':
-      return mapBytes(frames, (src, dst, i) => {
-        const y = Math.round(
-          0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
-        );
-        dst[i] = y;
-        dst[i + 1] = y;
-        dst[i + 2] = y;
-      });
-    case 'pixelate':
-      return pixelate(frames);
-    case 'blur':
-      return mapPages(frames, signal, (page, width, height) =>
-        sharp(page, rawInput(width, height))
-          .blur(Math.max(2, width / 80))
-          .raw()
-          .toBuffer(),
-      );
-    case 'circle':
-      return circle(frames);
-    case 'spin':
-      return spin(frames, signal);
-    case 'shake':
-      return shake(frames, signal);
-    case 'reverse':
-      return reverse(frames);
-    case 'speed':
-      return speed(frames);
-    case 'slow':
-      return {
-        ...frames,
-        delay: frames.delay.map((d) => Math.max(d, Math.min(maxSlowDelayMs, d * 2))),
-      };
-    case 'freeze':
-      // Loop count 1 writes no loop extension: players show the animation once.
-      return { ...frames, delay: [...frames.delay], loop: 1 };
-    case 'uncaption':
-      return uncaption(frames);
-  }
+export function deepfry(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapPages(frames, signal, deepfryPage);
 }
 
-const frameBytes = (frames: Pick<Frames, 'width' | 'pageHeight'>) =>
-  frames.width * frames.pageHeight * 4;
+export function jpeg(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapPages(frames, signal, jpegPage);
+}
 
-/** Runs `run` on each page (same size in and out), keeping timing. */
-async function mapPages(
-  frames: Frames,
-  signal: AbortSignal | undefined,
-  run: (page: Buffer, width: number, height: number) => Promise<Buffer>,
-): Promise<Frames> {
-  const data = await renderPages(frames, frames.pages, signal, (index) =>
-    run(pageOf(frames, index), frames.width, frames.pageHeight),
+export function invert(frames: Frames): Frames {
+  return mapBytes(frames, (src, dst, i) => {
+    dst[i] = 255 - (src[i] ?? 0);
+    dst[i + 1] = 255 - (src[i + 1] ?? 0);
+    dst[i + 2] = 255 - (src[i + 2] ?? 0);
+  });
+}
+
+export function greyscale(frames: Frames): Frames {
+  return mapBytes(frames, (src, dst, i) => {
+    const y = Math.round(
+      0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
+    );
+    dst[i] = y;
+    dst[i + 1] = y;
+    dst[i + 2] = y;
+  });
+}
+
+export function blur(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapPages(frames, signal, (page, width, height) =>
+    sharp(page, rawInput(width, height))
+      .blur(Math.max(2, width / 80))
+      .raw()
+      .toBuffer(),
   );
-  return { ...frames, data, delay: [...frames.delay] };
+}
+
+export function slow(frames: Frames): Frames {
+  return {
+    ...frames,
+    delay: frames.delay.map((d) => Math.max(d, Math.min(maxSlowDelayMs, d * 2))),
+  };
+}
+
+export function freeze(frames: Frames): Frames {
+  // Loop count 1 writes no loop extension: players show the animation once.
+  return { ...frames, delay: [...frames.delay], loop: 1 };
 }
 
 /** Puts a page's own alpha back on the RGB of a JPEG round trip. */
@@ -204,20 +109,8 @@ async function jpegPage(page: Buffer, width: number, height: number): Promise<Bu
   return jpegRoundTrip(page, jpeg, width, height);
 }
 
-/** Per-pixel colour change; alpha is kept. */
-function mapBytes(frames: Frames, map: (src: Buffer, dst: Buffer, i: number) => void): Frames {
-  const data = Buffer.alloc(frames.data.length);
-  const src = frames.data;
-  // Writes the channels in place: no per-pixel allocation on strips of up to tens of millions.
-  for (let i = 0; i < src.length; i += 4) {
-    map(src, data, i);
-    data[i + 3] = src[i + 3] ?? 0;
-  }
-  return { ...frames, data, delay: [...frames.delay] };
-}
-
 /** haah (`keepLeft`): the left half mirrored onto the right; waaw: the right half onto the left. */
-function mirrorColumns(frames: Frames, keepLeft: boolean): Frames {
+export function mirrorColumns(frames: Frames, keepLeft: boolean): Frames {
   // A fresh allocation starts at offset 0 of its own memory, so it can be read as whole pixels.
   const data = Buffer.alloc(frames.data.length);
   frames.data.copy(data);
@@ -238,7 +131,7 @@ function mirrorColumns(frames: Frames, keepLeft: boolean): Frames {
 }
 
 /** woow (`keepTop`): the top half mirrored onto the bottom; hooh: the bottom half onto the top. */
-function mirrorRows(frames: Frames, keepTop: boolean): Frames {
+export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
   const data = Buffer.from(frames.data);
   const rowBytes = frames.width * 4;
   const h = frames.pageHeight;
@@ -255,7 +148,7 @@ function mirrorRows(frames: Frames, keepTop: boolean): Frames {
 }
 
 /** Blocks of about a 32nd of the width (at least 2 px), each filled with its average colour. */
-function pixelate(frames: Frames): Frames {
+export function pixelate(frames: Frames): Frames {
   const { width, pageHeight } = frames;
   const block = Math.max(2, Math.round(width / 32));
   const data = Buffer.alloc(frames.data.length);
@@ -288,7 +181,7 @@ function pixelate(frames: Frames): Frames {
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */
-function circle(frames: Frames): Frames {
+export function circle(frames: Frames): Frames {
   const side = Math.min(frames.width, frames.pageHeight);
   const left = Math.floor((frames.width - side) / 2);
   const top = Math.floor((frames.pageHeight - side) / 2);
@@ -319,47 +212,8 @@ function circle(frames: Frames): Frames {
   return { ...frames, ...out, data, delay: [...frames.delay] };
 }
 
-/**
- * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms; an animation of fewer than that many frames is repeated until it has at least as many (as
- * far as the frame and pixel limits allow), so the motion stays smooth. Returns the source page
- * and delay of each output frame.
- */
-export function motionFrames(
-  frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
-  still: { frames: number; delay: number },
-): { source: number[]; delay: number[] } {
-  if (frames.pages === 1) {
-    return {
-      source: Array.from({ length: still.frames }, () => 0),
-      delay: Array.from({ length: still.frames }, () => still.delay),
-    };
-  }
-  const cap = Math.min(
-    limits.maxFrames,
-    Math.floor(limits.maxStripPixels / (frames.width * frames.pageHeight)),
-  );
-  const repeats = Math.max(
-    1,
-    Math.min(Math.ceil(still.frames / frames.pages), Math.floor(cap / frames.pages)),
-  );
-  const source: number[] = [];
-  for (let r = 0; r < repeats; r++) for (let p = 0; p < frames.pages; p++) source.push(p);
-  return { source, delay: source.map((p) => frames.delay[p] ?? 0) };
-}
-
-const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
-
-/**
- * The loop count of a moving effect's output: a still source (whose GIF may say "play once") now
- * moves, so it loops forever; an animation keeps its own count.
- */
-export function motionLoop(frames: Pick<Frames, 'pages' | 'loop'>): number {
-  return frames.pages === 1 ? 0 : frames.loop;
-}
-
 /** Rotates about the centre in whole turns over the loop (about one per 1.2 s), canvas kept. */
-async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
+export async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const { source, delay } = motionFrames(frames, motion.spin);
   const total = delay.reduce((sum, d) => sum + d, 0);
   const turns = Math.max(1, Math.round(total / motion.spin.msPerTurn));
@@ -378,43 +232,8 @@ async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Fr
   return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-/**
- * `raster` centred in a transparent `width` x `height` canvas: cropped on an axis where it is
- * larger, padded where it is smaller (a wide image turned 90° is narrower than its canvas).
- */
-export function cropCentre(
-  raster: { data: Buffer; width: number; height: number },
-  width: number,
-  height: number,
-): Buffer {
-  const left = Math.max(0, Math.floor((raster.width - width) / 2));
-  const top = Math.max(0, Math.floor((raster.height - height) / 2));
-  const padX = Math.max(0, Math.floor((width - raster.width) / 2));
-  const padY = Math.max(0, Math.floor((height - raster.height) / 2));
-  const out = Buffer.alloc(width * height * 4);
-  const copyWidth = Math.min(width, raster.width - left);
-  const rows = Math.min(height, raster.height - top);
-  for (let y = 0; y < rows; y++) {
-    const s = ((y + top) * raster.width + left) * 4;
-    raster.data.copy(out, ((y + padY) * width + padX) * 4, s, s + copyWidth * 4);
-  }
-  return out;
-}
-
-/** A small seeded generator (mulberry32), so a shake is the same every time. */
-export function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Shifts each frame by a small pseudo-random offset; the uncovered edge is transparent. */
-async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
+export async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const { source, delay } = motionFrames(frames, motion.shake);
   const { width, pageHeight } = frames;
   const amplitude = Math.max(2, Math.round(Math.min(width, pageHeight) * 0.04));
@@ -445,7 +264,7 @@ async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<F
   return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-function reverse(frames: Frames): Frames {
+export function reverse(frames: Frames): Frames {
   const bytes = frameBytes(frames);
   const data = Buffer.alloc(frames.data.length);
   for (let page = 0; page < frames.pages; page++) {
@@ -459,7 +278,7 @@ function reverse(frames: Frames): Frames {
  * Halves each delay in whole centiseconds (GIF's unit), never below `minDelayMs`. When every frame
  * is already that fast, every other frame is dropped instead (an animation of 2 frames is kept).
  */
-function speed(frames: Frames): Frames {
+export function speed(frames: Frames): Frames {
   if (frames.delay.every((d) => d <= minDelayMs)) {
     if (frames.pages <= 2) return { ...frames, delay: [...frames.delay] };
     const bytes = frameBytes(frames);
@@ -520,7 +339,7 @@ export function captionBarHeight(frames: Frames): number {
   return cut;
 }
 
-function uncaption(frames: Frames): Frames {
+export function uncaption(frames: Frames): Frames {
   const cut = captionBarHeight(frames);
   if (cut === 0) throw new ImagingError(messages.noCaptionBar);
   const pageHeight = frames.pageHeight - cut;

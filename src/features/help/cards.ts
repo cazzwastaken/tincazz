@@ -24,6 +24,8 @@ import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
+import { paramName } from '../imaging/effect-params.js';
+import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-registry.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
 import { accents, coins } from '../ui/index.js';
@@ -110,6 +112,33 @@ function games(prefix: string): Page {
   };
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function andList(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+/**
+ * Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`, then the
+ * effects that take a value.
+ */
+function effectList(prefix: string): string {
+  const groups = Object.entries(effectFamilies).flatMap(([family, label]) => {
+    const names = effectNames.filter((name) => effectRegistry[name].family === family);
+    if (names.length === 0) return [];
+    return [`**${label}:** ${names.join(', ')}`];
+  });
+  const valued = effectNames.flatMap((name) => {
+    const { param } = effectRegistry[name];
+    return param ? [`\`${prefix}${name} [${paramName(param)}]\``] : [];
+  });
+  const gifOnly = effectNames.filter((name) => effectRegistry[name].needsAnimation);
+  const needsGif = gifOnly.length > 0 ? `, and ${andList(gifOnly)} need a GIF` : '';
+  return [
+    `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar${needsGif}.`,
+    `Some take a value after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
+  ].join('\n');
+}
+
 function images(prefix: string): Page {
   return {
     title: '# 🖼️ Images',
@@ -142,8 +171,8 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### ✨ Effects',
-        `\`/effect\` or \`${prefix}effect <name> [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF: deepfry, jpeg, invert, greyscale, pixelate, blur, circle, haah, waaw, hooh, woow, spin, shake and uncaption (removes a caption bar).`,
-        `On GIFs also reverse, speed, slow and freeze. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+        effectList(prefix),
       ].join('\n'),
       [
         '### 📢 Motivate & meme',

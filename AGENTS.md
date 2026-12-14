@@ -57,6 +57,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
   `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
 - Add an image source or op: see `src/features/imaging/AGENTS.md`.
+- Add an image effect: one `defineEffect` entry in `src/features/imaging/effect-registry.ts` and
+  its implementation (see `src/features/imaging/AGENTS.md`); help, aliases and autocomplete follow.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
 - Add a DB column or table: `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`,

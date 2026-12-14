@@ -3,7 +3,8 @@ import { applyBubble, type BubbleShape } from './bubble.js';
 import { applyCaption } from './caption.js';
 import { limits } from './config.js';
 import { type DecodeOptions, decodeFrames } from './decode.js';
-import { applyEffect, type EffectName, effectUpscales } from './effects.js';
+import type { EffectValue } from './effect-params.js';
+import { applyEffect, type EffectName, effectUpscales } from './effect-registry.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, halveFrames } from './frames.js';
@@ -17,7 +18,8 @@ export type ImageOperation =
   | { kind: 'caption'; text: string }
   | { kind: 'greentext'; text: string }
   | { kind: 'gif' }
-  | { kind: 'effect'; effect: EffectName }
+  /** `value` is the effect's parsed parameter; without one its default is used */
+  | { kind: 'effect'; effect: EffectName; value?: EffectValue }
   /** `bottom` may be empty */
   | { kind: 'motivate'; top: string; bottom: string }
   /** at least one of the two has text */
@@ -116,7 +118,7 @@ async function operate(
     case 'gif':
       return frames;
     case 'effect':
-      return applyEffect(frames, op.effect, signal);
+      return applyEffect(frames, op.effect, { value: op.value, signal });
     case 'motivate':
       return applyMotivate(frames, op.top, op.bottom, signal);
     case 'meme':

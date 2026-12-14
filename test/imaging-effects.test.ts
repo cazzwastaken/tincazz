@@ -11,8 +11,14 @@ import {
   captionBarHeight,
   cropCentre,
   decodeFrames,
+  defineEffect,
+  effectFamilies,
   effectInfo,
   effectNames,
+  effectNeedsAnimation,
+  effectParam,
+  effectRegistry,
+  effectUpscales,
   type Frames,
   type ImageOperation,
   ImagingError,
@@ -22,6 +28,7 @@ import {
   motionLoop,
   motivateDecodeBudget,
   noMentionNames,
+  parseColour,
   petpetBox,
   petpetCycle,
   petpetSize,
@@ -69,16 +76,99 @@ async function rejected(promise: Promise<unknown>): Promise<string> {
   return (error as ImagingError).message;
 }
 
-describe('effect list', () => {
-  it('has a label and description for every effect and fits a slash choice list', () => {
-    expect(effectNames.length).toBeLessThanOrEqual(25);
+describe('effect registry', () => {
+  it('has a valid name, label, description and family for every effect', () => {
+    expect(new Set(effectNames).size).toBe(effectNames.length);
     for (const name of effectNames) {
       expect(isEffectName(name)).toBe(true);
-      expect(effectInfo[name].label.length).toBeGreaterThan(0);
-      expect(effectInfo[name].label.length).toBeLessThanOrEqual(100);
-      expect(effectInfo[name].description.length).toBeGreaterThan(0);
+      // A prefix alias and a help alias: one lower-case word.
+      expect(name).toMatch(/^[a-z]{2,20}$/);
+      const { label, description, family } = effectRegistry[name];
+      expect(effectInfo[name]).toBe(effectRegistry[name]);
+      expect(label.length).toBeGreaterThan(0);
+      // The autocomplete name is the label and its family label.
+      expect(`${label} · ${effectFamilies[family]}`.length).toBeLessThanOrEqual(100);
+      expect(description.length).toBeGreaterThan(0);
+      expect(Object.hasOwn(effectFamilies, family)).toBe(true);
     }
     expect(isEffectName('nope')).toBe(false);
+    expect(isEffectName('constructor')).toBe(false);
+    expect(isEffectName('DEEPFRY')).toBe(false);
+  });
+
+  it('lists the effects grouped by family, in family order', () => {
+    const order = Object.keys(effectFamilies);
+    const ranks = effectNames.map((name) => order.indexOf(effectRegistry[name].family));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+  });
+
+  it('declares only parameters with a valid default and range', () => {
+    for (const name of effectNames) {
+      const param = effectParam(name);
+      if (!param) continue;
+      if (param.kind === 'colour') {
+        expect(parseColour(param.default), name).toBeDefined();
+        continue;
+      }
+      expect(Number.isInteger(param.min) && Number.isInteger(param.max), name).toBe(true);
+      expect(param.min, name).toBeLessThanOrEqual(param.default);
+      expect(param.default, name).toBeLessThanOrEqual(param.max);
+      expect(param.name, name).toMatch(/^[a-z]+$/);
+      for (const n of param.suggestions ?? []) {
+        expect(Number.isInteger(n) && n >= param.min && n <= param.max, name).toBe(true);
+      }
+    }
+  });
+
+  it('an effect that needs an animation refuses a still image', async () => {
+    const needing = effectNames.filter((name) => effectNeedsAnimation(name));
+    expect(needing).toEqual(expect.arrayContaining(['reverse', 'speed', 'slow', 'freeze']));
+    for (const name of needing) {
+      expect(await rejected(applyEffect(gradient(), name)), name).toBe(messages.notAnimated);
+    }
+  });
+
+  it('retiming and cropping effects keep the source size; the others upscale', () => {
+    for (const name of ['reverse', 'speed', 'slow', 'freeze', 'uncaption'] as const) {
+      expect(effectUpscales(name), name).toBe(false);
+    }
+    expect(effectUpscales('deepfry')).toBe(true);
+    expect(effectUpscales('tint')).toBe(true);
+  });
+
+  it('defineEffect passes the default value, or the given one, to the implementation', async () => {
+    const seen: unknown[] = [];
+    const colourful = defineEffect({
+      label: 'Test',
+      description: 'Test.',
+      family: 'colour',
+      param: { kind: 'colour', default: '#102030' },
+      apply: (frames, { value }) => {
+        seen.push(value);
+        return frames;
+      },
+    });
+    const counted = defineEffect({
+      label: 'Test',
+      description: 'Test.',
+      family: 'shape',
+      param: { kind: 'integer', name: 'count', min: 1, max: 9, default: 3 },
+      apply: (frames, { value }) => {
+        seen.push(value);
+        return frames;
+      },
+    });
+    await colourful.apply(gradient(), undefined, undefined);
+    await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined);
+    await counted.apply(gradient(), undefined, undefined);
+    await counted.apply(gradient(), { kind: 'integer', amount: 7 }, undefined);
+    expect(seen).toEqual([{ r: 16, g: 32, b: 48 }, { r: 1, g: 2, b: 3 }, 3, 7]);
+    await expect(
+      counted.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined),
+    ).rejects.toThrow('expected a value of kind integer');
+    await expect(
+      applyEffect(gradient(), 'invert', { value: { kind: 'integer', amount: 1 } }),
+    ).rejects.toThrow('takes no value');
   });
 });
 
@@ -310,7 +400,7 @@ describe('renderImage with the new operations', () => {
   ];
 
   it.each(cases)('%s produces a valid GIF under the size limit', async (name, op) => {
-    const needsAnimation = ['reverse', 'speed', 'slow', 'freeze'].includes(name);
+    const needsAnimation = isEffectName(name) && effectNeedsAnimation(name);
     const input =
       name === 'uncaption'
         ? (await renderImage(await still, { kind: 'caption', text: 'bar' })).gif

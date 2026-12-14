@@ -1,3 +1,5 @@
+import { effectNames } from '../imaging/effect-registry.js';
+
 export const helpPages = [
   'home',
   'games',
@@ -75,7 +77,10 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   },
 };
 
+// Every effect name (each also a prefix command) opens the images page. The handwritten aliases
+// come after, so they win a clash; an effect name must not clash (a test checks it).
 const aliases: Record<string, HelpPage> = {
+  ...Object.fromEntries(effectNames.map((name) => [name, 'images'])),
   home: 'home',
   games: 'games',
   game: 'games',
@@ -91,24 +96,6 @@ const aliases: Record<string, HelpPage> = {
   av: 'images',
   effect: 'images',
   effects: 'images',
-  deepfry: 'images',
-  jpeg: 'images',
-  haah: 'images',
-  waaw: 'images',
-  hooh: 'images',
-  woow: 'images',
-  invert: 'images',
-  greyscale: 'images',
-  pixelate: 'images',
-  blur: 'images',
-  circle: 'images',
-  spin: 'images',
-  shake: 'images',
-  reverse: 'images',
-  speed: 'images',
-  slow: 'images',
-  freeze: 'images',
-  uncaption: 'images',
   motivate: 'images',
   meme: 'images',
   petpet: 'images',

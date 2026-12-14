@@ -9,9 +9,13 @@
 - `?gif` / `/gif` (also the "Convert to GIF" message context menu) converts an image to a GIF.
 - `?avatar` / `?av` / `/avatar` (also the "Avatar" user context menu) sends a user's avatar as a
   GIF.
-- `?effect <name>` / `/effect` applies one of the effects in `features/imaging/effects.ts`; every
-  effect name is also a prefix alias (`?deepfry`, `?spin`...), and the invoked alias picks the effect.
-  With no source `/effect` shows the usage; an explicit `user` uses that user's avatar.
+- `?effect <name> [value]` / `/effect` applies one of the effects in
+  `features/imaging/effect-registry.ts`; every effect name is also a prefix alias (`?deepfry`,
+  `?tint blue`...), and the invoked alias picks the effect. `/effect` autocompletes `effect` and
+  `value` (`autocompleteRun`, which runs without preconditions, so in DMs too) and re-checks both in
+  `chatInputRun`. Discord sends the typed text when no suggestion is clicked, so a label or a
+  suggestion's name as shown also works (`resolveEffectName`, `valueTextOf`). With no source `/effect` shows the usage; an explicit `user` uses that user's
+  avatar. A new effect needs no change here (see `features/imaging/AGENTS.md`).
 - `?motivate` / `/motivate` (demotivational poster) and `?meme` / `/meme` (top and bottom text) take
   `<top> | <bottom>`.
 - `?petpet` / `?pet` / `/petpet` (also the "Pet" user context menu) pets an avatar or image. A prefix
