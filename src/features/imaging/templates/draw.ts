@@ -3,7 +3,7 @@ import { limits } from '../config.js';
 import type { DecodeOptions } from '../decode.js';
 import { captionFontFile, ensureFonts } from '../fonts.js';
 import { type Frames, pageOf, sampleGroups } from '../frames.js';
-import { blendOver, type Raster, rawInput } from '../raster.js';
+import { blendOver, type Raster, rawInput, yieldToLoop } from '../raster.js';
 
 /**
  * SVG font families of the bundled faces. SVG text (librsvg) finds them through fontconfig once
@@ -402,11 +402,6 @@ export async function framePhoto(
     delay: [...frames.delay],
     loop: frames.loop,
   };
-}
-
-/** Resolves on the next turn of the event loop, after pending I/O callbacks. */
-export function yieldToLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }
 
 /**

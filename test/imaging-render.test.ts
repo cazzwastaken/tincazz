@@ -1,18 +1,28 @@
+import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyCaption,
+  applyOperation,
   decodeFrames,
+  type EffectName,
+  effectNames,
   encodeGif,
+  encodeStride,
+  type Frames,
+  frameWise,
   halveFrames,
   type ImageOperation,
   ImagingError,
+  keepEvery,
+  limits,
   messages,
   predictRungBytes,
   renderImage,
   rungPredictedOver,
   sniffImage,
 } from '../src/features/imaging/index.js';
-import { makeGif, makePng } from './support/images.js';
+import { frameColor, makeGif, makePng, pixelAt } from './support/images.js';
 
 const bubble: ImageOperation = { kind: 'bubble', style: 'white', tail: 'left' };
 const caption: ImageOperation = { kind: 'caption', text: 'hello there' };
@@ -68,7 +78,7 @@ describe('renderImage', () => {
     expect(result.gif.length).toBeLessThanOrEqual(maxBytes);
   }, 60_000);
 
-  it('skips a rung predicted to stay over the limit and retries with effort 4', async () => {
+  it('skips a rung predicted to stay over the limit and encodes at effort 4', async () => {
     const input = await noisyGif(600, 400, 5);
     const first = await renderImage(input, bubble);
     expect(first).toMatchObject({ step: 0, width: 512 });
@@ -80,7 +90,7 @@ describe('renderImage', () => {
       expect(result).toMatchObject({ step: 2, width: 384 });
       expect(result.gif.length).toBeLessThanOrEqual(maxBytes);
       const efforts = gif.mock.calls.map(([options]) => (options as { effort?: number }).effort);
-      expect(efforts).toEqual([7, 4]);
+      expect(efforts).toEqual([4, 4]);
     } finally {
       gif.mockRestore();
     }
@@ -177,4 +187,153 @@ describe('rung prediction', () => {
       false,
     );
   });
+});
+
+describe('encode budget', () => {
+  const budget = limits.encodePixels;
+
+  it('keeps every frame of a strip within the budget and one in a stride of one over it', () => {
+    expect(encodeStride(100, 256 * 256)).toBe(1);
+    // 100 x 512 x 512 is 26 million pixels
+    expect(encodeStride(100, 512 * 512)).toBe(Math.ceil((100 * 512 * 512) / budget));
+    expect(encodeStride(1, budget * 4)).toBe(1);
+    expect(encodeStride(5, budget * 4)).toBe(5);
+  });
+
+  it('picks the shortest stride that fits the budget', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: limits.maxFrames }),
+        fc.integer({ min: 1, max: 2048 * 2048 }),
+        (pages, pagePixels) => {
+          const stride = encodeStride(pages, pagePixels);
+          const kept = Math.ceil(pages / stride);
+          expect(stride).toBeGreaterThanOrEqual(1);
+          expect(stride).toBeLessThanOrEqual(pages);
+          if (kept > 1) expect(kept * pagePixels).toBeLessThanOrEqual(budget);
+          if (stride > 1) {
+            expect(Math.ceil(pages / (stride - 1)) * pagePixels).toBeGreaterThan(budget);
+          }
+        },
+      ),
+    );
+  });
+
+  it('keeps one frame in a stride, evenly, and the play time', () => {
+    const pages = 10;
+    const bytes = 4;
+    const data = Buffer.alloc(pages * bytes);
+    for (let page = 0; page < pages; page++) data.fill(page, page * bytes, (page + 1) * bytes);
+    const frames: Frames = {
+      data,
+      width: 1,
+      pageHeight: 1,
+      pages,
+      delay: Array.from({ length: pages }, (_, i) => 20 + i),
+      loop: 0,
+    };
+    expect(keepEvery(frames, 1)).toBe(frames);
+    const kept = keepEvery(frames, 3);
+    expect(kept.pages).toBe(4);
+    expect([...kept.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 6, 9]);
+    expect(kept.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27 + 28, 29]);
+    // an animation that stops still ends on its last frame
+    const once = keepEvery({ ...frames, pages: 8, delay: frames.delay.slice(0, 8), loop: 1 }, 3);
+    expect([...once.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 7]);
+    expect(once.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27]);
+  });
+
+  it('ends a frozen animation over the budget on its last frame', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const frozen = await renderImage(input, { kind: 'effect', effect: 'freeze' });
+    expect(frozen.pages).toBeLessThan(100);
+    const back = await decodeFrames(frozen.gif, { maxWidth: 512 });
+    expect(pixelAt(back, back.pages - 1)).toEqual(frameColor(99));
+    expect(pixelAt(back, 0)).toEqual(frameColor(0));
+  }, 60_000);
+
+  it('encodes a long animation within the budget, playing as long', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const result = await renderImage(input, { kind: 'gif' });
+    const stride = encodeStride(100, 512 * 512);
+    expect(stride).toBeGreaterThan(1);
+    expect(result).toMatchObject({ step: 0, width: 512, pages: Math.ceil(100 / stride) });
+    const meta = await sharp(result.gif, { animated: true }).metadata();
+    expect(meta.pages).toBe(result.pages);
+    expect((meta.delay ?? []).reduce((sum, d) => sum + d, 0)).toBe(100 * 40);
+  }, 60_000);
+
+  it('keeps the first rung stride down the ladder', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const first = await renderImage(input, { kind: 'gif' });
+    // too big for 512 px: a narrower rung keeps the same frames, it does not add them back
+    const result = await renderImage(input, { kind: 'gif' }, { maxBytes: first.gif.length - 1 });
+    expect(result.step).toBeGreaterThan(0);
+    expect(result.pages).toBe(first.pages);
+  }, 60_000);
+});
+
+describe('frame-wise ops', () => {
+  /** A strip whose pixels all differ (odd sizes, so block and cell edges fall mid-page). */
+  const strip = (pages: number, loop: number): Frames => {
+    const width = 161;
+    const pageHeight = 123;
+    const data = Buffer.alloc(width * pageHeight * 4 * pages);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 37 + (i >> 9) * 11) % 256;
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+    return {
+      data,
+      width,
+      pageHeight,
+      pages,
+      delay: Array.from({ length: pages }, (_, i) => 30 + i),
+      loop,
+    };
+  };
+  const ops: ImageOperation[] = [
+    { kind: 'gif' },
+    bubble,
+    caption,
+    { kind: 'meme', top: 'top', bottom: 'bottom' },
+    { kind: 'motivate', top: 'TITLE', bottom: 'under it' },
+    ...effectNames
+      .filter((effect) => frameWise({ kind: 'effect', effect }))
+      .map((effect): ImageOperation => ({ kind: 'effect', effect })),
+  ];
+
+  it('lists the effects that move, retime or read one frame for all as not frame-wise', () => {
+    const not: EffectName[] = ['spin', 'shake', 'reverse', 'speed', 'slow', 'freeze', 'uncaption'];
+    for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
+    expect(frameWise({ kind: 'petpet' })).toBe(false);
+    expect(frameWise({ kind: 'greentext', text: '>hi' })).toBe(false);
+    expect(ops.length).toBeGreaterThan(12);
+  });
+
+  for (const op of ops) {
+    const name = op.kind === 'effect' ? op.effect : op.kind;
+    it(`${name} gives the same bytes with frames dropped before it as after`, async () => {
+      for (const loop of [0, 1]) {
+        const frames = strip(7, loop);
+        const before = await applyOperation(keepEvery(frames, 3), op, 512);
+        const after = keepEvery(await applyOperation(frames, op, 512), 3);
+        expect(before.pages).toBe(after.pages);
+        expect(before.delay).toEqual(after.delay);
+        expect(before.loop).toBe(after.loop);
+        expect(before.data.equals(after.data)).toBe(true);
+      }
+    });
+  }
+
+  it('renders a caption over the budget as the stride at encode would', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const result = await renderImage(input, caption);
+    const captioned = await applyCaption(
+      await decodeFrames(input, { maxWidth: 512, upscale: true }),
+      'hello there',
+    );
+    const stride = encodeStride(captioned.pages, captioned.width * captioned.pageHeight);
+    expect(stride).toBeGreaterThan(1);
+    const expected = await encodeGif(keepEvery(captioned, stride));
+    expect(result.gif.equals(expected)).toBe(true);
+  }, 60_000);
 });

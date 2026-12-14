@@ -67,6 +67,50 @@ Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the
 allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`. The allowlist and font
 rules are in the root "Images".
 
+## Performance
+
+Image jobs share the bot's event loop and have `limits.jobTimeoutMs` (20 s, download included),
+two at a time. GIF encoding is most of a job, on one core, and grows with the pixels encoded.
+
+- `encodeGif` encodes at effort 4 (`gifEffort`). libvips's default, 7, spends 2-5 times the CPU
+  on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
+  files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.
+  The retry rungs (`squeezed`) also drop dithering.
+- The encode budget (`renderImage`): one encode takes at most `limits.encodePixels` (width x
+  page height x frames, 8 million). Over it, the first rung keeps one frame in `encodeStride`
+  (`keepEvery`: an even stride, so a loop shows no hitch; each kept frame takes its group's
+  delays, so it plays as long, and an animation that stops still ends on its last frame), and
+  the later rungs keep that stride, so each encodes fewer pixels and the predictions by width
+  hold. The stride is a whole number, so the cut comes in steps: 100 frames of 512 x 512 keep
+  25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
+  it (498 x 280 up to 57 frames).
+- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects in
+  `frameWiseEffects`) get the stride before they run, learnt from their first two frames, so
+  they only work on the frames kept; the bytes are the same as dropping frames at encode
+  (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
+  own drop frames at encode, after running on all of them.
+- Measured on the worst sources (100 noisy 512 px frames, deepfried or spun): the encode takes
+  0.5-0.9 µs a pixel (3.4 s) and the whole job about 5 s of CPU. Pinned to one core, one job
+  took 5 s and two at once 10 s each; on two cores, 8 s each. Noisy sources encode to up to
+  about 1 byte a pixel, so 8 MB at the budget, under the 10 MB limit, and the first rung fits.
+  A forced retry (an artificially low byte limit, which skips to the 384 px rung) took 8.3 s on
+  one core. On cores half as fast, one worst-case job (10 s, or 17 s with a retry) or two on
+  two cores (16 s) fits the 20 s timeout, but two at once on one core (20 s) does not.
+- `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
+  their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
+  conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and
+  the chain's 600 characters and 16 lines kept every case tried under it) x 28 frames for five
+  messages, about 12.9 million (flat cards: about 1 s), an action 360 x 220 x 24 at most (scale 1)
+  and the ship card one 512 x 320 frame. The templates cap their frames at decode, below the
+  budget (`encodePixelBudget`).
+- The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
+  pixels.
+- Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
+  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors,
+  the meme and poster loops, the templates; `pixelate` does not yet). A 100-frame strip is 26
+  million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
+  `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
+
 ## Quotes
 
 The default theme (`classic`) must keep drawing exactly what it did before themes (the
@@ -93,7 +137,11 @@ To add an effect:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
    value)`. Parsing, errors and suggestions come from `effect-params.ts`; no other file changes.
-4. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
+4. If every output frame comes from its own source frame alone (no motion, retiming or reading
+   one frame for all), add it to `frameWiseEffects` in `render.ts`, so frames over the encode
+   budget are dropped before it runs; the frame-wise test in `test/imaging-render.test.ts` then
+   checks its bytes.
+5. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
    effect already) and, for a new value kind, `effect-params.ts` with its tests.
 
 The name must be one lower-case word that no other command uses as a name or alias

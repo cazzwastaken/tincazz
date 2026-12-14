@@ -62,16 +62,29 @@ export async function fromSharp(img: Sharp, meta: Pick<Frames, 'delay' | 'loop'>
   };
 }
 
-/** Halve the frame count: keep the first frame of each pair and give it both delays. */
+/**
+ * The page a group of `size` pages from `first` shows when frames are dropped: its first, except
+ * that an animation that stops (loop count not 0) still ends on its last page, so the last group
+ * shows that one.
+ */
+export function keptPage(frames: Pick<Frames, 'pages' | 'loop'>, first: number, size: number) {
+  const last = Math.min(frames.pages, first + size) - 1;
+  return frames.loop !== 0 && last === frames.pages - 1 ? last : first;
+}
+
+/**
+ * Halve the frame count: keep one frame of each pair (`keptPage`: the first, or the very last of
+ * an animation that stops) and give it both delays.
+ */
 export function halveFrames(frames: Frames): Frames {
   const pages = Math.ceil(frames.pages / 2);
   const frameBytes = frames.width * frames.pageHeight * 4;
   const data = Buffer.alloc(frameBytes * pages);
   const delay: number[] = [];
   for (let page = 0; page < pages; page++) {
-    const source = page * 2;
+    const source = keptPage(frames, page * 2, 2);
     frames.data.copy(data, page * frameBytes, source * frameBytes, (source + 1) * frameBytes);
-    delay.push((frames.delay[source] ?? 0) + (frames.delay[source + 1] ?? 0));
+    delay.push((frames.delay[page * 2] ?? 0) + (frames.delay[page * 2 + 1] ?? 0));
   }
   return { ...frames, data, pages, delay };
 }

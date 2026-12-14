@@ -7,6 +7,7 @@ import {
   fromSharp,
   halveFrames,
   ImagingError,
+  maxGifDelayMs,
   messages,
   sampleGroups,
   sniffImage,
@@ -59,6 +60,15 @@ describe('halveFrames', () => {
     expect(pixelAt(halved, 2)).toEqual(frameColor(4));
   });
 
+  it('still ends an animation that stops on its last frame', () => {
+    const once = halveFrames(strip(4, 3, [10, 20, 30, 40], 1));
+    expect(once.delay).toEqual([30, 70]);
+    expect(pixelAt(once, 0)).toEqual(frameColor(0));
+    expect(pixelAt(once, 1)).toEqual(frameColor(3));
+    // a looping one keeps the first of every pair
+    expect(pixelAt(halveFrames(strip(4, 3, [10, 20, 30, 40], 0)), 1)).toEqual(frameColor(2));
+  });
+
   it('leaves a single frame alone', () => {
     const one = strip(2, 2, [0]);
     expect(halveFrames(one)).toEqual(one);
@@ -97,6 +107,15 @@ describe('encodeGif', () => {
     expect(sniffImage(gif)).toBe('gif');
     const back = await decodeFrames(gif, { maxWidth: 512 });
     expect(back.pages).toBe(1);
+  });
+
+  it('holds a frame longer than the format allows for the longest delay instead of failing', async () => {
+    // a stride or halving can merge delays past sharp's 65535 ms
+    const frames = strip(16, 8, [70_000, maxGifDelayMs + 1, 40]);
+    const gif = await encodeGif(frames);
+    const back = await decodeFrames(gif, { maxWidth: 512 });
+    expect(back.pages).toBe(3);
+    expect(back.delay).toEqual([maxGifDelayMs, maxGifDelayMs, 40].map(toCentis));
   });
 
   it('accepts encoder tuning', async () => {

@@ -17,8 +17,16 @@ export function rawInput(width: number, height: number) {
 const pageConcurrency = 4;
 
 /**
+ * Gives timers and I/O a turn of the event loop. Awaiting a resolved promise is not enough: it
+ * only runs microtasks, so per-pixel JavaScript would still hold the loop until it is done.
+ */
+export const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
  * Builds `count` pages of `page.width` x `page.pageHeight` into one strip, `pageConcurrency` at a
- * time, checking `signal` between batches. `render(index)` returns that page's raw RGBA.
+ * time, checking `signal` between batches. `render(index)` returns that page's raw RGBA. The
+ * event loop gets a turn before each page starts, so JavaScript in `render` holds it for one page
+ * at most (sharp work of the pages already started goes on in libvips's threads).
  */
 export async function renderPages(
   page: { width: number; pageHeight: number },
@@ -32,12 +40,15 @@ export async function renderPages(
     signal?.throwIfAborted();
     const batch: Promise<void>[] = [];
     for (let index = start; index < Math.min(count, start + pageConcurrency); index++) {
-      batch.push(
-        render(index).then((rendered) => {
-          if (rendered.length !== bytes) throw new Error(`page of ${rendered.length} bytes`);
-          rendered.copy(data, index * bytes);
-        }),
-      );
+      await yieldToLoop();
+      const done = render(index).then((rendered) => {
+        if (rendered.length !== bytes) throw new Error(`page of ${rendered.length} bytes`);
+        rendered.copy(data, index * bytes);
+      });
+      // A page failing while the next one waits for its turn is reported by `Promise.all` below,
+      // not as an unhandled rejection in between.
+      done.catch(() => {});
+      batch.push(done);
     }
     await Promise.all(batch);
   }

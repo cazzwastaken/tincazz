@@ -31,7 +31,7 @@ export function tintRamp(colour: Rgb): Uint8Array {
 }
 
 /** Recolours every pixel in shades of `colour`, by its brightness (a colourize); alpha is kept. */
-export function tint(frames: Frames, colour: Rgb): Frames {
+export function tint(frames: Frames, colour: Rgb): Promise<Frames> {
   const ramp = tintRamp(colour);
   return mapBytes(frames, (src, dst, i) => {
     const level = Math.round(luma(src[i] ?? 0, src[i + 1] ?? 0, src[i + 2] ?? 0)) * 3;

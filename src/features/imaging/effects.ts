@@ -11,7 +11,7 @@ import {
 } from './effect-kit.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, pageOf } from './frames.js';
-import { rawInput, renderPages } from './raster.js';
+import { rawInput, renderPages, yieldToLoop } from './raster.js';
 
 // The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
 // where it processes page by page) and returns new frames.
@@ -35,7 +35,7 @@ export function jpeg(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   return mapPages(frames, signal, jpegPage);
 }
 
-export function invert(frames: Frames): Frames {
+export function invert(frames: Frames): Promise<Frames> {
   return mapBytes(frames, (src, dst, i) => {
     dst[i] = 255 - (src[i] ?? 0);
     dst[i + 1] = 255 - (src[i + 1] ?? 0);
@@ -43,7 +43,7 @@ export function invert(frames: Frames): Frames {
   });
 }
 
-export function greyscale(frames: Frames): Frames {
+export function greyscale(frames: Frames): Promise<Frames> {
   return mapBytes(frames, (src, dst, i) => {
     const y = Math.round(
       0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
@@ -110,7 +110,7 @@ async function jpegPage(page: Buffer, width: number, height: number): Promise<Bu
 }
 
 /** haah (`keepLeft`): the left half mirrored onto the right; waaw: the right half onto the left. */
-export function mirrorColumns(frames: Frames, keepLeft: boolean): Frames {
+export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<Frames> {
   // A fresh allocation starts at offset 0 of its own memory, so it can be read as whole pixels.
   const data = Buffer.alloc(frames.data.length);
   frames.data.copy(data);
@@ -119,6 +119,7 @@ export function mirrorColumns(frames: Frames, keepLeft: boolean): Frames {
   const rows = frames.pageHeight * frames.pages;
   const half = Math.floor(width / 2);
   for (let y = 0; y < rows; y++) {
+    if (y % frames.pageHeight === 0) await yieldToLoop();
     const row = y * width;
     for (let x = 0; x < half; x++) {
       const left = row + x;
@@ -181,7 +182,7 @@ export function pixelate(frames: Frames): Frames {
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */
-export function circle(frames: Frames): Frames {
+export async function circle(frames: Frames): Promise<Frames> {
   const side = Math.min(frames.width, frames.pageHeight);
   const left = Math.floor((frames.width - side) / 2);
   const top = Math.floor((frames.pageHeight - side) / 2);
@@ -196,6 +197,7 @@ export function circle(frames: Frames): Frames {
   const out = { width: side, pageHeight: side };
   const data = Buffer.alloc(frameBytes(out) * frames.pages);
   for (let page = 0; page < frames.pages; page++) {
+    await yieldToLoop();
     const srcBase = page * frameBytes(frames);
     const dstBase = page * frameBytes(out);
     for (let y = 0; y < side; y++) {

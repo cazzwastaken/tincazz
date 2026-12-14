@@ -1,7 +1,7 @@
 import { ImagingError, messages } from './errors.js';
 import { captionFont, captionFontFile, ensureFonts } from './fonts.js';
 import type { Frames } from './frames.js';
-import { blendOver, type Raster, renderTextRaster } from './raster.js';
+import { blendOver, type Raster, renderTextRaster, yieldToLoop } from './raster.js';
 import { escapeMarkup } from './text.js';
 
 const minSize = 12;
@@ -107,6 +107,7 @@ export async function applyMeme(
   frames.data.copy(data);
   const layer = { data: overlay, width, height: pageHeight };
   for (let index = 0; index < frames.pages; index++) {
+    await yieldToLoop();
     if (index % 8 === 0) signal?.throwIfAborted();
     blendOver(data, { ...page, offset: index * overlay.length }, layer, 0, 0);
   }
