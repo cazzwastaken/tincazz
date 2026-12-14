@@ -20,7 +20,8 @@ Bot permissions:
 - **Manage Roles**: gamba jackpot roles (`/settings jackpot`) and `/settings autorole`.
 - **Ban Members**: honeypot softbans and `/ban` or `/unban`.
 - **View Channel**, **Send Messages** and **Manage Messages** in the honeypot channel: to post and
-  re-post the warning card and delete what the guard blocks.
+  re-post the warning card and delete what the guard blocks. **Manage Channels** there too, only to
+  rename it (`/settings honeypot rename` and `rotate`).
 
 - **View Channel**, **Send Messages**, **Read Message History** and **Add Reactions** in giveaway
   channels.

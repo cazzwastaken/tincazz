@@ -36,6 +36,7 @@ vi.mock('../src/features/halloffame/index.js', () => ({
 }));
 vi.mock('../src/features/honeypot/index.js', () => ({
   ensureAllCards: record('ensureAllCards', Promise.resolve()),
+  createHoneypotRotationJob: record('createHoneypotRotationJob'),
 }));
 vi.mock('../src/features/members/job.js', () => ({
   createMemberReconcileJob: record('createMemberReconcileJob'),
@@ -84,4 +85,5 @@ it('starts the reminder timer right after the timed ban timer and schedules its 
   expect(at('startReminderTimer')).toBe(at('startTempBanTimer') + 1);
   expect(at('createReminderPruneJob')).toBeGreaterThan(at('startReminderTimer'));
   expect(at('createReminderPruneJob')).toBeLessThan(at('startJobs'));
+  expect(at('createHoneypotRotationJob')).toBeLessThan(at('startJobs'));
 });

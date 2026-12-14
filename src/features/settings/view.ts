@@ -20,7 +20,13 @@ import {
   roleOverwrites,
 } from '../gate/index.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
-import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
+import {
+  honeypot,
+  honeypotChannelProblem,
+  honeypotNaming,
+  honeypotReachGaps,
+  honeypotRenameProblem,
+} from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
 import { escalationRules } from '../moderation/escalation-rules.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
@@ -103,12 +109,25 @@ export function buildSettingsView(
   const jackpotRole = jackpotRoleId(db, guildId);
   const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
   const pot = honeypot(db, guildId);
+  const potNaming = honeypotNaming(db, guildId);
   let potProblem: string | undefined;
+  let potRenameProblem: string | undefined;
+  let potReachGaps: string[] = [];
   if (pot.channelId) {
     const channel = guild?.channels.cache.get(pot.channelId);
     potProblem = channel
       ? honeypotChannelProblem(channel as never, me)
       : 'channel no longer exists';
+    const everyone = guild?.roles.everyone;
+    if (channel && everyone && !potProblem) {
+      potReachGaps = honeypotReachGaps(channel as never, everyone);
+    }
+    if (channel && potNaming.rotation !== 'off') {
+      // A failed scheduled rename stays reported until a rename works or the rotation changes.
+      potRenameProblem =
+        honeypotRenameProblem(channel as never, me) ??
+        (potNaming.blocked ? 'its last scheduled rename failed' : undefined);
+    }
   }
   const hall = hallSettings(db, guildId);
   let hallProblem: string | undefined;
@@ -181,7 +200,15 @@ export function buildSettingsView(
           : 'role no longer exists'
         : undefined,
     },
-    honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
+    honeypot: {
+      channelId: pot.channelId,
+      kicks: pot.kicks,
+      lastCaughtAt: pot.lastCaughtAt,
+      rotation: potNaming.rotation,
+      problem: potProblem,
+      renameProblem: potRenameProblem,
+      reachGaps: potReachGaps,
+    },
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,
     messageLogsMode: mode,

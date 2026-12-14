@@ -108,7 +108,7 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   limited to roles without moderator permissions: the moderation permissions, plus Manage
   Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
   `/role add` and `remove` need you to hold any of those the role grants.
-- Honeypot channel: `/settings honeypot set` (Manage Server and Ban Members) catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Bots are ignored.
+- Honeypot channel: `/settings honeypot set` (Manage Server and Ban Members) catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide, including accounts that post through a user-installed app. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Other bots are ignored. The warning card counts the kicks and shows the last one, and `/settings honeypot rename` or `rotate` gives the channel a new name from a list, now or daily or weekly. See [honeypot](docs/honeypot.md).
 - Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
   other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
   younger than a number of days as they join, with a DM, or refuses them at the button (the button
@@ -169,7 +169,7 @@ otherwise touched.
    - for the moderation suite: **Ban Members** (`/ban` and `/unban`, lifting timed bans, ban
      escalation, accepted ban appeals, the honeypot), **Kick Members** (`/kick`, kick escalation, the join gate's age kick), **Moderate
      Members** (`/timeout` and `/untimeout`, timeout escalation), **Manage
-     Messages** (`/purge`, the honeypot), **Manage Channels** (`/slowmode`),
+     Messages** (`/purge`, the honeypot), **Manage Channels** (`/slowmode`, renaming the honeypot),
      **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, noticing a
      timed ban lifted or replaced by hand, anti-nuke, and naming the moderator on a delete card
      when someone else's message was deleted; a delete card without **Deleted by** can still be a

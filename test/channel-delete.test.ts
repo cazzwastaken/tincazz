@@ -133,6 +133,7 @@ it('clears a deleted honeypot channel, keeps the kicks and logs it', async () =>
     channelId: undefined,
     messageId: undefined,
     kicks: 1,
+    lastCaughtAt: 2,
   });
   expect(JSON.stringify(send.mock.calls[0])).toContain('Honeypot channel <#70> was removed');
 });

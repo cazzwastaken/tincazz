@@ -1,5 +1,7 @@
 import { container } from '@sapphire/framework';
 import {
+  ApplicationIntegrationType,
+  AuthorizingIntegrationOwners,
   DiscordAPIError,
   Events,
   type MessageCreateOptions,
@@ -16,10 +18,13 @@ import {
   handleHoneypotMessage,
   honeypot,
   honeypotConfig,
+  memberUnchecked,
   resetCardSync,
+  resetDmBudget,
   resetGuard,
   setHoneypot,
   type TriggerDeps,
+  userInstalledOnly,
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
@@ -115,6 +120,7 @@ beforeEach(() => {
     fatal: vi.fn(),
   } as never;
   resetGuard();
+  resetDmBudget();
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   clock = 10_000_000;
   deps = {
@@ -165,6 +171,20 @@ describe('handleHoneypotMessage', () => {
       unbanFailed: false,
     });
     expect(m.delete).not.toHaveBeenCalled();
+  });
+
+  it('still softbans but skips the DM once the bot-wide DM budget is spent', async () => {
+    const [first] = honeypotConfig.dmBudget;
+    for (let i = 0; i < (first?.max ?? 0); i++) {
+      const m = makeMessage({ author: { ...author, id: `raider-${i}` } });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.author.send).toHaveBeenCalledOnce();
+    }
+    const m = makeMessage({ author: { ...author, id: 'raider-last' } });
+    expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+    expect(m.author.send).not.toHaveBeenCalled();
+    expect(m.guild.bans.create).toHaveBeenCalledOnce();
+    expect(deps.log).toHaveBeenLastCalledWith('2', expect.objectContaining({ dmSent: false }));
   });
 
   it('handles a burst from one account once', async () => {
@@ -249,6 +269,200 @@ describe('handleHoneypotMessage', () => {
     expect(m.guild.bans.create).not.toHaveBeenCalled();
     expect(deps.log).not.toHaveBeenCalled();
     expect(honeypot(container.db, '2').kicks).toBe(0);
+  });
+
+  describe('an app posting for a member', () => {
+    const app = { id: 'app', bot: true, createdTimestamp: 1 };
+    const userInstall = { [ApplicationIntegrationType.UserInstall]: '5' };
+    /** An app's public reply to a command `user` ran; the cached member is the app's. */
+    function appReply(
+      user: { id: string; bot: boolean; createdTimestamp: number },
+      owners: Partial<Record<ApplicationIntegrationType, string>> = userInstall,
+    ) {
+      const invoker = {
+        ...user,
+        send: vi.fn(async (_o: MessageCreateOptions): Promise<unknown> => ({})),
+      };
+      const m = makeMessage({
+        author: app,
+        webhookId: 'app',
+        member: { ...plain, roles: { highest: { position: 50 } } },
+        interactionMetadata: { user: invoker, authorizingIntegrationOwners: owners },
+      });
+      return { m, invoker };
+    }
+
+    it("reads discord.js's own owners object", async () => {
+      const owners = (data: object) =>
+        Reflect.construct(AuthorizingIntegrationOwners, [{}, data]) as Partial<
+          Record<ApplicationIntegrationType, string>
+        >;
+      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }))).toBe(
+        true,
+      );
+      expect(
+        userInstalledOnly(
+          owners({
+            [ApplicationIntegrationType.GuildInstall]: '2',
+            [ApplicationIntegrationType.UserInstall]: '5',
+          }),
+        ),
+      ).toBe(false);
+      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }))).toBe(
+        false,
+      );
+    });
+
+    it.each([
+      ['a server-installed bot', { [ApplicationIntegrationType.GuildInstall]: '2' }],
+      [
+        'an app installed by both',
+        {
+          [ApplicationIntegrationType.GuildInstall]: '2',
+          [ApplicationIntegrationType.UserInstall]: '5',
+        },
+      ],
+      ['an app with no owners', {}],
+    ])("ignores %s's replies like any bot message", async (_name, owners) => {
+      const { m, invoker } = appReply(author, owners);
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+    });
+
+    it('softbans the member who used the app and deletes the app message', async () => {
+      const { m, invoker } = appReply(author);
+      m.delete.mockImplementationOnce(async () => {
+        expect(isOwnDelete('70', '80')).toBe(true);
+        return {};
+      });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      // The member is fetched: the app's member (above the bot) must not decide the hierarchy.
+      expect(m.guild.members.fetch).toHaveBeenCalledWith('5');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.author.send).not.toHaveBeenCalled();
+      expect(m.delete).toHaveBeenCalledOnce();
+      expect(deps.log).toHaveBeenCalledWith(
+        '2',
+        expect.objectContaining({
+          type: 'honeypot_kick',
+          userId: '5',
+          viaApp: { appId: 'app', appMessageDeleted: true },
+        }),
+      );
+    });
+
+    it('says when the app message could not be deleted', async () => {
+      const { m } = appReply(author);
+      m.delete.mockRejectedValue(new Error('Missing Permissions'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(deps.log).toHaveBeenCalledWith(
+        '2',
+        expect.objectContaining({ viaApp: { appId: 'app', appMessageDeleted: false } }),
+      );
+    });
+
+    it('fails closed when Discord does not return the member, so a moderator is never softbanned', async () => {
+      const { m, invoker } = appReply(author);
+      m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+      expect(m.delete).toHaveBeenCalledOnce();
+      expect(deps.log).toHaveBeenCalledWith('2', {
+        type: 'honeypot_failed',
+        userId: '5',
+        channelId: '70',
+        reason: memberUnchecked,
+        messageDeleted: true,
+      });
+      // The burst guard holds: a second message is only deleted, not logged again.
+      const { m: next } = appReply(author);
+      next.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(next, deps)).toBe('busy');
+      expect(deps.log).toHaveBeenCalledOnce();
+    });
+
+    it('softbans an app user who already left (Unknown Member)', async () => {
+      const { m } = appReply(author);
+      m.guild.members.fetch.mockRejectedValue(
+        new DiscordAPIError(
+          { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
+          RESTJSONErrorCodes.UnknownMember,
+          404,
+          'GET',
+          '/guilds/2/members/5',
+          {},
+        ),
+      );
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
+    });
+
+    it('notifies staff who used an app instead of kicking them', async () => {
+      const { m, invoker } = appReply(author);
+      m.guild.members.fetch.mockResolvedValue({
+        ...plain,
+        permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+      });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+    });
+
+    it("ignores this bot's own replies and bots that answer other bots", async () => {
+      const own = makeMessage({
+        author: { ...app, id: 'bot' },
+        webhookId: 'bot',
+        interactionMetadata: {
+          user: { ...author, send: vi.fn() },
+          authorizingIntegrationOwners: userInstall,
+        },
+      });
+      expect(await handleHoneypotMessage(own, deps)).toBe('ignored');
+      const { m } = appReply({ ...author, bot: true });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      for (const message of [own, m]) {
+        expect(message.guild.bans.create).not.toHaveBeenCalled();
+        expect(message.delete).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  describe('exempt notifications', () => {
+    const staff = {
+      ...plain,
+      permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+    };
+
+    it('DM the same staff member once per cooldown, but react every time', async () => {
+      const first = makeMessage({ member: staff });
+      expect(await handleHoneypotMessage(first, deps)).toBe('ignored');
+      expect(first.author.send).toHaveBeenCalledOnce();
+      clock += honeypotConfig.notifyCooldownMs - 1;
+      const again = makeMessage({ member: staff });
+      expect(await handleHoneypotMessage(again, deps)).toBe('ignored');
+      expect(again.author.send).not.toHaveBeenCalled();
+      expect(again.react).toHaveBeenCalledWith(honeypotConfig.emoji);
+      clock += 1;
+      const later = makeMessage({ member: staff });
+      await handleHoneypotMessage(later, deps);
+      expect(later.author.send).toHaveBeenCalledOnce();
+    });
+
+    it('never use up the raid DM budget meant for softbanned accounts', async () => {
+      const [first] = honeypotConfig.dmBudget;
+      for (let i = 0; i <= (first?.max ?? 0); i++) {
+        const m = makeMessage({ author: { ...author, id: `staff-${i}` }, member: staff });
+        await handleHoneypotMessage(m, deps);
+        expect(m.author.send).toHaveBeenCalledOnce();
+      }
+      const caught = makeMessage();
+      expect(await handleHoneypotMessage(caught, deps)).toBe('softbanned');
+      expect(caught.author.send).toHaveBeenCalledOnce();
+    });
   });
 
   it('still notifies an exempt member when Discord refuses the reaction', async () => {

@@ -117,6 +117,24 @@ it('renders economy, configuration and moderation log details', () => {
     ],
     [
       {
+        type: 'honeypot_renamed',
+        actorId: '9',
+        channelId: '70',
+        from: 'old-name',
+        to: 'quiet-zone',
+      },
+      ['<@9> renamed the honeypot <#70> to **#quiet-zone**', 'Previously **#old-name**'],
+    ],
+    [
+      { type: 'honeypot_rotation_set', actorId: '9', from: 'off', to: 'daily' },
+      ["<@9> set the honeypot's name rotation to **daily**", 'Previously **off**'],
+    ],
+    [
+      { type: 'honeypot_rotation_blocked', channelId: '70', reason: 'Discord refused the rename.' },
+      ['<#70>', 'Discord refused the rename.', '`/settings honeypot rotate every:off`'],
+    ],
+    [
+      {
         type: 'setting_auto_cleared',
         setting: 'honeypot',
         id: '70',
@@ -446,9 +464,30 @@ it('keeps a clean honeypot kick card short', () => {
       1000,
     ),
   );
-  for (const absent of ['Joined', 'DM not delivered', 'still banned']) {
+  for (const absent of ['Joined', 'DM not delivered', 'still banned', 'app']) {
     expect(out).not.toContain(absent);
   }
+});
+
+it('names the app a honeypot kick was posted through', () => {
+  const card = (appMessageDeleted: boolean) =>
+    json(
+      modLogCard(
+        {
+          type: 'honeypot_kick',
+          userId: '1',
+          channelId: '70',
+          createdAt: 1_000_000,
+          dmSent: true,
+          unbanFailed: false,
+          viaApp: { appId: '8', appMessageDeleted },
+        },
+        1000,
+      ),
+    );
+  expect(card(true)).toContain('Posted through the app <@8>');
+  expect(card(true)).not.toContain('could not be deleted');
+  expect(card(false)).toContain('Posted through the app <@8>: its message could not be deleted');
 });
 
 it('says when a honeypot message could not be deleted', () => {

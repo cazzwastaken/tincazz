@@ -4,13 +4,13 @@ import {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
-import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import type { AutoRoleTarget, GateAgeAction, HoneypotRotation } from '../../db/schema.js';
 import { antinukeSettingsText } from '../antinuke/report.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
 import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, discordTime } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
 import type { MessageLogsMode, ModerationDmDefaults } from './store.js';
 
@@ -37,7 +37,18 @@ export interface SettingsView {
     /** The role answered in every channel, and why it can't work. */
     bypassRole?: { roleId: string; problem?: string };
   };
-  honeypot: { channelId?: string; kicks: number; problem?: string };
+  honeypot: {
+    channelId?: string;
+    kicks: number;
+    lastCaughtAt?: number;
+    /** How often the bot renames it from the name list. */
+    rotation: HoneypotRotation;
+    problem?: string;
+    /** Why a rotating honeypot can't be renamed. */
+    renameProblem?: string;
+    /** What `@everyone` lacks there to post (and so be caught). */
+    reachGaps?: string[];
+  };
   gate: {
     channelId?: string;
     roleId?: string;
@@ -106,6 +117,8 @@ interface Layout {
   channelsShown: number;
 }
 
+const joinNames = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 const warn = (problem?: string) => (problem ? ` ⚠️ ${problem}` : '');
 const cmd = (text: string) => ` · \`${text}\``;
 const count = (n: number, one: string, many = `${one}s`) =>
@@ -415,6 +428,11 @@ export const settingsSections: readonly SectionSpec[] = [
           `Honeypot <#${honeypot.channelId}>: ${honeypot.problem}${cmd('/settings honeypot set')}`,
         );
       }
+      if (honeypot.channelId && honeypot.renameProblem) {
+        problems.push(
+          `Honeypot <#${honeypot.channelId}>: its ${honeypot.rotation} rename can't happen: ${honeypot.renameProblem}${cmd('/settings honeypot rotate')}`,
+        );
+      }
       if (gate.channelId && gate.problem) {
         problems.push(
           `Join gate <#${gate.channelId}>: members can't verify: ${gate.problem}${cmd('/settings gate set')}`,
@@ -435,8 +453,18 @@ export const settingsSections: readonly SectionSpec[] = [
     lines: (view) => {
       const { honeypot, gate, antinuke } = view;
       const lines = [
-        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
+        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${honeypot.lastCaughtAt === undefined ? '' : `, last ${discordTime(honeypot.lastCaughtAt)}`}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
         '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
+        ...(honeypot.channelId && honeypot.reachGaps && honeypot.reachGaps.length > 0
+          ? [
+              `-# ⚠️ \`@everyone\` lacks ${joinNames(honeypot.reachGaps)} there, so an account without them can't post and isn't caught. Fine if a role every member has allows them.`,
+            ]
+          : []),
+        ...(honeypot.channelId
+          ? [
+              `**Honeypot name:** ${honeypot.rotation === 'off' ? 'kept' : `a new one from the list, ${honeypot.rotation}`}${warn(honeypot.renameProblem)}${cmd('/settings honeypot rotate')}`,
+            ]
+          : []),
         `**Join gate:** ${gate.channelId && gate.roleId ? `the panel in <#${gate.channelId}> gives <@&${gate.roleId}>${warn(gate.problem)}` : 'not set'}${cmd('/settings gate set')}`,
         `**Account age:** ${gateAgeText(gate)}${warn(gate.kickProblem)}${cmd('/settings gate age')}`,
       ];

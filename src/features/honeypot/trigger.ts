@@ -1,9 +1,11 @@
 import { container } from '@sapphire/framework';
 import {
+  ApplicationIntegrationType,
   type ContainerBuilder,
   type MessageCreateOptions,
   MessageFlags,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import type { ModEvent } from '../logs/index.js';
@@ -19,7 +21,8 @@ import { banProblem } from './bannable.js';
 import { honeypotDm, honeypotExemptDm } from './cards.js';
 import { honeypotConfig } from './config.js';
 import { classifyAuthor } from './decide.js';
-import { finish, guardKey, tryBegin } from './guard.js';
+import { takeDm } from './dm-budget.js';
+import { finish, guardKey, tryBegin, tryNotify } from './guard.js';
 import { honeypot, incrementKicks } from './store.js';
 
 export interface HoneypotMember {
@@ -42,18 +45,28 @@ export interface HoneypotGuild {
   };
 }
 
+export interface HoneypotUser {
+  id: string;
+  bot: boolean;
+  createdTimestamp: number;
+  send(options: MessageCreateOptions): Promise<unknown>;
+}
+
 export interface HoneypotMessage {
   id: string;
   guildId: string | null;
   channelId: string;
   webhookId: string | null;
   system: boolean;
-  author: {
-    id: string;
-    bot: boolean;
-    createdTimestamp: number;
-    send(options: MessageCreateOptions): Promise<unknown>;
-  };
+  author: HoneypotUser;
+  /**
+   * Set on an app's reply to a command or button: `user` is the member who used it, and the owners
+   * say where the app was installed for that use (a server, the user, or both).
+   */
+  interactionMetadata?: {
+    user: HoneypotUser;
+    authorizingIntegrationOwners: Partial<Record<ApplicationIntegrationType, string>>;
+  } | null;
   member: HoneypotMember | null;
   guild: HoneypotGuild | null;
   delete(): Promise<unknown>;
@@ -74,6 +87,25 @@ export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 
 export const banRequestFailed = 'the ban request failed';
 export const memberBusy = 'a moderation action for them was already running';
+export const memberUnchecked =
+  "I couldn't check whether they're staff (Discord didn't return the member)";
+
+/**
+ * The member who used a user-installed app: fetched, since the message's member is the app's.
+ * Unknown Member means they left (`null`); any other failure is `undefined`, so the caller can't
+ * mistake a moderator for a plain member when Discord is down.
+ */
+async function fetchAppUser(
+  guild: HoneypotGuild,
+  userId: string,
+): Promise<HoneypotMember | null | undefined> {
+  try {
+    return await guild.members.fetch(userId);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return code === RESTJSONErrorCodes.UnknownMember ? null : undefined;
+  }
+}
 
 async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   markOwnDelete(message.channelId, message.id);
@@ -87,15 +119,48 @@ async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   }
 }
 
+/** Whether the app answered only through the user's own install, never the server's. */
+export function userInstalledOnly(
+  owners: Partial<Record<ApplicationIntegrationType, string>>,
+): boolean {
+  return (
+    owners[ApplicationIntegrationType.UserInstall] != null &&
+    owners[ApplicationIntegrationType.GuildInstall] == null
+  );
+}
+
+/**
+ * Who a honeypot message counts against: its author, or for the reply of an app the member
+ * installed on their own account (a user-installed app spamming for a hijacked account) to their
+ * command or button, that member. `viaApp` is then the app, whose message the ban wipe does not
+ * remove. A server-installed bot's replies stay the bot's (ignored like any bot message), and this
+ * bot's own messages are always its own.
+ */
+export function honeypotCulprit(
+  message: Pick<HoneypotMessage, 'author' | 'interactionMetadata'>,
+  botUserId: string,
+): { user: HoneypotUser; viaApp?: string } {
+  const { author, interactionMetadata } = message;
+  if (
+    author.bot &&
+    author.id !== botUserId &&
+    interactionMetadata &&
+    userInstalledOnly(interactionMetadata.authorizingIntegrationOwners)
+  ) {
+    return { user: interactionMetadata.user, viaApp: author.id };
+  }
+  return { user: author };
+}
+
 /** Sends the DM, giving up after `timeoutMs`; true only when the send resolved first. */
-async function sendDm(message: HoneypotMessage, dm: ContainerBuilder, timeoutMs: number) {
+async function sendDm(user: HoneypotUser, dm: ContainerBuilder, timeoutMs: number) {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(false), timeoutMs);
   });
   try {
     const sent = (async () => {
-      await message.author.send({
+      await user.send({
         components: [dm],
         flags: MessageFlags.IsComponentsV2,
       });
@@ -108,15 +173,16 @@ async function sendDm(message: HoneypotMessage, dm: ContainerBuilder, timeoutMs:
 }
 
 /**
- * Softbans whoever posts in the guild's honeypot channel: DM, ban with a one hour message wipe,
- * unban at once, count the kick and log it. Exempt people get a DM and reaction. Never throws.
+ * Softbans whoever posts in the guild's honeypot channel (or used an app that posted there): DM,
+ * ban with a one hour message wipe, unban at once, count the kick and log it. Exempt people get a
+ * DM and reaction. Never throws.
  */
 export async function handleHoneypotMessage(
   message: HoneypotMessage,
   deps: TriggerDeps,
 ): Promise<TriggerOutcome> {
   try {
-    const { guildId, guild, author } = message;
+    const { guildId, guild } = message;
     if (guildId === null || guild === null) {
       return 'ignored';
     }
@@ -125,17 +191,25 @@ export async function handleHoneypotMessage(
       return 'ignored';
     }
 
-    const member =
-      message.member ??
-      (await Promise.resolve()
-        .then(() => guild.members.fetch(author.id))
-        .catch(() => null));
+    const { user: author, viaApp } = honeypotCulprit(message, deps.botUserId);
+    // On an app's message, `message.member` is the app's, not the culprit's.
+    const fetched =
+      viaApp === undefined
+        ? (message.member ??
+          (await Promise.resolve()
+            .then(() => guild.members.fetch(author.id))
+            .catch(() => null)))
+        : await fetchAppUser(guild, author.id);
+    // Undefined only when an app user's member couldn't be checked: fails closed below.
+    const unchecked = fetched === undefined;
+    const member = fetched ?? null;
 
     const decision = classifyAuthor({
       isBot: author.bot,
-      isWebhook: message.webhookId !== null,
+      // An app's reply to an interaction is sent through its webhook.
+      isWebhook: viaApp === undefined && message.webhookId !== null,
       isSystem: message.system,
-      isSelf: author.id === deps.botUserId,
+      isSelf: author.id === deps.botUserId || message.author.id === deps.botUserId,
       isStaff: member?.permissions.has(honeypotConfig.staffPermission) ?? false,
       isOwner: guild.ownerId === author.id,
     });
@@ -144,8 +218,11 @@ export async function handleHoneypotMessage(
     }
     const dmTimeoutMs = deps.dmTimeoutMs ?? honeypotConfig.dmTimeoutMs;
     if (decision === 'notify') {
+      // Its own per-member cooldown, outside the raid budget: staff posting there must never use up
+      // the DMs meant for the accounts being softbanned.
+      const notify = tryNotify(guardKey(guildId, author.id), deps.now());
       await Promise.all([
-        sendDm(message, honeypotExemptDm(guild.name), dmTimeoutMs),
+        notify ? sendDm(author, honeypotExemptDm(guild.name), dmTimeoutMs) : undefined,
         // Discord decides whether the bot can add this reaction in the channel.
         Promise.resolve()
           .then(() => message.react(honeypotConfig.emoji))
@@ -178,6 +255,10 @@ export async function handleHoneypotMessage(
         return 'failed';
       };
 
+      if (unchecked) {
+        return await failed(memberUnchecked);
+      }
+
       const me = guild.members.me;
       const problem = banProblem({
         botCanBan: me?.permissions.has(PermissionFlagsBits.BanMembers) ?? false,
@@ -195,7 +276,9 @@ export async function handleHoneypotMessage(
         return await failed(memberBusy);
       }
       try {
-        const dmSent = await sendDm(message, honeypotDm(guild.name), dmTimeoutMs);
+        // Skipped once the bot-wide DM budget is spent (a raid).
+        const dmSent =
+          takeDm(deps.now()) && (await sendDm(author, honeypotDm(guild.name), dmTimeoutMs));
 
         // The one hour wipe is the bot's own deletion: keep it out of the message logs.
         markOwnBanPurge(guildId, author.id);
@@ -228,6 +311,8 @@ export async function handleHoneypotMessage(
         incrementKicks(deps.db, guildId, deps.now());
         outcome = 'softbanned';
         deps.refreshCard(guildId);
+        // The wipe removes the member's own messages, not the app's.
+        const appMessageDeleted = viaApp === undefined ? true : await deleteMessage(message);
         deps.log(guildId, {
           type: 'honeypot_kick',
           userId: author.id,
@@ -236,6 +321,7 @@ export async function handleHoneypotMessage(
           joinedAt: member?.joinedTimestamp ?? undefined,
           dmSent,
           unbanFailed,
+          ...(viaApp === undefined ? {} : { viaApp: { appId: viaApp, appMessageDeleted } }),
         });
         return 'softbanned';
       } finally {

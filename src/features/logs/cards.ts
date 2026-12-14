@@ -3,6 +3,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   type ContainerBuilder,
+  escapeMarkdown,
   FileBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
@@ -698,6 +699,36 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [`${mention(event.actorId)} cleared the honeypot (was <#${event.fromChannelId}>)`],
         now,
       );
+    case 'honeypot_renamed':
+      return build(
+        accents.brand,
+        'Honeypot renamed',
+        [
+          `${mention(event.actorId)} renamed the honeypot <#${event.channelId}> to **#${escapeMarkdown(event.to)}**`,
+          `Previously **#${escapeMarkdown(event.from)}**`,
+        ],
+        now,
+      );
+    case 'honeypot_rotation_set':
+      return build(
+        accents.brand,
+        'Honeypot name rotation',
+        [
+          `${mention(event.actorId)} set the honeypot's name rotation to **${event.to}**`,
+          `Previously **${event.from}**`,
+        ],
+        now,
+      );
+    case 'honeypot_rotation_blocked':
+      return build(
+        accents.error,
+        'Honeypot rename failed',
+        [
+          `I couldn't give the honeypot <#${event.channelId}> its scheduled new name: ${event.reason}`,
+          'Fix it, or stop the rotation with `/settings honeypot rotate every:off`. No new alert until a rename works.',
+        ],
+        now,
+      );
     case 'hall_set':
       return build(
         accents.brand,
@@ -1141,6 +1172,11 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
           `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
+          ...(event.viaApp
+            ? [
+                `Posted through the app ${mention(event.viaApp.appId)}${event.viaApp.appMessageDeleted ? '' : ': its message could not be deleted'}`,
+              ]
+            : []),
           ...(event.dmSent ? [] : ['DM not delivered']),
           ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
         ],

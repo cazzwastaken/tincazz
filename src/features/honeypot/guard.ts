@@ -13,6 +13,8 @@ declare module '@sapphire/pieces' {
   interface Container {
     /** Honeypot handling per `guild:user`, in flight or cooling down. Lost on restart. */
     honeypotGuard?: Map<string, GuardEntry>;
+    /** When each exempt `guild:user` may get the explanation DM again. Lost on restart. */
+    honeypotNotified?: Map<string, number>;
   }
 }
 
@@ -51,6 +53,26 @@ export function finish(key: string, now: number, outcome: GuardOutcome): void {
   guard().set(key, { state: 'done', outcome, until: now + honeypotConfig.cooldownMs });
 }
 
+const notified = (): Map<string, number> => {
+  container.honeypotNotified ??= new Map();
+  return container.honeypotNotified;
+};
+
+/**
+ * Whether an exempt member (staff, the owner) gets the explanation DM now: once per
+ * `notifyCooldownMs`, so someone testing or spamming the honeypot gets one DM, not one per message.
+ */
+export function tryNotify(key: string, now: number): boolean {
+  const entries = notified();
+  for (const [k, until] of entries) {
+    if (now >= until) entries.delete(k);
+  }
+  if (entries.has(key)) return false;
+  entries.set(key, now + honeypotConfig.notifyCooldownMs);
+  return true;
+}
+
 export function resetGuard(): void {
   guard().clear();
+  notified().clear();
 }

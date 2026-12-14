@@ -1,4 +1,4 @@
-import type { AutoRoleTarget, GateAgeAction } from '../../db/schema.js';
+import type { AutoRoleTarget, GateAgeAction, HoneypotRotation } from '../../db/schema.js';
 import type { NukeReport } from '../antinuke/report.js';
 import type { RestoreResult } from '../antinuke/restore.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
@@ -132,6 +132,11 @@ export type ConfigEvent =
   | { type: 'appeals_cleared'; actorId: string; channelId: string; open: number }
   | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
   | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
+  /** Staff renamed the honeypot channel through Tincazz; scheduled renames stay quiet. */
+  | { type: 'honeypot_renamed'; actorId: string; channelId: string; from: string; to: string }
+  | { type: 'honeypot_rotation_set'; actorId: string; from: HoneypotRotation; to: HoneypotRotation }
+  /** A scheduled rename the bot couldn't make; one per episode. */
+  | { type: 'honeypot_rotation_blocked'; channelId: string; reason: string }
   | {
       type: 'hall_set';
       actorId: string;
@@ -361,6 +366,8 @@ export type ModEvent =
       joinedAt?: number;
       dmSent: boolean;
       unbanFailed: boolean;
+      /** The member posted through this app (a command or button reply), not by themselves. */
+      viaApp?: { appId: string; appMessageDeleted: boolean };
     }
   | {
       type: 'honeypot_failed';

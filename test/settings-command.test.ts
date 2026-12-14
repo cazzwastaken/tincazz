@@ -18,7 +18,14 @@ import {
   aiChatEnabled,
 } from '../src/features/ai-chat/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
-import { honeypot, incrementKicks, setHoneypot } from '../src/features/honeypot/index.js';
+import {
+  honeypot,
+  honeypotNaming,
+  incrementKicks,
+  setHoneypot,
+  setHoneypotRotation,
+  setHoneypotRotationBlocked,
+} from '../src/features/honeypot/index.js';
 import type { LogKind } from '../src/features/logs/config.js';
 import {
   escalationLimits,
@@ -913,8 +920,93 @@ describe('/settings honeypot', () => {
       channelId: undefined,
       messageId: undefined,
       kicks: 4,
+      lastCaughtAt: 2,
     });
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> cleared the honeypot (was <#70>)');
+  });
+
+  it('turns the name rotation off on a move or a clear, and says so', async () => {
+    const channel = honeypotChannel('70');
+    setHoneypot(container.db, '2', '69', 'card-69', 1);
+    honeypotChannel('69');
+    setHoneypotRotation(container.db, '2', 'daily', 1);
+    const moved = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
+    expect(moved.text).toContain('Its name rotation is off now');
+    expect(honeypotNaming(container.db, '2').rotation).toBe('off');
+    setHoneypotRotation(container.db, '2', 'weekly', 2);
+    const cleared = await run('honeypot', 'clear', {}, { guild: honeypotGuild() });
+    expect(cleared.text).toContain('Its name rotation is off now');
+    expect(honeypotNaming(container.db, '2').rotation).toBe('off');
+    // Without a rotation, the replies stay as they were.
+    const again = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
+    expect(again.text).not.toContain('rotation');
+  });
+
+  it('lists a refused scheduled rename in show until it is cleared', async () => {
+    const channels = new Map<string, unknown>([['70', honeypotChannel('70')]]);
+    setHoneypot(container.db, '2', '70', 'card-70', 1);
+    setHoneypotRotation(container.db, '2', 'daily', 1);
+    const guild = honeypotGuild(undefined, channels);
+    const show = () => run(undefined, 'show', { section: 'protection' }, { guild });
+    const refused = 'its last scheduled rename failed';
+    expect((await show()).text).not.toContain(refused);
+    setHoneypotRotationBlocked(container.db, '2', true, 2);
+    expect((await show()).text).toContain(`daily ⚠️ ${refused}`);
+    // The overview lists it first, with the command that changes it.
+    expect((await run(undefined, 'show', {}, { guild })).text).toContain(
+      `its daily rename can't happen: ${refused}`,
+    );
+    setHoneypotRotationBlocked(container.db, '2', false, 3);
+    expect((await show()).text).not.toContain(refused);
+  });
+
+  it('autocompletes honeypot names from the list', async () => {
+    const respond = vi.fn(async (_choices: unknown) => undefined);
+    const interaction = {
+      isAutocomplete: () => true,
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      commandName: 'settings',
+      commandId: '1',
+      client,
+      guildId: '2',
+      guild: null,
+      user: { id: '9' },
+      options: {
+        getFocused: () => ({ name: 'name', value: 'Chat' }),
+        getSubcommandGroup: () => 'honeypot',
+      },
+      respond,
+    };
+    client.emit(Events.InteractionCreate, interaction as never);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    const choices = respond.mock.calls[0]?.[0] as { name: string; value: string }[];
+    expect(choices.length).toBeGreaterThan(0);
+    for (const choice of choices) {
+      expect(choice.name).toBe(choice.value);
+      expect(choice.value).toContain('chat');
+    }
+  });
+
+  it('ignores an autocomplete answer Discord rejects (the interaction expired)', async () => {
+    const command = client.stores.get('commands').get('settings') as unknown as {
+      autocompleteRun(interaction: unknown): Promise<unknown>;
+    };
+    const respond = vi.fn(async () => {
+      throw new Error('Unknown interaction');
+    });
+    await expect(
+      command.autocompleteRun({
+        options: {
+          getFocused: () => ({ name: 'name', value: '' }),
+          getSubcommandGroup: () => 'honeypot',
+        },
+        respond,
+      }),
+    ).resolves.toBeUndefined();
+    expect(respond).toHaveBeenCalledOnce();
   });
 
   it('explains clearing an unset honeypot', async () => {
@@ -1350,7 +1442,7 @@ describe('/settings show names only real commands', () => {
         promptLength: 0,
         available: false,
       },
-      honeypot: { channelId: '5', kicks: 1, problem: 'x' },
+      honeypot: { channelId: '5', kicks: 1, rotation: 'off', problem: 'x' },
       gate: {
         channelId: '9',
         roleId: '10',

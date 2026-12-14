@@ -192,6 +192,10 @@ export const pots = sqliteTable('pots', {
 export const gateAgeActions = ['kick', 'block'] as const;
 export type GateAgeAction = (typeof gateAgeActions)[number];
 
+/** How often the bot gives the honeypot channel a new name from its list. */
+export const honeypotRotations = ['off', 'daily', 'weekly'] as const;
+export type HoneypotRotation = (typeof honeypotRotations)[number];
+
 /** What anti-nuke does when someone passes its threshold. */
 export const antinukeModes = ['quarantine', 'alert'] as const;
 export type AntinukeMode = (typeof antinukeModes)[number];
@@ -205,6 +209,16 @@ export const guildSettings = sqliteTable('guild_settings', {
   honeypotChannelId: text('honeypot_channel_id'),
   honeypotMessageId: text('honeypot_message_id'),
   honeypotKicks: integer('honeypot_kicks').notNull().default(0),
+  /** When the honeypot last softbanned someone; null until it first does. */
+  honeypotLastCaughtAt: integer('honeypot_last_caught_at'),
+  /** Whether the hourly job renames the honeypot channel from the name list, and how often. */
+  honeypotRotation: text('honeypot_rotation', { enum: honeypotRotations }).notNull().default('off'),
+  /** When the bot last asked Discord to rename the honeypot channel (before the request). */
+  honeypotRenamedAt: integer('honeypot_renamed_at'),
+  /** Set when a rotation rename was refused and alerted, cleared by a rename that works. */
+  honeypotRotationBlocked: integer('honeypot_rotation_blocked', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   gambaJackpotRoleId: text('gamba_jackpot_role_id'),
   /** Where the Hall of Fame posts go; null means the Hall of Fame is off. */
   hallChannelId: text('hall_channel_id'),
