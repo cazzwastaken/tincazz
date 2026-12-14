@@ -89,16 +89,19 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   they only work on the frames kept; the bytes are the same as dropping frames at encode
   (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
   own drop frames at encode, after running on all of them.
-- Measured on the worst source (100 noisy 512 px frames, deepfried), quiet machine: the encode
-  takes 0.5-0.9 µs a pixel (3.4 s), the whole job 5.2 s of CPU (4.2 s wall); two jobs at once
-  took 5-10% longer each. Noisy sources encode to up to about 1 byte a pixel, so 8 MB at the
-  budget, under the 10 MB limit: the first rung fits, and a VPS twice as slow stays within the
-  timeout. A forced second rung (an artificially low byte limit) took up to 14 s here, which a
-  VPS twice as slow would not fit.
+- Measured on the worst sources (100 noisy 512 px frames, deepfried or spun): the encode takes
+  0.5-0.9 µs a pixel (3.4 s) and the whole job about 5 s of CPU. Pinned to one core, one job
+  took 5 s and two at once 10 s each; on two cores, 8 s each. Noisy sources encode to up to
+  about 1 byte a pixel, so 8 MB at the budget, under the 10 MB limit, and the first rung fits.
+  A forced retry (an artificially low byte limit, which skips to the 384 px rung) took 8.3 s on
+  one core. On cores half as fast, one worst-case job (10 s, or 17 s with a retry) or two on
+  two cores (16 s) fits the 20 s timeout, but two at once on one core (20 s) does not.
 - `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
   their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
-  five-message conversation up to about 640 x 700 x 28 (12.5 million, flat cards: under 1 s),
-  an action 360 x 220 x 24 at most. The templates also cap their frames at decode, below the
+  conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and
+  the chain's 600 characters and 16 lines kept every case tried under it) x 28 frames for five
+  messages, about 12.9 million (flat cards: about 1 s), an action 360 x 220 x 24 at most (scale 1)
+  and the ship card one 512 x 320 frame. The templates cap their frames at decode, below the
   budget (`encodePixelBudget`).
 - The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels.

@@ -274,10 +274,10 @@ describe('encode budget', () => {
 });
 
 describe('frame-wise ops', () => {
-  /** A strip whose pixels all differ, so a dropped or swapped frame shows. */
+  /** A strip whose pixels all differ (odd sizes, so block and cell edges fall mid-page). */
   const strip = (pages: number, loop: number): Frames => {
-    const width = 160;
-    const pageHeight = 120;
+    const width = 161;
+    const pageHeight = 123;
     const data = Buffer.alloc(width * pageHeight * 4 * pages);
     for (let i = 0; i < data.length; i++) data[i] = (i * 37 + (i >> 9) * 11) % 256;
     for (let i = 3; i < data.length; i += 4) data[i] = 255;
