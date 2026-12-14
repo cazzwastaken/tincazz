@@ -1,6 +1,6 @@
 import { limits } from './config.js';
 import { type Frames, pageOf } from './frames.js';
-import { renderPages } from './raster.js';
+import { renderPages, yieldToLoop } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
 // registry, so any effect file (`effects.ts`, `tint.ts`, a future `warp.ts`) can use it.
@@ -23,17 +23,24 @@ export async function mapPages(
   return { ...frames, data, delay: [...frames.delay] };
 }
 
-/** Per-pixel colour change; alpha is kept. */
-export function mapBytes(
+/**
+ * Per-pixel colour change; alpha is kept. `i` is the pixel's byte offset in the whole strip. The
+ * event loop gets a turn before each page: a whole strip is tens of millions of pixels.
+ */
+export async function mapBytes(
   frames: Frames,
   map: (src: Buffer, dst: Buffer, i: number) => void,
-): Frames {
+): Promise<Frames> {
   const data = Buffer.alloc(frames.data.length);
   const src = frames.data;
-  // Writes the channels in place: no per-pixel allocation on strips of up to tens of millions.
-  for (let i = 0; i < src.length; i += 4) {
-    map(src, data, i);
-    data[i + 3] = src[i + 3] ?? 0;
+  const bytes = frameBytes(frames);
+  for (let start = 0; start < src.length; start += bytes) {
+    await yieldToLoop();
+    // Writes the channels in place: no per-pixel allocation.
+    for (let i = start; i < start + bytes; i += 4) {
+      map(src, data, i);
+      data[i + 3] = src[i + 3] ?? 0;
+    }
   }
   return { ...frames, data, delay: [...frames.delay] };
 }

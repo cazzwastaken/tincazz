@@ -67,6 +67,15 @@ Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the
 allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`. The allowlist and font
 rules are in the root "Images".
 
+## Performance
+
+Image jobs share the bot's event loop and have `limits.jobTimeoutMs` (20 s), two at a time.
+
+- Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
+  yields per page itself with `yieldToLoop` (`mapBytes`, `circle`, the mirrors, the meme and poster
+  loops). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for
+  100 ms to 1 s. `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
+
 ## Quotes
 
 The default theme (`classic`) must keep drawing exactly what it did before themes (the

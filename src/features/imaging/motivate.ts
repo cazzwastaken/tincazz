@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { ImagingError, messages } from './errors.js';
 import { ensureFonts, messageFont, quoteFont } from './fonts.js';
 import { type Frames, pageOf } from './frames.js';
-import { blendOver, type Raster, renderTextRaster } from './raster.js';
+import { blendOver, type Raster, renderTextRaster, yieldToLoop } from './raster.js';
 import { escapeMarkup } from './text.js';
 
 const minTitleSize = 12;
@@ -130,6 +130,7 @@ export async function applyMotivate(
   const bytes = template.length;
   const data = Buffer.alloc(bytes * frames.pages);
   for (let index = 0; index < frames.pages; index++) {
+    await yieldToLoop();
     if (index % 8 === 0) signal?.throwIfAborted();
     template.copy(data, index * bytes);
     blendOver(
