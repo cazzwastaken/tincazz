@@ -7,6 +7,7 @@ import {
   fromSharp,
   halveFrames,
   ImagingError,
+  maxGifDelayMs,
   messages,
   sampleGroups,
   sniffImage,
@@ -97,6 +98,15 @@ describe('encodeGif', () => {
     expect(sniffImage(gif)).toBe('gif');
     const back = await decodeFrames(gif, { maxWidth: 512 });
     expect(back.pages).toBe(1);
+  });
+
+  it('holds a frame longer than the format allows for the longest delay instead of failing', async () => {
+    // a stride or halving can merge delays past sharp's 65535 ms
+    const frames = strip(16, 8, [70_000, maxGifDelayMs + 1, 40]);
+    const gif = await encodeGif(frames);
+    const back = await decodeFrames(gif, { maxWidth: 512 });
+    expect(back.pages).toBe(3);
+    expect(back.delay).toEqual([maxGifDelayMs, maxGifDelayMs, 40].map(toCentis));
   });
 
   it('accepts encoder tuning', async () => {

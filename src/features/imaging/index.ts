@@ -132,7 +132,7 @@ export {
   resolveEffectName,
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
-export { encodeGif, type GifTuning } from './encode.js';
+export { encodeGif, type GifTuning, maxGifDelayMs } from './encode.js';
 export { ImagingError, messages } from './errors.js';
 export {
   downloadBytes,
