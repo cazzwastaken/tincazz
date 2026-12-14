@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import {
   ApplicationIntegrationType,
+  AuthorizingIntegrationOwners,
   DiscordAPIError,
   Events,
   type MessageCreateOptions,
@@ -23,6 +24,7 @@ import {
   resetGuard,
   setHoneypot,
   type TriggerDeps,
+  userInstalledOnly,
 } from '../src/features/honeypot/index.js';
 import type { ModEvent } from '../src/features/logs/index.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
@@ -289,6 +291,27 @@ describe('handleHoneypotMessage', () => {
       });
       return { m, invoker };
     }
+
+    it("reads discord.js's own owners object", async () => {
+      const owners = (data: object) =>
+        Reflect.construct(AuthorizingIntegrationOwners, [{}, data]) as Partial<
+          Record<ApplicationIntegrationType, string>
+        >;
+      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }))).toBe(
+        true,
+      );
+      expect(
+        userInstalledOnly(
+          owners({
+            [ApplicationIntegrationType.GuildInstall]: '2',
+            [ApplicationIntegrationType.UserInstall]: '5',
+          }),
+        ),
+      ).toBe(false);
+      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }))).toBe(
+        false,
+      );
+    });
 
     it.each([
       ['a server-installed bot', { [ApplicationIntegrationType.GuildInstall]: '2' }],

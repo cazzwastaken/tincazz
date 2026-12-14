@@ -124,8 +124,8 @@ export function userInstalledOnly(
   owners: Partial<Record<ApplicationIntegrationType, string>>,
 ): boolean {
   return (
-    owners[ApplicationIntegrationType.UserInstall] !== undefined &&
-    owners[ApplicationIntegrationType.GuildInstall] === undefined
+    owners[ApplicationIntegrationType.UserInstall] != null &&
+    owners[ApplicationIntegrationType.GuildInstall] == null
   );
 }
 
