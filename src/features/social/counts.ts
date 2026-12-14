@@ -21,6 +21,13 @@ export const socialLimits = {
    * row, so a few users whose lookup always fails cannot hold back the ones behind them.
    */
   failedChecksPerRun: 3,
+  /**
+   * At most this many wallet-less users are looked up (one REST call each) per server and
+   * reconcile run, whatever the answers, so a huge server with a partial roster cannot fire
+   * hundreds of calls an hour. With the stalest first, users behind wait only while more than
+   * this many stale users Discord still has (missing from the roster) sit in front of them.
+   */
+  lookupsPerRun: 200,
 } as const;
 
 export interface RecordedAction {

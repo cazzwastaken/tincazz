@@ -184,6 +184,16 @@ it('reaches a later wallet-less user when earlier ones stay present', async () =
   expect(countUsers().size).toBe(stuck.length);
 });
 
+it('looks up at most lookupsPerRun wallet-less users per run', async () => {
+  const old = now - members.graceMs - 1;
+  const present = Array.from({ length: socialLimits.lookupsPerRun + 10 }, (_, i) => `1${i}`);
+  for (const userId of present) poke(userId, '4', old);
+  const { roster, lookups } = rosterOf(async () => ({}));
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups).toHaveLength(socialLimits.lookupsPerRun);
+  expect(countUsers().size).toBe(present.length);
+});
+
 it('caps wallet-less count purges per run, and the next run takes the rest', async () => {
   const old = now - members.graceMs - 1;
   const gone = Array.from({ length: socialLimits.purgesPerRun + 2 }, (_, i) => `1${i}`);
