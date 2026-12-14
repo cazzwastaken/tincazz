@@ -23,6 +23,8 @@
   `<top> | <bottom>`.
 - `?petpet` / `?pet` / `/petpet` (also the "Pet" user context menu) pets an avatar or image. A prefix
   reply pets the replied message's author unless the message has an image.
+- `?ship` / `/ship` (also the "Ship" user context menu) ships two people on a card (logic in
+  `features/social`).
 
 All image processing is in `src/features/imaging/` (see its AGENTS.md). The image commands'
 `messageRun` returns early outside a guild, and when invoked by mentioning the bot where AI chat

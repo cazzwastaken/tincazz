@@ -54,7 +54,7 @@ function home(prefix: string): Page {
     title: '# 📖 Tincazz help',
     body: [
       `Pick a topic below to dive in. Prefix commands use \`${prefix}\`, and every game also works as a slash command.`,
-      'Games, coins and server tools need Tincazz added to the server. Images, `/help` and `/ping` also work as a user app.',
+      'Games, coins and server tools need Tincazz added to the server. Images, `/ship`, `/help` and `/ping` also work as a user app.',
       ...topicPages.map(
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
@@ -70,6 +70,8 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return `\`/gamba\`, \`/coinflip\`, \`/dice\` and their \`${prefix}\` forms`;
     case 'images':
       return 'Add bubbles or captions, make memes, apply effects, pet avatars, quote messages, or convert images to GIF';
+    case 'social':
+      return 'Ship two people for a love percentage and a couple name';
     case 'coins':
       return `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`;
     case 'gamba':
@@ -191,6 +193,20 @@ function images(prefix: string): Page {
         `Use \`/gif\` with an attachment or link, or \`${prefix}gif\` with an attachment, link or reply to an image. Or right-click a message, then **Apps**, then **Convert to GIF**. Save the returned \`image.gif\` attachment.`,
       ].join('\n'),
       '-# Links work from Discord, Tenor and Giphy. Large images may be resized and large animations may lose frames.',
+    ],
+  };
+}
+
+function socialPage(prefix: string): Page {
+  return {
+    title: '# 💞 Social',
+    body: [
+      [
+        '### 💘 Ship',
+        `\`/ship user [other]\` or \`${prefix}ship @user [@user]\` shows a love percentage, a couple name and a verdict on a card with both avatars.`,
+        `One user ships them with you, two ship them with each other. **Reply** to someone with \`${prefix}ship\`, or right-click a user, then **Apps**, then **Ship**.`,
+        'A pair always gets the same result, whichever way round you ask. 100% is rare.',
+      ].join('\n'),
     ],
   };
 }
@@ -436,6 +452,7 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   home,
   games,
   images,
+  social: socialPage,
   coins: coinsPage,
   gamba: gambaPage,
   flipdice: flipDice,

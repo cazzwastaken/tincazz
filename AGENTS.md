@@ -111,7 +111,7 @@ src/
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
                   private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
-                  an alias), motivate, meme, petpet; details: image/AGENTS.md
+                  an alias), motivate, meme, petpet, ship; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
@@ -158,6 +158,8 @@ src/
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store and `/settings show`; details: settings/AGENTS.md
     setup/        the private `/setup` card; details: setup/AGENTS.md
+    social/       `/ship` (stable love percentage, couple name, verdict card); details:
+                  social/AGENTS.md
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers, `card-sync.ts`; details: ui/AGENTS.md
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
@@ -166,7 +168,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
+docs/             `games.md` (player-facing rules), `social.md`, `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
                   `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS

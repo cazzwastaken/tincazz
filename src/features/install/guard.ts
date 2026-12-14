@@ -14,6 +14,7 @@ export const utilityCommands: readonly string[] = [
   'motivate',
   'petpet',
   'quote',
+  'ship',
   'help',
   'ping',
   'remind',
