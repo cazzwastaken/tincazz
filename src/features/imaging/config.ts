@@ -17,6 +17,11 @@ export const limits = {
   maxWidth: 512,
   minWidth: 256,
   outputBytes: 10 * 1024 ** 2,
+  /**
+   * most pixels (width x page height x frames) one GIF encode takes; a strip over it keeps fewer
+   * frames (`encodeStride` in `render.ts`), so no op runs into the job timeout
+   */
+  encodePixels: 8_000_000,
   captionChars: 200,
   captionLines: 5,
   /** a message screenshot keeps this many lines and characters of text, then an ellipsis */

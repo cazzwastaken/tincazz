@@ -97,6 +97,32 @@ export function rungPredictedOver(
 }
 
 /**
+ * Every how many frames of a strip of `pages` frames of `pagePixels` pixels one is kept so they
+ * fit `limits.encodePixels`: 1 keeps them all. A whole stride keeps the motion even (a looping
+ * spin shows no hitch); a single frame over the budget is kept.
+ */
+export function encodeStride(pages: number, pagePixels: number): number {
+  let stride = Math.max(1, Math.ceil((pages * pagePixels) / limits.encodePixels));
+  while (stride < pages && Math.ceil(pages / stride) * pagePixels > limits.encodePixels) stride++;
+  return Math.min(stride, Math.max(1, pages));
+}
+
+/** One frame in `stride`, each taking the delays of the frames dropped after it: it plays as long. */
+export function keepEvery(frames: Frames, stride: number): Frames {
+  if (stride <= 1) return frames;
+  const bytes = frames.width * frames.pageHeight * 4;
+  const pages = Math.ceil(frames.pages / stride);
+  const data = Buffer.alloc(bytes * pages);
+  const delay: number[] = [];
+  for (let page = 0; page < pages; page++) {
+    const first = page * stride;
+    frames.data.copy(data, page * bytes, first * bytes, (first + 1) * bytes);
+    delay.push(frames.delay.slice(first, first + stride).reduce((sum, d) => sum + d, 0));
+  }
+  return { ...frames, data, pages, delay };
+}
+
+/**
  * From best quality to smallest output; the first step that fits the byte limit wins. After an
  * encode over the limit, rungs predicted to stay over it are skipped without decoding.
  */
@@ -182,6 +208,9 @@ export async function renderImage(
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
   let measuredMaxWidth = 0;
+  // The encode budget, set by the first encode and kept down the ladder, so every later rung
+  // encodes fewer pixels and the predictions by width hold.
+  let stride = 0;
   // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
   const probe = decodeOptions(op, limits.maxWidth);
   const scales = probe.upscale !== false;
@@ -202,7 +231,9 @@ export async function renderImage(
     }
     if (frames === undefined) continue;
     signal?.throwIfAborted();
-    const current = rung.halve ? halveFrames(frames) : frames;
+    const halved = rung.halve ? halveFrames(frames) : frames;
+    stride ||= encodeStride(halved.pages, halved.width * halved.pageHeight);
+    const current = keepEvery(halved, stride);
     const gif = await encodeGif(current, rung.tuning);
     signal?.throwIfAborted();
     encodedWidth = current.width;

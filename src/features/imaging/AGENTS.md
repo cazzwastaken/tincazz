@@ -76,6 +76,16 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
   files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.
   The retry rungs (`squeezed`) also drop dithering.
+- The encode budget: one encode takes at most `limits.encodePixels` (width x page height x
+  frames, 8 million). Over it, the first rung keeps one frame in `encodeStride` (`keepEvery`: an
+  even stride, so a loop shows no hitch, each frame taking the dropped ones' delays, so it plays
+  as long), and the later rungs keep that stride: each encodes fewer pixels, and the predictions
+  by width hold. The worst case measured, 100 noisy 512 px frames deepfried, encodes at about
+  0.55-0.9 µs per pixel: a whole job of 6-8 s here, so a VPS twice as slow running two jobs
+  still has room for the download. Most GIFs are under it (498 x 280 up to 57 frames); 100 frames
+  of 512 x 512 keep 25, and a spin of a still taller than 512 x 780 keeps 10 of its 20. The
+  ladder decodes and runs the op again for each width it tries, so an op must stay linear in
+  pixels too.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
   yields per page itself with `yieldToLoop` (`mapBytes`, `circle`, the mirrors, the meme and poster
   loops). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for
