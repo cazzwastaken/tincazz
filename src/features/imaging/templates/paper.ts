@@ -87,8 +87,10 @@ const heavyScripts =
   /[\p{Script=Cyrillic}\p{Script=Greek}][\p{Script=Cyrillic}\p{Script=Greek}\p{M}]*/gu;
 
 /**
- * Pango markup of a display line in `color`: Cyrillic and Greek runs are set in Noto Sans SemiBold
- * (the heaviest bundled face that has them), so they stay close to Barlow Condensed Black.
+ * Pango markup of a line in a heavy display face (Barlow Condensed Black, DM Serif Display) in
+ * `color`: Cyrillic and Greek runs, which neither face has, are set in Noto Sans SemiBold (the
+ * heaviest bundled face that has them, upright: there is no italic) instead of the thin regular
+ * face Pango's fallback would pick.
  */
 export function displayMarkup(text: string, color: string): string {
   let out = '';

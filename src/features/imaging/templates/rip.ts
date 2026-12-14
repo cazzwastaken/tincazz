@@ -2,7 +2,6 @@ import type { DecodeOptions } from '../decode.js';
 import { messageFont, quoteFont } from '../fonts.js';
 import type { Frames } from '../frames.js';
 import { blendOver, type Raster, renderTextRaster } from '../raster.js';
-import { escapeMarkup } from '../text.js';
 import {
   capFrames,
   clamp,
@@ -20,7 +19,7 @@ import {
   tone,
   valueNoise,
 } from './draw.js';
-import { fitName, inkBounds, inked, oneLine, trimRaster } from './paper.js';
+import { displayMarkup, fitName, inkBounds, inked, oneLine, trimRaster } from './paper.js';
 
 /** Said on a stone with no epitaph given. */
 export const defaultEpitaph = 'Gone but not forgotten';
@@ -255,7 +254,7 @@ async function wrapped(
   let current = size;
   for (;;) {
     const raster = trimRaster(
-      await renderTextRaster(`<span foreground="white">${escapeMarkup(text)}</span>`, {
+      await renderTextRaster(displayMarkup(text, 'white'), {
         font: font(current),
         width,
       }),
@@ -302,7 +301,7 @@ export async function applyRip(
   engrave(background, canvas, rip, centre(rip), Math.round(layout.rip.top));
   // The name, the years and the epitaph as one block centred in the text area, so a stone with
   // fewer lines has no empty band, and the epitaph is larger when it is alone.
-  const nameStyle = { font: quoteFont, color: 'white' };
+  const nameStyle = { font: quoteFont, color: 'white', markup: displayMarkup };
   let name = options.name
     ? await fitName(options.name, nameStyle, { size: 6.4 * u, width: textWidth })
     : undefined;

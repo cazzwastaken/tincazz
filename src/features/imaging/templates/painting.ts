@@ -12,7 +12,7 @@ import {
   svgDoc,
   svgRaster,
 } from './draw.js';
-import { oneLine, textBlock } from './paper.js';
+import { displayMarkup, oneLine, textBlock } from './paper.js';
 
 /** Width of the painting inside its frame, for a scene `width` wide. */
 export function paintingPhotoWidth(width: number): number {
@@ -99,7 +99,7 @@ export async function placardText(width: number, caption: string) {
   const size = Math.max(12, Math.round(3.8 * u));
   const title = await textBlock(
     caption.replace(/\s*\n\s*/g, ' ').trim() || 'Untitled',
-    { font: quoteFont, color: '#2b2418' },
+    { font: quoteFont, color: '#2b2418', markup: displayMarkup },
     { size, minSize: Math.max(10, Math.round(size * 0.75)), width: maxInner, maxLines: 3 },
   );
   const medium = await oneLine('Oil on canvas', {
