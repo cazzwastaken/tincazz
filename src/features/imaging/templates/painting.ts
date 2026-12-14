@@ -19,6 +19,18 @@ export function paintingPhotoWidth(width: number): number {
   return Math.max(16, Math.round(width * 0.6));
 }
 
+/**
+ * A lower bound of the scene's height for a source of this shape (the placard at its smallest),
+ * for the decode's frame cap.
+ */
+export function paintingMinHeight(
+  width: number,
+  source: Pick<Frames, 'width' | 'pageHeight'>,
+): number {
+  const box = photoBox(source, paintingPhotoWidth(width), 0.6, 1.4);
+  return box.height + Math.round(30 * (width / 100));
+}
+
 /** Gold, light to dark, for the bands of the frame. */
 const gold = ['#fff1b8', '#e8c35e', '#b98a2c', '#7a5516', '#4a3108'];
 

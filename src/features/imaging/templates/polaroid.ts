@@ -34,6 +34,11 @@ export function polaroidCard(side: number) {
   return { border, bottom, width: side + 2 * border, height: side + border + bottom };
 }
 
+/** Height of a board `width` wide: the card and a margin for its tilt. */
+export function polaroidHeight(width: number): number {
+  return Math.round(polaroidCard(polaroidPhotoSide(width)).height * 1.16);
+}
+
 /** A cork board: warm brown, mottled, with dark pits. */
 function cork(width: number, height: number): Buffer {
   const out = Buffer.alloc(width * height * 4);
@@ -87,7 +92,7 @@ export async function applyPolaroid(
   const width = source.pages > 1 ? Math.round(maxWidth * 0.75) : maxWidth;
   const side = polaroidPhotoSide(width);
   const card = polaroidCard(side);
-  const height = Math.round(card.height * 1.16);
+  const height = polaroidHeight(width);
   const canvas = { width, height };
   const u = width / 100;
 

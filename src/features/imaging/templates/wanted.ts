@@ -12,6 +12,7 @@ import {
   hashSeed,
   label,
   photoBox,
+  photoDecode,
   svgDoc,
   svgFonts,
   svgRaster,
@@ -32,12 +33,17 @@ export function wantedPhotoWidth(posterWidth: number): number {
 export const wantedAnimatedScale = 0.7;
 
 /**
- * Decodes at the photo's width with no decode budget: the photo is cover-cropped into a box of a
- * clamped shape, so the scene's size never follows the source's height, and the frames kept are
- * capped by the encode budget (`frameCap`) of the whole scene.
+ * Decodes at twice the photo's width (`photoDecode`) with no decode budget: the photo is
+ * cover-cropped into a box of a clamped shape, so the poster's size never follows the source's
+ * height. The decode keeps the frames an animated poster with no name can use, the smallest one;
+ * `applyWanted` caps them to its real size.
  */
 export function wantedDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return { maxWidth: wantedPhotoWidth(maxWidth), upscale: true, signal };
+  return photoDecode(wantedPhotoWidth(maxWidth), maxWidth, signal, (width, pageHeight) => {
+    const poster = Math.round(maxWidth * wantedAnimatedScale);
+    const box = photoBox({ width, pageHeight }, wantedPhotoWidth(poster), 0.8, 1.2);
+    return poster * wantedLayout(poster, box.height, false).height;
+  });
 }
 
 /** The bounty a user ID is worth: stable per user, $100 to $10,000,000 in two figures. */

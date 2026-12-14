@@ -11,6 +11,7 @@ import {
   frameCap,
   framePhoto,
   label,
+  photoDecode,
   resizeRaster,
   seeded,
   svgDoc,
@@ -30,13 +31,19 @@ export function ripPhotoSize(width: number): { width: number; height: number } {
   return { width: w, height: Math.round(w * 1.2) };
 }
 
+/** An animated source makes a scene this share of the rung's width. */
+export const ripAnimatedScale = 0.75;
+
 /**
- * Decodes at the photo's width with no decode budget: the photo is cover-cropped into a box of a
- * clamped shape, so the scene's size never follows the source's height, and the frames kept are
- * capped by the encode budget (`frameCap`) of the whole scene.
+ * Decodes at twice the photo's width (`photoDecode`) with no decode budget: the photo is
+ * cover-cropped into an oval of a fixed shape, so the scene's size never follows the source's, and
+ * the decode keeps only the frames an animated scene can use.
  */
 export function ripDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return { maxWidth: ripPhotoSize(maxWidth).width, upscale: true, signal };
+  return photoDecode(ripPhotoSize(maxWidth).width, maxWidth, signal, () => {
+    const width = Math.round(maxWidth * ripAnimatedScale);
+    return width * ripLayout(width).height;
+  });
 }
 
 /** `2019 – 2026`: the year a Discord ID was made (its snowflake time) to the year of `now`. */
@@ -274,7 +281,7 @@ export async function applyRip(
   signal?: AbortSignal,
 ): Promise<Frames> {
   await ensureTemplateFonts();
-  const width = frames.pages > 1 ? Math.round(maxWidth * 0.75) : maxWidth;
+  const width = frames.pages > 1 ? Math.round(maxWidth * ripAnimatedScale) : maxWidth;
   const layout = ripLayout(width);
   const height = layout.height;
   const canvas = { width, height };

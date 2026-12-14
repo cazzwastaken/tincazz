@@ -31,6 +31,7 @@ import {
   watermarkStripHeight,
   watermarkStyles,
 } from '../src/features/imaging/index.js';
+import { photoDecode } from '../src/features/imaging/templates/draw.js';
 import { makeGif, makePng } from './support/images.js';
 
 /** A still RGBA gradient, opaque unless `alpha`. */
@@ -366,5 +367,27 @@ describe('template decoding', () => {
     expect(templateDecodeOptions({ kind: 'triggered' }, 512).firstMs).toBe(
       triggeredCycle.maxDelay * triggeredCycle.maxFrames,
     );
+  });
+
+  it('decodes a photo at twice its box, never wider than the rung', () => {
+    expect(photoDecode(100, 512, undefined, () => 1).maxWidth).toBe(200);
+    expect(photoDecode(300, 512, undefined, () => 1).maxWidth).toBe(512);
+    for (const op of [
+      { kind: 'rip', name: '', years: '', epitaph: '' },
+      { kind: 'wanted', name: '', reward: '$1' },
+      ...frameStyles.map((style) => ({ kind: 'frame', style, caption: '' })),
+    ] as TemplateOp[]) {
+      expect(templateDecodeOptions(op, 512).maxWidth).toBeLessThanOrEqual(512);
+    }
+  });
+
+  it('a wide source keeps its detail in a cropped photo box', async () => {
+    // A 1600 x 400 source cropped to a box of a clamped shape: decoded at the box's width it would
+    // have only a few rows to fill a tall box with, so it would be scaled up.
+    const decoded = await decodeFrames(
+      await makePng({ width: 1600, height: 400 }),
+      templateDecodeOptions({ kind: 'rip', name: '', years: '', epitaph: '' }, 512),
+    );
+    expect(decoded.width).toBeGreaterThan(300);
   });
 });

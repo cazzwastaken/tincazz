@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { limits } from '../config.js';
+import type { DecodeOptions } from '../decode.js';
 import { captionFontFile, ensureFonts } from '../fonts.js';
 import { type Frames, pageOf, sampleGroups } from '../frames.js';
 import { blendOver, type Raster, rawInput } from '../raster.js';
@@ -393,6 +394,26 @@ export async function framePhoto(
 /** Resolves on the next turn of the event loop, after pending I/O callbacks. */
 export function yieldToLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * Decode options for a photo `boxWidth` wide on a rung `maxWidth` wide: twice the box's width,
+ * capped at the rung, so a wide source still has the rows to fill a box of a clamped shape and
+ * `coverPage` scales down instead of up. `canvasPixels` gives the output page's pixels (or a
+ * lower bound) for a decoded page size, so the decode keeps only the frames `frameCap` allows.
+ */
+export function photoDecode(
+  boxWidth: number,
+  maxWidth: number,
+  signal: AbortSignal | undefined,
+  canvasPixels: (width: number, pageHeight: number) => number,
+): DecodeOptions {
+  return {
+    maxWidth: Math.min(maxWidth, 2 * boxWidth),
+    upscale: true,
+    maxFrames: (width, pageHeight) => frameCap(canvasPixels(width, pageHeight)),
+    signal,
+  };
 }
 
 /**
