@@ -11,6 +11,7 @@ import {
   isEffectName,
   parseEffectOptions,
   popularEffects,
+  popularFrom,
   rankEffects,
   resolveEffectName,
   valueTextOf,
@@ -32,6 +33,32 @@ describe('effect autocomplete', () => {
     const order = popularEffects.map((name) => effectNames.indexOf(name));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(popularEffects).toEqual(expect.arrayContaining(['deepfry', 'tint', 'spin', 'reverse']));
+  });
+
+  it('adds the first effect of a family no favourite covers, and keeps 25 at most', () => {
+    const family: Record<string, string> = {
+      fry: 'filter',
+      blur: 'filter',
+      swirl: 'warp',
+      bulge: 'warp',
+      spin: 'motion',
+      zoom: 'motion',
+    };
+    const names = Object.keys(family);
+    // No favourite is a warp: the first warp joins, in list order, and only it.
+    expect(popularFrom(['zoom', 'fry'], names, (name) => family[name] ?? '')).toEqual([
+      'fry',
+      'swirl',
+      'zoom',
+    ]);
+    // Every family covered: just the favourites.
+    expect(popularFrom(['blur', 'bulge', 'spin'], names, (name) => family[name] ?? '')).toEqual([
+      'blur',
+      'bulge',
+      'spin',
+    ]);
+    const many = Array.from({ length: 40 }, (_, i) => `e${i}`);
+    expect(popularFrom(many, many, () => 'one')).toEqual(many.slice(0, 25));
   });
 
   it('shows the label and family, with the name as the value', () => {

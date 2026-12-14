@@ -1,6 +1,5 @@
 import { choiceSeparator, paramSuggestions, type ValueChoice } from './effect-params.js';
 import {
-  type EffectFamily,
   type EffectName,
   effectFamilies,
   effectNames,
@@ -47,22 +46,28 @@ const popularPicks: readonly EffectName[] = [
 ];
 
 /**
- * The effects listed when nothing is typed, in registry order: the hand-picked favourites, plus
- * the first effect of any family none of them covers, so every family shows.
+ * The effects listed when nothing is typed, in the order of `names`: the hand-picked `picks`, plus
+ * the first effect of any family none of them covers, so every family shows; at most 25. `family`
+ * gives an effect's family (the registry's by default; tests pass their own).
  */
-export const popularEffects: readonly EffectName[] = (() => {
-  const covered = new Set(popularPicks.map((name) => effectRegistry[name].family));
-  const firsts = new Set(
-    Object.keys(effectFamilies).flatMap((family) =>
-      covered.has(family as EffectFamily)
-        ? []
-        : effectNames.filter((name) => effectRegistry[name].family === family).slice(0, 1),
-    ),
-  );
-  return effectNames
-    .filter((name) => popularPicks.includes(name) || firsts.has(name))
-    .slice(0, maxChoices);
-})();
+export function popularFrom<N extends string>(
+  picks: readonly N[],
+  names: readonly N[],
+  family: (name: N) => string = (name) => effectRegistry[name as unknown as EffectName].family,
+): N[] {
+  const covered = new Set(picks.map(family));
+  const firsts = new Set<N>();
+  const seen = new Set<string>();
+  for (const name of names) {
+    const own = family(name);
+    if (!covered.has(own) && !seen.has(own)) firsts.add(name);
+    seen.add(own);
+  }
+  return names.filter((name) => picks.includes(name) || firsts.has(name)).slice(0, maxChoices);
+}
+
+/** `popularFrom` over the registry: what `/effect` lists when nothing is typed. */
+export const popularEffects: readonly EffectName[] = popularFrom(popularPicks, effectNames);
 
 /**
  * `/effect`'s `effect` suggestions for what was typed: the effect of exactly that name, then those
