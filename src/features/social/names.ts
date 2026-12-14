@@ -1,5 +1,3 @@
-import { escapeMarkdown } from 'discord.js';
-
 /** Longest name, in graphemes, a social card or line uses; longer names are cut. */
 export const nameGraphemes = 32;
 
@@ -48,17 +46,29 @@ export function cleanDisplayName(name: string): string {
 
 const zwsp = '\u200b';
 
+// Every character Discord markdown reads in a one-line name: the backslash itself, emphasis,
+// strikethrough, spoilers, code and the brackets of a masked link. Discord hides a backslash in
+// front of any punctuation, so escaping one that would not have formatted shows nothing.
+const markdownChars = /[\\*_~|`[\]]/g;
+
 /**
- * A cleaned name made safe for message text: markdown and masked links escaped, `<` replaced (no
- * mention, channel, emoji, timestamp or `<id:...>` markup renders; mentions are also suppressed
- * when sent) and links broken with a zero-width space (`://`, `](`, and `domain.tld/` such as an
- * invite), so the bot never posts a link or an invite embed in its own voice.
+ * A cleaned name made safe for message text: `<` replaced (no mention, channel, emoji, timestamp
+ * or `<id:...>` markup renders; mentions are also suppressed when sent), links broken with a
+ * zero-width space (`://`, `](`, and `domain.tld/` such as an invite), so the bot never posts a
+ * link or an invite embed in its own voice, then every markdown character escaped. Links are
+ * broken first: `discord.js`'s `escapeMarkdown` leaves `_` inside a URL alone, so `https://_x_`
+ * would come out italic once broken.
+ *
+ * The result is safe inside a line, not at its start (`# `, `> `, `-# ` and list markers pass
+ * through): message templates never start a line with a name.
  */
 export function markdownName(name: string): string {
-  return escapeMarkdown(cleanDisplayName(name).replaceAll('<', '‹'), { maskedLink: true })
+  return cleanDisplayName(name)
+    .replaceAll('<', '‹')
     .replaceAll('](', `]${zwsp}(`)
     .replaceAll('://', `:${zwsp}//`)
-    .replace(/(\.\p{L}{2,})\//gu, `$1${zwsp}/`);
+    .replace(/(\.\p{L}{2,})\//gu, `$1${zwsp}/`)
+    .replace(markdownChars, '\\$&');
 }
 
 /** What `displayNameOf` reads from a member: a cached `GuildMember` or a raw API member. */

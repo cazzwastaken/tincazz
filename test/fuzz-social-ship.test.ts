@@ -93,6 +93,14 @@ describe('name properties', () => {
           '*',
           '_',
           '\\',
+          '~',
+          '|',
+          '`',
+          ']',
+          'https://_x_',
+          'https://__x__',
+          '.gg/',
+          '.com/',
           ' ',
           '\u200b',
           '.',
@@ -104,6 +112,24 @@ describe('name properties', () => {
     )
     .map((parts) => parts.join(''));
 
+  /**
+   * Whether every markdown character in `text` is escaped, read the way Discord does: a backslash
+   * escapes the one character after it (a backslash included), any other markdown character is live.
+   */
+  function allEscaped(text: string): boolean {
+    const markdown = new Set(['\\', '*', '_', '~', '|', '`', '[', ']']);
+    const chars = Array.from(text);
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] === '\\') {
+        if (!markdown.has(chars[i + 1] ?? '')) return false; // a stray backslash
+        i++;
+      } else if (markdown.has(chars[i] ?? '')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   it('markdown names never carry a link, mention or unescaped markdown', () => {
     fc.assert(
       fc.property(fc.oneof(messyText, linkyText), (raw) => {
@@ -111,8 +137,8 @@ describe('name properties', () => {
         expect(name).not.toContain('<');
         expect(name).not.toContain('](');
         expect(name).not.toContain('://');
-        expect(name).not.toMatch(/\.\p{L}{2,}\//u);
-        expect(name).not.toMatch(/(^|[^\\])\*\*/);
+        for (const tld of ['.gg/', '.com/', '.co/']) expect(name).not.toContain(tld);
+        expect(allEscaped(name)).toBe(true);
       }),
       { numRuns: 500 },
     );

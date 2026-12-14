@@ -116,8 +116,12 @@ describe('names', () => {
     expect(markdownName('I <3 you')).toBe('I ‹3 you');
     // Links never come out clickable, masked or bare, and invites never embed.
     expect(markdownName('[free nitro](https://x.co)')).toBe(
-      '\\[free nitro]\u200b(https:\u200b//x.co)',
+      '\\[free nitro\\]\u200b(https:\u200b//x.co)',
     );
+    // Breaking a link must not leave its underscores live.
+    expect(markdownName('https://_x_')).toBe('https:\u200b//\\_x\\_');
+    expect(markdownName('https://__x__')).toBe('https:\u200b//\\_\\_x\\_\\_');
+    expect(markdownName('a~b|c`d\\e')).toBe('a\\~b\\|c\\`d\\\\e');
     expect(markdownName('discord.gg/abc')).toBe('discord.gg\u200b/abc');
     expect(markdownName('<id:customize>')).toBe('‹id:customize>');
   });
