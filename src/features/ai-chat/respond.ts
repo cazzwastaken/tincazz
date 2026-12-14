@@ -25,7 +25,13 @@ import {
   type StickerPicture,
   unreadableNote,
 } from './images.js';
-import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import {
+  isMentioned,
+  leadingCommandWord,
+  parseQuestion,
+  startsWithMention,
+  truncateChars,
+} from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { createProgress, editMessageReply, type Progress } from './progress.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
@@ -634,12 +640,14 @@ async function handleMention(
   if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) {
     // Off for the whole server (the default): say so, or people never learn it exists. A channel
     // left off the allowlist stays quiet, since staff chose that. An edited question replies by
-    // editing its answer (`keepOnFailure`), which the notice must never replace.
+    // editing its answer (`keepOnFailure`), which the notice must never replace. Only a message
+    // that starts with the mention is addressed to the bot: "gg @bot" or "?bal @bot" is not.
     if (
       !options.viaInteraction &&
       !options.keepOnFailure &&
       options.question === undefined &&
       !commandWord &&
+      startsWithMention(message.content, botId) &&
       !aiChatEnabled(db, guildId) &&
       canReply(message) &&
       runtime.limits.disabled(guildId, message.author.id, now())

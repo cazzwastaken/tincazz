@@ -2109,6 +2109,22 @@ describe('AI chat disabled notice', () => {
     expect(message.reply).not.toHaveBeenCalled();
   });
 
+  it('only answers a message that starts with the mention', async () => {
+    const passing = [
+      makeMessage(`gg <@${BOT}>`),
+      makeMessage(`?bal <@${BOT}>`, { author: { bot: false, id: '5' } }),
+      makeMessage(`?coinflip <@${BOT}> 50`, { author: { bot: false, id: '6' } }),
+    ];
+    for (const message of passing) await emit(message);
+    for (const message of passing)
+      expect(message.reply, message.content).not.toHaveBeenCalledWith(
+        replyOptions(replies.disabled),
+      );
+    const leading = makeMessage(`  <@!${BOT}> what is this?`, { author: { bot: false, id: '7' } });
+    await direct(leading);
+    expect(leading.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
+  });
+
   it('never puts the notice over an answer being replaced', async () => {
     const message = makeMessage(ask);
     await answerMention(

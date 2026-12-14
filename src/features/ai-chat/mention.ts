@@ -36,6 +36,12 @@ export function isMentioned(content: string, botId: string): boolean {
   return mentionRegExp(botId, '').test(content);
 }
 
+/** Whether the message starts with a direct mention of the bot ("@bot ..."). */
+export function startsWithMention(content: string, botId: string): boolean {
+  mentionRegExp(botId); // validates the ID before it is put into a pattern
+  return new RegExp(`^\\s*<@!?${botId}>`).test(content);
+}
+
 /**
  * The first word after a mention the message starts with. The framework treats "@bot help" as
  * the prefix command `help`, so the listener leaves that to it.

@@ -73,10 +73,10 @@ read text and code files attached to a question (see "Attachments").
 ## For server staff
 
 Off until a server turns it on, and only works if the bot's operator set an API key. While it is
-off, a mention of the bot gets a short reply saying so: members are told to ask an admin, and
-anyone with Manage Server is given the command that turns it on. Discord cannot make a reply to a
-message private, so it deletes itself after 15 seconds and each person sees it at most once every
-5 minutes. A channel left off the list below stays silent.
+off, a message that starts with a mention of the bot gets a short reply saying so: members are
+told to ask an admin, and anyone with Manage Server is given the command that turns it on.
+Discord cannot make a reply to a message private, so it deletes itself after 15 seconds and each
+person sees it at most once every 5 minutes. A channel left off the list below stays silent.
 With Manage Server:
 
 - `/settings aichat set enabled:true` turns it on in every channel (`enabled:false` turns it off).

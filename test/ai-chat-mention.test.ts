@@ -4,6 +4,7 @@ import {
   aiChat,
   leadingCommandWord,
   parseQuestion,
+  startsWithMention,
   truncateChars,
 } from '../src/features/ai-chat/index.js';
 
@@ -57,6 +58,27 @@ describe('leadingCommandWord', () => {
   it('is undefined without a leading mention or a word', () => {
     expect(leadingCommandWord(`hi <@${bot}> help`, bot)).toBeUndefined();
     expect(leadingCommandWord(`<@${bot}>`, bot)).toBeUndefined();
+  });
+});
+
+describe('startsWithMention', () => {
+  it('is true only for a leading direct mention', () => {
+    expect(startsWithMention(`<@${bot}> hi`, bot)).toBe(true);
+    expect(startsWithMention(`  <@!${bot}>`, bot)).toBe(true);
+    expect(startsWithMention(`gg <@${bot}>`, bot)).toBe(false);
+    expect(startsWithMention(`?bal <@${bot}>`, bot)).toBe(false);
+    expect(startsWithMention(`<@&${bot}> hi`, bot)).toBe(false);
+  });
+
+  it('never matches without a mention', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (content) => {
+        if (startsWithMention(content, bot))
+          expect(parseQuestion(`${content} x`, bot)).toBeDefined();
+        if (!new RegExp(`<@!?${bot}>`).test(content))
+          expect(startsWithMention(content, bot)).toBe(false);
+      }),
+    );
   });
 });
 
