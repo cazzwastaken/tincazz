@@ -30,6 +30,7 @@ export {
 } from './args.js';
 export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './bubble.js';
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
+export { posterizeLevels } from './colour-effects.js';
 export { limits } from './config.js';
 export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from './custom-ids.js';
 export {
@@ -141,6 +142,7 @@ export {
   type ImageFormat,
   sniffImage,
 } from './fetch.js';
+export { glitchFrames, vignetteMask } from './filter-effects.js';
 export {
   captionFont,
   captionFontFile,
@@ -179,6 +181,7 @@ export {
   type ScreenshotParts,
   screenshot,
 } from './message.js';
+export { zoomCrop } from './motion-effects.js';
 export {
   applyMotivate,
   motivateDecodeBudget,
@@ -272,6 +275,7 @@ export {
   rungOutputWidth,
   rungPredictedOver,
 } from './render.js';
+export { rotatedSize } from './shape-effects.js';
 export {
   type AttachmentData,
   type EmbedData,
@@ -296,4 +300,5 @@ export {
   stripMarkdown,
   type TextRun,
 } from './text.js';
+export { boomerangPlan, jumbleOrder } from './timing-effects.js';
 export { checkUrl, extractUrls, isAllowedHost, removeUrl, type UrlCheck } from './urls.js';

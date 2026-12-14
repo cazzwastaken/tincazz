@@ -1,3 +1,4 @@
+import { hue, posterize, rainbow } from './colour-effects.js';
 import type { EffectParam, EffectValue, ParamValue } from './effect-params.js';
 import { choiceSeparator, resolveParamValue } from './effect-params.js';
 import {
@@ -19,7 +20,11 @@ import {
   uncaption,
 } from './effects.js';
 import { ImagingError, messages } from './errors.js';
+import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import type { Frames } from './frames.js';
+import { bounce, fade, slide, zoom } from './motion-effects.js';
+import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
+import { boomerang, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
 
 /** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
@@ -138,6 +143,31 @@ const registry = {
     },
     apply: (frames, { value, signal }) => blur(frames, value, signal),
   }),
+  sharpen: defineEffect({
+    label: 'Sharpen',
+    description: 'Sharpen the edges and details.',
+    family: 'filter',
+    apply: (frames, { signal }) => sharpen(frames, signal),
+  }),
+  vignette: defineEffect({
+    label: 'Vignette',
+    description: 'Darken the edges and corners.',
+    family: 'filter',
+    apply: (frames, { signal }) => vignette(frames, signal),
+  }),
+  dither: defineEffect({
+    label: 'Dither',
+    description: 'Retro ordered dithering in a few colours.',
+    family: 'filter',
+    param: { kind: 'integer', name: 'levels', min: 2, max: 6, default: 2 },
+    apply: (frames, { value, signal }) => dither(frames, value, signal),
+  }),
+  glitch: defineEffect({
+    label: 'Glitch',
+    description: 'Tear it up with flickering digital glitches.',
+    family: 'filter',
+    apply: (frames, { signal }) => glitch(frames, signal),
+  }),
 
   // mirror
   haah: defineEffect({
@@ -164,6 +194,18 @@ const registry = {
     family: 'mirror',
     apply: (frames) => mirrorRows(frames, true),
   }),
+  hflip: defineEffect({
+    label: 'Flip horizontally',
+    description: 'Flip it left to right.',
+    family: 'mirror',
+    apply: hflip,
+  }),
+  vflip: defineEffect({
+    label: 'Flip vertically',
+    description: 'Flip it upside down.',
+    family: 'mirror',
+    apply: vflip,
+  }),
 
   // colour
   invert: defineEffect({
@@ -185,6 +227,33 @@ const registry = {
     param: { kind: 'colour', default: 'red' },
     apply: (frames, { value }) => tint(frames, value),
   }),
+  hue: defineEffect({
+    label: 'Hue shift',
+    description: 'Turn every colour around the colour wheel.',
+    family: 'colour',
+    param: {
+      kind: 'integer',
+      name: 'degrees',
+      min: -359,
+      max: 359,
+      default: 180,
+      suggestions: [-90, -30, 30, 60, 90, 120, 180, 270],
+    },
+    apply: (frames, { value, signal }) => hue(frames, value, signal),
+  }),
+  posterize: defineEffect({
+    label: 'Posterize',
+    description: 'Flatten the colours into a few bold bands.',
+    family: 'colour',
+    param: { kind: 'integer', name: 'levels', min: 2, max: 8, default: 4 },
+    apply: (frames, { value }) => posterize(frames, value),
+  }),
+  rainbow: defineEffect({
+    label: 'Rainbow',
+    description: 'Cycle it through every colour of the rainbow.',
+    family: 'colour',
+    apply: (frames, { signal }) => rainbow(frames, signal),
+  }),
 
   // shape
   circle: defineEffect({
@@ -199,6 +268,39 @@ const registry = {
     family: 'shape',
     upscales: false,
     apply: uncaption,
+  }),
+  rotate: defineEffect({
+    label: 'Rotate',
+    description: 'Turn it clockwise (or anticlockwise with a minus), a quarter turn by default.',
+    family: 'shape',
+    param: {
+      kind: 'integer',
+      name: 'degrees',
+      min: -359,
+      max: 359,
+      default: 90,
+      suggestions: [-90, -45, 45, 90, 180],
+    },
+    apply: (frames, { value, signal }) => rotate(frames, value, signal),
+  }),
+  stretch: defineEffect({
+    label: 'Stretch (wide)',
+    description: 'Squash it flat so it looks twice as wide.',
+    family: 'shape',
+    apply: (frames, { signal }) => stretch(frames, signal),
+  }),
+  squish: defineEffect({
+    label: 'Squish (tall)',
+    description: 'Squeeze it thin so it looks twice as tall.',
+    family: 'shape',
+    apply: (frames, { signal }) => squish(frames, signal),
+  }),
+  tile: defineEffect({
+    label: 'Tile',
+    description: 'Repeat it in a grid.',
+    family: 'shape',
+    param: { kind: 'integer', name: 'count', min: 2, max: 8, default: 3 },
+    apply: (frames, { value, signal }) => tile(frames, value, signal),
   }),
 
   // warp
@@ -215,6 +317,30 @@ const registry = {
     description: 'Make it shake.',
     family: 'motion',
     apply: (frames, { signal }) => shake(frames, signal),
+  }),
+  zoom: defineEffect({
+    label: 'Zoom',
+    description: 'Dramatically zoom into the middle.',
+    family: 'motion',
+    apply: (frames, { signal }) => zoom(frames, signal),
+  }),
+  bounce: defineEffect({
+    label: 'Bounce',
+    description: 'Make it bounce.',
+    family: 'motion',
+    apply: (frames, { signal }) => bounce(frames, signal),
+  }),
+  slide: defineEffect({
+    label: 'Slide',
+    description: 'Scroll it sideways in an endless loop.',
+    family: 'motion',
+    apply: (frames, { signal }) => slide(frames, signal),
+  }),
+  fade: defineEffect({
+    label: 'Fade',
+    description: 'Fade it to black and back.',
+    family: 'motion',
+    apply: (frames, { signal }) => fade(frames, signal),
   }),
 
   // timing
@@ -249,6 +375,22 @@ const registry = {
     needsAnimation: true,
     upscales: false,
     apply: freeze,
+  }),
+  boomerang: defineEffect({
+    label: 'Boomerang',
+    description: 'Play a GIF forwards, then backwards.',
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: boomerang,
+  }),
+  jumble: defineEffect({
+    label: 'Jumble',
+    description: "Shuffle a GIF's frames.",
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: jumble,
   }),
 } satisfies Record<string, EffectDefinition>;
 

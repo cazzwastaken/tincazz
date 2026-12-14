@@ -438,7 +438,8 @@ describe('renderImage with the new operations', () => {
     const meta = await sharp(result.gif, { animated: true }).metadata();
     expect(meta.format).toBe('gif');
     expect(meta.width).toBe(result.width);
-    if (needsAnimation) expect(meta.pages).toBe(4);
+    // A boomerang of 4 frames plays 0 1 2 3 2 1.
+    if (needsAnimation) expect(meta.pages).toBe(name === 'boomerang' ? 6 : 4);
     if (name === 'freeze') expect(meta.loop).toBe(1);
   });
 });
