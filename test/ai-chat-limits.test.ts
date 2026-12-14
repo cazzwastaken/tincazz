@@ -22,11 +22,20 @@ describe('ai chat limits', () => {
   it('tells a user AI chat is off once per window per server', () => {
     const limits = createLimits(10_000, 100);
     const window = aiChat.disabledNotice.perUserMs;
-    expect(limits.disabled('g', 'a', 0)).toBe(true);
-    expect(limits.disabled('g', 'a', window - 1)).toBe(false);
-    expect(limits.disabled('g', 'b', 1)).toBe(true);
-    expect(limits.disabled('h', 'a', 1)).toBe(true);
-    expect(limits.disabled('g', 'a', window)).toBe(true);
+    expect(limits.disabled('g', 'c1', 'a', 0)).toBe(true);
+    expect(limits.disabled('g', 'c2', 'a', window - 1)).toBe(false);
+    expect(limits.disabled('g', 'c2', 'b', 1)).toBe(true);
+    expect(limits.disabled('h', 'c3', 'a', 1)).toBe(true);
+    expect(limits.disabled('g', 'c4', 'a', window)).toBe(true);
+  });
+
+  it('shows one notice at a time in a channel', () => {
+    const limits = createLimits(10_000, 100);
+    const { perChannelMs } = aiChat.disabledNotice;
+    expect(limits.disabled('g', 'c', 'a', 0)).toBe(true);
+    expect(limits.disabled('g', 'c', 'b', perChannelMs - 1)).toBe(false);
+    // Held back by the channel, so b is not counted and is told once the channel frees up.
+    expect(limits.disabled('g', 'c', 'b', perChannelMs)).toBe(true);
   });
 
   it('does not extend the cooldown for a refused request', () => {

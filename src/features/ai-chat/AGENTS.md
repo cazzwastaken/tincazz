@@ -174,7 +174,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   edited question or "@bot help ...", which the help command answers) that
   AI chat is off: how to turn it on for Manage Server, "ask an admin" for others. A message reply
   cannot be ephemeral, so it deletes itself after `aiChat.disabledNotice.deleteAfterMs` and
-  `limits.disabled` allows one per person per server per `perUserMs`; a channel off the allowlist
+  `limits.disabled` allows one per person per server per `perUserMs` and one per channel per
+  `perChannelMs`; a channel off the allowlist
   stays silent), `settings-command.ts` (`/settings aichat`), and
   `runtime.ts` (`container.aiChat`: key, model, cap, fetch, limits and the optional search key;
   unset without `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in

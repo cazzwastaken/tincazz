@@ -269,9 +269,10 @@ export const aiChat = {
   heldNoticeMs: 60_000,
   /**
    * A mention in a server that has AI chat off gets a short reply saying so (a message reply
-   * cannot be private), deleted after `deleteAfterMs`, at most once per person per `perUserMs`.
+   * cannot be private), deleted after `deleteAfterMs`, at most once per person per `perUserMs`
+   * and once per channel per `perChannelMs` (so at most one is up in a channel at a time).
    */
-  disabledNotice: { deleteAfterMs: 15_000, perUserMs: 5 * 60_000 },
+  disabledNotice: { deleteAfterMs: 15_000, perUserMs: 5 * 60_000, perChannelMs: 15_000 },
   /**
    * No reasoning-effort field is sent: the provider's docs could not be reached, and an unknown
    * field may be rejected with a 400 on every call.

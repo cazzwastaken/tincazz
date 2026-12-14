@@ -650,7 +650,7 @@ async function handleMention(
       startsWithMention(message.content, botId) &&
       !aiChatEnabled(db, guildId) &&
       canReply(message) &&
-      runtime.limits.disabled(guildId, message.author.id, now())
+      runtime.limits.disabled(guildId, message.channelId, message.author.id, now())
     ) {
       await sendDisabledNotice(message, logger);
     }

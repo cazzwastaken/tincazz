@@ -2065,18 +2065,50 @@ describe('AI chat disabled notice', () => {
   });
 
   it('tells someone with Manage Server how to turn it on', async () => {
-    const message = makeMessage(ask, withPermissions([...botCan, PermissionFlagsBits.ManageGuild]));
+    const me = {};
+    const member = { roles: { cache: new Set<string>() } };
+    const message = makeMessage(ask, {
+      guild: { members: { me } },
+      member,
+      channel: {
+        isThread: () => false,
+        // The bot can post but cannot manage the server; the asker can.
+        permissionsFor: (who: unknown) => ({
+          has: (wanted: bigint[]) =>
+            wanted.every((p) =>
+              who === me ? botCan.includes(p) : p === PermissionFlagsBits.ManageGuild,
+            ),
+        }),
+      },
+    });
     await direct(message);
     expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.disabledStaff));
+    const botOnly = makeMessage(ask, {
+      author: { bot: false, id: '5' },
+      channelId: '4',
+      guild: { members: { me } },
+      member,
+      channel: {
+        isThread: () => false,
+        permissionsFor: (who: unknown) => ({
+          has: (wanted: bigint[]) =>
+            wanted.every((p) =>
+              who === me ? [...botCan, PermissionFlagsBits.ManageGuild].includes(p) : false,
+            ),
+        }),
+      },
+    });
+    await direct(botOnly);
+    expect(botOnly.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
     expect(replies.disabledStaff).toContain('/settings aichat set enabled:true');
   });
 
   it('tells each person once per window', async () => {
     const first = makeMessage(ask);
     await direct(first);
-    const again = makeMessage(ask);
+    const again = makeMessage(ask, { channelId: '4' });
     await direct(again);
-    const other = makeMessage(ask, { author: { bot: false, id: '5' } });
+    const other = makeMessage(ask, { author: { bot: false, id: '5' }, channelId: '5' });
     await direct(other);
     expect(first.reply).toHaveBeenCalledTimes(1);
     expect(again.reply).not.toHaveBeenCalled();
@@ -2093,6 +2125,36 @@ describe('AI chat disabled notice', () => {
     const command = makeMessage(`<@${BOT}> ping`, { author: { bot: false, id: '7' } });
     await emit(command);
     expect(command.reply).not.toHaveBeenCalledWith(replyOptions(replies.disabled));
+  });
+
+  it('posts one notice in a channel at a time', async () => {
+    const first = makeMessage(ask);
+    await direct(first);
+    const crowd = makeMessage(ask, { author: { bot: false, id: '5' } });
+    await direct(crowd);
+    expect(first.reply).toHaveBeenCalledTimes(1);
+    expect(crowd.reply).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet in a honeypot channel and for interactions', async () => {
+    setHoneypot(container.db, '2', '3', 'card', 1);
+    const trap = makeMessage(ask);
+    await direct(trap);
+    expect(trap.reply).not.toHaveBeenCalled();
+    const deps = {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: () => false,
+      logger: logger as never,
+      now: () => CREATED,
+    };
+    const menu = makeMessage(ask, { channelId: '4', author: { bot: false, id: '5' } });
+    await answerMention(menu as never, deps, { question: 'explain this', viaInteraction: true });
+    const button = makeMessage(ask, { channelId: '5', author: { bot: false, id: '6' } });
+    await answerMention(button as never, deps, { viaInteraction: true });
+    expect(menu.reply).not.toHaveBeenCalled();
+    expect(button.reply).not.toHaveBeenCalled();
   });
 
   it('leaves "@bot help <question>" to the help command, which answers it', async () => {
