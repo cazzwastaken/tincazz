@@ -36,6 +36,7 @@ import {
   hallUnexemptCommand,
 } from '../../features/halloffame/index.js';
 import {
+  channelNameMax,
   clearHoneypot,
   deleteCard,
   ensureCard,
@@ -48,7 +49,9 @@ import {
   honeypotNeedsBanMembers,
   honeypotNotSet,
   honeypotPostFailed,
+  honeypotRenameCommand,
   honeypotReposted,
+  honeypotRotateCommand,
   honeypotSetReply,
   honeypotTaken,
   honeypotWarningCard,
@@ -445,6 +448,33 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub.setName('clear').setDescription('Stop using a honeypot channel'),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('rename')
+                .setDescription('Rename the honeypot now (no name: one from the list)')
+                .addStringOption((o) =>
+                  o
+                    .setName('name')
+                    .setDescription('The new channel name')
+                    .setMaxLength(channelNameMax),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('rotate')
+                .setDescription('Give the honeypot a new name from the list on a schedule')
+                .addStringOption((o) =>
+                  o
+                    .setName('every')
+                    .setDescription('How often')
+                    .setRequired(true)
+                    .addChoices(
+                      { name: 'off', value: 'off' },
+                      { name: 'daily', value: 'daily' },
+                      { name: 'weekly', value: 'weekly' },
+                    ),
+                ),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -613,6 +643,12 @@ export class SettingsCommand extends Command {
     }
     if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
     if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);
+    if (group === 'honeypot' && sub === 'rename') {
+      return honeypotRenameCommand(interaction, { db: this.container.db });
+    }
+    if (group === 'honeypot' && sub === 'rotate') {
+      return honeypotRotateCommand(interaction, { db: this.container.db });
+    }
     if (group === 'gate') {
       const deps = { db: this.container.db };
       if (sub === 'set') return gateSetCommand(interaction, deps);

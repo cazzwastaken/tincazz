@@ -73,7 +73,7 @@ export function claimHoneypotRename(
   guildId: string,
   now: number,
   cooldownMs: number,
-): { claimed: true } | { claimed: false; renamedAt: number } {
+): { claimed: true; previous?: number } | { claimed: false; renamedAt: number } {
   const { renamedAt } = honeypotNaming(db, guildId);
   if (renamedAt !== undefined && now - renamedAt < cooldownMs && now >= renamedAt) {
     return { claimed: false, renamedAt };
@@ -82,7 +82,20 @@ export function claimHoneypotRename(
     .set({ honeypotRenamedAt: now, updatedAt: now })
     .where(eq(guildSettings.guildId, guildId))
     .run();
-  return { claimed: true };
+  return { claimed: true, previous: renamedAt };
+}
+
+/** Gives back a claim Discord definitely refused (rate limited), unless a newer one replaced it. */
+export function releaseHoneypotRename(
+  db: DbOrTx,
+  guildId: string,
+  claimedAt: number,
+  previous: number | undefined,
+): void {
+  db.update(guildSettings)
+    .set({ honeypotRenamedAt: previous ?? null })
+    .where(and(eq(guildSettings.guildId, guildId), eq(guildSettings.honeypotRenamedAt, claimedAt)))
+    .run();
 }
 
 /** Records whether a refused rotation rename has been alerted; returns whether it changed. */

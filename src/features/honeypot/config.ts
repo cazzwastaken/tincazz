@@ -15,6 +15,14 @@ export const honeypotConfig = {
   emoji: '🍯',
   banReason: 'Honeypot: posted in the honeypot channel',
   unbanReason: 'Honeypot: softban, unbanned right away',
+  /**
+   * The least time between two renames by the bot. Discord allows two renames of a channel per
+   * 10 minutes, renames by staff included; one per 10 minutes leaves them room.
+   */
+  renameCooldownMs: 600_000,
+  /** Pause between two servers' renames in the hourly rotation. */
+  renameStaggerMs: 2_000,
+  rotationReason: 'Honeypot: scheduled rename from the name list',
 } as const;
 
 export const honeypotCopy = {

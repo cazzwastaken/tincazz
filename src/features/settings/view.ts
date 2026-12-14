@@ -20,7 +20,12 @@ import {
   roleOverwrites,
 } from '../gate/index.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
-import { honeypot, honeypotChannelProblem } from '../honeypot/index.js';
+import {
+  honeypot,
+  honeypotChannelProblem,
+  honeypotNaming,
+  honeypotRenameProblem,
+} from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
 import { escalationRules } from '../moderation/escalation-rules.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
@@ -103,12 +108,17 @@ export function buildSettingsView(
   const jackpotRole = jackpotRoleId(db, guildId);
   const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
   const pot = honeypot(db, guildId);
+  const potNaming = honeypotNaming(db, guildId);
   let potProblem: string | undefined;
+  let potRenameProblem: string | undefined;
   if (pot.channelId) {
     const channel = guild?.channels.cache.get(pot.channelId);
     potProblem = channel
       ? honeypotChannelProblem(channel as never, me)
       : 'channel no longer exists';
+    if (channel && potNaming.rotation !== 'off') {
+      potRenameProblem = honeypotRenameProblem(channel as never, me);
+    }
   }
   const hall = hallSettings(db, guildId);
   let hallProblem: string | undefined;
@@ -185,7 +195,9 @@ export function buildSettingsView(
       channelId: pot.channelId,
       kicks: pot.kicks,
       lastCaughtAt: pot.lastCaughtAt,
+      rotation: potNaming.rotation,
       problem: potProblem,
+      renameProblem: potRenameProblem,
     },
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,

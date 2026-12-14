@@ -6,5 +6,8 @@ export * from './config.js';
 export * from './decide.js';
 export * from './dm-budget.js';
 export * from './guard.js';
+export * from './names.js';
+export * from './rename.js';
+export * from './settings.js';
 export * from './store.js';
 export * from './trigger.js';

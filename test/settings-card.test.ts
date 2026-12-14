@@ -7,7 +7,7 @@ import {
   permissionNames,
 } from '../src/features/antinuke/index.js';
 import { hallChannelProblem } from '../src/features/halloffame/index.js';
-import { honeypotChannelProblem } from '../src/features/honeypot/index.js';
+import { honeypotChannelProblem, honeypotRenameProblem } from '../src/features/honeypot/index.js';
 import { missingModerationPermissions } from '../src/features/moderation/permissions.js';
 import {
   decodeSettingsSection,
@@ -64,7 +64,9 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       channelId: id(1),
       kicks: Number.MAX_SAFE_INTEGER,
       lastCaughtAt: 8_640_000_000_000_000,
+      rotation: 'weekly',
       problem: honeypotChannelProblem(channel, me),
+      renameProblem: honeypotRenameProblem(channel, me),
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
     antinuke: {
@@ -135,7 +137,7 @@ function emptyView(): SettingsView {
       promptLength: 0,
       available: false,
     },
-    honeypot: { kicks: 0 },
+    honeypot: { kicks: 0, rotation: 'off' },
     gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
     antinuke: {
@@ -181,11 +183,13 @@ describe('settings sections length', () => {
       for (const problem of [
         view.logs.mod.problem,
         view.honeypot.problem,
+        view.honeypot.renameProblem,
         view.hallOfFame.problem,
       ]) {
         expect(text).toContain(problem);
       }
       for (const { name } of view.moderation.missingPermissions ?? []) expect(text).toContain(name);
+      expect(text).toContain('**Honeypot name:** a new one from the list, weekly');
       // Shortened channel lists say how many are left out.
       for (const [from, total] of [
         [400, 25],

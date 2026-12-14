@@ -1351,7 +1351,7 @@ describe('/settings show names only real commands', () => {
         promptLength: 0,
         available: false,
       },
-      honeypot: { channelId: '5', kicks: 1, problem: 'x' },
+      honeypot: { channelId: '5', kicks: 1, rotation: 'off', problem: 'x' },
       gate: {
         channelId: '9',
         roleId: '10',

@@ -1,0 +1,200 @@
+import { container } from '@sapphire/framework';
+import {
+  DiscordAPIError,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  REST,
+  type RESTOptions,
+  Routes,
+} from 'discord.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDatabase } from '../src/db/index.js';
+import {
+  claimHoneypotRename,
+  createHoneypotRotationJob,
+  honeypotConfig,
+  honeypotNames,
+  honeypotNaming,
+  renameChannel,
+  rotateHoneypotName,
+  setHoneypot,
+  setHoneypotRotation,
+} from '../src/features/honeypot/index.js';
+import type { ConfigEvent } from '../src/features/logs/index.js';
+import { ModerationDispatchRefused, moderationRequest } from '../src/features/moderation/rest.js';
+
+const renameBits = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ManageChannels;
+
+function channel(id: string, bits = renameBits, name = 'do-not-post') {
+  return {
+    id,
+    name,
+    permissionsFor: () => new PermissionsBitField(bits),
+    setName: vi.fn(async (_name: string, _reason?: string): Promise<unknown> => ({})),
+  };
+}
+
+const me = {} as never;
+let log: ReturnType<typeof vi.fn<(guildId: string, event: ConfigEvent) => void>>;
+
+beforeEach(() => {
+  container.db = openDatabase(':memory:');
+  container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
+  log = vi.fn<(guildId: string, event: ConfigEvent) => void>();
+  setHoneypot(container.db, '2', '70', 'card-1', 1);
+  setHoneypotRotation(container.db, '2', 'daily', 1);
+});
+
+const apiError = (status: number) =>
+  new DiscordAPIError(
+    { code: 50013, message: 'Missing Permissions' },
+    50013,
+    status,
+    'PATCH',
+    '/x',
+    {},
+  );
+
+describe('renameChannel', () => {
+  it('tells a rename, a rate limit, a refusal and an unconfirmed request apart', async () => {
+    const c = channel('70');
+    expect(await renameChannel(c, 'quiet-zone', 'why')).toBe('renamed');
+    expect(c.setName).toHaveBeenCalledWith('quiet-zone', 'why');
+    c.setName.mockRejectedValueOnce(new ModerationDispatchRefused('limited'));
+    expect(await renameChannel(c, 'x', 'why')).toBe('rate-limited');
+    c.setName.mockRejectedValueOnce(apiError(403));
+    expect(await renameChannel(c, 'x', 'why')).toBe('refused');
+    c.setName.mockRejectedValueOnce(new Error('socket hang up'));
+    expect(await renameChannel(c, 'x', 'why')).toBe('unknown');
+  });
+
+  it('does not wait out a rename rate limit or retry it', async () => {
+    const transport = vi.fn<RESTOptions['makeRequest']>();
+    const rest = new REST({ makeRequest: moderationRequest(transport), offset: 0 }).setToken('t');
+    // Discord's channel rename limit answers with minutes to wait.
+    transport.mockResolvedValueOnce(
+      new Response(JSON.stringify({ retry_after: 540 }), {
+        status: 429,
+        headers: { 'Retry-After': '540', 'Content-Type': 'application/json' },
+      }),
+    );
+    const route = Routes.channel('100000000000000070');
+    const started = Date.now();
+    const outcome = await renameChannel(
+      { setName: (name) => rest.patch(route, { body: { name } }) },
+      'quiet-zone',
+      'why',
+    );
+    expect(outcome).toBe('rate-limited');
+    expect(transport).toHaveBeenCalledOnce();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe('rotateHoneypotName', () => {
+  const deps = (now: number, random = () => 0) => ({ db: container.db, now, random, log });
+
+  it('renames to a listed name other than the current one', async () => {
+    const c = channel('70', renameBits, honeypotNames[0]);
+    expect(await rotateHoneypotName('2', c, me, deps(1_000))).toBe('renamed');
+    expect(c.setName).toHaveBeenCalledWith(honeypotNames[1], honeypotConfig.rotationReason);
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(1_000);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('alerts once while it lacks Manage Channels, and again after a rename worked', async () => {
+    const blocked = channel('70', PermissionFlagsBits.ViewChannel);
+    expect(await rotateHoneypotName('2', blocked, me, deps(1_000))).toBe('blocked');
+    expect(await rotateHoneypotName('2', blocked, me, deps(90_000_000))).toBe('blocked');
+    expect(blocked.setName).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith('2', {
+      type: 'honeypot_rotation_blocked',
+      channelId: '70',
+      reason: 'I need View Channel and Manage Channels in <#70> to rename it.',
+    });
+    expect(await rotateHoneypotName('2', channel('70'), me, deps(200_000_000))).toBe('renamed');
+    const refused = channel('70');
+    refused.setName.mockRejectedValue(apiError(403));
+    expect(await rotateHoneypotName('2', refused, me, deps(400_000_000))).toBe('refused');
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenLastCalledWith(
+      '2',
+      expect.objectContaining({ reason: 'Discord refused the rename.' }),
+    );
+  });
+
+  it('gives back the claim after a rate limit, keeps it after an unconfirmed rename', async () => {
+    claimHoneypotRename(container.db, '2', 10, 0);
+    const limited = channel('70');
+    limited.setName.mockRejectedValue(new ModerationDispatchRefused('limited'));
+    expect(await rotateHoneypotName('2', limited, me, deps(1_000_000))).toBe('rate-limited');
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    const silent = channel('70');
+    silent.setName.mockRejectedValue(new Error('socket hang up'));
+    expect(await rotateHoneypotName('2', silent, me, deps(2_000_000))).toBe('unknown');
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(2_000_000);
+  });
+
+  it('never renames twice within the cooldown', async () => {
+    claimHoneypotRename(container.db, '2', 1_000, 0);
+    const c = channel('70');
+    const soon = 1_000 + honeypotConfig.renameCooldownMs - 1;
+    expect(await rotateHoneypotName('2', c, me, deps(soon))).toBe('cooling-down');
+    expect(c.setName).not.toHaveBeenCalled();
+  });
+});
+
+describe('the rotation job', () => {
+  function client(guilds: Record<string, ReturnType<typeof channel> | undefined>) {
+    const cache = new Map(
+      Object.entries(guilds).map(([guildId, c]) => [
+        guildId,
+        {
+          id: guildId,
+          members: { me: {} },
+          channels: { cache: new Map(c ? [[c.id, c]] : []) },
+        },
+      ]),
+    );
+    return { guilds: { cache } } as never;
+  }
+
+  it('renames each due server once, a pause apart, and skips the rest', async () => {
+    setHoneypot(container.db, '3', '71', 'card-2', 1);
+    setHoneypotRotation(container.db, '3', 'weekly', 1);
+    setHoneypot(container.db, '4', '72', 'card-3', 1);
+    setHoneypotRotation(container.db, '4', 'daily', 1);
+    setHoneypot(container.db, '5', '73', 'card-4', 1);
+    const now = 10 * 86_400_000;
+    // Server 3 was renamed yesterday, so its weekly rename is not due.
+    claimHoneypotRename(container.db, '3', now - 86_400_000, 0);
+    const c2 = channel('70');
+    const c3 = channel('71');
+    const c5 = channel('73');
+    const job = createHoneypotRotationJob({ random: () => 0.5, staggerMs: 1 });
+    // Server 4 is rotating but the bot left it (not cached); server 5 does not rotate.
+    expect(await job.run(client({ '2': c2, '3': c3, '5': c5 }), now)).toBe(true);
+    expect(c2.setName).toHaveBeenCalledOnce();
+    expect(c3.setName).not.toHaveBeenCalled();
+    expect(c5.setName).not.toHaveBeenCalled();
+    expect(honeypotNaming(container.db, '4').renamedAt).toBeUndefined();
+    // The next hourly run finds nothing due.
+    expect(await job.run(client({ '2': c2 }), now + 3_600_000)).toBe(true);
+    expect(c2.setName).toHaveBeenCalledOnce();
+  });
+
+  it('keeps going when one server throws', async () => {
+    setHoneypot(container.db, '3', '71', 'card-2', 1);
+    setHoneypotRotation(container.db, '3', 'daily', 1);
+    const broken = channel('70');
+    broken.permissionsFor = () => {
+      throw new Error('boom');
+    };
+    const c3 = channel('71');
+    const job = createHoneypotRotationJob({ staggerMs: 1 });
+    expect(await job.run(client({ '2': broken, '3': c3 }), 5)).toBe(true);
+    expect(c3.setName).toHaveBeenCalledOnce();
+    expect(container.logger.warn).toHaveBeenCalled();
+  });
+});

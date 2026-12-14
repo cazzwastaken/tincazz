@@ -117,6 +117,24 @@ it('renders economy, configuration and moderation log details', () => {
     ],
     [
       {
+        type: 'honeypot_renamed',
+        actorId: '9',
+        channelId: '70',
+        from: 'old-name',
+        to: 'quiet-zone',
+      },
+      ['<@9> renamed the honeypot <#70> to **#quiet-zone**', 'Previously **#old-name**'],
+    ],
+    [
+      { type: 'honeypot_rotation_set', actorId: '9', from: 'off', to: 'daily' },
+      ["<@9> set the honeypot's name rotation to **daily**", 'Previously **off**'],
+    ],
+    [
+      { type: 'honeypot_rotation_blocked', channelId: '70', reason: 'Discord refused the rename.' },
+      ['<#70>', 'Discord refused the rename.', '`/settings honeypot rotate every:off`'],
+    ],
+    [
+      {
         type: 'setting_auto_cleared',
         setting: 'honeypot',
         id: '70',

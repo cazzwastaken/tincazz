@@ -19,7 +19,12 @@ const needs = [
     'action',
   ],
   [PermissionFlagsBits.ManageMessages, 'Manage Messages', '`/purge`', 'action'],
-  [PermissionFlagsBits.ManageChannels, 'Manage Channels', '`/slowmode`', 'action'],
+  [
+    PermissionFlagsBits.ManageChannels,
+    'Manage Channels',
+    '`/slowmode`, renaming the honeypot',
+    'action',
+  ],
   [
     PermissionFlagsBits.ManageRoles,
     'Manage Roles',
