@@ -20,7 +20,7 @@ import {
   tone,
   valueNoise,
 } from './draw.js';
-import { inked, oneLine, trimRaster } from './paper.js';
+import { fitName, inkBounds, inked, oneLine, trimRaster } from './paper.js';
 
 /** Said on a stone with no epitaph given. */
 export const defaultEpitaph = 'Gone but not forgotten';
@@ -72,9 +72,8 @@ export function ripLayout(width: number) {
       left: Math.round((width - photo.width) / 2),
       top: Math.round(stone.top + 20.5 * u),
     },
-    name: { top: stone.top + 60.5 * u, height: 6.4 * u },
-    years: { top: stone.top + 68 * u, height: 3.4 * u },
-    epitaph: { top: stone.top + 73 * u, height: 11 * u },
+    /** where the name, years and epitaph are cut, centred together */
+    text: { top: stone.top + 60.5 * u, height: 23.5 * u },
   };
 }
 
@@ -301,36 +300,40 @@ export async function applyRip(
     },
   );
   engrave(background, canvas, rip, centre(rip), Math.round(layout.rip.top));
-  if (options.name) {
-    const name = await oneLine(options.name, {
-      font: quoteFont(Math.round(layout.name.height)),
-      color: 'white',
-      maxWidth: textWidth,
-    });
-    engrave(
-      background,
-      canvas,
-      name,
-      centre(name),
-      Math.round(layout.name.top + (layout.name.height - name.height) / 2),
-    );
-  }
-  if (options.years) {
-    const years = await oneLine(options.years, {
-      font: messageFont(Math.round(layout.years.height * 1.1)),
-      color: 'white',
-      maxWidth: textWidth,
-    });
-    engrave(background, canvas, years, centre(years), Math.round(layout.years.top));
-  }
-  const epitaph = await wrapped(
-    options.epitaph || defaultEpitaph,
-    quoteFont,
-    Math.max(9, Math.round(3.6 * u)),
-    textWidth,
-    Math.round(layout.epitaph.height),
+  // The name, the years and the epitaph as one block centred in the text area, so a stone with
+  // fewer lines has no empty band, and the epitaph is larger when it is alone.
+  const name = options.name
+    ? await fitName(
+        options.name,
+        { font: quoteFont, color: 'white' },
+        { size: 6.4 * u, width: textWidth },
+      )
+    : undefined;
+  const years = options.years
+    ? await oneLine(options.years, {
+        font: messageFont(Math.round(3.4 * u * 1.1)),
+        color: 'white',
+        maxWidth: textWidth,
+      })
+    : undefined;
+  const gap = 1.6 * u;
+  const used = (name ? name.height + gap : 0) + (years ? years.height + gap : 0);
+  const alone = !name && !years;
+  const epitaph = inkBounds(
+    await wrapped(
+      options.epitaph || defaultEpitaph,
+      quoteFont,
+      Math.max(9, Math.round((alone ? 4.6 : 3.6) * u)),
+      textWidth,
+      Math.round(Math.max(3.6 * u, layout.text.height - used)),
+    ),
   );
-  engrave(background, canvas, epitaph, centre(epitaph), Math.round(layout.epitaph.top));
+  let top = layout.text.top + Math.max(0, (layout.text.height - used - epitaph.height) / 2);
+  for (const raster of [name, years, epitaph]) {
+    if (!raster) continue;
+    engrave(background, canvas, raster, centre(raster), Math.round(top));
+    top += raster.height + gap;
+  }
   const overlay = await svgRaster(foregroundSvg(width, height, layout));
   signal?.throwIfAborted();
 

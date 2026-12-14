@@ -1,10 +1,11 @@
 import type { DecodeOptions } from '../decode.js';
-import { captionFont, captionFontFile } from '../fonts.js';
+import { captionFontFile } from '../fonts.js';
 import type { Frames } from '../frames.js';
 import { blendOver, type Raster } from '../raster.js';
 import {
   capFrames,
   clamp,
+  contrast,
   ensureTemplateFonts,
   fractalNoise,
   frameCap,
@@ -19,7 +20,16 @@ import {
   tone,
   valueNoise,
 } from './draw.js';
-import { hexRgb, inked, oneLine, tornEdge, wearInk } from './paper.js';
+import {
+  displayFont,
+  displayMarkup,
+  fitName,
+  hexRgb,
+  inked,
+  oneLine,
+  tornEdge,
+  wearInk,
+} from './paper.js';
 
 const ink = '#3b2212';
 const paper = hexRgb('#ead6a8');
@@ -42,7 +52,7 @@ export function wantedDecode(maxWidth: number, signal?: AbortSignal): DecodeOpti
   return photoDecode(wantedPhotoWidth(maxWidth), maxWidth, signal, (width, pageHeight) => {
     const poster = Math.round(maxWidth * wantedAnimatedScale);
     const box = photoBox({ width, pageHeight }, wantedPhotoWidth(poster), 0.8, 1.2);
-    return poster * wantedLayout(poster, box.height, false).height;
+    return poster * wantedLayout(poster, box.height, 0).height;
   });
 }
 
@@ -79,8 +89,17 @@ export function rewardText(input: string, seedId: string): string {
   return text;
 }
 
-/** Vertical layout of a poster `width` wide around a photo `photoHeight` tall, in px. */
-export function wantedLayout(width: number, photoHeight: number, hasName: boolean) {
+/** The name's font size on a poster `width` wide; a long name wraps under it (`fitName`). */
+export function wantedNameSize(width: number): number {
+  return Math.round(8.5 * (width / 100));
+}
+
+/**
+ * Vertical layout of a poster `width` wide around a photo `photoHeight` tall, with a name block
+ * `nameHeight` tall (0 for none), in px.
+ */
+export function wantedLayout(width: number, photoHeight: number, nameHeight: number) {
+  const hasName = nameHeight > 0;
   const u = width / 100;
   const pad = Math.round(7.5 * u);
   const title = { top: pad, height: Math.round(19 * u) };
@@ -93,7 +112,7 @@ export function wantedLayout(width: number, photoHeight: number, hasName: boolea
   };
   const name = {
     top: photo.top + photo.height + frame * 2 + Math.round(4 * u),
-    height: hasName ? Math.round(8.5 * u) : 0,
+    height: hasName ? Math.max(wantedNameSize(width), nameHeight) : 0,
   };
   const rewardLabel = {
     top: name.top + name.height + Math.round((hasName ? 2.5 : 0) * u),
@@ -188,7 +207,15 @@ export async function applyWanted(
   // An animated poster is drawn smaller, so more of its frames fit the encode budget.
   const width = frames.pages > 1 ? Math.round(maxWidth * wantedAnimatedScale) : maxWidth;
   const box = photoBox(frames, wantedPhotoWidth(width), 0.8, 1.2);
-  const layout = wantedLayout(width, box.height, options.name.length > 0);
+  const inner = width - 2 * Math.round(7.5 * (width / 100));
+  const nameRaster = options.name
+    ? await fitName(
+        options.name.toUpperCase(),
+        { font: displayFont, fontfile: captionFontFile, color: ink, markup: displayMarkup },
+        { size: wantedNameSize(width), width: inner },
+      )
+    : undefined;
+  const layout = wantedLayout(width, box.height, nameRaster?.height ?? 0);
   const height = layout.height;
   const canvas = { width, height };
   const u = width / 100;
@@ -198,7 +225,6 @@ export async function applyWanted(
     blendOver(background, canvas, wearInk(raster, wear, width, left, top, strength), left, top);
   signal?.throwIfAborted();
 
-  const inner = width - 2 * layout.pad;
   const title = inked(
     await label(
       'WANTED',
@@ -253,17 +279,11 @@ export async function applyWanted(
   blendOver(background, canvas, wearInk(decor, wear, width, 0, 0, 0.25), 0, 0);
   signal?.throwIfAborted();
 
-  if (options.name) {
-    const name = await oneLine(options.name.toUpperCase(), {
-      font: captionFont(layout.name.height),
-      fontfile: captionFontFile,
-      color: ink,
-      maxWidth: inner,
-    });
+  if (nameRaster) {
     draw(
-      name,
-      Math.round((width - name.width) / 2),
-      layout.name.top + Math.round((layout.name.height - name.height) / 2),
+      nameRaster,
+      Math.round((width - nameRaster.width) / 2),
+      layout.name.top + Math.round((layout.name.height - nameRaster.height) / 2),
     );
   }
   const rewardLabel = inked(
@@ -279,8 +299,9 @@ export async function applyWanted(
   );
   draw(rewardLabel, Math.round((width - rewardLabel.width) / 2), layout.rewardLabel.top);
   const reward = await oneLine(options.reward.toUpperCase(), {
-    font: captionFont(Math.round(layout.reward.height * 1.15)),
+    font: displayFont(Math.round(layout.reward.height * 1.15)),
     fontfile: captionFontFile,
+    markup: displayMarkup,
     color: ink,
     maxWidth: inner,
   });
@@ -300,6 +321,8 @@ export async function applyWanted(
     signal,
     prepare: (page) => {
       tone(page, 0.88, 0.9);
+      // Old print: more contrast and a darker middle, so the sepia photo is not washed out.
+      contrast(page, 1.35, 0.92);
       for (let i = 0, p = 0; i < page.length; i += 4, p++) {
         const a = (page[i + 3] ?? 0) / 255;
         const m = 0.9 + 0.14 * (shade[p] ?? 0.5);

@@ -12,7 +12,7 @@ import {
   svgDoc,
   svgRaster,
 } from './draw.js';
-import { oneLine } from './paper.js';
+import { oneLine, textBlock } from './paper.js';
 
 /** Width of the painting inside its frame, for a scene `width` wide. */
 export function paintingPhotoWidth(width: number): number {
@@ -87,6 +87,39 @@ function band(
 }
 
 /**
+ * The placard's title (the caption on one paragraph, "Untitled" when empty) and medium line, and
+ * the placard's size from their measured ink: as wide as the text needs, up to 70% of the scene,
+ * the title wrapping onto up to three lines at a legible size before it shrinks.
+ */
+export async function placardText(width: number, caption: string) {
+  const u = width / 100;
+  const padX = Math.round(Math.max(6, 2.4 * u));
+  const padY = Math.round(Math.max(4, 1.8 * u));
+  const maxInner = Math.round(width * 0.7) - 2 * padX;
+  const size = Math.max(12, Math.round(3.8 * u));
+  const title = await textBlock(
+    caption.replace(/\s*\n\s*/g, ' ').trim() || 'Untitled',
+    { font: quoteFont, color: '#2b2418' },
+    { size, minSize: Math.max(10, Math.round(size * 0.75)), width: maxInner, maxLines: 3 },
+  );
+  const medium = await oneLine('Oil on canvas', {
+    font: messageFont(Math.max(9, Math.round(2.4 * u))),
+    color: '#5a5040',
+    maxWidth: maxInner,
+  });
+  const gap = Math.round(Math.max(3, 1.2 * u));
+  const inner = Math.max(title.width, medium.width, Math.round(26 * u));
+  return {
+    title,
+    medium,
+    padY,
+    mediumTop: padY + title.height + gap,
+    width: Math.min(Math.round(width * 0.7), inner + 2 * padX),
+    height: padY + title.height + gap + medium.height + padY,
+  };
+}
+
+/**
  * The painting frame: a gilded, mitred moulding in bands with a beaded lip, on a museum wall
  * under a spotlight, with a small placard. Returns the drawn page and where the picture goes.
  */
@@ -100,7 +133,8 @@ async function scene(
   const left = Math.round((width - box.width) / 2);
   const top = Math.round(9 * u + frame);
   const placardTop = top + box.height + frame + Math.round(5 * u);
-  const placard = { width: Math.round(32 * u), height: Math.round(10 * u) };
+  const text = await placardText(width, caption);
+  const placard = { width: text.width, height: text.height };
   const height = placardTop + placard.height + Math.round(7 * u);
   const outer = {
     left: left - frame,
@@ -174,20 +208,9 @@ async function scene(
         background[i + c] = clamp(Math.round((background[i + c] ?? 0) * m), 0, 255);
     }
   }
-  const title = await oneLine(caption || 'Untitled', {
-    font: quoteFont(Math.round(3.6 * u)),
-    color: '#2b2418',
-    maxWidth: Math.round(placard.width - 3 * u),
-  });
-  const medium = await oneLine('Oil on canvas', {
-    font: messageFont(Math.max(8, Math.round(2.2 * u))),
-    color: '#5a5040',
-    maxWidth: Math.round(placard.width - 3 * u),
-  });
-  const textTop = placardTop + Math.round((placard.height - title.height - medium.height) / 2);
   const centre = (r: Raster) => placardLeft + Math.round((placard.width - r.width) / 2);
-  blendOver(background, page, title, centre(title), textTop);
-  blendOver(background, page, medium, centre(medium), textTop + title.height);
+  blendOver(background, page, text.title, centre(text.title), placardTop + text.padY);
+  blendOver(background, page, text.medium, centre(text.medium), placardTop + text.mediumTop);
   return { background, height, left, top };
 }
 

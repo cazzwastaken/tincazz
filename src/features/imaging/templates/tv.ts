@@ -1,7 +1,6 @@
-import { captionFont, captionFontFile } from '../fonts.js';
+import { captionFontFile } from '../fonts.js';
 import type { Frames } from '../frames.js';
 import { blendOver, type Raster, renderPages, renderTextRaster } from '../raster.js';
-import { escapeMarkup } from '../text.js';
 import {
   capFrames,
   clamp,
@@ -13,7 +12,7 @@ import {
   svgRaster,
   valueNoise,
 } from './draw.js';
-import { inked, trimRaster } from './paper.js';
+import { displayFont, displayMarkup, inked, trimRaster } from './paper.js';
 
 /** Width of the 4:3 screen on a scene `width` wide. */
 export function tvScreenWidth(width: number): number {
@@ -174,8 +173,8 @@ async function osd(
   );
   if (caption) {
     const sub = trimRaster(
-      await renderTextRaster(`<span foreground="white">${escapeMarkup(caption)}</span>`, {
-        font: captionFont(Math.max(9, Math.round(4 * u))),
+      await renderTextRaster(displayMarkup(caption, 'white'), {
+        font: displayFont(Math.max(9, Math.round(4 * u))),
         fontfile: captionFontFile,
         width: Math.round(screen.width - 8 * u),
       }),

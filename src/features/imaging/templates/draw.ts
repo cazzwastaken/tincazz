@@ -282,6 +282,19 @@ export function backWith(page: Buffer, rgb: readonly [number, number, number]): 
   }
 }
 
+/**
+ * Stretches a raw RGBA page's colours around mid grey by `amount` (1 keeps them) and scales them
+ * by `gain`, in place.
+ */
+export function contrast(page: Buffer, amount: number, gain = 1): void {
+  for (let i = 0; i < page.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const v = page[i + c] ?? 0;
+      page[i + c] = clamp(Math.round(((v - 128) * amount + 128) * gain), 0, 255);
+    }
+  }
+}
+
 /** Mixes a raw RGBA page towards its own greyscale (`amount` 1) or sepia (`sepia` 1), in place. */
 export function tone(page: Buffer, amount: number, sepia = 0): void {
   for (let i = 0; i < page.length; i += 4) {

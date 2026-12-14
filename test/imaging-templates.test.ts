@@ -32,6 +32,8 @@ import {
   watermarkStyles,
 } from '../src/features/imaging/index.js';
 import { photoDecode } from '../src/features/imaging/templates/draw.js';
+import { placardText } from '../src/features/imaging/templates/painting.js';
+import { displayMarkup, fitName } from '../src/features/imaging/templates/paper.js';
 import { makeGif, makePng } from './support/images.js';
 
 /** A still RGBA gradient, opaque unless `alpha`. */
@@ -389,5 +391,47 @@ describe('template decoding', () => {
       templateDecodeOptions({ kind: 'rip', name: '', years: '', epitaph: '' }, 512),
     );
     expect(decoded.width).toBeGreaterThan(300);
+  });
+});
+
+describe('template text layout', () => {
+  it('sizes the painting placard from its title, with the medium line under it', async () => {
+    for (const width of [384, 512]) {
+      for (const caption of ['', 'The Persistence of Memory', 'x'.repeat(80), 'w '.repeat(40)]) {
+        const text = await placardText(width, caption);
+        expect(text.width).toBeLessThanOrEqual(Math.round(width * 0.7));
+        expect(text.title.width).toBeLessThanOrEqual(text.width);
+        expect(text.mediumTop).toBeGreaterThanOrEqual(text.padY + text.title.height);
+        expect(text.height).toBeGreaterThanOrEqual(text.mediumTop + text.medium.height);
+      }
+    }
+    // 26 characters at 384 px stay on one legible line
+    const title = (await placardText(384, 'The Persistence of Memory')).title;
+    expect(title.height).toBeGreaterThanOrEqual(12);
+    expect(title.height).toBeLessThan(30);
+    // a two-line caption is one title
+    const two = await placardText(512, 'one\ntwo');
+    const one = await placardText(512, 'one two');
+    expect([two.width, two.height]).toEqual([one.width, one.height]);
+  });
+
+  it('wraps a long name rather than shrinking it to a strip', async () => {
+    const style = { font: (size: number) => `Noto Sans ${size}`, color: '#000000' };
+    const name = 'Bartholomew Montgomery Fitzgerald';
+    const short = await fitName('Bob', style, { size: 40, width: 300 });
+    const long = await fitName(name, style, { size: 40, width: 300 });
+    expect(long.width).toBeLessThanOrEqual(300);
+    expect(long.height).toBeGreaterThan(short.height * 1.3);
+    const word = await fitName('x'.repeat(32), style, { size: 40, width: 100 });
+    expect(word.width).toBeLessThanOrEqual(100);
+  });
+
+  it('sets Cyrillic and Greek runs of a display line in a heavy face', () => {
+    expect(displayMarkup('Bob', '#000')).toBe('<span foreground="#000">Bob</span>');
+    const markup = displayMarkup('Дима & Γειά <b>', '#fff');
+    expect(markup).toContain('<span font_family="Noto Sans" font_weight="semibold">Дима</span>');
+    expect(markup).toContain('<span font_family="Noto Sans" font_weight="semibold">Γειά</span>');
+    expect(markup).toContain('&amp;');
+    expect(markup).toContain('&lt;b&gt;');
   });
 });

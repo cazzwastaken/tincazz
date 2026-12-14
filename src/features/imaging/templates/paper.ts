@@ -1,7 +1,7 @@
 import type { Raster } from '../raster.js';
 import { renderTextRaster } from '../raster.js';
 import { escapeMarkup } from '../text.js';
-import { clamp, resizeRaster, valueNoise } from './draw.js';
+import { alphaBounds, clamp, cropRaster, resizeRaster, valueNoise } from './draw.js';
 
 /** RGB of a CSS hex colour (`#rrggbb`). */
 export function hexRgb(hex: string): [number, number, number] {
@@ -55,20 +55,151 @@ export function wearInk(
  */
 export async function oneLine(
   text: string,
-  options: { font: string; fontfile?: string; color: string; maxWidth: number },
+  options: {
+    font: string;
+    fontfile?: string;
+    color: string;
+    maxWidth: number;
+    markup?: (text: string, color: string) => string;
+  },
 ): Promise<Raster> {
-  const raster = await renderTextRaster(
-    `<span foreground="${options.color}">${escapeMarkup(text)}</span>`,
-    {
-      font: options.font,
-      ...(options.fontfile === undefined ? {} : { fontfile: options.fontfile }),
-      width: 8192,
-    },
-  );
+  const raster = await renderTextRaster((options.markup ?? plainMarkup)(text, options.color), {
+    font: options.font,
+    ...(options.fontfile === undefined ? {} : { fontfile: options.fontfile }),
+    width: 8192,
+  });
   const trimmed = trimRaster(raster);
   if (trimmed.width <= options.maxWidth) return trimmed;
   const scale = options.maxWidth / trimmed.width;
   return resizeRaster(trimmed, options.maxWidth, Math.max(1, trimmed.height * scale));
+}
+
+/**
+ * Pango font description for display lines (names, rewards, subtitles): Barlow Condensed Black,
+ * then Noto Sans and Noto Emoji. Barlow has no Cyrillic or Greek, and Pango's fallback would draw
+ * them in thin Noto Sans Regular, so render these lines' text with {@link displayMarkup}.
+ */
+export function displayFont(sizePx: number): string {
+  return `Barlow Condensed, Noto Sans, Noto Emoji, Black ${sizePx}`;
+}
+
+const heavyScripts =
+  /[\p{Script=Cyrillic}\p{Script=Greek}][\p{Script=Cyrillic}\p{Script=Greek}\p{M}]*/gu;
+
+/**
+ * Pango markup of a display line in `color`: Cyrillic and Greek runs are set in Noto Sans SemiBold
+ * (the heaviest bundled face that has them), so they stay close to Barlow Condensed Black.
+ */
+export function displayMarkup(text: string, color: string): string {
+  let out = '';
+  let last = 0;
+  for (const match of text.matchAll(heavyScripts)) {
+    out += escapeMarkup(text.slice(last, match.index));
+    out += `<span font_family="Noto Sans" font_weight="semibold">${escapeMarkup(match[0])}</span>`;
+    last = match.index + match[0].length;
+  }
+  out += escapeMarkup(text.slice(last));
+  return `<span foreground="${color}">${out}</span>`;
+}
+
+const plainMarkup = (text: string, color: string) =>
+  `<span foreground="${color}">${escapeMarkup(text)}</span>`;
+
+/**
+ * Distance from one line to the next in `font` as Pango lays it out, cached. Text rasters are
+ * cropped to their ink, so this is measured as the growth from one line to two.
+ */
+const lineAdvances = new Map<string, Promise<number>>();
+function lineAdvance(font: string, fontfile?: string): Promise<number> {
+  const key = `${font}|${fontfile ?? ''}`;
+  let advance = lineAdvances.get(key);
+  if (advance === undefined) {
+    const options = { font, ...(fontfile === undefined ? {} : { fontfile }), width: 8192 };
+    advance = Promise.all([
+      renderTextRaster('Ag', options),
+      renderTextRaster('Ag\nAg', options),
+    ]).then(([one, two]) => Math.max(1, two.height - one.height));
+    lineAdvances.set(key, advance);
+  }
+  return advance;
+}
+
+export interface TextStyle {
+  /** Pango font description for a size in px */
+  font: (sizePx: number) => string;
+  fontfile?: string;
+  color: string;
+  /** markup of the text in the colour; plain escaped text by default */
+  markup?: (text: string, color: string) => string;
+}
+
+/**
+ * Sanitised text word-wrapped in `width` at `size` px, shrunk step by step until it takes at most
+ * `maxLines` lines (down to `minSize`, then scaled to that height). Cropped to its ink on all sides.
+ */
+export async function textBlock(
+  text: string,
+  style: TextStyle,
+  options: { size: number; minSize: number; width: number; maxLines: number },
+): Promise<Raster> {
+  let size = Math.max(1, Math.round(options.size));
+  const minSize = Math.max(1, Math.min(size, Math.round(options.minSize)));
+  for (;;) {
+    const font = style.font(size);
+    const raster = await renderTextRaster((style.markup ?? plainMarkup)(text, style.color), {
+      font,
+      ...(style.fontfile === undefined ? {} : { fontfile: style.fontfile }),
+      width: Math.max(1, options.width),
+    });
+    const line = await lineAdvance(font, style.fontfile);
+    // A line's ink is shorter than the advance, so n lines are at most n advances tall.
+    const lines = Math.ceil(raster.height / line);
+    if (lines <= options.maxLines) return inkBounds(raster);
+    if (size <= minSize) {
+      const ink = inkBounds(raster);
+      const scale = (options.maxLines * line) / Math.max(1, raster.height);
+      return resizeRaster(ink, Math.max(1, ink.width * scale), Math.max(1, ink.height * scale));
+    }
+    size = Math.max(minSize, Math.floor(size * 0.9));
+  }
+}
+
+/**
+ * A name in `width`: one line at `size` while it shrinks by no more than a quarter to fit, else
+ * wrapped onto at most two lines at a smaller size, so a long name stays readable instead of
+ * turning into a thin strip of tiny letters. Cropped to its ink.
+ */
+export async function fitName(
+  text: string,
+  style: TextStyle,
+  options: { size: number; width: number },
+): Promise<Raster> {
+  const one = inkBounds(
+    await renderTextRaster((style.markup ?? plainMarkup)(text, style.color), {
+      font: style.font(Math.max(1, Math.round(options.size))),
+      ...(style.fontfile === undefined ? {} : { fontfile: style.fontfile }),
+      width: 8192,
+    }),
+  );
+  if (one.width <= options.width) return one;
+  const scale = options.width / one.width;
+  if (scale >= 0.75) return resizeRaster(one, options.width, Math.max(1, one.height * scale));
+  const block = await textBlock(text, style, {
+    size: options.size * 0.72,
+    minSize: options.size * 0.45,
+    width: options.width,
+    maxLines: 2,
+  });
+  // One unbreakable word can still be wider than the box.
+  if (block.width <= options.width) return block;
+  const shrink = options.width / block.width;
+  return resizeRaster(block, options.width, Math.max(1, block.height * shrink));
+}
+
+/** A raster cropped to the rows and columns that have ink. */
+export function inkBounds(raster: Raster): Raster {
+  const box = alphaBounds(raster);
+  return box ? cropRaster(raster, box) : { data: Buffer.alloc(4), width: 1, height: 1 };
 }
 
 /** A raster cropped to the columns that have ink (Pango centres text in its full width). */
