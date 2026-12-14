@@ -8,6 +8,7 @@ import {
   countAction,
   countedSides,
   countLine,
+  newestActionAt,
   pairCounts,
   pairStatsText,
   purgeMemberActions,
@@ -180,8 +181,23 @@ describe('cleanup', () => {
     const present = new Set(['member']);
     expect(staleActionUsers(db, 'g', present, 100)).toEqual(['old']);
     expect(staleActionUsers(db, 'g', present, 1000)).toEqual(['old', 'recent']);
-    expect(staleActionUsers(db, 'g', present, 1000, 1)).toEqual(['old']);
     expect(staleActionUsers(db, 'g', new Set(['member', 'old']), 100)).toEqual([]);
+  });
+
+  it('staleActionUsers lists the stalest first, then by ID', () => {
+    hug(30, 'a', 'member');
+    hug(10, 'z', 'member');
+    hug(20, 'm', 'member');
+    hug(10, 'b', 'member');
+    expect(staleActionUsers(db, 'g', new Set(['member']), 100)).toEqual(['b', 'z', 'm', 'a']);
+  });
+
+  it('newestActionAt reads the newest count given or received in that server', () => {
+    hug(10, 'a', 'b');
+    hug(40, 'c', 'a');
+    hug(90, 'a', 'b', 'other');
+    expect(newestActionAt(db, 'g', 'a')).toBe(40);
+    expect(newestActionAt(db, 'g', 'nobody')).toBeUndefined();
   });
 
   it("purgeGuild removes a departed server's counts", () => {

@@ -10,10 +10,16 @@ export const socialLimits = {
    */
   countCooldownMs: 60_000,
   /**
-   * At most this many wallet-less users are checked (one member lookup each) for a counts purge
-   * per server and reconcile run; the rest wait for the next run.
+   * At most this many wallet-less users have their counts purged per server and reconcile run;
+   * the rest wait for the next run. The cap counts purges, not member lookups, so users Discord
+   * still reports present cannot hold back the ones behind them.
    */
-  purgeChecksPerRun: 50,
+  purgesPerRun: 50,
+  /**
+   * A reconcile run stops looking up wallet-less users after this many lookups fail with
+   * anything but Unknown Member (an outage or a rate limit), rather than trying every one.
+   */
+  failedChecksPerRun: 3,
 } as const;
 
 export interface RecordedAction {
@@ -118,14 +124,14 @@ export function purgeMemberActions(db: DbOrTx, guildId: string, userId: string):
 /**
  * Users in a server's counts (given or received) who are not in `memberIds`, have no wallet there
  * (members with a wallet are purged with it) and whose newest count is older than `before`:
- * candidates for `purgeMemberActions` once their absence is confirmed. At most `limit`.
+ * candidates for `purgeMemberActions` once their absence is confirmed. Stalest first (then by ID),
+ * so a run that stops early works through the oldest counts.
  */
 export function staleActionUsers(
   db: DbOrTx,
   guildId: string,
   memberIds: ReadonlySet<string>,
   before: number,
-  limit: number = socialLimits.purgeChecksPerRun,
 ): string[] {
   const rows = db.all<{ userId: string }>(sql`
     select user_id as userId from (
@@ -140,13 +146,22 @@ export function staleActionUsers(
     )
     group by user_id
     having max(updated_at) < ${before}
-    order by user_id
+    order by max(updated_at), user_id
   `);
-  const stale: string[] = [];
-  for (const { userId } of rows) {
-    if (memberIds.has(userId)) continue;
-    stale.push(userId);
-    if (stale.length >= limit) break;
-  }
-  return stale;
+  return rows.map((row) => row.userId).filter((userId) => !memberIds.has(userId));
+}
+
+/** When a user's newest count in a server (given or received) was made, or undefined with none. */
+export function newestActionAt(db: DbOrTx, guildId: string, userId: string): number | undefined {
+  const row = db
+    .select({ at: sql<number | null>`max(${socialActions.updatedAt})` })
+    .from(socialActions)
+    .where(
+      and(
+        eq(socialActions.guildId, guildId),
+        or(eq(socialActions.fromUserId, userId), eq(socialActions.toUserId, userId)),
+      ),
+    )
+    .get();
+  return row?.at ?? undefined;
 }

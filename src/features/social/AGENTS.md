@@ -51,8 +51,10 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   when the bot stands in. `pairCounts` reads both ways for `/act stats`. The members reconcile
   purges counts two ways: `purgeMemberActions` next to `purgeWallet` for members with a wallet,
   and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
-  than the grace period, each confirmed absent (Unknown Member) first, `purgeChecksPerRun` per
-  server and run. A wallet-less member who comes back after that starts from zero.
+  than the grace period, stalest first, each confirmed absent (Unknown Member) first and still
+  stale inside the purge transaction. `purgesPerRun` caps purges, not lookups (a user Discord
+  still has must not hold back the ones behind), and `failedChecksPerRun` failed lookups end the
+  run. A wallet-less member who comes back after that starts from zero.
 - `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and
   `produceAction` (both avatars through `producePairImage`; with an `ActionCounter`, counted after
   the GIF is made, never in a DM or a server without the bot) and the message text.

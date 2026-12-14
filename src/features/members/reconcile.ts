@@ -6,7 +6,12 @@ import { wallets } from '../../db/schema.js';
 import { purgeWallet } from '../economy/prune.js';
 import { findWallet } from '../economy/wallets.js';
 import { logEconomy } from '../logs/send.js';
-import { purgeMemberActions, staleActionUsers } from '../social/counts.js';
+import {
+  newestActionAt,
+  purgeMemberActions,
+  socialLimits,
+  staleActionUsers,
+} from '../social/counts.js';
 import { members } from './config.js';
 import { markDeparted, markPresent } from './departures.js';
 
@@ -113,12 +118,24 @@ export async function reconcileGuild(
 
   // Social action counts of users who never had a wallet here: nothing marks when they left, so
   // their newest count stands in. One who comes back after the grace period starts from zero.
-  for (const userId of staleActionUsers(db, guild.id, memberIds, now - members.graceMs)) {
-    if ((await confirmPresence(guild, userId)) !== 'absent') continue;
-    db.transaction((tx) => {
-      if (findWallet(tx, guild.id, userId)) return;
+  // Stalest first, capped on purges (not lookups), so users Discord still has never starve the
+  // rest; a few failed lookups end the run early (an outage or a rate limit).
+  const before = now - members.graceMs;
+  let purgedActions = 0;
+  let failedChecks = 0;
+  for (const userId of staleActionUsers(db, guild.id, memberIds, before)) {
+    if (purgedActions >= socialLimits.purgesPerRun) break;
+    const presence = await confirmPresence(guild, userId);
+    if (presence === 'unknown' && ++failedChecks >= socialLimits.failedChecksPerRun) break;
+    if (presence !== 'absent') continue;
+    const purged = db.transaction((tx) => {
+      if (findWallet(tx, guild.id, userId)) return false;
+      const newest = newestActionAt(tx, guild.id, userId);
+      if (newest === undefined || newest >= before) return false;
       purgeMemberActions(tx, guild.id, userId);
+      return true;
     });
+    if (purged) purgedActions++;
   }
 
   if (result.departed || result.restored || result.purged.length) {

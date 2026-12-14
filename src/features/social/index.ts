@@ -22,6 +22,7 @@ export {
 } from './anim.js';
 export { actUsage, parseActArgs, parseUserArgs, shipUsage } from './args.js';
 export {
+  newestActionAt,
   type PairCounts,
   pairCounts,
   purgeMemberActions,
