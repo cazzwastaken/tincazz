@@ -17,6 +17,7 @@ import {
   honeypot,
   honeypotConfig,
   resetCardSync,
+  resetDmBudget,
   resetGuard,
   setHoneypot,
   type TriggerDeps,
@@ -115,6 +116,7 @@ beforeEach(() => {
     fatal: vi.fn(),
   } as never;
   resetGuard();
+  resetDmBudget();
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   clock = 10_000_000;
   deps = {
@@ -165,6 +167,20 @@ describe('handleHoneypotMessage', () => {
       unbanFailed: false,
     });
     expect(m.delete).not.toHaveBeenCalled();
+  });
+
+  it('still softbans but skips the DM once the bot-wide DM budget is spent', async () => {
+    const [first] = honeypotConfig.dmBudget;
+    for (let i = 0; i < (first?.max ?? 0); i++) {
+      const m = makeMessage({ author: { ...author, id: `raider-${i}` } });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.author.send).toHaveBeenCalledOnce();
+    }
+    const m = makeMessage({ author: { ...author, id: 'raider-last' } });
+    expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+    expect(m.author.send).not.toHaveBeenCalled();
+    expect(m.guild.bans.create).toHaveBeenCalledOnce();
+    expect(deps.log).toHaveBeenLastCalledWith('2', expect.objectContaining({ dmSent: false }));
   });
 
   it('handles a burst from one account once', async () => {

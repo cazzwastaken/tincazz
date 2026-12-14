@@ -6,6 +6,11 @@ export const honeypotConfig = {
   cooldownMs: 60_000,
   cardDebounceMs: 3_000,
   dmTimeoutMs: 2_000,
+  /** Honeypot DMs the bot sends across every server: at most `max` per `windowMs`. */
+  dmBudget: [
+    { max: 10, windowMs: 10_000 },
+    { max: 40, windowMs: 60_000 },
+  ],
   readyStaggerMs: 1_000,
   emoji: '🍯',
   banReason: 'Honeypot: posted in the honeypot channel',
