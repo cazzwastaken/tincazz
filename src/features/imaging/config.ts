@@ -33,6 +33,8 @@ export const limits = {
   quoteChainMessages: 5,
   quoteChainChars: 600,
   quoteChainLines: 16,
+  /** the least time between two restyles by one person (each is a fetch, a render and an upload) */
+  quoteRestyleCooldownMs: 3_000,
   jobTimeoutMs: 20_000,
   concurrency: 2,
   queueSize: 10,

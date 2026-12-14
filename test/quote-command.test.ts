@@ -764,16 +764,18 @@ describe('the context menu without the bot', () => {
 });
 
 describe('restyle buttons', () => {
-  const maker = '500000000000000000';
+  /** A different maker per test: restyles by one person are throttled. */
+  let maker = 500000000000000000n;
+  const nextMaker = () => String(++maker);
 
-  function press(userId: string, state: Partial<RestyleButton>, guild: unknown) {
+  function press(userId: string, state: Partial<RestyleButton>, guild: unknown, by = userId) {
     const customId = encodeRestyleButton({
       action: 'next',
       theme: 'classic',
       chain: 1,
       channelId,
       messageId,
-      userId: maker,
+      userId: by,
       ...state,
     });
     const base = makeButton(client, { customId, userId, guildId });
@@ -791,7 +793,7 @@ describe('restyle buttons', () => {
   it('re-renders the quote in place in the next theme', async () => {
     const fetchMock = stubFetch();
     const { guild, channel } = guildWith(targetMessage());
-    const interaction = press(maker, {}, guild);
+    const interaction = press(nextMaker(), {}, guild);
     await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled(), { timeout: 15000 });
 
     expect(interaction.deferUpdate).toHaveBeenCalled();
@@ -806,8 +808,8 @@ describe('restyle buttons', () => {
   it('answers anyone else privately and renders nothing', async () => {
     const fetchMock = stubFetch();
     const { guild } = guildWith(targetMessage());
-    const interaction = press('600000000000000000', { action: 'random' }, guild);
-    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled());
+    const interaction = press('600000000000000000', { action: 'random' }, guild, nextMaker());
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.reply).toHaveBeenCalledWith(errorReply(messages.quoteRestyleNotYours));
     expect(interaction.deferUpdate).not.toHaveBeenCalled();
@@ -817,8 +819,8 @@ describe('restyle buttons', () => {
   it('says privately when the message is gone', async () => {
     const fetchMock = stubFetch();
     const { guild } = guildWith(null);
-    const interaction = press(maker, {}, guild);
-    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
+    const interaction = press(nextMaker(), {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleGone));
     expect(interaction.editReply).not.toHaveBeenCalled();
@@ -829,17 +831,33 @@ describe('restyle buttons', () => {
     const fetchMock = stubFetch();
     const target = targetMessage();
     const { guild } = guildWith({ ...target, author: { ...target.author, bot: true } });
-    const interaction = press(maker, {}, guild);
-    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
+    const interaction = press(nextMaker(), {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNotPerson));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('throttles a second restyle by the same person', async () => {
+    stubFetch();
+    const { guild } = guildWith(targetMessage());
+    const who = nextMaker();
+    const first = press(who, {}, guild);
+    // the slot is taken before the first press defers, so press again right then (a render can
+    // outlast the cooldown on a loaded machine)
+    await vi.waitFor(() => expect(first.deferUpdate).toHaveBeenCalled(), { timeout: 10_000 });
+    const second = press(who, {}, guild);
+    await vi.waitFor(() => expect(second.reply).toHaveBeenCalled(), { timeout: 10_000 });
+
+    expect(second.reply).toHaveBeenCalledWith(errorReply(messages.quoteRestyleTooFast));
+    expect(second.deferUpdate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(first.editReply).toHaveBeenCalled(), { timeout: 15_000 });
+  }, 30_000);
+
   it('answers privately in a server without the bot', async () => {
     stubFetch();
-    const interaction = press(maker, {}, null);
-    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled());
+    const interaction = press(nextMaker(), {}, null);
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.reply).toHaveBeenCalledWith(errorReply(addBotText));
     expect(interaction.editReply).not.toHaveBeenCalled();

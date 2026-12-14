@@ -77,8 +77,8 @@ for `/quote`, in small print under the card for `?quote`.
 - Text that is too long is refused, never shortened: cutting it could change what someone said.
 - Markdown is removed, mentions show as names, custom emoji as `:name:`, and spoilers are blacked
   out. Images, embeds and stickers are left out.
-- Quoting has a 10 second cooldown, and each person can have one image in progress at a time (a
-  restyle counts too).
+- Quoting has a 10 second cooldown, restyles by one person are at least 3 seconds apart, and each
+  person can have one image in progress at a time (a restyle counts too).
 
 ## Permissions and where it works
 

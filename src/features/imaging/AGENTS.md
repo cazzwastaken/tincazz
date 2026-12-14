@@ -8,7 +8,7 @@ colour at WCAG contrast 4.5 or more on every background stop, `test/quote-themes
 `quote-conversation.ts`: a reply chain drawn as one conversation card; `quote-chain.ts`: the pure
 reply-chain walk and its text budget; `quote-discord.ts`: the Discord side, fetching only from the
 quoted message's channel after `readableChannel` checks both the invoker and the bot;
-`quote-buttons.ts`: the `qr:*` restyle button custom IDs),
+`quote-buttons.ts`: the `qr:*` restyle button custom IDs and the per-person restyle throttle),
 GIF encoding with a size ladder, effects (the registry in `effect-registry.ts`, implementations in
 `effects.ts`, `tint.ts` and the like, shared helpers in `effect-kit.ts`, parameters in
 `effect-params.ts`, `/effect` autocomplete in `effect-choices.ts`; see below), the `effect`,

@@ -8,6 +8,7 @@ import {
   type RestyleButton,
   restyledTheme,
   restyleRow,
+  takeRestyleSlot,
 } from '../src/features/imaging/quote-buttons.js';
 import { nextQuoteTheme, quoteThemeNames } from '../src/features/imaging/quote-themes.js';
 
@@ -106,5 +107,28 @@ describe('restyleRow', () => {
     ]);
     const labels = row.components.map((c) => ('label' in c ? c.label : ''));
     expect(labels[0]).toBe('Next: Light');
+  });
+});
+
+describe('takeRestyleSlot', () => {
+  it('allows one restyle per person per cooldown', () => {
+    const now = 1_000_000;
+    expect(takeRestyleSlot('800000000000000001', now)).toBe(true);
+    expect(takeRestyleSlot('800000000000000001', now + limits.quoteRestyleCooldownMs - 1)).toBe(
+      false,
+    );
+    expect(takeRestyleSlot('800000000000000002', now + 1)).toBe(true);
+    expect(takeRestyleSlot('800000000000000001', now + limits.quoteRestyleCooldownMs)).toBe(true);
+  });
+
+  it('keeps letting new people in after many restyles (old entries are pruned)', () => {
+    for (let i = 0; i < 1500; i++) {
+      expect(
+        takeRestyleSlot(
+          `9000000000000${String(i).padStart(5, '0')}`,
+          2_000_000 + i * limits.quoteRestyleCooldownMs,
+        ),
+      ).toBe(true);
+    }
   });
 });

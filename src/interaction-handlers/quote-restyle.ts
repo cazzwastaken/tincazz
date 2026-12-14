@@ -7,6 +7,7 @@ import {
   produceQuote,
   type RestyleButton,
   restyledTheme,
+  takeRestyleSlot,
 } from '../features/imaging/index.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 import { errorReply } from '../features/ui/index.js';
@@ -35,6 +36,9 @@ export class QuoteRestyleHandler extends ServerInteractionHandler {
     if (interaction.user.id !== button.userId) {
       return interaction.reply(errorReply(messages.quoteRestyleNotYours));
     }
+    if (!takeRestyleSlot(button.userId)) {
+      return interaction.reply(errorReply(messages.quoteRestyleTooFast));
+    }
     await interaction.deferUpdate();
     const target = await linkedMessage(interaction, `${button.channelId}-${button.messageId}`);
     if (!target) return interaction.followUp(errorReply(messages.quoteRestyleGone));
@@ -46,6 +50,8 @@ export class QuoteRestyleHandler extends ServerInteractionHandler {
       return interaction.followUp(errorReply(result.error ?? messages.quoteRestyleGone));
     }
     return interaction.editReply({
+      // a prefix quote's note (in its content) is refreshed: kept while it still applies
+      content: result.note && interaction.message.content ? `-# ${result.note}` : '',
       files: [result.file],
       attachments: [],
       components: result.components,

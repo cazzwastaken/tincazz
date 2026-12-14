@@ -212,6 +212,7 @@ export {
   type RestyleButton,
   restyledTheme,
   restyleRow,
+  takeRestyleSlot,
 } from './quote-buttons.js';
 export {
   type ChainGraph,
