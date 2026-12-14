@@ -100,12 +100,18 @@ export function posterize(frames: Frames, levels: number): Promise<Frames> {
  * colourless parts (greys, white, a black and white meme) are washed in the same moving colour,
  * so they change too. A still becomes one 1.2 s cycle; an animation cycles about that often over
  * its playback.
+ *
+ * A near-grey pixel (JPEG noise, an anti-aliased edge) has a hue that means nothing, so it blends
+ * from the cycle's colour towards its own turned hue by how colourful it is: neighbours a level or
+ * two apart stay a level or two apart, with no random blotches or coloured outlines.
  */
 export function rainbow(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   return animate(frames, rainbowMotion, signal, ({ page, index, count, total }) => {
     const cycles = loopCycles(total, rainbowMotion.msPerCycle, count);
     const shift = ((6 * cycles * index) / count) % 6;
     const out = Buffer.alloc(page.length);
+    // One scratch pixel per frame (frames are drawn several at a time): the cycle's colour.
+    const cycle = Buffer.alloc(4);
     for (let i = 0; i < page.length; i += 4) {
       const r = page[i] ?? 0;
       const g = page[i + 1] ?? 0;
@@ -117,14 +123,24 @@ export function rainbow(frames: Frames, signal: AbortSignal | undefined): Promis
       if (chroma === washed) {
         shiftHue(page, out, i, shift);
       } else {
-        // A grey's own hue is meaningless: it takes the cycle's hue (red at the start).
-        let own = 0;
-        if (chroma > 0) {
+        // The cycle's hue (red at the start) at the washed strength, which a pure grey takes...
+        writeHue(cycle, 0, shift, max, washed);
+        if (chroma === 0) {
+          out[i] = cycle[0] ?? 0;
+          out[i + 1] = cycle[1] ?? 0;
+          out[i + 2] = cycle[2] ?? 0;
+        } else {
+          // ...mixed with its own hue turned (at the same strength) by how colourful it is.
+          let own: number;
           if (max === r) own = (g - b) / chroma;
           else if (max === g) own = (b - r) / chroma + 2;
           else own = (r - g) / chroma + 4;
+          writeHue(out, i, (((own + shift) % 6) + 6) % 6, max, washed);
+          const w = chroma / washed;
+          out[i] = Math.round((out[i] ?? 0) * w + (cycle[0] ?? 0) * (1 - w));
+          out[i + 1] = Math.round((out[i + 1] ?? 0) * w + (cycle[1] ?? 0) * (1 - w));
+          out[i + 2] = Math.round((out[i + 2] ?? 0) * w + (cycle[2] ?? 0) * (1 - w));
         }
-        writeHue(out, i, (((own + shift) % 6) + 6) % 6, max, washed);
       }
       out[i + 3] = page[i + 3] ?? 0;
     }

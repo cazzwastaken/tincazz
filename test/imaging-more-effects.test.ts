@@ -189,6 +189,52 @@ describe('colour', () => {
     const alpha = await applyEffect(seeThrough(), 'rainbow');
     expect(alphas(alpha).subarray(0, 16 * 12)).toEqual(alphas(seeThrough()));
   });
+
+  it('rainbow keeps near-greys next to their grey, with no blotches or coloured edges', async () => {
+    // A grey, then neighbours a level or two off it (JPEG noise, an anti-aliased edge).
+    const pixels: [number, number, number][] = [
+      [128, 128, 128],
+      [129, 128, 128],
+      [128, 129, 128],
+      [128, 128, 129],
+      [129, 129, 128],
+      [127, 128, 128],
+      [128, 127, 129],
+      [130, 128, 128],
+      [128, 126, 128],
+    ];
+    const src = flat(pixels.length, 1, [0, 0, 0, 255]);
+    pixels.forEach((rgb, x) => {
+      src.data.set(rgb, x * 4);
+    });
+    const out = await applyEffect(src, 'rainbow');
+    for (let page = 0; page < out.pages; page++) {
+      const grey = pixelAt(out, page, 0, 0);
+      pixels.forEach((rgb, x) => {
+        const chroma = Math.max(...rgb) - Math.min(...rgb);
+        const got = pixelAt(out, page, x, 0);
+        for (let c = 0; c < 3; c++) {
+          // A level or two of colour moves the output about as far, never to another hue.
+          expect(Math.abs((got[c] ?? 0) - (grey[c] ?? 0))).toBeLessThanOrEqual(2 + 2 * chroma);
+        }
+      });
+    }
+  });
+
+  it('rainbow blends from the cycle colour to a colour own hue as it gets more colourful', async () => {
+    // Pure blue, still washed (chroma 40 of a 128 max) and then fully its own colour (chroma 80).
+    const src = flat(3, 1, [0, 0, 0, 255]);
+    src.data.set([128, 128, 128], 0);
+    src.data.set([88, 88, 128], 4);
+    src.data.set([48, 48, 128], 8);
+    const out = await applyEffect(src, 'rainbow');
+    // Frame 0 of the cycle is red: the grey is red, the faint blue between red and blue.
+    expect(pixelAt(out, 0, 0, 0)).toEqual([128, 58, 58]);
+    const faint = pixelAt(out, 0, 1, 0);
+    expect(faint[0]).toBeGreaterThan(58);
+    expect(faint[2]).toBeGreaterThan(58);
+    expect(pixelAt(out, 0, 2, 0)).toEqual([48, 48, 128]);
+  });
 });
 
 describe('filters', () => {
