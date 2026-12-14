@@ -59,7 +59,10 @@ type AnyMember =
   | APIInteractionDataResolvedGuildMember
   | null;
 
-/** The name shown for a user: their server nickname, else their display name, else username. */
+/**
+ * The name shown for a user: their server nickname, else their display name, else username, skipping
+ * one the bundled fonts cannot draw any of (a nickname all in Japanese falls back to the username).
+ */
 export function subjectOf(user: User, member: AnyMember): Subject {
   const nick =
     member && 'displayName' in member && typeof member.displayName === 'string'
@@ -67,7 +70,8 @@ export function subjectOf(user: User, member: AnyMember): Subject {
       : member && 'nick' in member && typeof member.nick === 'string'
         ? member.nick
         : null;
-  return { id: user.id, name: cleanSubjectName(nick ?? user.globalName ?? user.username) };
+  const names = [nick, user.globalName, user.username].map((name) => cleanSubjectName(name ?? ''));
+  return { id: user.id, name: names.find((name) => name.length > 0) ?? '' };
 }
 
 /**

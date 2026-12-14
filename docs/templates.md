@@ -45,5 +45,11 @@ Without a `|`, all the text is the reward or the epitaph: `?wanted @someone 5 co
 
 Mentions in the text become names, and `||spoilers||` are blocked out, as in captions.
 
+The templates draw Latin (including accented letters), Cyrillic and Greek text, numbers and emoji.
+Other scripts (such as Chinese, Japanese, Korean, Arabic, Hebrew or Thai) are left out: a name
+written only in them falls back to the user's display name or username, and text with nothing left
+is refused. Emoji are drawn in black and white, so skin tones are dropped, combined emoji show
+their first part and flags show as a plain flag.
+
 Where AI chat is on in a server, `@Tincazz wanted ...` is a question for AI chat; use the `?`
 prefix or the slash command for the image.

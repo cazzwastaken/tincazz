@@ -2,6 +2,7 @@ import { topBottomSplitIndex } from '../args.js';
 import { ImagingError, messages } from '../errors.js';
 import { type MentionNames, sanitizeCaption } from '../text.js';
 import { type FrameStyle, frameStyles, isFrameStyle } from './frame.js';
+import { drawableText } from './glyphs.js';
 import { isWatermarkStyle, type WatermarkStyle, watermarkStyles } from './watermark.js';
 
 /** Text a template takes, each with its own length and line limits. */
@@ -13,10 +14,15 @@ export const templateText = {
 } as const;
 export type TemplateField = keyof typeof templateText;
 
+/** The answer when every character of a template's text is outside the bundled fonts. */
+export const undrawableText =
+  "I can't draw those characters. Use Latin, Cyrillic or Greek letters, numbers or emoji.";
+
 /**
  * Sanitises a template's text like a caption (`sanitizeCaption`: mentions become names, spoilers
- * are blocked out, invisible characters go). Empty stays empty; one-line fields join their lines.
- * Throws an `ImagingError` when it is over the field's limit.
+ * are blocked out, invisible characters go), then keeps only what the bundled fonts draw
+ * (`drawableText`). Empty stays empty; one-line fields join their lines. Throws an `ImagingError`
+ * when it is over the field's limit or nothing of it can be drawn.
  */
 export function sanitizeTemplateText(
   raw: string,
@@ -37,12 +43,18 @@ export function sanitizeTemplateText(
   if ([...text].length > limit.chars) {
     throw new ImagingError(`Keep the ${limit.label} under ${limit.chars} characters.`);
   }
-  return text;
+  const drawn = drawableText(text);
+  if (drawn.length === 0) throw new ImagingError(undrawableText);
+  return drawn;
 }
 
-/** A display name for a template: one line, no invisible characters, cut to the name limit. */
+/**
+ * A display name for a template: one line, no invisible characters, only what the bundled fonts
+ * draw (`drawableText`), cut to the name limit. Can be empty.
+ */
 export function cleanSubjectName(name: string): string {
-  const flat = name
+  // Emoji sequences are cut before the joiners they hold are stripped.
+  const flat = drawableText(name)
     .replace(/[^\P{Cc}]|\p{Cf}/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();

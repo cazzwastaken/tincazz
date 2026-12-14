@@ -36,7 +36,13 @@ template to its decode options (the photo box's width for the rung, so outputs f
 `rungOutputWidth`) and its renderer. Everything is drawn procedurally: SVG shapes and fixed labels
 (`label`, with the bundled faces registered for librsvg by `ensureTemplateFonts`), seeded noise
 textures (`valueNoise`, `fractalNoise`), and user text through Pango (`renderTextRaster`) for its
-emoji fallback. Never add logos, brand art or template pictures: the watermarks are text-only
+emoji fallback. Production has no system fonts, only `assets/fonts`: user text and display names
+pass `drawableText` (`glyphs.ts`, the bundled faces' `cmap` tables), which leaves out graphemes no
+bundled face draws (CJK, Arabic, Hebrew, Thai would be boxes) and cuts colour emoji sequences the
+monochrome emoji font shows as blobs (ZWJ to the first emoji, flags to a plain flag, skin tones
+dropped). Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
+text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`
+pointing at a config whose only `<dir>` is `assets/fonts`. Never add logos, brand art or template pictures: the watermarks are text-only
 parodies. A still source gives a still GIF (triggered always moves); an animation keeps its frames
 up to `frameCap`, which holds width x height x frames under `encodePixelBudget` so busy GIFs encode
 within the job timeout (animated posters and scenes are drawn at three quarters of the rung or less).

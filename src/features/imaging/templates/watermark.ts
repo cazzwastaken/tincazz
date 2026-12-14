@@ -80,7 +80,7 @@ function overlaySvg(style: WatermarkStyle, width: number, height: number): strin
       return svgDoc(
         width,
         height,
-        `<text x="${width / 2}" y="${Math.round(size * 1.25)}" text-anchor="middle" font-family="${svgFonts.sans}" font-weight="700" font-size="${size}" stroke="#0a1a2e" stroke-width="${(size * 0.14).toFixed(1)}" stroke-linejoin="round" paint-order="stroke" fill="#ffffff">www.<tspan fill="#5ab4ff">Bandicam</tspan>.com</text>`,
+        `<text x="${width / 2}" y="${Math.round(size * 1.25)}" text-anchor="middle" font-family="${svgFonts.sans}" font-weight="600" font-size="${size}" stroke="#0a1a2e" stroke-width="${(size * 0.14).toFixed(1)}" stroke-linejoin="round" paint-order="stroke" fill="#ffffff">www.<tspan fill="#5ab4ff">Bandicam</tspan>.com</text>`,
       );
     }
     case 'imgflip': {
@@ -119,7 +119,7 @@ function overlaySvg(style: WatermarkStyle, width: number, height: number): strin
         height,
         `<g transform="rotate(-28 ${width / 2} ${height / 2})">
           <g stroke="#ffffff" stroke-width="${Math.max(1, size * 0.04).toFixed(1)}" opacity="0.28">${lines.join('')}</g>
-          <g font-family="${svgFonts.sans}" font-weight="700" font-size="${size}" text-anchor="middle" fill="#ffffff" fill-opacity="0.42" stroke="#000000" stroke-opacity="0.18" stroke-width="${Math.max(0.6, size * 0.03).toFixed(1)}">${rows.join('')}</g>
+          <g font-family="${svgFonts.sans}" font-weight="600" font-size="${size}" text-anchor="middle" fill="#ffffff" fill-opacity="0.42" stroke="#000000" stroke-opacity="0.18" stroke-width="${Math.max(0.6, size * 0.03).toFixed(1)}">${rows.join('')}</g>
         </g>`,
       );
     }
@@ -135,7 +135,7 @@ function stripSvg(style: WatermarkStyle, width: number, height: number, imageId:
       width,
       height,
       `<rect width="${width}" height="${height}" fill="#1b1b1d"/>
-      <text x="${width - Math.round(height * 0.4)}" y="${Math.round(height * 0.72)}" text-anchor="end" font-family="${svgFonts.sans}" font-weight="700" font-size="${size}" fill="#ffc400">ifunny<tspan fill="#d8d8d8">.co</tspan></text>`,
+      <text x="${width - Math.round(height * 0.4)}" y="${Math.round(height * 0.72)}" text-anchor="end" font-family="${svgFonts.sans}" font-weight="600" font-size="${size}" fill="#ffc400">ifunny<tspan fill="#d8d8d8">.co</tspan></text>`,
     );
   }
   const size = Math.round(height * 0.5);
@@ -144,7 +144,7 @@ function stripSvg(style: WatermarkStyle, width: number, height: number, imageId:
     width,
     height,
     `<rect width="${width}" height="${height}" fill="#ffffff"/>
-    <text x="${Math.round(height * 0.35)}" y="${Math.round(height * 0.68)}" font-family="${svgFonts.sans}" font-weight="700" font-size="${size}" fill="#111111">shutterstock</text>
+    <text x="${Math.round(height * 0.35)}" y="${Math.round(height * 0.68)}" font-family="${svgFonts.sans}" font-weight="600" font-size="${size}" fill="#111111">shutterstock</text>
     <text x="${width - Math.round(height * 0.35)}" y="${Math.round(height * 0.42)}" text-anchor="end" font-family="${svgFonts.sans}" font-size="${small}" fill="#555555">IMAGE ID: ${escapeXml(imageId)}</text>
     <text x="${width - Math.round(height * 0.35)}" y="${Math.round(height * 0.8)}" text-anchor="end" font-family="${svgFonts.sans}" font-size="${small}" fill="#555555">www.shutterstock.com</text>`,
   );

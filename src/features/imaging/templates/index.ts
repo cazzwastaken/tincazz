@@ -12,6 +12,7 @@ export {
   type TemplateSourceArgs,
   templateText,
   triggeredUsage,
+  undrawableText,
   wantedUsage,
   watermarkUsage,
 } from './args.js';
@@ -40,6 +41,13 @@ export {
   frameStyles,
   isFrameStyle,
 } from './frame.js';
+export {
+  bundledCodePoints,
+  bundledFontFiles,
+  cmapCodePoints,
+  drawableGrapheme,
+  drawableText,
+} from './glyphs.js';
 export { applyJail, jailBars } from './jail.js';
 export { applyTemplate, type TemplateOp, templateDecodeOptions, templateFileName } from './ops.js';
 export { polaroidCard, polaroidPhotoSide } from './polaroid.js';

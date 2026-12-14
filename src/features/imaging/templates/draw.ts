@@ -8,6 +8,8 @@ import { blendOver, type Raster, rawInput } from '../raster.js';
  * SVG font families of the bundled faces. SVG text (librsvg) finds them through fontconfig once
  * they are registered, see {@link ensureTemplateFonts}. Only fixed labels are drawn as SVG text;
  * user text goes through Pango (`renderTextRaster`) for wrapping and the emoji fallback.
+ * Production has only the bundled faces, so ask only for those: display at weight 900 (Black),
+ * serif italic, script regular, sans at 400 or 600 (SemiBold).
  */
 export const svgFonts = {
   display: "'Barlow Condensed', 'Noto Sans'",
