@@ -11,6 +11,8 @@ import { honeypotConfig } from './config.js';
 import { pickHoneypotName, rotationDue } from './names.js';
 import {
   claimHoneypotRename,
+  honeypot,
+  honeypotNaming,
   honeypotRotatingGuilds,
   releaseHoneypotRename,
   setHoneypotRotationBlocked,
@@ -116,38 +118,68 @@ export async function rotateHoneypotName(
   return outcome;
 }
 
-/** The hourly job that renames each rotating honeypot when it is due, servers a pause apart. */
+/** The rotating honeypot of a server, read now: undefined when it's no longer due a rename. */
+function dueHoneypot(db: DbOrTx, guildId: string, now: number): string | undefined {
+  const { channelId } = honeypot(db, guildId);
+  const { rotation, renamedAt } = honeypotNaming(db, guildId);
+  if (channelId === undefined || rotation === 'off') return undefined;
+  return rotationDue(rotation, renamedAt, now, scheduler.tickMs / 2) ? channelId : undefined;
+}
+
+/** Waits between two servers' renames without keeping the process alive on shutdown. */
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
+
+/**
+ * The hourly job that renames each rotating honeypot when it is due, a pause after each server that
+ * sent Discord a request. Staff can rename the honeypot, move it or stop the rotation during those
+ * pauses, so each server is read again right before its turn, and claims use the time of the
+ * request rather than the tick's.
+ */
 export function createHoneypotRotationJob(
-  options: { random?: () => number; staggerMs?: number } = {},
+  options: { random?: () => number; staggerMs?: number; clock?: () => number } = {},
 ): Job {
-  const { random = Math.random, staggerMs = honeypotConfig.renameStaggerMs } = options;
+  const {
+    random = Math.random,
+    staggerMs = honeypotConfig.renameStaggerMs,
+    clock = Date.now,
+  } = options;
+  const requested: RotationOutcome[] = ['renamed', 'rate-limited', 'refused', 'unknown'];
   return {
     name: 'honeypot-rename',
     // Every tick: each server keeps its own schedule.
     everyMs: 0,
-    async run(client, now) {
-      let renamed = 0;
-      for (const { guildId, channelId, rotation, renamedAt } of honeypotRotatingGuilds(
-        container.db,
-      )) {
-        if (!rotationDue(rotation, renamedAt, now, scheduler.tickMs / 2)) continue;
+    async run(client) {
+      const db = container.db;
+      let paceNext = false;
+      for (const { guildId } of honeypotRotatingGuilds(db)) {
+        if (dueHoneypot(db, guildId, clock()) === undefined) continue;
+        if (paceNext) {
+          await pause(staggerMs);
+          paceNext = false;
+        }
+        const channelId = dueHoneypot(db, guildId, clock());
+        if (channelId === undefined) continue;
         const guild = client.guilds.cache.get(guildId);
         const channel = guild?.channels.cache.get(channelId);
         const me = guild?.members.me;
         if (!channel || !me || !('setName' in channel)) continue;
-        if (renamed > 0) await new Promise((resolve) => setTimeout(resolve, staggerMs));
-        renamed += 1;
         try {
           const outcome = await rotateHoneypotName(guildId, channel as RenameableChannel, me, {
-            db: container.db,
-            now,
+            db,
+            now: clock(),
             random,
             log: (id, event) => void logConfig(id, event),
           });
+          paceNext = requested.includes(outcome);
           if (outcome === 'unknown') {
             container.logger.warn(`Honeypot: rename in guild ${guildId} was not confirmed`);
           }
         } catch (error) {
+          // It may have reached Discord before failing.
+          paceNext = true;
           container.logger.warn(`Honeypot: rotation failed in guild ${guildId}`, error);
         }
       }

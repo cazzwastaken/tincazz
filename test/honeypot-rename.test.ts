@@ -188,7 +188,8 @@ describe('the rotation job', () => {
     const c2 = channel('70');
     const c3 = channel('71');
     const c5 = channel('73');
-    const job = createHoneypotRotationJob({ random: () => 0.5, staggerMs: 1 });
+    let clock = now;
+    const job = createHoneypotRotationJob({ random: () => 0.5, staggerMs: 1, clock: () => clock });
     // Server 4 is rotating but the bot left it (not cached); server 5 does not rotate.
     expect(await job.run(client({ '2': c2, '3': c3, '5': c5 }), now)).toBe(true);
     expect(c2.setName).toHaveBeenCalledOnce();
@@ -196,8 +197,52 @@ describe('the rotation job', () => {
     expect(c5.setName).not.toHaveBeenCalled();
     expect(honeypotNaming(container.db, '4').renamedAt).toBeUndefined();
     // The next hourly run finds nothing due.
-    expect(await job.run(client({ '2': c2 }), now + 3_600_000)).toBe(true);
+    clock = now + 3_600_000;
+    expect(await job.run(client({ '2': c2 }), clock)).toBe(true);
     expect(c2.setName).toHaveBeenCalledOnce();
+  });
+
+  it('reads each server again after the pause, so staff changes during it win', async () => {
+    for (const id of ['3', '4']) {
+      setHoneypot(container.db, id, `7${id}`, `card-${id}`, 1);
+      setHoneypotRotation(container.db, id, 'daily', 1);
+    }
+    let clock = 10 * 86_400_000;
+    const c2 = channel('70');
+    const c3 = channel('73');
+    const c4 = channel('74');
+    // While the job pauses after server 2, staff rename server 3 by hand and stop server 4's rotation.
+    c2.setName.mockImplementation(async (name: string) => {
+      clock += 1_000;
+      claimHoneypotRename(container.db, '3', clock, 0);
+      setHoneypotRotation(container.db, '4', 'off', clock);
+      return { name };
+    });
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => clock });
+    await job.run(client({ '2': c2, '3': c3, '4': c4 }), 10 * 86_400_000);
+    expect(c2.setName).toHaveBeenCalledOnce();
+    expect(c3.setName).not.toHaveBeenCalled();
+    expect(c4.setName).not.toHaveBeenCalled();
+    // Server 2's claim was taken at the time of its request.
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(10 * 86_400_000);
+  });
+
+  it('pauses only after a server that sent Discord a request', async () => {
+    for (const id of ['3', '4']) {
+      setHoneypot(container.db, id, `7${id}`, `card-${id}`, 1);
+      setHoneypotRotation(container.db, id, 'daily', 1);
+    }
+    const blocked = channel('70', PermissionFlagsBits.ViewChannel);
+    const c3 = channel('73');
+    const c4 = channel('74');
+    const timeout = vi.spyOn(globalThis, 'setTimeout');
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => 10 * 86_400_000 });
+    await job.run(client({ '2': blocked, '3': c3, '4': c4 }), 0);
+    expect(c3.setName).toHaveBeenCalledOnce();
+    expect(c4.setName).toHaveBeenCalledOnce();
+    // Server 2 sent nothing, so the only pause is between servers 3 and 4.
+    expect(timeout.mock.calls.filter(([, ms]) => ms === 1)).toHaveLength(1);
+    timeout.mockRestore();
   });
 
   it('keeps going when one server throws', async () => {
@@ -208,7 +253,7 @@ describe('the rotation job', () => {
       throw new Error('boom');
     };
     const c3 = channel('71');
-    const job = createHoneypotRotationJob({ staggerMs: 1 });
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => 5 });
     expect(await job.run(client({ '2': broken, '3': c3 }), 5)).toBe(true);
     expect(c3.setName).toHaveBeenCalledOnce();
     expect(container.logger.warn).toHaveBeenCalled();

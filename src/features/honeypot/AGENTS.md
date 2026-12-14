@@ -35,7 +35,9 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   `clearHoneypotChannelEverywhere`). Staff and the bot both need Manage Channels in the channel.
   Scheduled renames are routine and stay quiet; a refused one posts one
   `honeypot_rotation_blocked` config card per episode (`honeypot_rotation_blocked` column, shown
-  in `/settings show`, cleared by a working rename or a rotation change).
+  in `/settings show`, cleared by a working rename or a rotation change). The job pauses only after a server that sent
+  Discord a request, and reads each server's rotation and channel again right before its turn,
+  since staff may rename, move or stop it during those pauses.
 
 ## Discord notes
 
