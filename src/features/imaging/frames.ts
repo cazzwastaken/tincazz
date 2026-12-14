@@ -30,6 +30,12 @@ export function sampleGroups(total: number, cap: number): number[][] {
   return groups;
 }
 
+/** Page `index` of the strip, without copying. */
+export function pageOf(frames: Frames, index: number): Buffer {
+  const bytes = frames.width * frames.pageHeight * 4;
+  return frames.data.subarray(index * bytes, (index + 1) * bytes);
+}
+
 /** The strip as a sharp raw input that knows its page height. */
 export function toSharp(frames: Frames): Sharp {
   return sharp(frames.data, {

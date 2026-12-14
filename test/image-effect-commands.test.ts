@@ -1,0 +1,192 @@
+import { ApplicationCommandType, type AttachmentBuilder, Collection, Events } from 'discord.js';
+import sharp from 'sharp';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../src/client.js';
+import { effectUsage, messages } from '../src/features/imaging/index.js';
+import { cardText } from './support/card.js';
+import { testEnv } from './support/env.js';
+import { makePng } from './support/images.js';
+import { makeChatInput } from './support/interaction.js';
+
+const cdn = 'https://cdn.discordapp.com';
+const attachment = { url: `${cdn}/attachments/1/2/cat.png`, contentType: 'image/png' };
+
+let client: ReturnType<typeof createClient>;
+let png: Buffer;
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+  // Registration normally runs on ready and maps the context menu name to the command.
+  const commands = client.stores.get('commands');
+  const petpet = commands.get('petpet');
+  if (!petpet?.registerApplicationCommands) throw new Error('petpet command not loaded');
+  await petpet.registerApplicationCommands(petpet.applicationCommandRegistry);
+  for (const name of petpet.applicationCommandRegistry.contextMenuCommands) {
+    commands.aliases.set(name, petpet);
+  }
+  png = await makePng({ width: 64, height: 48 });
+});
+
+beforeEach(() => {
+  vi.spyOn(client.channels, 'fetch').mockResolvedValue({
+    type: 0,
+    isDMBased: () => false,
+    isThread: () => false,
+  } as never);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function stubFetch() {
+  const fetchMock = vi.fn(async (_url: URL) => new Response(new Uint8Array(png)));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+const fetchedUrl = (fetchMock: ReturnType<typeof stubFetch>) =>
+  String(fetchMock.mock.calls[0]?.[0]);
+
+function user(id: string) {
+  return {
+    id,
+    bot: false,
+    toString: () => `<@${id}>`,
+    displayAvatarURL: () => `${cdn}/avatars/${id}/a.png`,
+  };
+}
+
+function prefixMessage(content: string, authorId: string, withAttachment = true) {
+  return {
+    id: 'm1',
+    content,
+    createdTimestamp: 1000,
+    author: user(authorId),
+    member: null,
+    webhookId: null,
+    system: false,
+    attachments: new Collection(withAttachment ? [['1', attachment]] : []),
+    reference: null,
+    channelId: '3',
+    guildId: '2',
+    inGuild: () => true,
+    guild: {
+      id: '2',
+      members: {
+        me: { id: '9' },
+        fetchMe: async () => ({ id: '9' }),
+        fetch: async () => {
+          throw new Error('Unknown Member');
+        },
+      },
+    },
+    channel: {
+      id: '3',
+      type: 0,
+      isDMBased: () => false,
+      isThread: () => false,
+      isSendable: () => true,
+      permissionsFor: () => ({ has: () => true }),
+    },
+    client,
+    reply: vi.fn(async (_options: unknown) => ({})),
+  };
+}
+
+async function replyOf(message: ReturnType<typeof prefixMessage>) {
+  client.emit(Events.MessageCreate, message as never);
+  await vi.waitFor(() => expect(message.reply).toHaveBeenCalled(), { timeout: 5000 });
+  return message.reply.mock.calls[0]?.[0];
+}
+
+async function sentGif(options: unknown, name: string) {
+  const { files } = options as { files: AttachmentBuilder[] };
+  expect(files).toHaveLength(1);
+  const [file] = files;
+  expect(file?.name).toBe(name);
+  if (!Buffer.isBuffer(file?.attachment)) throw new Error('Expected GIF bytes');
+  return sharp(file.attachment, { animated: true }).metadata();
+}
+
+function interaction(commandName: string, userId: string, extra: object = {}) {
+  const base = makeChatInput(client, { commandName, userId });
+  return Object.assign(base, {
+    user: user(userId),
+    options: { ...base.options, getAttachment: () => null },
+    deferReply: vi.fn(async () => {
+      base.deferred = true;
+    }),
+    deleteReply: vi.fn(async () => undefined),
+    followUp: vi.fn(async (_options: unknown) => undefined),
+    ...extra,
+  });
+}
+
+describe('effect command', () => {
+  it('an effect alias picks the effect', async () => {
+    const fetchMock = stubFetch();
+    const meta = await sentGif(await replyOf(prefixMessage('?spin', 'e1')), 'spin.gif');
+    expect(meta.pages).toBe(20);
+    expect(fetchedUrl(fetchMock)).toBe(attachment.url);
+  });
+
+  it('?effect takes the effect name as its first word', async () => {
+    stubFetch();
+    const reply = await replyOf(prefixMessage('?effect DEEPFRY', 'e2'));
+    expect((await sentGif(reply, 'deepfry.gif')).format).toBe('gif');
+  });
+
+  it('an unknown or missing effect shows the usage without fetching', async () => {
+    const fetchMock = stubFetch();
+    for (const content of ['?effect sparkle', '?effect', '?deepfry jpeg']) {
+      const message = prefixMessage(content, `u-${content}`);
+      expect(cardText((await replyOf(message)) as never)).toBe(effectUsage('?'));
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a timing effect on a still image explains that it needs a GIF', async () => {
+    stubFetch();
+    const reply = await replyOf(prefixMessage('?reverse', 'e4'));
+    expect(cardText(reply as never)).toContain(messages.notAnimated);
+  });
+});
+
+describe('petpet command', () => {
+  it('/petpet with nothing given pets the invoker', async () => {
+    const fetchMock = stubFetch();
+    const slash = interaction('petpet', 'p1');
+    client.emit(Events.InteractionCreate, slash as never);
+    await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 5000 });
+    expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p1/a.png`);
+    const meta = await sentGif(slash.editReply.mock.calls[0]?.[0], 'petpet.gif');
+    expect([meta.width, meta.pages]).toEqual([256, 10]);
+  });
+
+  it('?pet with no source pets the author', async () => {
+    const fetchMock = stubFetch();
+    const reply = await replyOf(prefixMessage('?pet', 'p2', false));
+    expect((await sentGif(reply, 'petpet.gif')).pages).toBe(10);
+    expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p2/a.png`);
+  });
+
+  it('the Pet user menu pets the target', async () => {
+    const fetchMock = stubFetch();
+    const menu = interaction('Pet', 'p3', {
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => true,
+      isUserContextMenuCommand: () => true,
+      isMessageContextMenuCommand: () => false,
+      commandType: ApplicationCommandType.User,
+      targetUser: user('p4'),
+      targetMember: null,
+    });
+    client.emit(Events.InteractionCreate, menu as never);
+    await vi.waitFor(() => expect(menu.editReply).toHaveBeenCalled(), { timeout: 5000 });
+    expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p4/a.png`);
+    expect((await sentGif(menu.editReply.mock.calls[0]?.[0], 'petpet.gif')).pages).toBe(10);
+  });
+});

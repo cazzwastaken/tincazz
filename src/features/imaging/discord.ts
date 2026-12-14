@@ -145,6 +145,27 @@ export async function messageInputs(
   return inputs;
 }
 
+/**
+ * The source of a prefix image command that only uses a replied-to message for its image (like
+ * `?gif`): attachment, link, user or that reply. A named user that cannot be found, or a reply
+ * that cannot be used (deleted, another channel, a forward), is an error, not "nothing given".
+ */
+export async function prefixImageInputs(
+  message: Message,
+  args: { url?: string; userId?: string },
+): Promise<SourceInputs | { error: string }> {
+  const inputs = await messageInputs(message, args, { reply: false });
+  if (args.userId !== undefined && inputs.avatarUrl === undefined) {
+    return { error: messages.userNotFound };
+  }
+  if (!hasDirectSource(inputs) && message.reference?.messageId) {
+    const target = await repliedMessage(message);
+    if (!target) return { error: messages.messageNotFound };
+    inputs.reply = replyData(target);
+  }
+  return inputs;
+}
+
 export function interactionInputs(interaction: ChatInputCommandInteraction): SourceInputs {
   const inputs: SourceInputs = {};
   const attachment = interaction.options.getAttachment('image');
@@ -310,7 +331,11 @@ function renderJob(
   op: ImageOperation,
   userId: string,
   deps: ProduceDeps,
-  fileName = op.kind === 'gif' ? 'image.gif' : `${op.kind}.gif`,
+  fileName = op.kind === 'gif'
+    ? 'image.gif'
+    : op.kind === 'effect'
+      ? `${op.effect}.gif`
+      : `${op.kind}.gif`,
 ): Promise<Produced> {
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
     const buffer = await prepare(fetcher, signal);

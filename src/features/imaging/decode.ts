@@ -12,7 +12,7 @@ const playedDelay = (ms: number | undefined) =>
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-type DecodeOptions = {
+export type DecodeOptions = {
   maxWidth: number;
   signal?: AbortSignal;
 } & ({ upscale?: boolean; maxHeight?: never } | { maxHeight: number; upscale?: never });

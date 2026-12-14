@@ -1,9 +1,12 @@
-# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif and /avatar
+# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif, /avatar, /effect, /motivate, /meme and /petpet
 
 The URL allowlist (`urls.ts`), the capped downloader with redirect checks, source picking
 (attachment, link, reply, message link, avatar, sticker), message-link parsing, decode, bubble and
 caption rendering with sharp, the Discord-style message screenshot (`message.ts`), the quote card
-(`quote.ts`: greyscale avatar, fancy text, attribution), GIF encoding with a size ladder, the job
+(`quote.ts`: greyscale avatar, fancy text, attribution), GIF encoding with a size ladder,
+effects (`effects.ts`: pure frame to frame functions such as deepfry, mirrors, spin, reverse and
+uncaption, with `effectNames` and `effectInfo`; the `effect`, `motivate`, `meme` and `petpet`
+operations in `render.ts`), the job
 queue (timeout, concurrency, per-user lock), prefix argument parsing, text sanitising, the `cap:*`
 caption modal custom IDs, pending caption snapshots (`pending-captions.ts`: the "Caption message"
 target where the bot has no cached guild or cannot see the channel, per user and message, 15
