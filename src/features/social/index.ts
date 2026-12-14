@@ -28,6 +28,7 @@ export {
   type RecordedAction,
   recordAction,
   socialLimits,
+  staleActionUsers,
 } from './counts.js';
 export {
   type ActionCounter,
@@ -36,6 +37,7 @@ export {
   authorParty,
   castOf,
   countAction,
+  countedSides,
   type Party,
   pairStatsText,
   partyById,

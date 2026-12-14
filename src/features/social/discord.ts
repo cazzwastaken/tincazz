@@ -33,6 +33,8 @@ export interface Party {
   name: string;
   avatarUrl: string;
   bot?: boolean;
+  /** a current member of the server the command ran in (a member object was found) */
+  member?: boolean;
 }
 
 type AnyMember = GuildMember | APIInteractionGuildMember | APIInteractionDataResolvedGuildMember;
@@ -44,6 +46,7 @@ export function partyOf(user: User, member?: AnyMember | null): Party {
     name: displayNameOf(user, member),
     avatarUrl: avatarUrl(user, member ?? null),
     bot: user.bot,
+    member: member != null,
   };
 }
 
@@ -143,23 +146,38 @@ export interface ActionCounter {
 }
 
 /**
- * Counts an action (actor to target; a self-action, the bot standing in included, to the actor)
- * and returns its count line.
+ * Who an action counts from and to, or `null` when it is not counted: only current members of
+ * the server, never a bot. A self-action counts to the actor, also when the bot stands in for
+ * them; an action done to a bot (this one included) or to someone who is not a member does not
+ * count, so every row belongs to members the members reconcile can purge.
  */
+export function countedSides(
+  cast: ActionCast,
+  actor: Party,
+  target: Party,
+): { from: string; to: string } | null {
+  if (!actor.member || actor.bot) return null;
+  if (cast === 'self' || cast === 'self-bot') return { from: actor.id, to: actor.id };
+  if (cast === 'to-bot' || !target.member || target.bot) return null;
+  return { from: actor.id, to: target.id };
+}
+
+/** Counts an action when `countedSides` allows it and returns its count line, else `null`. */
 export function countAction(
   counter: ActionCounter,
   action: ActionName,
   actor: Party,
   target: Party,
   bot: Party | null,
-): string {
+): string | null {
   const cast = castOf(action, actor, target, bot);
-  const self = cast === 'self' || cast === 'self-bot';
+  const sides = countedSides(cast, actor, target);
+  if (!sides) return null;
   const { count, counted } = recordAction(counter.db, {
     guildId: counter.guildId,
     action,
-    fromUserId: actor.id,
-    toUserId: self ? actor.id : target.id,
+    fromUserId: sides.from,
+    toUserId: sides.to,
     now: counter.now ?? Date.now(),
   });
   return countLine(action, cast, actionNamesOf(actor, target, bot), count, counted);
@@ -185,8 +203,9 @@ export function pairStatsText(first: Party, second: Party, counts: readonly Pair
 
 /**
  * An action as `<action>.gif` with `actionText`, both avatars downloaded in one queued job. With a
- * `counter` (a server with the bot) the action is counted once the GIF is made and the count line
- * added; without one (a DM, a server without the bot) nothing is counted.
+ * `counter` (a server with the bot) the action is counted once the GIF is made, when
+ * `countedSides` allows it, and the count line added; without one (a DM, a server without the
+ * bot) nothing is counted.
  */
 export async function produceAction(
   action: ActionName,
@@ -206,6 +225,6 @@ export async function produceAction(
   );
   if (!('file' in result)) return result;
   const text = actionText(action, actor, target, bot);
-  const content = counter ? `${text}\n${countAction(counter, action, actor, target, bot)}` : text;
-  return { ...result, content };
+  const line = counter ? countAction(counter, action, actor, target, bot) : null;
+  return { ...result, content: line ? `${text}\n${line}` : text };
 }

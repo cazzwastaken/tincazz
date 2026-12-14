@@ -101,6 +101,42 @@ it("a purged member's social action counts go with them, given and received", as
   expect(left.sort()).toEqual(['2:4>4', '9:3>4']);
 });
 
+it('purges the old counts of wallet-less users once Discord confirms they left', async () => {
+  seed('4', 5, null); // a present member with a wallet
+  const old = now - members.graceMs - 1;
+  const counts: [string, string, number][] = [
+    ['7', '4', old], // 7: wallet-less, gone, counts older than the grace period
+    ['4', '7', old],
+    ['8', '4', now - 1000], // 8: wallet-less and gone, but counted recently
+    ['9', '4', old], // 9: wallet-less, missing from the roster but Discord still has them
+  ];
+  for (const [from, to, at] of counts) {
+    recordAction(container.db, {
+      guildId: '2',
+      action: 'poke',
+      fromUserId: from,
+      toUserId: to,
+      now: at,
+    });
+  }
+  const lookups: string[] = [];
+  const roster = guild(['4'], 1, '2', async () => undefined);
+  roster.members.fetch = (async (options?: { user: string; force: true }) => {
+    if (!options) return new Map([['4', {}]]);
+    lookups.push(options.user);
+    if (options.user === '9') return {};
+    throw Object.assign(new Error('unknown member'), { code: 10007 });
+  }) as typeof roster.members.fetch;
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups.sort()).toEqual(['7', '9']);
+  const left = container.db
+    .select()
+    .from(socialActions)
+    .all()
+    .map((row) => `${row.fromUserId}>${row.toUserId}`);
+  expect(left.sort()).toEqual(['8>4', '9>4']);
+});
+
 it('does nothing when fetch rejects', async () => {
   seed('1', 10, null);
   const bad = {

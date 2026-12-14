@@ -35,9 +35,13 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
 - `counts.ts`: the `social_actions` table (server, actor, target, action, count, updated at),
   in `guildTables`. `recordAction` is one upsert that adds 1 unless the row was counted within
   `socialLimits.countCooldownMs` (not farmable with the image cooldown alone), then the count.
-  A self-action counts to the actor, also when the bot stands in. `pairCounts` reads both ways for
-  `/act stats`. `purgeMemberActions` runs in the members reconcile purge, next to `purgeWallet`,
-  so it reaches only members who had a wallet in that server; `purgeGuild` takes the rest.
+  `countedSides` (in `discord.ts`) counts only between current members (a member object was
+  found for both) and never to a bot, Tincazz included; a self-action counts to the actor, also
+  when the bot stands in. `pairCounts` reads both ways for `/act stats`. The members reconcile
+  purges counts two ways: `purgeMemberActions` next to `purgeWallet` for members with a wallet,
+  and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
+  than the grace period, each confirmed absent (Unknown Member) first, `purgeChecksPerRun` per
+  server and run. A wallet-less member who comes back after that starts from zero.
 - `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and
   `produceAction` (both avatars through `producePairImage`; with an `ActionCounter`, counted after
   the GIF is made, never in a DM or a server without the bot) and the message text.

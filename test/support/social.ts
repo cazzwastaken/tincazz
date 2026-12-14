@@ -33,6 +33,20 @@ export function socialUser(id: string, name = `user${id.slice(-2)}`, bot = false
   return user;
 }
 
+const outsiders = new Set<string>();
+
+/** Marks a user made here as not a member of the test server (prefix member lookups fail). */
+export function notAMember<T extends { id: string }>(user: T): T {
+  outsiders.add(user.id);
+  return user;
+}
+
+/** The member a prefix message's server has for `user`, or `null` for an outsider. */
+function memberOf(user: ReturnType<typeof makeUser> | undefined) {
+  if (!user || outsiders.has(user.id)) return null;
+  return { user, displayName: user.globalName, displayAvatarURL: user.displayAvatarURL };
+}
+
 /** `client.users.fetch` answers the users made here, and Unknown User for anything else. */
 export function stubUserFetch(client: Client) {
   vi.spyOn(client.users, 'fetch').mockImplementation((async (id: string) => {
@@ -77,7 +91,7 @@ export function socialMessage(
     content,
     createdTimestamp: 1000,
     author,
-    member: null,
+    member: memberOf(registry.get(author.id)),
     webhookId: null,
     system: false,
     attachments: new Collection(),
@@ -91,8 +105,10 @@ export function socialMessage(
       members: {
         me: { id: '9' },
         fetchMe: async () => ({ id: '9' }),
-        fetch: async () => {
-          throw new Error('Unknown Member');
+        fetch: async (id: string) => {
+          const member = memberOf(registry.get(id));
+          if (!member) throw new Error('Unknown Member');
+          return member;
         },
       },
     },

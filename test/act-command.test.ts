@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { Events, SlashCommandBuilder } from 'discord.js';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { socialActions } from '../src/db/schema.js';
@@ -14,6 +14,7 @@ import {
   cdn,
   fetchedUrls,
   freshUser,
+  notAMember,
   replyOf,
   sentGif,
   socialInteraction,
@@ -112,6 +113,28 @@ describe('/act', () => {
     expect(container.db.select().from(socialActions).all()).toEqual([]);
   });
 
+  it('counts nothing for a bot target, Tincazz included', async () => {
+    await stubAvatarFetch();
+    const tincazz = freshUser('Tincazz', true);
+    const previous = client.user;
+    Object.assign(client, { user: tincazz });
+    onTestFinished(() => {
+      Object.assign(client, { user: previous });
+    });
+    for (const target of [freshUser('Robo', true), tincazz]) {
+      const slash = socialInteraction(client, 'act', freshUser('Alice'), {
+        subcommand: 'poke',
+        options: { user: target },
+      });
+      client.emit(Events.InteractionCreate, slash as never);
+      await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 8000 });
+      expect(
+        (slash.editReply.mock.calls[0]?.[0] as { content?: string } | undefined)?.content,
+      ).not.toContain('-#');
+    }
+    expect(container.db.select().from(socialActions).all()).toEqual([]);
+  });
+
   it('/act stats shows the counts, and refuses where nothing is counted', async () => {
     recordAction(container.db, {
       guildId: '2',
@@ -159,6 +182,14 @@ describe('prefix actions', () => {
     const reply = await replyOf(client, socialMessage(client, `?bonk <@${bob.id}>`, alice));
     expect(reply.content).toBe('🔨 **Alice** bonks **Bob**\n-# First bonk from Alice to Bob!');
     await sentGif(reply, 'bonk.gif');
+  });
+
+  it('counts nothing when the target is not a member of the server', async () => {
+    await stubAvatarFetch();
+    const gone = notAMember(freshUser('Gone'));
+    const reply = await replyOf(client, socialMessage(client, `?hug <@${gone.id}>`, alice));
+    expect(reply.content).toBe('🤗 **Alice** hugs **Gone**');
+    expect(container.db.select().from(socialActions).all()).toEqual([]);
   });
 
   it('?act takes the action as its first word', async () => {

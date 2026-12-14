@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
-import { socialActions } from '../../db/schema.js';
+import { socialActions, wallets } from '../../db/schema.js';
 import { type ActionName, actionNames, isActionName } from './actions.js';
 
 export const socialLimits = {
@@ -9,6 +9,11 @@ export const socialLimits = {
    * already spaces one user's commands; this keeps a pair's count from being farmed with them.
    */
   countCooldownMs: 60_000,
+  /**
+   * At most this many wallet-less users are checked (one member lookup each) for a counts purge
+   * per server and reconcile run; the rest wait for the next run.
+   */
+  purgeChecksPerRun: 50,
 } as const;
 
 export interface RecordedAction {
@@ -108,4 +113,40 @@ export function purgeMemberActions(db: DbOrTx, guildId: string, userId: string):
       ),
     )
     .run();
+}
+
+/**
+ * Users in a server's counts (given or received) who are not in `memberIds`, have no wallet there
+ * (members with a wallet are purged with it) and whose newest count is older than `before`:
+ * candidates for `purgeMemberActions` once their absence is confirmed. At most `limit`.
+ */
+export function staleActionUsers(
+  db: DbOrTx,
+  guildId: string,
+  memberIds: ReadonlySet<string>,
+  before: number,
+  limit: number = socialLimits.purgeChecksPerRun,
+): string[] {
+  const rows = db.all<{ userId: string }>(sql`
+    select user_id as userId from (
+      select ${socialActions.fromUserId} as user_id, ${socialActions.updatedAt} as updated_at
+        from ${socialActions} where ${socialActions.guildId} = ${guildId}
+      union all
+      select ${socialActions.toUserId}, ${socialActions.updatedAt}
+        from ${socialActions} where ${socialActions.guildId} = ${guildId}
+    )
+    where user_id not in (
+      select ${wallets.userId} from ${wallets} where ${wallets.guildId} = ${guildId}
+    )
+    group by user_id
+    having max(updated_at) < ${before}
+    order by user_id
+  `);
+  const stale: string[] = [];
+  for (const { userId } of rows) {
+    if (memberIds.has(userId)) continue;
+    stale.push(userId);
+    if (stale.length >= limit) break;
+  }
+  return stale;
 }

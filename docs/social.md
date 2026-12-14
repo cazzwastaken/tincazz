@@ -45,12 +45,16 @@ Reply to someone's message with `?hug` (no name) to do it to them.
 
 In a server with Tincazz, each action is counted from you to them, and the line under the GIF
 says the total ("That's 12 hugs from A to B", "First hug from A to B!"). Self-actions count as
-yours to yourself (also when Tincazz stands in). Nothing is counted in DMs, or in a server where
-you use Tincazz as a user app without the bot.
+yours to yourself (also when Tincazz stands in). Only actions between current members of the
+server count: not one done to someone who has left or was never in it, and not one done to a bot,
+Tincazz included. Nothing is counted in DMs, or in a server where you use Tincazz as a user app
+without the bot.
 
 - The same action from you to the same person counts at most once a minute, so it cannot be
   farmed (the GIF still plays).
 - `/act stats user [other]` (or `?act stats @user [@user]`) shows how often two people did each
   action to each other; with one user, between you and them.
-- Counts belong to the server: they go when Tincazz leaves it, and a member's counts (given and
-  received) go with their coins when they have been gone for 30 days.
+- Counts belong to the server: they go when Tincazz leaves it. A member's counts, given and
+  received, go 30 days after they leave: with their coins when they have a wallet there, or else
+  30 days after their newest count once Discord confirms they are no longer a member. Someone
+  without coins in the server who comes back after that starts from zero.

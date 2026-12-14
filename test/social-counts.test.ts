@@ -1,17 +1,19 @@
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
-import { socialActions } from '../src/db/schema.js';
+import { socialActions, wallets } from '../src/db/schema.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import {
   actionNames,
   countAction,
+  countedSides,
   countLine,
   pairCounts,
   pairStatsText,
   purgeMemberActions,
   recordAction,
   socialLimits,
+  staleActionUsers,
 } from '../src/features/social/index.js';
 
 let db: Db;
@@ -119,11 +121,29 @@ describe('count lines', () => {
   });
 
   it('counts a self-action as the actor to themselves, the bot standing in included', () => {
-    const alice = { id: 'a', name: 'Alice', avatarUrl: '' };
-    const bot = { id: 'z', name: 'Tincazz', avatarUrl: '' };
+    const alice = { id: 'a', name: 'Alice', avatarUrl: '', member: true };
+    const bot = { id: 'z', name: 'Tincazz', avatarUrl: '', bot: true, member: true };
     countAction({ db, guildId: 'g', now: 0 }, 'hug', alice, alice, bot);
     expect(pairCounts(db, 'g', 'a', 'a')).toEqual([{ action: 'hug', given: 1, received: 0 }]);
     expect(pairCounts(db, 'g', 'a', 'z')).toEqual([]);
+  });
+
+  it('counts only between current members, never a bot', () => {
+    const alice = { id: 'a', name: 'Alice', avatarUrl: '', member: true };
+    const bob = { id: 'b', name: 'Bob', avatarUrl: '', member: true };
+    const gone = { id: 'g', name: 'Gone', avatarUrl: '', member: false };
+    const otherBot = { id: 'o', name: 'Other', avatarUrl: '', bot: true, member: true };
+    const tincazz = { id: 'z', name: 'Tincazz', avatarUrl: '', bot: true, member: true };
+    expect(countedSides('pair', alice, bob)).toEqual({ from: 'a', to: 'b' });
+    expect(countedSides('pair', alice, gone)).toBeNull();
+    expect(countedSides('pair', alice, otherBot)).toBeNull();
+    expect(countedSides('to-bot', alice, tincazz)).toBeNull();
+    expect(countedSides('pair', gone, bob)).toBeNull();
+    // Self-actions count to the actor, the bot standing in included.
+    expect(countedSides('self', alice, alice)).toEqual({ from: 'a', to: 'a' });
+    expect(countedSides('self-bot', alice, alice)).toEqual({ from: 'a', to: 'a' });
+    expect(countAction({ db, guildId: 'g', now: 0 }, 'hug', alice, gone, tincazz)).toBeNull();
+    expect(db.select().from(socialActions).all()).toEqual([]);
   });
 
   it('has words for every action', () => {
@@ -148,6 +168,20 @@ describe('cleanup', () => {
         .map((r) => `${r.guildId}:${r.fromUserId}>${r.toUserId}`)
         .sort(),
     ).toEqual(['g:b>c', 'other:a>b']);
+  });
+
+  it('staleActionUsers finds wallet-less, absent users whose newest count is old', () => {
+    hug(10, 'old', 'member'); // old is gone and wallet-less: stale
+    hug(10, 'member', 'recent');
+    hug(500, 'recent', 'member'); // recent has a newer count: not stale yet
+    hug(10, 'walleted', 'member'); // has a wallet: purged with it instead
+    hug(10, 'old', 'x', 'other'); // another server
+    db.insert(wallets).values({ guildId: 'g', userId: 'walleted', balance: 0, createdAt: 0 }).run();
+    const present = new Set(['member']);
+    expect(staleActionUsers(db, 'g', present, 100)).toEqual(['old']);
+    expect(staleActionUsers(db, 'g', present, 1000)).toEqual(['old', 'recent']);
+    expect(staleActionUsers(db, 'g', present, 1000, 1)).toEqual(['old']);
+    expect(staleActionUsers(db, 'g', new Set(['member', 'old']), 100)).toEqual([]);
   });
 
   it("purgeGuild removes a departed server's counts", () => {
