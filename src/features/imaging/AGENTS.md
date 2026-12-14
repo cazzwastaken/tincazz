@@ -187,3 +187,60 @@ word after the effect name that is not a link or user (`?tint red <link>`, `?tin
 17-20 digit number is a user ID, never a value); `/effect` has a `value` option, checked in
 `chatInputRun`, which also accepts a label or a suggestion's name as shown. A colour is a name,
 `#rgb`, `#rrggbb`, or a bare six-digit code with a digit in it (`decade` is not a colour).
+
+## Warps
+
+The `warp` family (swirl, bulge, implode, explode, magik, wave, ripple) bends the picture through
+the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in `magik.ts`.
+
+- A warp is an inverse map, a `WarpField`: for every output pixel, the source point it shows (a
+  pixel's centre at +0.5), written a range of rows at a time. A field is a pure function of the
+  frame size and its amount: the identity at amount 0, every point inside the frame, never NaN
+  (`test/imaging-warps.test.ts` checks each field for all three). A lit field also writes a light
+  per pixel from -1 (black) to 1 (white), like ripple's glints.
+- `warpFrames` samples bilinearly on premultiplied alpha (no dark fringe at transparent edges),
+  reads outside the source as the edge pixel (`clamp`) or as transparency (`transparent`), and
+  computes a map once for consecutive frames that share a field (every frame of a GIF).
+- It works `warpSlicePixels` (64k) pixels at a time with a turn of the event loop between slices
+  (`nextTurn`, which also stops a cancelled job), because the gateway heartbeat shares the loop.
+  A slice takes about 1.5-2.5 ms; keep any loop you add under ~10 ms between turns (50 ms is the
+  limit). Tabulate per-pixel `**`, `Math.sin` and the like once per field (`lensField` and
+  `rippleField` do): computed per pixel, they made those fields up to five times slower.
+- `poseWarp(frames, fieldAt(amount))`: a still eases in, holds and eases back out
+  (`poseTimeline`, 12 frames); a GIF gets the full warp on every frame. `motionWarp(frames, still,
+  fieldAt(phase))`: a still loops 12 frames of 80 ms; a GIF gets whole cycles over its length.
+
+To add a warp: its field in `warps.ts` (or a new file), a function `(frames, strength, signal)`
+that maps the strength to an amount and calls `poseWarp` or `motionWarp`, an entry in the `warp`
+family with `param: strength`, the field in the tables of `test/imaging-warps.test.ts` and a row in
+`docs/effects.md`. Render it on a photo, a face, a transparent sticker and a GIF at strengths 1, 5
+and 10 and look at the frames before settling its numbers.
+
+Measured on a quiet 16-thread desktop: a 512 x 512 still warps in 0.08-0.16 s, 100 frames of
+512 x 512 in 0.6-1.1 s and of 512 x 1024 in 1.3-2.3 s, with the longest block 3-12 ms (a GC pause
+sometimes adds up to ~30 ms). The GIF encode is most of a job, about 0.4 s a frame of a 512 px
+photo, so a still gets 12 frames (`spin` has 20): a warped 512 px photo takes 4.3-5.7 s end to
+end (`spin` 7 s), a 40-frame 320 x 240 GIF 4.1-5.2 s (`spin` 4 s) and 7.4 s for ripple, whose
+light gives the quantiser more colours. A 100-frame photographic GIF can run out of the job time
+like any effect that resamples it, `spin` included.
+
+### Magik
+
+Seam carving every frame at full size in JavaScript is far too slow, and a carve per frame flickers
+(each frame gets different seams). Magik carves once per job, on a grid of source positions:
+
+- The grid (`magikGridSize`): the frame shrunk to 0.375 of its long side, at most 192 cells and at
+  least 8, with brightness times coverage averaged over up to 8 frames (sharp does the resize).
+- Energy: each cell's brightness difference to its four neighbours, plus a fixed seeded jitter so
+  seams through flat areas spread out instead of piling up. Detail finer than a cell (about 2.7 px
+  of a 512 px frame) is averaged away and melts like the plain parts.
+- Vertical and horizontal seams alternate in proportion (dynamic programming over the energy), and
+  only the cells next to a removed seam get their energy updated. A still snapshots the grid at
+  each pose amount.
+- The grid that survives is stretched back over the frame as a warp field, so every frame is
+  sampled at full resolution, through the warp engine.
+
+Strength is the share of each side carved (`magikFraction`): 19% at 1, about half at 5, 75% at 10.
+On the largest grid a carve takes 27-64 ms (strength 1-10), in slices of `magikGrid.sliceCells`
+(about one seam); carving each of 100 frames would put 2.7-6.4 s on the event loop. A 100-frame
+512 x 512 magik takes about 0.7 s before encoding, a still 0.2 s.

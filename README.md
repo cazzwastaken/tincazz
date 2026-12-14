@@ -43,7 +43,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   `?deepfry`): apply an effect to an image, GIF or avatar: filters (deepfry, jpeg, pixelate,
   blur, sharpen, vignette, dither, glitch), mirrors and flips (haah, woow, hflip...), colour
   (`?tint blue`, `?hue 90`, posterize, rainbow), shape (circle, uncaption, `?rotate -90`, stretch,
-  squish, `?tile 4`), motion (spin, shake, zoom, bounce, slide, fade) and, for GIFs only, timing
+  squish, `?tile 4`), warps (swirl, bulge, implode, explode, magik, wave, ripple, with a
+  strength: `?swirl 10`), motion (spin, shake, zoom, bounce, slide, fade) and, for GIFs only, timing
   (reverse, speed, slow, freeze, boomerang, jumble). `/effect` autocompletes the effect and its
   value; `/help effects` lists them all and [docs/effects.md](docs/effects.md) describes each.
 - `/motivate` or `?motivate [link] <top> | <bottom>`: make a demotivational poster from an image.

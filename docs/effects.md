@@ -6,13 +6,13 @@ paste a Discord, Tenor or Giphy link, name a user to use their avatar, or reply 
 image. `/effect` suggests the effects as you type (with nothing typed, a few favourites from every
 family) and then the values the chosen one takes. `/help effects` lists them all in Discord.
 
-Some effects take a value after the name: `?tint blue`, `?tile 4`, `?rotate -90`. Leave it out for
+Some effects take a value after the name: `?tint blue`, `?tile 4`, `?swirl 10`, `?rotate -90`. Leave it out for
 the default. The value can also come after the link or user: `?tint @someone blue`. `?pixelate` and
 `?blur` take one too, so a word after them is now read as their value: `?blur 8` works, and
 `?blur please` gets the valid range back instead of a blur.
 
-The moving effects (the Motion family, `glitch` and `rainbow`) turn a still image into a short
-looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
+The moving effects (the Motion family, `glitch`, `rainbow`, `wave` and `ripple`) and the other
+warps turn a still image into a short looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
 stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames). A very
 tall image gets fewer, longer frames over the same loop. The GIF timing effects only work on a GIF.
 Large images may be resized and long animations may lose frames to stay within the limits.
@@ -70,6 +70,30 @@ code (`?tint sepia` is the old photo look).
 A turn that is not a quarter turn keeps the corners in view on a transparent background, so the
 image gets a little smaller. A tall image turned on its side gets as wide as the size limit allows,
 rather than shrinking to its old width.
+
+## Warp
+
+Warps bend the picture. Each takes a strength from 1 to 10, 5 when left out.
+
+| Effect    | What it does                                                        | Value                                             |
+| --------- | ------------------------------------------------------------------- | ------------------------------------------------- |
+| `swirl`   | Twists it into a whirlpool; a minus turns it the other way.         | strength, -10 to 10 (5): `?swirl 10`, `?swirl -5` |
+| `bulge`   | Blows the middle up like a fisheye lens.                            | strength, 1 to 10 (5): `?bulge 8`                 |
+| `implode` | Sucks the middle in like a drain.                                   | strength, 1 to 10 (5): `?implode 10`              |
+| `explode` | Pushes the middle out at you.                                       | strength, 1 to 10 (5): `?explode 3`               |
+| `magik`   | Melts it with seam carving, the classic magik: the detail survives. | strength, 1 to 10 (5): `?magik 10`                |
+| `wave`    | Makes it wave like water (moves).                                   | strength, 1 to 10 (5): `?wave 2`                  |
+| `ripple`  | Sends ripples across it like a pond, catching the light (moves).    | strength, 1 to 10 (5): `?ripple 8`                |
+
+On a still image every warp makes a short looping GIF: `swirl`, `bulge`, `implode`, `explode` and
+`magik` ease into the warp, hold it and ease back out, and `wave` and `ripple` move in a one-second
+loop. On a GIF every frame is warped in full and keeps its timing, and `wave` and `ripple` move over
+the whole animation like the other moving effects. `magik` carves the same seams through every
+frame of a GIF, so it melts without flickering. `?swirl 0` leaves the image as it is.
+
+`magik` squeezes out the plainest parts of the picture (sky, walls, flat colour) and stretches what
+is left back to full size, so faces and other detail bulge and bend. A higher strength carves more
+away: about half of each side at 5, three quarters at 10.
 
 ## Motion
 
