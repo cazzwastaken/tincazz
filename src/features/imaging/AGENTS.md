@@ -86,8 +86,8 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
   it (498 x 280 up to 57 frames).
 - Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects marked
-  `frameWise` in the registry) get the stride before they run, learnt from their first two frames, so
-  they only work on the frames kept; the bytes are the same as dropping frames at encode
+  `frameWise` in the registry) get the stride before they run, learnt from their first two
+  frames, so they only work on the frames kept; the bytes are the same as dropping frames at encode
   (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
   own drop frames at encode, after running on all of them.
 - Measured on the worst sources (100 noisy 512 px frames, deepfried or spun): the encode takes

@@ -327,11 +327,28 @@ describe('frame-wise ops', () => {
   ];
 
   it('lists the effects that move, retime or read one frame for all as not frame-wise', () => {
-    const not: EffectName[] = ['spin', 'shake', 'reverse', 'speed', 'slow', 'freeze', 'uncaption'];
+    const not: EffectName[] = [
+      'spin',
+      'shake',
+      'zoom',
+      'bounce',
+      'slide',
+      'fade',
+      'glitch',
+      'rainbow',
+      'rotate',
+      'reverse',
+      'speed',
+      'slow',
+      'freeze',
+      'boomerang',
+      'jumble',
+      'uncaption',
+    ];
     for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
     expect(frameWise({ kind: 'petpet' })).toBe(false);
     expect(frameWise({ kind: 'greentext', text: '>hi' })).toBe(false);
-    expect(ops.length).toBeGreaterThan(12);
+    expect(ops.length).toBeGreaterThan(22);
   });
 
   for (const op of ops) {
