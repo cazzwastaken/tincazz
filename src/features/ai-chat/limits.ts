@@ -9,6 +9,8 @@ export interface Limits {
   alert(guildId: string, kind: string, now: number): boolean;
   /** Whether a held-back user may be shown so now (once per `aiChat.heldNoticeMs`); counts it. */
   held(userId: string, now: number): boolean;
+  /** Whether a user may be told AI chat is off here now (once per `aiChat.disabledNotice.perUserMs`); counts it. */
+  disabled(guildId: string, userId: string, now: number): boolean;
 }
 
 /** A per-user cooldown plus a global requests-per-minute window, both in memory. */
@@ -20,7 +22,19 @@ export function createLimits(
   let recent: number[] = [];
   const lastAlert = new Map<string, number>();
   const lastHeld = new Map<string, number>();
+  const lastDisabled = new Map<string, number>();
   return {
+    disabled(guildId, userId, now) {
+      const window = aiChat.disabledNotice.perUserMs;
+      const key = `${guildId}:${userId}`;
+      const last = lastDisabled.get(key);
+      if (last !== undefined && now - last < window) return false;
+      lastDisabled.set(key, now);
+      if (lastDisabled.size > 1_000) {
+        for (const [id, at] of lastDisabled) if (now - at >= window) lastDisabled.delete(id);
+      }
+      return true;
+    },
     held(userId, now) {
       const last = lastHeld.get(userId);
       if (last !== undefined && now - last < aiChat.heldNoticeMs) return false;

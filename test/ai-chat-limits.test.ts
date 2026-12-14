@@ -19,6 +19,16 @@ describe('ai chat limits', () => {
     expect(limits.held('a', aiChat.heldNoticeMs)).toBe(true);
   });
 
+  it('tells a user AI chat is off once per window per server', () => {
+    const limits = createLimits(10_000, 100);
+    const window = aiChat.disabledNotice.perUserMs;
+    expect(limits.disabled('g', 'a', 0)).toBe(true);
+    expect(limits.disabled('g', 'a', window - 1)).toBe(false);
+    expect(limits.disabled('g', 'b', 1)).toBe(true);
+    expect(limits.disabled('h', 'a', 1)).toBe(true);
+    expect(limits.disabled('g', 'a', window)).toBe(true);
+  });
+
   it('does not extend the cooldown for a refused request', () => {
     const limits = createLimits(10_000, 100);
     limits.check('a', 0);
