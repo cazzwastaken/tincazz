@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { avatarDisc, type Frames, type Raster, rawInput, renderPages } from '../imaging/index.js';
 import { frameTime } from './anim.js';
 import { blendAt, fittedLabel, label, scaled, svgDocument, svgRaster } from './draw.js';
+import { graphemes } from './names.js';
 
 /**
  * The stage the actions play on: two avatars (the actor on the left, the target on the right) as
@@ -21,10 +22,14 @@ export const stage = {
   ground: 192,
   actor: { x: 100, y: 122 },
   target: { x: 260, y: 122 },
-  /** name tags: centre line and widest */
+  /**
+   * Name tags sit under the avatars' home positions (not where an avatar moves, so two tags never
+   * overlap however close the avatars get): centre line, widest, sizes, longest name in graphemes.
+   */
   nameY: 205,
   nameWidth: 150,
   nameSizes: [15, 13, 11],
+  nameGraphemes: 18,
   /** popped words stay this far inside the edges */
   margin: 4,
 } as const;
@@ -152,8 +157,16 @@ function transformer(base: Raster) {
 
 /** A name tag under an avatar: small white text with a dark outline, on one line. */
 function nameTag(name: string, scale: number): Promise<Raster> {
+  const parts = graphemes(name);
+  const shown =
+    parts.length > stage.nameGraphemes
+      ? `${parts
+          .slice(0, stage.nameGraphemes - 1)
+          .join('')
+          .trimEnd()}…`
+      : name;
   return fittedLabel(
-    name,
+    shown,
     stage.nameSizes.map((size) => Math.max(1, Math.round(size * scale))),
     {
       width: Math.round(stage.nameWidth * scale),
@@ -235,16 +248,16 @@ export async function drawScene(
     }
     if (state.front) blendAt(out, page, await svg(state.front), 0, 0);
     const margin = stage.margin * scale;
-    for (const [tag, pose] of [
-      [tags[0], state.actor],
-      [tags[1], state.target],
+    for (const [tag, home] of [
+      [tags[0], stage.actor],
+      [tags[1], stage.target],
     ] as const) {
       if (!tag) continue;
       blendAt(
         out,
         page,
         tag,
-        inside(pose.x * scale, tag.width, width, margin),
+        inside(home.x * scale, tag.width, width, margin),
         stage.nameY * scale - tag.height / 2,
       );
     }
