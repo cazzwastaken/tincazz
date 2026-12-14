@@ -181,17 +181,20 @@ async function scene(
 
 /** A canvas weave and a touch more colour, so the picture reads as paint. */
 function oilPaint(page: Buffer, width: number): void {
-  for (let i = 0, p = 0; i < page.length; i += 4, p++) {
-    const x = p % width;
-    const y = Math.floor(p / width);
-    const weave = 1 - 0.035 * ((x % 3 === 0 ? 1 : 0) + (y % 3 === 0 ? 1 : 0));
-    const r = page[i] ?? 0;
-    const g = page[i + 1] ?? 0;
-    const b = page[i + 2] ?? 0;
-    const mean = (r + g + b) / 3;
-    page[i] = clamp(Math.round((mean + (r - mean) * 1.15) * weave), 0, 255);
-    page[i + 1] = clamp(Math.round((mean + (g - mean) * 1.15) * weave), 0, 255);
-    page[i + 2] = clamp(Math.round((mean + (b - mean) * 1.15) * weave * 0.97), 0, 255);
+  const height = page.length / 4 / width;
+  for (let y = 0, i = 0; y < height; y++) {
+    const row = y % 3 === 0 ? 0.035 : 0;
+    for (let x = 0; x < width; x++, i += 4) {
+      const weave = 1 - row - (x % 3 === 0 ? 0.035 : 0);
+      const r = page[i] ?? 0;
+      const g = page[i + 1] ?? 0;
+      const b = page[i + 2] ?? 0;
+      const base = ((r + g + b) / 3) * -0.15;
+      // mean + (c - mean) * 1.15, times the weave; a Uint8 store clamps and rounds down.
+      page[i] = clamp((base + r * 1.15) * weave + 0.5, 0, 255);
+      page[i + 1] = clamp((base + g * 1.15) * weave + 0.5, 0, 255);
+      page[i + 2] = clamp((base + b * 1.15) * weave * 0.97 + 0.5, 0, 255);
+    }
   }
 }
 

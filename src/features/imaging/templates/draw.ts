@@ -300,13 +300,17 @@ export function tone(page: Buffer, amount: number, sepia = 0): void {
 /**
  * Output frames at a fixed tick: a still source gets `stillFrames` ticks of `tick` ms; an
  * animation plays through once (looping if it is shorter than `stillFrames` ticks), sampled at
- * `tick` or slower so it stays within `maxFrames` (at most `limits.maxFrames`). Returns each frame's source page and delay.
+ * `tick` or slower so it stays within `maxFrames` (at most `limits.maxFrames`). With `maxTick`,
+ * the tick never grows past it: a long animation then plays only its first `maxFrames` ticks,
+ * smoothly, instead of all of it at a few frames a second. Returns each frame's source page and
+ * delay.
  */
 export function tickTimeline(
   delays: readonly number[],
   tick: number,
   stillFrames: number,
   maxFrames: number = limits.maxFrames,
+  maxTick = Number.POSITIVE_INFINITY,
 ): { source: number[]; delay: number[] } {
   if (delays.length < 2) {
     return {
@@ -316,7 +320,7 @@ export function tickTimeline(
   }
   const total = delays.reduce((sum, d) => sum + d, 0);
   const cap = Math.min(maxFrames, limits.maxFrames);
-  const step = Math.max(tick, Math.ceil(total / cap / 10) * 10);
+  const step = Math.min(Math.max(tick, Math.ceil(total / cap / 10) * 10), Math.max(tick, maxTick));
   const count = clamp(Math.max(stillFrames, Math.round(total / step)), 1, cap);
   const source: number[] = [];
   for (let j = 0; j < count; j++) {
@@ -355,7 +359,11 @@ export async function framePhoto(
   const bytes = canvas.width * canvas.height * 4;
   const data = Buffer.alloc(bytes * frames.pages);
   for (let index = 0; index < frames.pages; index++) {
-    if (index % 4 === 0) signal?.throwIfAborted();
+    if (index % 4 === 0) {
+      // Let other work (the gateway heartbeat, other commands) run between batches of frames.
+      if (index > 0) await yieldToLoop();
+      signal?.throwIfAborted();
+    }
     const photo = await coverPage(frames, index, box.width, box.height);
     prepare?.(photo, index);
     const page = data.subarray(index * bytes, (index + 1) * bytes);
@@ -380,6 +388,11 @@ export async function framePhoto(
     delay: [...frames.delay],
     loop: frames.loop,
   };
+}
+
+/** Resolves on the next turn of the event loop, after pending I/O callbacks. */
+export function yieldToLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 /**

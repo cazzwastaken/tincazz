@@ -3,8 +3,14 @@ import type { Frames } from '../frames.js';
 import { blendOver, renderPages } from '../raster.js';
 import { capFrames, clamp, fractalNoise, frameCap, svgDoc, svgRaster } from './draw.js';
 
+/** Decodes at the rung's width, keeping the frames the encode budget allows for that page. */
 export function jailDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return { maxWidth, upscale: true, signal };
+  return {
+    maxWidth,
+    upscale: true,
+    maxFrames: (width, pageHeight) => frameCap(width * pageHeight),
+    signal,
+  };
 }
 
 /** Where the bars stand in a `width` x `height` picture: centres, bar width and crossbar rows. */

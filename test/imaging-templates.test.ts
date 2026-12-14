@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { leadingPages } from '../src/features/imaging/decode.js';
 import {
   applyTemplate,
   capFrames,
@@ -101,6 +102,26 @@ describe('template timelines and frame budgets', () => {
     expect(short.source).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
   });
 
+  it('with a tick limit, a long animation plays its start smoothly', () => {
+    const long = tickTimeline(
+      Array.from({ length: 250 }, () => 40),
+      20,
+      10,
+      50,
+      40,
+    );
+    expect(long.source).toEqual(Array.from({ length: 50 }, (_, i) => i));
+    expect(long.delay.every((d) => d === 40)).toBe(true);
+    const short = tickTimeline(
+      Array.from({ length: 20 }, () => 50),
+      20,
+      10,
+      50,
+      40,
+    );
+    expect(short.delay.reduce((a, b) => a + b, 0)).toBe(1000);
+  });
+
   it('keeps every source page in range and the length about the same', () => {
     fc.assert(
       fc.property(
@@ -192,10 +213,13 @@ describe('template rendering', () => {
     expect(out.data.subarray(0, page).equals(out.data.subarray(page, 2 * page))).toBe(false);
   });
 
-  it('triggered plays an animation within its frame cap', async () => {
-    const out = await applyTemplate(gradient(40, 40, 100), { kind: 'triggered' }, 512);
-    expect(out.pages).toBeLessThanOrEqual(triggeredCycle.maxFrames);
-    expect(out.delay.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(100 * 50 - 100);
+  it('triggered keeps its shake fast: a long animation plays its start, a short one all of it', async () => {
+    const long = await applyTemplate(gradient(40, 40, 100), { kind: 'triggered' }, 512);
+    expect(long.pages).toBeLessThanOrEqual(triggeredCycle.maxFrames);
+    expect(long.delay.every((d) => d <= triggeredCycle.maxDelay)).toBe(true);
+    const short = await applyTemplate(gradient(40, 40, 20), { kind: 'triggered' }, 512);
+    expect(short.delay.reduce((a, b) => a + b, 0)).toBe(20 * 50);
+    expect(short.delay.every((d) => d <= triggeredCycle.maxDelay)).toBe(true);
   });
 
   it('wanted is a portrait poster, smaller for an animation, with torn transparent corners', async () => {
@@ -318,5 +342,29 @@ describe('templates through renderImage', () => {
       expect(out.pageHeight).toBeLessThanOrEqual(limits.maxPageHeight);
       expect(out.width * out.pageHeight * out.pages).toBeLessThanOrEqual(limits.maxStripPixels);
     }
+  });
+});
+
+describe('template decoding', () => {
+  it('counts the pages that start within the first milliseconds', () => {
+    const delays = Array.from({ length: 10 }, () => 100);
+    expect(leadingPages(10, delays, 250)).toBe(3);
+    expect(leadingPages(10, delays, undefined)).toBe(10);
+    expect(leadingPages(10, delays, 5000)).toBe(10);
+    expect(leadingPages(1, undefined, 10)).toBe(1);
+    // the first page is always kept, however long it shows
+    expect(leadingPages(3, [9000, 100, 100], 2000)).toBe(1);
+  });
+
+  it('decodes only the start of an animation and the frames an op can use', async () => {
+    const gif = await makeGif({ width: 32, height: 32, frames: 20, delay: 100, loop: 0 });
+    const start = await decodeFrames(gif, { maxWidth: 32, firstMs: 500 });
+    expect(start.pages).toBe(5);
+    const few = await decodeFrames(gif, { maxWidth: 32, maxFrames: () => 4 });
+    expect(few.pages).toBe(4);
+    expect(few.delay.reduce((a, b) => a + b, 0)).toBe(2000);
+    expect(templateDecodeOptions({ kind: 'triggered' }, 512).firstMs).toBe(
+      triggeredCycle.maxDelay * triggeredCycle.maxFrames,
+    );
   });
 });

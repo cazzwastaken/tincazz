@@ -42,8 +42,18 @@ export const watermarkLabels: { readonly [S in WatermarkStyle]: string } = {
 /** Strip styles grow the page a little, so the photo keeps a little headroom. */
 export const watermarkDecodeBudget = 0.85;
 
+/**
+ * Decodes at the rung's width, keeping the frames the encode budget allows for the page without its
+ * strip (a lower bound of its size; `applyWatermark` caps them to the page with the strip).
+ */
 export function watermarkDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return { maxWidth, upscale: true, budget: watermarkDecodeBudget, signal };
+  return {
+    maxWidth,
+    upscale: true,
+    budget: watermarkDecodeBudget,
+    maxFrames: (width, pageHeight) => frameCap(width * pageHeight),
+    signal,
+  };
 }
 
 /** Height of the strip a style adds under the picture (0 for an overlay only). */

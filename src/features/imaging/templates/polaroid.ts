@@ -4,9 +4,11 @@ import type { Frames } from '../frames.js';
 import { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from '../raster.js';
 import { escapeMarkup } from '../text.js';
 import {
+  alphaBounds,
   capFrames,
   clamp,
   coverPage,
+  cropRaster,
   ensureTemplateFonts,
   fractalNoise,
   frameCap,
@@ -129,7 +131,7 @@ export async function applyPolaroid(
     ),
   );
   blendOver(background, canvas, shadow, 0, 0);
-  const pin = await svgRaster(
+  const pinCanvas = await svgRaster(
     svgDoc(
       width,
       height,
@@ -139,6 +141,9 @@ export async function applyPolaroid(
       <circle cx="${cx - 0.9 * u}" cy="${cy - card.height / 2 + 1.4 * u}" r="${0.8 * u}" fill="#ffffff" opacity="0.7"/>`,
     ),
   );
+  // Only the pin's own pixels are drawn on each frame.
+  const pinBox = alphaBounds(pinCanvas) ?? { left: 0, top: 0, width: 1, height: 1 };
+  const pin = cropRaster(pinCanvas, pinBox);
   signal?.throwIfAborted();
 
   const frames = capFrames(source, frameCap(width * height));
@@ -166,7 +171,7 @@ export async function applyPolaroid(
       Math.round(cx - info.width / 2),
       Math.round(cy - info.height / 2),
     );
-    blendOver(out, canvas, pin, 0, 0);
+    blendOver(out, canvas, pin, pinBox.left, pinBox.top);
     return out;
   });
   return { ...frames, data, width, pageHeight: height, delay: [...frames.delay] };

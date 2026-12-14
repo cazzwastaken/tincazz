@@ -14,11 +14,12 @@ import {
 } from './draw.js';
 
 /**
- * A still source shakes for `frames` frames of `delay` ms, looping. An animation is sampled at
- * `delay` or slower so it plays through in at most `maxFrames` frames: every frame of a shake is
- * new, so this keeps the GIF encode of a long animation within the job time.
+ * A still source shakes for `frames` frames of `delay` ms, looping. An animation plays at `delay`
+ * to `maxDelay` ms a frame, in at most `maxFrames` frames: a long one shows its first two seconds,
+ * looping, so the shake stays fast. Every frame of a shake is new, so the frame cap keeps the GIF
+ * encode of a long animation within the job time.
  */
-export const triggeredCycle = { frames: 10, delay: 20, maxFrames: 50 } as const;
+export const triggeredCycle = { frames: 10, delay: 20, maxDelay: 40, maxFrames: 50 } as const;
 
 /** Width of the output for a ladder rung: 288 px at the first rungs (Dank Memer's is 256). */
 export function triggeredSize(maxWidth: number): number {
@@ -30,10 +31,19 @@ export function triggeredJitter(size: number): number {
   return Math.max(2, Math.round(size * 0.055));
 }
 
-/** Decode a little wider than the output, so the shaking photo never shows its edges. */
+/**
+ * Decode a little wider than the output, so the shaking photo never shows its edges, and only the
+ * start of an animation that the shake plays (`triggeredCycle`), at most one page per output frame.
+ */
 export function triggeredDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
   const size = triggeredSize(maxWidth);
-  return { maxWidth: size + 2 * triggeredJitter(size), upscale: true, signal };
+  return {
+    maxWidth: size + 2 * triggeredJitter(size),
+    upscale: true,
+    maxFrames: () => triggeredCycle.maxFrames,
+    firstMs: triggeredCycle.maxDelay * triggeredCycle.maxFrames,
+    signal,
+  };
 }
 
 /** Banner height for an output `size` wide. */
@@ -108,6 +118,7 @@ export async function applyTriggered(
     triggeredCycle.delay,
     triggeredCycle.frames,
     triggeredCycle.maxFrames,
+    triggeredCycle.maxDelay,
   );
   const random = seeded(0x7a1663);
   const shakes = source.map(() => ({
@@ -117,13 +128,15 @@ export async function applyTriggered(
     by: Math.round((random() * 2 - 1) * jitter * 0.35),
     split: 1 + Math.floor(random() * Math.max(1, jitter / 4)),
   }));
-  // Each source page cover-cropped once, then reused by every frame that shows it.
-  const covered = new Map<number, Buffer>();
-  const pageFor = async (index: number) => {
-    const cached = covered.get(index);
-    if (cached) return cached;
-    const page = await coverPage(frames, index, photo.width, photo.height);
-    covered.set(index, page);
+  // Each source page cover-cropped once, then reused by every frame that shows it. The promise is
+  // cached, so frames rendered at the same time share one crop.
+  const covered = new Map<number, Promise<Buffer>>();
+  const pageFor = (index: number) => {
+    let page = covered.get(index);
+    if (page === undefined) {
+      page = coverPage(frames, index, photo.width, photo.height);
+      covered.set(index, page);
+    }
     return page;
   };
   const canvas = { width, height };
