@@ -2,10 +2,15 @@ import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyCaption,
+  applyOperation,
   decodeFrames,
+  type EffectName,
+  effectNames,
   encodeGif,
   encodeStride,
   type Frames,
+  frameWise,
   halveFrames,
   type ImageOperation,
   ImagingError,
@@ -265,5 +270,70 @@ describe('encode budget', () => {
     const result = await renderImage(input, { kind: 'gif' }, { maxBytes: first.gif.length - 1 });
     expect(result.step).toBeGreaterThan(0);
     expect(result.pages).toBe(first.pages);
+  }, 60_000);
+});
+
+describe('frame-wise ops', () => {
+  /** A strip whose pixels all differ, so a dropped or swapped frame shows. */
+  const strip = (pages: number, loop: number): Frames => {
+    const width = 160;
+    const pageHeight = 120;
+    const data = Buffer.alloc(width * pageHeight * 4 * pages);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 37 + (i >> 9) * 11) % 256;
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+    return {
+      data,
+      width,
+      pageHeight,
+      pages,
+      delay: Array.from({ length: pages }, (_, i) => 30 + i),
+      loop,
+    };
+  };
+  const ops: ImageOperation[] = [
+    { kind: 'gif' },
+    bubble,
+    caption,
+    { kind: 'meme', top: 'top', bottom: 'bottom' },
+    { kind: 'motivate', top: 'TITLE', bottom: 'under it' },
+    ...effectNames
+      .filter((effect) => frameWise({ kind: 'effect', effect }))
+      .map((effect): ImageOperation => ({ kind: 'effect', effect })),
+  ];
+
+  it('lists the effects that move, retime or read one frame for all as not frame-wise', () => {
+    const not: EffectName[] = ['spin', 'shake', 'reverse', 'speed', 'slow', 'freeze', 'uncaption'];
+    for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
+    expect(frameWise({ kind: 'petpet' })).toBe(false);
+    expect(frameWise({ kind: 'greentext', text: '>hi' })).toBe(false);
+    expect(ops.length).toBeGreaterThan(12);
+  });
+
+  for (const op of ops) {
+    const name = op.kind === 'effect' ? op.effect : op.kind;
+    it(`${name} gives the same bytes with frames dropped before it as after`, async () => {
+      for (const loop of [0, 1]) {
+        const frames = strip(7, loop);
+        const before = await applyOperation(keepEvery(frames, 3), op, 512);
+        const after = keepEvery(await applyOperation(frames, op, 512), 3);
+        expect(before.pages).toBe(after.pages);
+        expect(before.delay).toEqual(after.delay);
+        expect(before.loop).toBe(after.loop);
+        expect(before.data.equals(after.data)).toBe(true);
+      }
+    });
+  }
+
+  it('renders a caption over the budget as the stride at encode would', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const result = await renderImage(input, caption);
+    const captioned = await applyCaption(
+      await decodeFrames(input, { maxWidth: 512, upscale: true }),
+      'hello there',
+    );
+    const stride = encodeStride(captioned.pages, captioned.width * captioned.pageHeight);
+    expect(stride).toBeGreaterThan(1);
+    const expected = await encodeGif(keepEvery(captioned, stride));
+    expect(result.gif.equals(expected)).toBe(true);
   }, 60_000);
 });

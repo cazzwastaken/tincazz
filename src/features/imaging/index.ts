@@ -260,7 +260,9 @@ export {
 } from './quote-themes.js';
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
+  applyOperation,
   encodeStride,
+  frameWise,
   type ImageOperation,
   keepEvery,
   type MeasuredEncode,

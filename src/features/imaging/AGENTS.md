@@ -76,23 +76,37 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
   files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.
   The retry rungs (`squeezed`) also drop dithering.
-- The encode budget: one encode takes at most `limits.encodePixels` (width x page height x
-  frames, 8 million). Over it, the first rung keeps one frame in `encodeStride` (`keepEvery`: an
-  even stride, so a loop shows no hitch, each frame taking the dropped ones' delays, so it plays
-  as long), and the later rungs keep that stride: each encodes fewer pixels, and the predictions
-  by width hold. The worst case measured, 100 noisy 512 px frames deepfried, encodes at about
-  0.55-0.9 µs per pixel: a whole job of 5-8 s here (two at once took 5-10% longer each), so a
-  VPS twice as slow still fits the timeout when the first rung fits, as every source measured
-  did at 0.81 bytes a pixel or less. A forced second rung took up to 14 s, and the op itself still
-  runs on every frame. It is the backstop for every op; the templates also cap their frames at
-  decode, below it (`encodePixelBudget`), so their op work shrinks too. Most GIFs are under it (498 x 280 up to 57 frames); 100 frames
-  of 512 x 512 keep 25, and a spin of a still taller than 512 x 780 keeps 10 of its 20. The
-  ladder decodes and runs the op again for each width it tries, so an op must stay linear in
-  pixels too.
+- The encode budget (`renderImage`): one encode takes at most `limits.encodePixels` (width x
+  page height x frames, 8 million). Over it, the first rung keeps one frame in `encodeStride`
+  (`keepEvery`: an even stride, so a loop shows no hitch; each kept frame takes its group's
+  delays, so it plays as long, and an animation that stops still ends on its last frame), and
+  the later rungs keep that stride, so each encodes fewer pixels and the predictions by width
+  hold. The stride is a whole number, so the cut comes in steps: 100 frames of 512 x 512 keep
+  25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
+  it (498 x 280 up to 57 frames).
+- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects in
+  `frameWiseEffects`) get the stride before they run, learnt from their first two frames, so
+  they only work on the frames kept; the bytes are the same as dropping frames at encode
+  (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
+  own drop frames at encode, after running on all of them.
+- Measured on the worst source (100 noisy 512 px frames, deepfried), quiet machine: the encode
+  takes 0.5-0.9 µs a pixel (3.4 s), the whole job 5.2 s of CPU (4.2 s wall); two jobs at once
+  took 5-10% longer each. Noisy sources encode to up to about 1 byte a pixel, so 8 MB at the
+  budget, under the 10 MB limit: the first rung fits, and a VPS twice as slow stays within the
+  timeout. A forced second rung (an artificially low byte limit) took up to 14 s here, which a
+  VPS twice as slow would not fit.
+- `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
+  their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
+  five-message conversation up to about 640 x 700 x 28 (12.5 million, flat cards: under 1 s),
+  an action 360 x 220 x 24 at most. The templates also cap their frames at decode, below the
+  budget (`encodePixelBudget`).
+- The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
+  pixels.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
-  yields per page itself with `yieldToLoop` (`mapBytes`, `circle`, the mirrors, the meme and poster
-  loops; `pixelate` does not yet). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for
-  100 ms to 1 s. `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
+  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors,
+  the meme and poster loops, the templates; `pixelate` does not yet). A 100-frame strip is 26
+  million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
+  `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
 
 ## Quotes
 
