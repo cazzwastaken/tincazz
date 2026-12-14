@@ -212,6 +212,7 @@ function socialPage(prefix: string): Page {
         '### 🤗 Actions',
         `\`/act <action> user\` or \`${prefix}<action> @user\` (or **reply** to someone with it) plays a short animated GIF of your avatars: ${actionNames.map((name) => `\`${prefix}${name}\``).join(', ')}.`,
         `\`${prefix}act <action> @user\` works too. Do a kind one to yourself and I do it to you instead.`,
+        `In a server with me, each one is counted from you to them (once a minute per person and action at most). \`/act stats user\` or \`${prefix}act stats @user\` shows your counts with someone.`,
       ].join('\n'),
     ],
   };

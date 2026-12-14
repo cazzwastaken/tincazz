@@ -5,6 +5,7 @@ import type {
   Message,
   User,
 } from 'discord.js';
+import type { Db } from '../../db/index.js';
 import {
   avatarUrl,
   type Fetcher,
@@ -12,7 +13,15 @@ import {
   type Produced,
   producePairImage,
 } from '../imaging/index.js';
-import { type ActionCast, type ActionName, actionCast, actionLine } from './actions.js';
+import {
+  type ActionCast,
+  type ActionName,
+  actionCast,
+  actionInfo,
+  actionLine,
+  countLine,
+} from './actions.js';
+import { type PairCounts, recordAction } from './counts.js';
 import { displayNameOf, markdownName } from './names.js';
 import { renderAction } from './scenes.js';
 import { ship } from './ship.js';
@@ -108,6 +117,14 @@ export function castOf(
   return cast === 'self-bot' && !bot ? 'self' : cast;
 }
 
+function actionNamesOf(actor: Party, target: Party, bot: Party | null) {
+  return {
+    actor: markdownName(actor.name),
+    target: markdownName(target.name),
+    bot: markdownName(bot?.name ?? 'Tincazz'),
+  };
+}
+
 /** The text sent with an action GIF, without its count line. */
 export function actionText(
   action: ActionName,
@@ -115,20 +132,69 @@ export function actionText(
   target: Party,
   bot: Party | null,
 ): string {
-  return actionLine(action, castOf(action, actor, target, bot), {
-    actor: markdownName(actor.name),
-    target: markdownName(target.name),
-    bot: markdownName(bot?.name ?? 'Tincazz'),
-  });
+  return actionLine(action, castOf(action, actor, target, bot), actionNamesOf(actor, target, bot));
 }
 
-/** An action as `<action>.gif` with `actionText`, both avatars downloaded in one queued job. */
+/** Where an action is counted: a server with the bot in it. */
+export interface ActionCounter {
+  db: Db;
+  guildId: string;
+  now?: number;
+}
+
+/**
+ * Counts an action (actor to target; a self-action, the bot standing in included, to the actor)
+ * and returns its count line.
+ */
+export function countAction(
+  counter: ActionCounter,
+  action: ActionName,
+  actor: Party,
+  target: Party,
+  bot: Party | null,
+): string {
+  const cast = castOf(action, actor, target, bot);
+  const self = cast === 'self' || cast === 'self-bot';
+  const { count, counted } = recordAction(counter.db, {
+    guildId: counter.guildId,
+    action,
+    fromUserId: actor.id,
+    toUserId: self ? actor.id : target.id,
+    now: counter.now ?? Date.now(),
+  });
+  return countLine(action, cast, actionNamesOf(actor, target, bot), count, counted);
+}
+
+/** `/act stats`: what two members did to each other (or one did to themselves) in a server. */
+export function pairStatsText(first: Party, second: Party, counts: readonly PairCounts[]): string {
+  const a = markdownName(first.name);
+  const b = markdownName(second.name);
+  const self = first.id === second.id;
+  const title = self ? `### 💞 ${a} to themselves` : `### 💞 ${a} and ${b}`;
+  if (counts.length === 0) return `${title}\nNothing yet. Try \`/act hug\`!`;
+  const n = (value: number) => value.toLocaleString('en-US');
+  const lines = counts.map(({ action, given, received }) => {
+    const { emoji, plural } = actionInfo[action];
+    const label = `${emoji} **${plural.charAt(0).toUpperCase()}${plural.slice(1)}**`;
+    return self
+      ? `${label}: ${n(given)}`
+      : `${label}: ${a} → ${b} **${n(given)}** · ${b} → ${a} **${n(received)}**`;
+  });
+  return [title, ...lines].join('\n');
+}
+
+/**
+ * An action as `<action>.gif` with `actionText`, both avatars downloaded in one queued job. With a
+ * `counter` (a server with the bot) the action is counted once the GIF is made and the count line
+ * added; without one (a DM, a server without the bot) nothing is counted.
+ */
 export async function produceAction(
   action: ActionName,
   actor: Party,
   target: Party,
   bot: Party | null,
   userId: string,
+  counter: ActionCounter | null,
   deps: Deps = {},
 ): Promise<Produced> {
   const [left, right] = actionParties(castOf(action, actor, target, bot), actor, target, bot);
@@ -138,5 +204,8 @@ export async function produceAction(
     { kind: action, fileName: `${action}.gif`, userId },
     deps,
   );
-  return 'file' in result ? { ...result, content: actionText(action, actor, target, bot) } : result;
+  if (!('file' in result)) return result;
+  const text = actionText(action, actor, target, bot);
+  const content = counter ? `${text}\n${countAction(counter, action, actor, target, bot)}` : text;
+  return { ...result, content };
 }

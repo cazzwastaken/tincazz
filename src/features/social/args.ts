@@ -34,7 +34,10 @@ export function shipUsage(prefix: string): string {
 export function parseActArgs(
   invoked: string,
   rest: string,
-): { action: ActionName; userId?: string } | { error: 'usage' } {
+):
+  | { action: ActionName; userId?: string }
+  | { stats: true; userIds: string[] }
+  | { error: 'usage' } {
   let action: ActionName;
   let words = rest;
   const lower = invoked.toLowerCase();
@@ -43,6 +46,11 @@ export function parseActArgs(
   } else {
     const match = /^\s*(\S+)([\s\S]*)$/.exec(rest);
     const first = match?.[1]?.toLowerCase() ?? '';
+    // `?act stats [@user] [@user]`: the counts between two members.
+    if (first === 'stats') {
+      const users = parseUserArgs(match?.[2] ?? '', 2);
+      return 'error' in users ? users : { stats: true, userIds: users.userIds };
+    }
     if (!isActionName(first)) return { error: 'usage' };
     action = first;
     words = match?.[2] ?? '';
@@ -55,5 +63,5 @@ export function parseActArgs(
 
 export function actUsage(prefix: string): string {
   const aliases = actionNames.map((name) => `\`${prefix}${name}\``).join(', ');
-  return `Usage: \`${prefix}<action> @user\` (or reply to someone with it): ${aliases}. Or \`${prefix}act <action> @user\`, or \`/act\`.`;
+  return `Usage: \`${prefix}<action> @user\` (or reply to someone with it): ${aliases}. Or \`${prefix}act <action> @user\`, or \`/act\`. \`${prefix}act stats @user\` shows the counts between you.`;
 }

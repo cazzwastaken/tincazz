@@ -7,6 +7,7 @@ export {
   actionInfo,
   actionLine,
   actionNames,
+  countLine,
   isActionName,
 } from './actions.js';
 export {
@@ -21,11 +22,22 @@ export {
 } from './anim.js';
 export { actUsage, parseActArgs, parseUserArgs, shipUsage } from './args.js';
 export {
+  type PairCounts,
+  pairCounts,
+  purgeMemberActions,
+  type RecordedAction,
+  recordAction,
+  socialLimits,
+} from './counts.js';
+export {
+  type ActionCounter,
   actionParties,
   actionText,
   authorParty,
   castOf,
+  countAction,
   type Party,
+  pairStatsText,
   partyById,
   partyOf,
   produceAction,

@@ -2,11 +2,12 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
-import { jobRuns, ledger, wallets } from '../src/db/schema.js';
+import { jobRuns, ledger, socialActions, wallets } from '../src/db/schema.js';
 import { members } from '../src/features/members/config.js';
 import { createMemberReconcileJob } from '../src/features/members/job.js';
 import { reconcileGuild } from '../src/features/members/reconcile.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { recordAction } from '../src/features/social/index.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const now = 100 * members.graceMs;
@@ -77,6 +78,27 @@ it('applies a mixed plan and returns the counts', async () => {
   expect(departedAtOf('3')).toBeUndefined();
   expectLedgerConsistent(container.db);
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+});
+
+it("a purged member's social action counts go with them, given and received", async () => {
+  seed('3', 700, now - members.graceMs); // purge
+  seed('4', 5, null); // stays
+  for (const [from, to, guildId] of [
+    ['3', '4', '2'],
+    ['4', '3', '2'],
+    ['3', '3', '2'],
+    ['4', '4', '2'],
+    ['3', '4', '9'],
+  ] as const) {
+    recordAction(container.db, { guildId, action: 'hug', fromUserId: from, toUserId: to, now: 0 });
+  }
+  await reconcileGuild(container.db, guild(['4']), now);
+  const left = container.db
+    .select()
+    .from(socialActions)
+    .all()
+    .map((row) => `${row.guildId}:${row.fromUserId}>${row.toUserId}`);
+  expect(left.sort()).toEqual(['2:4>4', '9:3>4']);
 });
 
 it('does nothing when fetch rejects', async () => {

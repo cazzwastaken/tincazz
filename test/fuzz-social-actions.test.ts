@@ -96,12 +96,25 @@ describe('parseActArgs properties', () => {
     );
   });
 
-  it('never throws, and anything parsed names a real action', () => {
+  it('never throws; anything parsed names a real action, or stats with at most two users', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 20 }), fc.string({ maxLength: 80 }), (invoked, rest) => {
         const parsed = parseActArgs(invoked, rest);
-        if (!('error' in parsed)) expect(actionNames).toContain(parsed.action);
+        if ('action' in parsed) expect(actionNames).toContain(parsed.action);
+        if ('stats' in parsed) expect(parsed.userIds.length).toBeLessThanOrEqual(2);
       }),
     );
+  });
+
+  it('?act stats reads up to two users', () => {
+    fc.assert(
+      fc.property(fc.array(target, { maxLength: 2 }), (users) => {
+        expect(parseActArgs('act', `stats ${users.map((u) => u.token).join(' ')}`)).toEqual({
+          stats: true,
+          userIds: users.map((u) => u.id),
+        });
+      }),
+    );
+    expect(parseActArgs('hug', 'stats')).toEqual({ error: 'usage' });
   });
 });

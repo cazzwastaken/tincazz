@@ -55,7 +55,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   name and a verdict on a card with both avatars. A pair always gets the same result.
 - `/act <action> user` or `?hug @user` (each action is its own prefix command, or reply to someone
   with it): a short animated GIF of your two avatars. Actions: hug, cuddle, kiss, slap, punch,
-  bonk, poke, highfive, bite and tickle.
+  bonk, poke, highfive, bite and tickle. Counted per server ("That's 12 hugs from A to B");
+  `/act stats` shows the counts between two people.
 - Where AI chat is on, `@Tincazz pet ...` (or any image command after a mention) is a question for
   AI chat; use the `?` prefix or the slash command for the image.
 

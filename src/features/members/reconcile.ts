@@ -6,6 +6,7 @@ import { wallets } from '../../db/schema.js';
 import { purgeWallet } from '../economy/prune.js';
 import { findWallet } from '../economy/wallets.js';
 import { logEconomy } from '../logs/send.js';
+import { purgeMemberActions } from '../social/counts.js';
 import { members } from './config.js';
 import { markDeparted, markPresent } from './departures.js';
 
@@ -117,6 +118,7 @@ export async function reconcileGuild(
         const departedAt = findWallet(tx, guild.id, userId)?.departedAt;
         if (departedAt == null || now - departedAt < members.graceMs) return;
         result.coinsRemoved += purgeWallet(tx, guild.id, userId, now);
+        purgeMemberActions(tx, guild.id, userId);
         result.purged.push(userId);
       });
     }

@@ -13,24 +13,31 @@ import {
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
-import { everywhere } from '../../features/install/index.js';
+import { botMissing, everywhere } from '../../features/install/index.js';
 import {
-  type ActionName,
+  type ActionCounter,
   actionInfo,
   actionNames,
   actUsage,
   authorParty,
   isActionName,
   type Party,
+  pairCounts,
+  pairStatsText,
   parseActArgs,
   partyById,
   partyOf,
   produceAction,
 } from '../../features/social/index.js';
+import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
+
+/** What `/act stats` answers where nothing is counted. */
+const statsNeedServer = 'Action counts are kept per server, in servers with Tincazz.';
 
 /**
  * `/act <action> user:` and `?act <action> @user`, with every action also its own prefix command
- * (`?hug @user`, `?bonk @user`...): a short animated GIF of the two avatars.
+ * (`?hug @user`, `?bonk @user`...): a short animated GIF of the two avatars, counted per server.
+ * `/act stats` (`?act stats`) shows the counts between two members.
  */
 export class ActCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -59,6 +66,17 @@ export class ActCommand extends Command {
             ),
         );
       }
+      builder.addSubcommand((sub) =>
+        sub
+          .setName('stats')
+          .setDescription('How often two members hugged, slapped... each other in this server')
+          .addUserOption((option) =>
+            option.setName('user').setDescription('Whose counts').setRequired(true),
+          )
+          .addUserOption((option) =>
+            option.setName('other').setDescription('With this user (default: you)'),
+          ),
+      );
       return builder;
     });
   }
@@ -69,17 +87,37 @@ export class ActCommand extends Command {
     return user ? partyOf(user) : null;
   }
 
+  /** Counting happens only in a server with the bot: never in DMs or a user-install server. */
+  private counter(interaction: ChatInputCommandInteraction | Message): ActionCounter | null {
+    if (interaction.guildId === null) return null;
+    if ('commandName' in interaction && botMissing(interaction)) return null;
+    return { db: this.container.db, guildId: interaction.guildId };
+  }
+
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const action = interaction.options.getSubcommand();
-    if (!isActionName(action)) return;
-    const actor = partyOf(interaction.user, interaction.member);
-    const target = partyOf(
+    const sub = interaction.options.getSubcommand();
+    const user = partyOf(
       interaction.options.getUser('user', true),
       interaction.options.getMember('user'),
     );
+    if (sub === 'stats') {
+      const counter = this.counter(interaction);
+      if (!counter) return interaction.reply(errorReply(statsNeedServer));
+      const otherUser = interaction.options.getUser('other');
+      const [first, second] = otherUser
+        ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
+        : [partyOf(interaction.user, interaction.member), user];
+      const counts = pairCounts(counter.db, counter.guildId, first.id, second.id);
+      return interaction.reply(
+        cardReply(card(accents.brand, pairStatsText(first, second, counts))),
+      );
+    }
+    if (!isActionName(sub)) return;
+    const actor = partyOf(interaction.user, interaction.member);
+    const counter = this.counter(interaction);
     await interaction.deferReply();
     return replyWithImage(interaction, () =>
-      produceAction(action, actor, target, this.botParty(), interaction.user.id),
+      produceAction(sub, actor, user, this.botParty(), interaction.user.id, counter),
     );
   }
 
@@ -97,33 +135,50 @@ export class ActCommand extends Command {
     ) {
       return;
     }
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
     const prefix = commandPrefix(this.container.client);
     const invoked = args.commandContext.commandName;
     const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
     if ('error' in parsed) return message.reply(prefixImageUsage(actUsage(prefix)));
-    const action: ActionName = parsed.action;
 
-    // The target: a named user, else the author of the replied-to message.
-    let target: Party | null;
-    if (parsed.userId !== undefined) {
-      target = await partyById(message, parsed.userId);
-      if (!target) return message.reply(prefixImageError(messages.userNotFound));
-    } else if (message.reference?.messageId) {
+    // The other side: named users, else the author of the replied-to message.
+    const named: Party[] = [];
+    for (const id of 'stats' in parsed ? parsed.userIds : parsed.userId ? [parsed.userId] : []) {
+      const party = await partyById(message, id);
+      if (!party) return message.reply(prefixImageError(messages.userNotFound));
+      named.push(party);
+    }
+    if (named.length === 0 && message.reference?.messageId) {
       const replied = await repliedMessage(message);
       if (!replied) return message.reply(prefixImageError(messages.messageNotFound));
-      target = await authorParty(replied);
-    } else {
-      return message.reply(prefixImageUsage(actUsage(prefix)));
+      named.push(await authorParty(replied));
+    }
+    const [one, two] = named;
+    if (!one) return message.reply(prefixImageUsage(actUsage(prefix)));
+    const author = await authorParty(message);
+
+    if ('stats' in parsed) {
+      const [first, second] = two ? [one, two] : [author, one];
+      const counts = pairCounts(this.container.db, message.guildId, first.id, second.id);
+      return message.reply({
+        ...cardReply(card(accents.brand, pairStatsText(first, second, counts))),
+        allowedMentions: { parse: [] },
+      });
     }
 
+    if (!(await canAttachFiles(message))) {
+      return message.reply(prefixImageError(messages.noAttachFiles));
+    }
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
     }
-    const actor = await authorParty(message);
-    const result = await produceAction(action, actor, target, this.botParty(), message.author.id);
+    const result = await produceAction(
+      parsed.action,
+      author,
+      one,
+      this.botParty(),
+      message.author.id,
+      this.counter(message),
+    );
     if ('file' in result) {
       return message.reply({ content: result.content, files: [result.file] });
     }

@@ -155,6 +155,7 @@ export function socialInteraction(
     deferReply: vi.fn(async () => {
       base.deferred = true;
     }),
+    reply: vi.fn(async (_options: unknown) => undefined),
     editReply: vi.fn(async (_options: unknown) => undefined),
     deleteReply: vi.fn(async () => undefined),
     followUp: vi.fn(async (_options: unknown) => undefined),

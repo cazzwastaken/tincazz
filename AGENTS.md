@@ -159,8 +159,8 @@ src/
     settings/     per-guild settings store and `/settings show`; details: settings/AGENTS.md
     setup/        the private `/setup` card; details: setup/AGENTS.md
     social/       `/ship` (stable love percentage, couple name, verdict card) and `/act` (hug,
-                  slap, bonk...: animated two-avatar GIFs from declarative scenes); details:
-                  social/AGENTS.md
+                  slap, bonk...: animated two-avatar GIFs from declarative scenes, counted per
+                  server in `social_actions`, `/act stats`); details: social/AGENTS.md
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers, `card-sync.ts`; details: ui/AGENTS.md
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot

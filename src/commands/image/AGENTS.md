@@ -27,7 +27,8 @@
   `features/social`).
 - `/act <action> user:` / `?act <action> @user`, and every action name as a prefix alias (`?hug`,
   `?bonk`...; the invoked alias picks the action): an animated GIF of the two avatars. A prefix
-  reply targets the replied message's author. `pat` is `?petpet`'s, not an action.
+  reply targets the replied message's author. `pat` is `?petpet`'s, not an action. Counted only in
+  a server with the bot (`botMissing` for slash); `/act stats` / `?act stats` read the counts.
 
 All image processing is in `src/features/imaging/` (see its AGENTS.md). The image commands'
 `messageRun` returns early outside a guild, and when invoked by mentioning the bot where AI chat

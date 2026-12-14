@@ -30,7 +30,14 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   action is an entry in `actions.ts` and a scene; render it to PNG frames and look at them.
 - Sizes: 360 x 220 at scale 1, 20-28 frames of 50-70 ms. Encoding is most of a render, so the
   first rung already uses effort 4.
+- `counts.ts`: the `social_actions` table (server, actor, target, action, count, updated at),
+  in `guildTables`. `recordAction` is one upsert that adds 1 unless the row was counted within
+  `socialLimits.countCooldownMs` (not farmable with the image cooldown alone), then the count.
+  A self-action counts to the actor, also when the bot stands in. `pairCounts` reads both ways for
+  `/act stats`. `purgeMemberActions` runs in the members reconcile purge, next to `purgeWallet`,
+  so it reaches only members who had a wallet in that server; `purgeGuild` takes the rest.
 - `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and
-  `produceAction` (both avatars through `producePairImage`) and the message text.
+  `produceAction` (both avatars through `producePairImage`; with an `ActionCounter`, counted after
+  the GIF is made, never in a DM or a server without the bot) and the message text.
 
 Text sent with an image names people in bold, never as mentions.

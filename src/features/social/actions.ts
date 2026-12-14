@@ -172,3 +172,27 @@ export function actionLine(action: ActionName, cast: ActionCast, names: ActionNa
       return `${info.emoji} **${names.actor}** ${info.verb} **${names.target}**`;
   }
 }
+
+/**
+ * The count line under an action, as small text: the running total from the actor to the target
+ * (or of the actor's self-actions), "first" when this one made it 1 (`counted`).
+ */
+export function countLine(
+  action: ActionName,
+  cast: ActionCast,
+  names: ActionNames,
+  count: number,
+  counted = true,
+): string {
+  const info = actionInfo[action];
+  const self = cast === 'self' || cast === 'self-bot';
+  if (count <= 1 && counted) {
+    return self
+      ? `-# ${names.actor}'s first ${info.noun} to themselves.`
+      : `-# First ${info.noun} from ${names.actor} to ${names.target}!`;
+  }
+  const total = `${count.toLocaleString('en-US')} ${count === 1 ? info.noun : info.plural}`;
+  return self
+    ? `-# That's ${total} ${names.actor} gave themselves.`
+    : `-# That's ${total} from ${names.actor} to ${names.target}.`;
+}

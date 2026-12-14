@@ -3,10 +3,11 @@ import { Events, SlashCommandBuilder } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
+import { socialActions } from '../src/db/schema.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { messages } from '../src/features/imaging/index.js';
-import { actionNames, actUsage } from '../src/features/social/index.js';
+import { actionNames, actUsage, pairCounts, recordAction } from '../src/features/social/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import {
@@ -39,6 +40,7 @@ beforeEach(() => {
     isThread: () => false,
   } as never);
   stubUserFetch(client);
+  container.db = openDatabase(':memory:');
   alice = freshUser('Alice');
   bob = freshUser('Bob');
 });
@@ -58,10 +60,85 @@ describe('/act', () => {
     client.emit(Events.InteractionCreate, slash as never);
     await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 8000 });
     const sent = slash.editReply.mock.calls[0]?.[0] as { content: string };
-    expect(sent.content).toBe('🤗 **Alice** hugs **Bob**');
+    expect(sent.content).toBe('🤗 **Alice** hugs **Bob**\n-# First hug from Alice to Bob!');
     const meta = await sentGif(sent, 'hug.gif');
     expect([meta.width, meta.pageHeight]).toEqual([360, 220]);
     expect(fetchedUrls(fetchMock)).toEqual([avatar(alice), avatar(bob)]);
+  });
+
+  it('does not count the same pair and action again inside the cooldown', async () => {
+    await stubAvatarFetch();
+    recordAction(container.db, {
+      guildId: '2',
+      action: 'kiss',
+      fromUserId: alice.id,
+      toUserId: bob.id,
+      now: Date.now(),
+    });
+    const slash = socialInteraction(client, 'act', alice, {
+      subcommand: 'kiss',
+      options: { user: bob },
+    });
+    client.emit(Events.InteractionCreate, slash as never);
+    await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 8000 });
+    expect((slash.editReply.mock.calls[0]?.[0] as { content?: string } | undefined)?.content).toBe(
+      "😘 **Alice** kisses **Bob**\n-# That's 1 kiss from Alice to Bob.",
+    );
+    expect(pairCounts(container.db, '2', alice.id, bob.id)).toEqual([
+      { action: 'kiss', given: 1, received: 0 },
+    ]);
+  });
+
+  it('counts nothing in a DM or a server without the bot', async () => {
+    await stubAvatarFetch();
+    for (const where of [
+      { guildId: null, guild: null },
+      { guildId: '77', guild: null },
+    ]) {
+      const user = freshUser('Alice');
+      const slash = socialInteraction(
+        client,
+        'act',
+        user,
+        { subcommand: 'hug', options: { user: bob } },
+        where,
+      );
+      client.emit(Events.InteractionCreate, slash as never);
+      await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 8000 });
+      expect(
+        (slash.editReply.mock.calls[0]?.[0] as { content?: string } | undefined)?.content,
+      ).toBe('🤗 **Alice** hugs **Bob**');
+    }
+    expect(container.db.select().from(socialActions).all()).toEqual([]);
+  });
+
+  it('/act stats shows the counts, and refuses where nothing is counted', async () => {
+    recordAction(container.db, {
+      guildId: '2',
+      action: 'bonk',
+      fromUserId: bob.id,
+      toUserId: alice.id,
+      now: 0,
+    });
+    const slash = socialInteraction(client, 'act', alice, {
+      subcommand: 'stats',
+      options: { user: bob },
+    });
+    client.emit(Events.InteractionCreate, slash as never);
+    await vi.waitFor(() => expect(slash.reply).toHaveBeenCalled(), { timeout: 5000 });
+    expect(cardText(slash.reply.mock.calls[0]?.[0] as never)).toBe(
+      '### 💞 Alice and Bob\n🔨 **Bonks**: Alice → Bob **0** · Bob → Alice **1**',
+    );
+    const dm = socialInteraction(
+      client,
+      'act',
+      freshUser('Eve'),
+      { subcommand: 'stats', options: { user: bob } },
+      { guildId: null, guild: null },
+    );
+    client.emit(Events.InteractionCreate, dm as never);
+    await vi.waitFor(() => expect(dm.reply).toHaveBeenCalled(), { timeout: 5000 });
+    expect(cardText(dm.reply.mock.calls[0]?.[0] as never)).toContain('kept per server');
   });
 
   it('registers one subcommand per action', () => {
@@ -80,14 +157,14 @@ describe('prefix actions', () => {
   it('an action alias acts on a mentioned user', async () => {
     await stubAvatarFetch();
     const reply = await replyOf(client, socialMessage(client, `?bonk <@${bob.id}>`, alice));
-    expect(reply.content).toBe('🔨 **Alice** bonks **Bob**');
+    expect(reply.content).toBe('🔨 **Alice** bonks **Bob**\n-# First bonk from Alice to Bob!');
     await sentGif(reply, 'bonk.gif');
   });
 
   it('?act takes the action as its first word', async () => {
     await stubAvatarFetch();
     const reply = await replyOf(client, socialMessage(client, `?act poke ${bob.id}`, alice));
-    expect(reply.content).toBe('👉 **Alice** pokes **Bob**');
+    expect(reply.content?.split('\n')[0]).toBe('👉 **Alice** pokes **Bob**');
   });
 
   it('a reply acts on the replied-to author', async () => {
@@ -97,14 +174,16 @@ describe('prefix actions', () => {
       client,
       socialMessage(client, '?slap', alice, { replyTo: replied }),
     );
-    expect(reply.content).toBe('🖐️ **Alice** slaps **Bob**');
+    expect(reply.content?.split('\n')[0]).toBe('🖐️ **Alice** slaps **Bob**');
     expect(fetchedUrls(fetchMock)).toEqual([avatar(alice), avatar(bob)]);
   });
 
   it('a rough action on yourself draws you twice and downloads you once', async () => {
     const fetchMock = await stubAvatarFetch();
     const reply = await replyOf(client, socialMessage(client, `?bite <@${alice.id}>`, alice));
-    expect(reply.content).toBe('😬 **Alice** bites themselves. Are you okay?');
+    expect(reply.content).toBe(
+      "😬 **Alice** bites themselves. Are you okay?\n-# Alice's first bite to themselves.",
+    );
     expect(fetchedUrls(fetchMock)).toEqual([avatar(alice)]);
   });
 
@@ -121,6 +200,20 @@ describe('prefix actions', () => {
     await stubAvatarFetch();
     const reply = await replyOf(client, socialMessage(client, '?hug 100000000000000077', alice));
     expect(cardText(reply as never)).toContain(messages.userNotFound);
+  });
+
+  it('?act stats shows the counts between the author and a user', async () => {
+    recordAction(container.db, {
+      guildId: '2',
+      action: 'hug',
+      fromUserId: alice.id,
+      toUserId: bob.id,
+      now: 0,
+    });
+    const reply = await replyOf(client, socialMessage(client, `?act stats <@${bob.id}>`, alice));
+    expect(cardText(reply as never)).toBe(
+      '### 💞 Alice and Bob\n🤗 **Hugs**: Alice → Bob **1** · Bob → Alice **0**',
+    );
   });
 
   it('?pat is petpet', () => {

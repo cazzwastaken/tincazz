@@ -40,3 +40,17 @@ Reply to someone's message with `?hug` (no name) to do it to them.
   you instead; a rough one you do to yourself. Do one to Tincazz and it answers.
 - Nobody is pinged: names are written in bold.
 - `?pat` is `?petpet`.
+
+### Counts
+
+In a server with Tincazz, each action is counted from you to them, and the line under the GIF
+says the total ("That's 12 hugs from A to B", "First hug from A to B!"). Self-actions count as
+yours to yourself (also when Tincazz stands in). Nothing is counted in DMs, or in a server where
+you use Tincazz as a user app without the bot.
+
+- The same action from you to the same person counts at most once a minute, so it cannot be
+  farmed (the GIF still plays).
+- `/act stats user [other]` (or `?act stats @user [@user]`) shows how often two people did each
+  action to each other; with one user, between you and them.
+- Counts belong to the server: they go when Tincazz leaves it, and a member's counts (given and
+  received) go with their coins when they have been gone for 30 days.
