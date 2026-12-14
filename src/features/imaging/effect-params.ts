@@ -99,11 +99,12 @@ export function parseColour(input: string): Rgb | undefined {
   return rgbOfHex(digits);
 }
 
-/** A whole number written in plain digits (an optional leading `+`), or undefined. */
+/** A whole number written in plain digits with an optional sign (`+5`, `-45`), or undefined. */
 function parseWhole(input: string): number | undefined {
   const text = input.trim();
-  if (!/^\+?\d{1,9}$/.test(text)) return undefined;
-  return Number(text.replace('+', ''));
+  if (!/^[+-]?\d{1,9}$/.test(text)) return undefined;
+  // `-0` is 0.
+  return Number(text) + 0;
 }
 
 /** The name of a parameter in usage text: `colour`, or the integer's own name. */
@@ -202,9 +203,9 @@ export function paramSuggestions(param: EffectParam, typed: string): ValueChoice
     if (typedNumber !== undefined && typedNumber >= param.min && typedNumber <= param.max) {
       choices.push({ name: numberLabel(param, typedNumber), value: String(typedNumber) });
     }
-    const digits = text.replace(/^\+/, '');
+    const start = text.replace(/^\+/, '');
     for (const n of suggested) {
-      if (n !== typedNumber && String(n).startsWith(digits)) {
+      if (n !== typedNumber && String(n).startsWith(start)) {
         choices.push({ name: numberLabel(param, n), value: String(n) });
       }
     }

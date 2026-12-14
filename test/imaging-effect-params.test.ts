@@ -18,6 +18,14 @@ import {
 import { tintRamp } from '../src/features/imaging/tint.js';
 
 const count: IntegerParam = { kind: 'integer', name: 'count', min: 2, max: 12, default: 4 };
+const angle: IntegerParam = { kind: 'integer', name: 'angle', min: -90, max: 90, default: 0 };
+/** Any integer parameter between -500 and 500, negative ranges included. */
+const range = fc
+  .tuple(fc.integer({ min: -500, max: 500 }), fc.integer({ min: -500, max: 500 }), fc.nat(1000))
+  .map(([a, b, pick]): IntegerParam => {
+    const [min, max] = a <= b ? [a, b] : [b, a];
+    return { kind: 'integer', name: 'amount', min, max, default: min + (pick % (max - min + 1)) };
+  });
 const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 
 describe('colour values', () => {
@@ -85,11 +93,28 @@ describe('integer values', () => {
     expect(defaultEffectValue(count)).toEqual({ kind: 'integer', amount: 4 });
   });
 
-  it('parses exactly the numbers in range', () => {
+  it('reads a sign, so a range can go below zero', () => {
+    expect(parseEffectValue(angle, '-45')).toEqual({ value: { kind: 'integer', amount: -45 } });
+    expect(parseEffectValue(angle, ' -90 ')).toEqual({ value: { kind: 'integer', amount: -90 } });
+    expect(parseEffectValue(angle, '-0')).toEqual({ value: { kind: 'integer', amount: 0 } });
+    expect(parseEffectValue(angle, '+90')).toEqual({ value: { kind: 'integer', amount: 90 } });
+    for (const bad of ['-91', '--5', '+-5', '- 5', '-']) {
+      expect(parseEffectValue(angle, bad), bad).toEqual({
+        error: expect.stringContaining('a whole number from -90 to 90'),
+      });
+    }
+    expect(paramSuggestions(angle, '').map((c) => c.value)).toEqual(['-90', '0', '90']);
+    expect(paramSuggestions(angle, '-').map((c) => c.value)).toEqual(['-90']);
+    expect(paramSuggestions(angle, '-45').map((c) => c.value)).toEqual(['-45']);
+  });
+
+  it('parses exactly the numbers in range, for any range', () => {
     fc.assert(
-      fc.property(fc.integer({ min: -1000, max: 1000 }), (n) => {
-        const parsed = parseEffectValue(count, String(n));
-        expect('value' in parsed).toBe(n >= count.min && n <= count.max);
+      fc.property(range, fc.integer({ min: -1000, max: 1000 }), fc.boolean(), (param, n, plus) => {
+        const text = plus && n >= 0 ? `+${n}` : String(n);
+        const parsed = parseEffectValue(param, text);
+        expect('value' in parsed).toBe(n >= param.min && n <= param.max);
+        if ('value' in parsed) expect(parsed.value).toEqual({ kind: 'integer', amount: n });
       }),
     );
   });
@@ -130,8 +155,8 @@ describe('value suggestions', () => {
 
   it('never offers more than 25 or an invalid value', () => {
     fc.assert(
-      fc.property(fc.string(), fc.boolean(), (text, useColour) => {
-        const param = useColour ? colour : count;
+      fc.property(fc.string(), fc.boolean(), range, (text, useColour, numbers) => {
+        const param = useColour ? colour : numbers;
         const choices = paramSuggestions(param, text);
         expect(choices.length).toBeLessThanOrEqual(25);
         for (const choice of choices) {
