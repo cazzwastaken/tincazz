@@ -326,3 +326,18 @@ export {
   warpSlicePixels,
   warpSliceRows,
 } from './warp.js';
+export {
+  bulge,
+  bulgeField,
+  bulgeMagnification,
+  explode,
+  explodeAmount,
+  explodeField,
+  implode,
+  implodeAmount,
+  implodeField,
+  swirl,
+  swirlAngle,
+  swirlField,
+  warpStrength,
+} from './warps.js';

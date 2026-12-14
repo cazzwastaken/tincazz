@@ -26,6 +26,7 @@ import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
+import { bulge, explode, implode, swirl, warpStrength } from './warps.js';
 
 /** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
 export const effectFamilies = {
@@ -124,6 +125,9 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
       spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
   };
 }
+
+/** How hard a warp pulls, 1-10 (see `warps.ts` for what each warp does with it). */
+const strength = { kind: 'integer', name: 'strength', ...warpStrength } as const;
 
 // Every `/effect` (also `?effect <name>`, and each name is its own prefix alias and help alias).
 // One entry per effect, grouped by family; the order here is the order of every list. Names are
@@ -354,6 +358,34 @@ const registry = {
   }),
 
   // warp
+  swirl: defineEffect({
+    label: 'Swirl',
+    description: 'Twist it into a whirlpool (a negative strength turns the other way).',
+    family: 'warp',
+    param: { ...strength, min: -warpStrength.max, suggestions: [-5, 1, 5, 10] },
+    apply: (frames, { value, signal }) => swirl(frames, value, signal),
+  }),
+  bulge: defineEffect({
+    label: 'Bulge',
+    description: 'Blow the middle up like a fisheye lens.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => bulge(frames, value, signal),
+  }),
+  implode: defineEffect({
+    label: 'Implode',
+    description: 'Suck the middle in like a drain.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => implode(frames, value, signal),
+  }),
+  explode: defineEffect({
+    label: 'Explode',
+    description: 'Push the middle out at you.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => explode(frames, value, signal),
+  }),
 
   // motion
   spin: defineEffect({
