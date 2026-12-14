@@ -432,6 +432,22 @@ describe('mirror and shape', () => {
     }
   });
 
+  it('rotate shrinking a strip far below half size filters it instead of aliasing', async () => {
+    // One-pixel black and white rows, turned almost on their side to about a quarter of the size.
+    const src = flat(20, 400, [0, 0, 0, 255]);
+    for (let y = 0; y < 400; y += 2) src.data.fill(255, y * 20 * 4, (y + 1) * 20 * 4);
+    for (let i = 3; i < src.data.length; i += 4) src.data[i] = 255;
+    const out = await applyEffect(src, 'rotate', { ...integer(80), maxWidth: 100 });
+    expect(out.width).toBe(100);
+    const reds: number[] = [];
+    for (let i = 0; i < out.data.length; i += 4) {
+      if (out.data[i + 3] === 255) reds.push(out.data[i] ?? 0);
+    }
+    expect(reds.length).toBeGreaterThan(100);
+    // Averaged to a flat grey, not stripes of black and white.
+    for (const red of reds) expect(Math.abs(red - 128)).toBeLessThan(40);
+  });
+
   it('rotate 45 shows the corners on a transparent canvas', async () => {
     const out = await applyEffect(flat(40, 40, [9, 9, 9, 255]), 'rotate', integer(45));
     expect(out.width).toBeLessThanOrEqual(40);

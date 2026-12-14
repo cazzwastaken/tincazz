@@ -75,7 +75,7 @@ export function rotatedSize(
 /**
  * Each frame turned `degrees` clockwise; the corners stay in view on a transparent canvas, at most
  * `maxWidth` wide. A quarter turn is exact (then resized once if it must shrink); any other angle
- * is turned and scaled in one resample.
+ * is turned and scaled in one resample, unless it shrinks below half size.
  */
 export async function rotate(
   frames: Frames,
@@ -91,9 +91,17 @@ export async function rotate(
   const out = rotatedSize(width, pageHeight, turn, maxWidth, maxPixels);
   const box = turnedBox(width, pageHeight, turn);
   const scale = Math.min(out.width / box.width, out.height / box.height);
+  // Down to half size the turn scales in the same resample. Smaller (a tall strip turned almost on
+  // its side) the affine's interpolation alone aliases, so the page is shrunk first with a
+  // filtered resize and then only turned.
+  const shrinkFirst = scale < 0.5;
+  const shrunk = {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(pageHeight * scale)),
+  };
   const radians = (turn * Math.PI) / 180;
-  const cos = Math.cos(radians) * scale;
-  const sin = Math.sin(radians) * scale;
+  const cos = Math.cos(radians) * (shrinkFirst ? 1 : scale);
+  const sin = Math.sin(radians) * (shrinkFirst ? 1 : scale);
   const data = await renderPages(
     { width: out.width, pageHeight: out.height },
     frames.pages,
@@ -110,9 +118,15 @@ export async function rotate(
           .raw()
           .toBuffer();
       }
-      // Clockwise in image coordinates (y down), scaled in the same pass; the box it lands in can
-      // be a pixel off the rounded size, so it is centred on the exact canvas without resampling.
-      const turned = await page
+      // Clockwise in image coordinates (y down); the box it lands in can be a pixel off the
+      // rounded size, so it is centred on the exact canvas without resampling.
+      const source = shrinkFirst
+        ? sharp(
+            await page.resize(shrunk.width, shrunk.height, { fit: 'fill' }).raw().toBuffer(),
+            rawInput(shrunk.width, shrunk.height),
+          )
+        : page;
+      const turned = await source
         .affine(
           [
             [cos, -sin],
