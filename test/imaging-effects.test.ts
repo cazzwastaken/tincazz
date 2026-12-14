@@ -158,13 +158,14 @@ describe('effect registry', () => {
         return frames;
       },
     });
-    await colourful.apply(gradient(), undefined, undefined);
-    await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined);
-    await counted.apply(gradient(), undefined, undefined);
-    await counted.apply(gradient(), { kind: 'integer', amount: 7 }, undefined);
+    const context = { signal: undefined, maxWidth: 512 };
+    await colourful.apply(gradient(), undefined, context);
+    await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, context);
+    await counted.apply(gradient(), undefined, context);
+    await counted.apply(gradient(), { kind: 'integer', amount: 7 }, context);
     expect(seen).toEqual([{ r: 16, g: 32, b: 48 }, { r: 1, g: 2, b: 3 }, 3, 7]);
     await expect(
-      counted.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined),
+      counted.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, context),
     ).rejects.toThrow('expected a value of kind integer');
     await expect(
       applyEffect(gradient(), 'invert', { value: { kind: 'integer', amount: 1 } }),

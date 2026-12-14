@@ -57,10 +57,20 @@ export interface EffectSpec<P extends EffectParam | undefined> {
   /** an optional value the player can give, such as a colour; missing, the default is used */
   param?: P;
   /** The effect itself: the value is the parsed parameter or its default. */
-  apply: (
-    frames: Frames,
-    context: { value: ParamValue<P>; signal: AbortSignal | undefined },
-  ) => Frames | Promise<Frames>;
+  apply: (frames: Frames, context: EffectContext<ParamValue<P>>) => Frames | Promise<Frames>;
+}
+
+/** What an effect's `apply` gets besides the frames. */
+export interface EffectContext<V> {
+  /** the parsed parameter, or its default */
+  value: V;
+  /** checked between pages */
+  signal: AbortSignal | undefined;
+  /**
+   * The widest the output may be: the size ladder rung's width (the source is at most that wide).
+   * An effect that changes the shape (`rotate`) may grow up to it; most keep the source's width.
+   */
+  maxWidth: number;
 }
 
 /** A registry entry: the declared metadata, with `apply` taking any (already parsed) value. */
@@ -74,7 +84,7 @@ export interface EffectDefinition {
   readonly apply: (
     frames: Frames,
     value: EffectValue | undefined,
-    signal: AbortSignal | undefined,
+    context: Omit<EffectContext<unknown>, 'value'>,
   ) => Promise<Frames>;
 }
 
@@ -93,8 +103,8 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     needsAnimation: spec.needsAnimation ?? false,
     upscales: spec.upscales ?? true,
     param,
-    apply: async (frames, value, signal) =>
-      spec.apply(frames, { value: resolveParamValue(param, value), signal }),
+    apply: async (frames, value, context) =>
+      spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
   };
 }
 
@@ -281,7 +291,7 @@ const registry = {
       default: 90,
       suggestions: [-90, -45, 45, 90, 180],
     },
-    apply: (frames, { value, signal }) => rotate(frames, value, signal),
+    apply: (frames, { value, signal, maxWidth }) => rotate(frames, value, maxWidth, signal),
   }),
   stretch: defineEffect({
     label: 'Stretch (wide)',
@@ -451,14 +461,18 @@ export function effectParam(effect: EffectName): EffectParam | undefined {
  * Applies `effect` to every frame, with `value` (already parsed for its parameter) or the
  * parameter's default. An effect that needs an animation throws `messages.notAnimated` for a still
  * source; an effect may throw its own `ImagingError` (`uncaption`: `messages.noCaptionBar`).
- * `signal` is checked between pages.
+ * `signal` is checked between pages. `maxWidth` is the widest the output may be (the size ladder
+ * passes its rung's width); without it, the source's width.
  */
 export async function applyEffect(
   frames: Frames,
   effect: EffectName,
-  options: { value?: EffectValue; signal?: AbortSignal } = {},
+  options: { value?: EffectValue; signal?: AbortSignal; maxWidth?: number } = {},
 ): Promise<Frames> {
   const definition = registry[effect];
   if (definition.needsAnimation && frames.pages < 2) throw new ImagingError(messages.notAnimated);
-  return definition.apply(frames, options.value, options.signal);
+  return definition.apply(frames, options.value, {
+    signal: options.signal,
+    maxWidth: Math.max(frames.width, options.maxWidth ?? frames.width),
+  });
 }

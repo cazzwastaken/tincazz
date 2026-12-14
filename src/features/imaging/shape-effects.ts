@@ -1,12 +1,13 @@
 import sharp from 'sharp';
 import { limits } from './config.js';
-import { transparent } from './effect-kit.js';
+import { cropCentre, transparent } from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
 import { rawInput, renderPages } from './raster.js';
 
 // Effects that change an image's shape or layout: flips, turns, stretching and tiling. Each output
-// frame is at most as wide as its source and the strip stays within the decode limits, so the size
-// ladder's width predictions still hold.
+// frame is at most as wide as the size ladder's rung (only `rotate` grows past its source's width,
+// in proportion to the rung) and the strip stays within the decode limits, so the ladder's width
+// predictions still hold.
 
 /** Each frame mirrored left to right. */
 export function hflip(frames: Frames): Frames {
@@ -35,40 +36,51 @@ export function vflip(frames: Frames): Frames {
   return { ...frames, data, delay: [...frames.delay] };
 }
 
+/** The bounding box of a `width` x `height` frame turned by `degrees`, before any shrinking. */
+function turnedBox(width: number, height: number, degrees: number) {
+  const radians = (degrees * Math.PI) / 180;
+  // Snap the rounding noise of whole quarter turns (cos 90° is 6e-17).
+  const cos = Math.abs(Math.cos(radians)) < 1e-9 ? 0 : Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians)) < 1e-9 ? 0 : Math.abs(Math.sin(radians));
+  return { width: width * cos + height * sin, height: width * sin + height * cos };
+}
+
 /**
  * The size of a frame of `width` x `height` turned by `degrees` (clockwise) with its corners kept:
- * the turned bounding box, shrunk when needed to be no wider than `width`, no taller than
- * `limits.maxPageHeight` and to hold at most `maxPixels` (so a portrait frame turned on its side
- * shrinks).
+ * the turned bounding box, shrunk when needed to be no wider than `maxWidth` (the size ladder's
+ * rung, so a portrait turned on its side fills the rung instead of keeping its own narrow width),
+ * no taller than `limits.maxPageHeight` and to hold at most `maxPixels` (never less than the
+ * source's own pixels).
  */
 export function rotatedSize(
   width: number,
   height: number,
   degrees: number,
+  maxWidth: number = width,
   maxPixels: number = width * height,
 ): { width: number; height: number } {
-  const radians = (degrees * Math.PI) / 180;
-  // Snap the rounding noise of whole quarter turns (cos 90° is 6e-17).
-  const cos = Math.abs(Math.cos(radians)) < 1e-9 ? 0 : Math.abs(Math.cos(radians));
-  const sin = Math.abs(Math.sin(radians)) < 1e-9 ? 0 : Math.abs(Math.sin(radians));
-  const boxWidth = width * cos + height * sin;
-  const boxHeight = width * sin + height * cos;
+  const box = turnedBox(width, height, degrees);
   const scale = Math.min(
     1,
-    width / boxWidth,
-    Math.max(height, limits.maxPageHeight) / boxHeight,
-    Math.sqrt(Math.max(width * height, maxPixels) / (boxWidth * boxHeight)),
+    maxWidth / box.width,
+    Math.max(height, limits.maxPageHeight) / box.height,
+    Math.sqrt(Math.max(width * height, maxPixels) / (box.width * box.height)),
   );
   return {
-    width: Math.max(1, Math.round(boxWidth * scale)),
-    height: Math.max(1, Math.round(boxHeight * scale)),
+    width: Math.max(1, Math.round(box.width * scale)),
+    height: Math.max(1, Math.round(box.height * scale)),
   };
 }
 
-/** Each frame turned `degrees` clockwise; the corners stay in view on a transparent canvas. */
+/**
+ * Each frame turned `degrees` clockwise; the corners stay in view on a transparent canvas, at most
+ * `maxWidth` wide. A quarter turn is exact (then resized once if it must shrink); any other angle
+ * is turned and scaled in one resample.
+ */
 export async function rotate(
   frames: Frames,
   degrees: number,
+  maxWidth: number,
   signal: AbortSignal | undefined,
 ): Promise<Frames> {
   const turn = ((degrees % 360) + 360) % 360;
@@ -76,22 +88,45 @@ export async function rotate(
   const { width, pageHeight } = frames;
   // The turned canvas may grow up to the strip's pixel limit (a still turned 45° keeps its size).
   const maxPixels = Math.floor(limits.maxStripPixels / frames.pages);
-  const out = rotatedSize(width, pageHeight, turn, maxPixels);
+  const out = rotatedSize(width, pageHeight, turn, maxWidth, maxPixels);
+  const box = turnedBox(width, pageHeight, turn);
+  const scale = Math.min(out.width / box.width, out.height / box.height);
+  const radians = (turn * Math.PI) / 180;
+  const cos = Math.cos(radians) * scale;
+  const sin = Math.sin(radians) * scale;
   const data = await renderPages(
     { width: out.width, pageHeight: out.height },
     frames.pages,
     signal,
     async (index) => {
-      const { data: turned, info } = await sharp(pageOf(frames, index), rawInput(width, pageHeight))
-        .rotate(turn, { background: transparent })
-        .ensureAlpha()
+      const page = sharp(pageOf(frames, index), rawInput(width, pageHeight));
+      if (turn % 90 === 0) {
+        const turned = await page.rotate(turn).raw().toBuffer({ resolveWithObject: true });
+        if (turned.info.width === out.width && turned.info.height === out.height) {
+          return turned.data;
+        }
+        return sharp(turned.data, rawInput(turned.info.width, turned.info.height))
+          .resize(out.width, out.height, { fit: 'fill' })
+          .raw()
+          .toBuffer();
+      }
+      // Clockwise in image coordinates (y down), scaled in the same pass; the box it lands in can
+      // be a pixel off the rounded size, so it is centred on the exact canvas without resampling.
+      const turned = await page
+        .affine(
+          [
+            [cos, -sin],
+            [sin, cos],
+          ],
+          { background: transparent },
+        )
         .raw()
         .toBuffer({ resolveWithObject: true });
-      if (info.width === out.width && info.height === out.height) return turned;
-      return sharp(turned, rawInput(info.width, info.height))
-        .resize(out.width, out.height, { fit: 'fill' })
-        .raw()
-        .toBuffer();
+      return cropCentre(
+        { data: turned.data, width: turned.info.width, height: turned.info.height },
+        out.width,
+        out.height,
+      );
     },
   );
   return { ...frames, data, width: out.width, pageHeight: out.height, delay: [...frames.delay] };

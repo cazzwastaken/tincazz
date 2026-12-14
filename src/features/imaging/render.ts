@@ -216,7 +216,7 @@ export async function applyOperation(
     case 'gif':
       return frames;
     case 'effect':
-      return applyEffect(frames, op.effect, { value: op.value, signal });
+      return applyEffect(frames, op.effect, { value: op.value, signal, maxWidth: width });
     case 'motivate':
       return applyMotivate(frames, op.top, op.bottom, signal);
     case 'meme':

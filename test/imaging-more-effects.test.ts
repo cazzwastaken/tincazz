@@ -283,27 +283,63 @@ describe('mirror and shape', () => {
     expect(parseEffectArgs('-360', 'rotate')).toMatchObject({ error: 'value' });
   });
 
-  it('rotate keeps any angle within the source width and pixel count', () => {
+  it('rotate keeps any angle within the given width, page height and pixel count', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2048 }),
         fc.integer({ min: 1, max: 2048 }),
         fc.integer({ min: 1, max: 359 }),
-        (width, height, degrees) => {
-          const out = rotatedSize(width, height, degrees);
+        fc.integer({ min: 0, max: 1024 }),
+        (width, height, degrees, extra) => {
+          const maxWidth = width + extra;
+          const out = rotatedSize(width, height, degrees, maxWidth);
           expect(out.width).toBeGreaterThanOrEqual(1);
           expect(out.height).toBeGreaterThanOrEqual(1);
-          expect(out.width).toBeLessThanOrEqual(width);
+          expect(out.width).toBeLessThanOrEqual(maxWidth);
+          expect(out.height).toBeLessThanOrEqual(Math.max(height, limits.maxPageHeight));
           // Rounding can add at most one row and column.
-          expect(out.width * out.height).toBeLessThanOrEqual(width * height + width + height + 1);
+          expect(out.width * out.height).toBeLessThanOrEqual(
+            width * height + out.width + out.height + 1,
+          );
         },
       ),
     );
     expect(rotatedSize(512, 256, 90)).toEqual({ width: 256, height: 512 });
     expect(rotatedSize(512, 256, 180)).toEqual({ width: 512, height: 256 });
-    // A still may grow into its corners (up to the strip's pixels), never wider than it was.
-    expect(rotatedSize(512, 84, 45, limits.maxStripPixels)).toEqual({ width: 421, height: 421 });
-    expect(rotatedSize(381, 765, 90, limits.maxStripPixels)).toEqual({ width: 381, height: 190 });
+    // A still may grow into its corners (up to the strip's pixels), never wider than the rung.
+    expect(rotatedSize(512, 84, 45, 512, limits.maxStripPixels)).toEqual({
+      width: 421,
+      height: 421,
+    });
+    // A portrait on its side fills the rung's width instead of keeping its own (381 x 190).
+    expect(rotatedSize(381, 765, 90, 512, limits.maxStripPixels)).toEqual({
+      width: 512,
+      height: 255,
+    });
+    expect(rotatedSize(381, 765, 90)).toEqual({ width: 381, height: 190 });
+  });
+
+  it('rotate turns a portrait on its side as wide as the rung allows', async () => {
+    const src = gradient(30, 60, 2);
+    const out = await applyEffect(src, 'rotate', { ...integer(90), maxWidth: 64 });
+    expect([out.width, out.pageHeight, out.pages]).toEqual([60, 30, 2]);
+    // The source's bottom-left corner is still the output's top-left.
+    expect(pixelAt(out, 1, 0, 0)).toEqual(pixelAt(src, 1, 0, 59));
+    const capped = await applyEffect(src, 'rotate', { ...integer(-90), maxWidth: 40 });
+    expect([capped.width, capped.pageHeight]).toEqual([40, 20]);
+  });
+
+  it('rotate turns any other angle in one resample, centred on its canvas', async () => {
+    const src = flat(40, 20, [200, 40, 10, 255]);
+    for (const degrees of [30, 45, 135, -20]) {
+      const out = await applyEffect(src, 'rotate', { ...integer(degrees), maxWidth: 64 });
+      const box = rotatedSize(40, 20, degrees, 64, Math.floor(limits.maxStripPixels));
+      expect([out.width, out.pageHeight]).toEqual([box.width, box.height]);
+      // Corners clear, the middle the source's colour, untouched by a second resample.
+      expect(out.data[3]).toBe(0);
+      const centre = ((out.pageHeight >> 1) * out.width + (out.width >> 1)) * 4;
+      expect([...out.data.subarray(centre, centre + 4)]).toEqual([200, 40, 10, 255]);
+    }
   });
 
   it('rotate 45 shows the corners on a transparent canvas', async () => {

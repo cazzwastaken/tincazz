@@ -134,7 +134,9 @@ To add an effect:
    (`effects.ts`, or a new one like `warp.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
    `mapPagePixels`, `animate`, `motionFrames`, ...). Never import the registry from it.
 2. Add one entry to `registry` under its family's comment (a new family also goes in
-   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`.
+   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`. The context
+   is `{ value, signal, maxWidth }`: `maxWidth` is the size ladder rung's width (`applyEffect`
+   without one: the source's), for an effect that changes the shape (`rotate`).
 3. For a value, set `param`: `{ kind: 'colour', default: 'red' }` or `{ kind: 'integer', name:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
@@ -158,10 +160,12 @@ Effects run on the bot's event loop, so:
   table lookups. Avoid allocating per pixel (no arrays or destructuring in the inner loop).
 - Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
   render at once), so the output is the same every time.
-- Keep the output within the decode limits: no wider than the source (the size ladder predicts
-  widths from it), at most `limits.maxFrames` frames and `limits.maxStripPixels` in all (see
-  `boomerangPlan`, `rotatedSize`), and sizes derived from the width so a smaller ladder rung looks
-  the same.
+- Keep the output within the decode limits: no wider than the source, or than the context's
+  `maxWidth` for an effect that changes the shape (the size ladder predicts a rung's width in
+  proportion, `rungOutputWidth`; check a new one with a `renderImage` test that steps down, as for
+  `rotate` in `test/imaging-render.test.ts`), at most `limits.maxFrames` frames and
+  `limits.maxStripPixels` in all (see `boomerangPlan`, `rotatedSize`), and sizes derived from the
+  width so a smaller ladder rung looks the same.
 - A still turned into motion loops forever (`motionLoop`); an animation keeps its loop count.
 
 With nothing typed, `/effect` offers `popularEffects` (`effect-choices.ts`): hand-picked favourites

@@ -65,7 +65,8 @@ code (`?tint sepia` is the old photo look).
 | `tile`      | Repeats it in a grid.                                              | grid size, 2 to 8 (3): `?tile 5`                       |
 
 A turn that is not a quarter turn keeps the corners in view on a transparent background, so the
-image gets a little smaller. A turned image is never wider than it was.
+image gets a little smaller. A tall image turned on its side gets as wide as the size limit allows,
+rather than shrinking to its old width.
 
 ## Motion
 
