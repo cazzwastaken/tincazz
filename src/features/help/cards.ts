@@ -74,6 +74,8 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return `\`/gamba\`, \`/coinflip\`, \`/dice\` and their \`${prefix}\` forms`;
     case 'images':
       return 'Add bubbles or captions, make memes, apply effects, pet avatars, quote messages, or convert images to GIF';
+    case 'effects':
+      return `${effectNames.length} effects for images and GIFs, e.g. \`${prefix}deepfry\`, \`${prefix}spin\` or \`${prefix}tint blue\``;
     case 'social':
       return 'Ship two people, or hug, slap, bonk and more as an animated GIF';
     case 'templates':
@@ -126,26 +128,38 @@ function andList(words: readonly string[]): string {
   return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 }
 
-/**
- * Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`, then the
- * effects that take a value.
- */
-function effectList(prefix: string): string {
-  const groups = Object.entries(effectFamilies).flatMap(([family, label]) => {
-    const names = effectNames.filter((name) => effectRegistry[name].family === family);
-    if (names.length === 0) return [];
-    return [`**${label}:** ${names.join(', ')}`];
-  });
+/** Every effect by family, from the registry, one line each: `**Mirror:** haah, waaw, ...`. */
+function effectFamilyLines(): string {
+  return Object.entries(effectFamilies)
+    .flatMap(([family, label]) => {
+      const names = effectNames.filter((name) => effectRegistry[name].family === family);
+      return names.length === 0 ? [] : [`**${label}:** ${names.join(', ')}`];
+    })
+    .join('\n');
+}
+
+function effectsPage(prefix: string): Page {
   const valued = effectNames.flatMap((name) => {
     const { param } = effectRegistry[name];
     return param ? [`\`${prefix}${name} [${paramName(param)}]\``] : [];
   });
   const gifOnly = effectNames.filter((name) => effectRegistry[name].needsAnimation);
   const needsGif = gifOnly.length > 0 ? `, and ${andList(gifOnly)} need a GIF` : '';
-  return [
-    `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar${needsGif}.`,
-    `Some take a value after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
-  ].join('\n');
+  return {
+    title: '# ✨ Effects',
+    body: [
+      [
+        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image, GIF or avatar. Attach one, paste a link, name a user, or **reply** to an image, e.g. \`${prefix}deepfry\` or \`${prefix}spin @user\`. \`/effect\` suggests the effects and their values as you type.`,
+      ].join('\n'),
+      ['### By family', effectFamilyLines()].join('\n'),
+      [
+        '### Values',
+        `Some take a value after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\`, \`${prefix}tint #ff8800\` or \`${prefix}rotate -90\`.`,
+        `\`uncaption\` cuts off a caption bar${needsGif}. The moving ones turn a still image into a short looping GIF.`,
+      ].join('\n'),
+      '-# Large images may be resized and large animations may lose frames.',
+    ],
+  };
 }
 
 function images(prefix: string): Page {
@@ -182,8 +196,7 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### ✨ Effects',
-        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
-        effectList(prefix),
+        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF with one of ${effectNames.length} effects. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`. \`${prefix}help effects\` lists them all.`,
       ].join('\n'),
       [
         '### 📢 Motivate & meme',
@@ -498,6 +511,7 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   home,
   games,
   images,
+  effects: effectsPage,
   social: socialPage,
   templates: templatesPage,
   coins: coinsPage,

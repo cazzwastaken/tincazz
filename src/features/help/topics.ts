@@ -5,6 +5,7 @@ export const helpPages = [
   'home',
   'games',
   'images',
+  'effects',
   'social',
   'templates',
   'coins',
@@ -41,6 +42,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     emoji: '🖼️',
     label: 'Images',
     description: 'Bubbles, captions, memes, effects, petpet, quotes, greentext, avatars, GIFs',
+  },
+  effects: {
+    emoji: '✨',
+    label: 'Effects',
+    description: 'Every image effect by family, and the values some take',
   },
   social: {
     emoji: '💞',
@@ -90,11 +96,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   },
 };
 
-// Every effect name opens the images page and every action name the social page (each is also a
+// Every effect name opens the effects page and every action name the social page (each is also a
 // prefix command). The handwritten aliases come after, so they win a clash; an effect or action
 // name must not clash (a test checks it).
 const aliases: Record<string, HelpPage> = {
-  ...Object.fromEntries(effectNames.map((name) => [name, 'images'])),
+  ...Object.fromEntries(effectNames.map((name) => [name, 'effects'])),
   ...Object.fromEntries(actionNames.map((name) => [name, 'social'])),
   home: 'home',
   games: 'games',
@@ -109,8 +115,8 @@ const aliases: Record<string, HelpPage> = {
   gif: 'images',
   avatar: 'images',
   av: 'images',
-  effect: 'images',
-  effects: 'images',
+  effect: 'effects',
+  effects: 'effects',
   motivate: 'images',
   meme: 'images',
   petpet: 'images',

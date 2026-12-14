@@ -5,7 +5,9 @@ import { effectNames } from '../src/features/imaging/index.js';
 
 const known: [string, HelpPage][] = [
   // Every effect is a help alias, derived from the registry.
-  ...effectNames.map((name): [string, HelpPage] => [name, 'images']),
+  ...effectNames.map((name): [string, HelpPage] => [name, 'effects']),
+  ['effects', 'effects'],
+  ['effect', 'effects'],
   ['home', 'home'],
   ['games', 'games'],
   ['game', 'games'],
