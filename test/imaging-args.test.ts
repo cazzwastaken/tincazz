@@ -3,6 +3,7 @@ import {
   bubbleUsage,
   captionUsage,
   commandRemainder,
+  limits,
   parseBubbleArgs,
   parseImageTextArgs,
   parseQuoteArgs,
@@ -102,6 +103,39 @@ describe('parseQuoteArgs', () => {
       `text ${link}`,
       `${link} ${link}`,
       'https://media.tenor.com/a.gif',
+      'sunset i never said this',
+      `${link} sunset words`,
+    ]) {
+      expect(parseQuoteArgs(rest), rest).toEqual({ error: 'usage' });
+    }
+  });
+
+  it('takes a theme, bare or as theme:, in any case', () => {
+    expect(parseQuoteArgs('sunset')).toEqual({ theme: 'sunset' });
+    expect(parseQuoteArgs('Theme:OCEAN')).toEqual({ theme: 'ocean' });
+    expect(parseQuoteArgs('theme=neon')).toEqual({ theme: 'neon' });
+    expect(parseQuoteArgs(`aurora ${link}`)).toEqual({ theme: 'aurora', link });
+  });
+
+  it('takes chain as the most messages, or chain:<2-5>', () => {
+    expect(parseQuoteArgs('chain')).toEqual({ chain: limits.quoteChainMessages });
+    expect(parseQuoteArgs('CHAIN:3')).toEqual({ chain: 3 });
+    expect(parseQuoteArgs(`chain=2 mint ${link}`)).toEqual({ chain: 2, theme: 'mint', link });
+  });
+
+  it('refuses a repeated kind, an unknown theme or a chain out of range', () => {
+    for (const rest of [
+      'sunset ocean',
+      'theme:sunset sunset',
+      'theme:rainbow',
+      'theme:',
+      'chain chain:3',
+      'chain:1',
+      'chain:6',
+      'chain:0',
+      'chain:',
+      'chain:-2',
+      'chains',
     ]) {
       expect(parseQuoteArgs(rest), rest).toEqual({ error: 'usage' });
     }
@@ -133,7 +167,7 @@ describe('usage', () => {
       'Usage: `?caption <text>`, with an image attached or as a reply to one. Or use `/caption`.',
     );
     expect(quoteUsage('!')).toBe(
-      'Usage: reply to a message with `!quote`, or `!quote <message link or ID>`. Or use `/quote`, or right-click a message > Apps > Quote message.',
+      'Usage: reply to a message with `!quote`, or `!quote <message link or ID>`. Add a theme (`classic`, `light`, `paper`, `sunset`, `ocean`, `aurora`, `mint`, `neon`) and `chain` (or `chain:2` to `chain:5`) to quote the messages it replies to too. Or use `/quote`, or right-click a message > Apps > Quote message.',
     );
   });
 });

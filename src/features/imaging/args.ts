@@ -1,3 +1,4 @@
+import { limits } from './config.js';
 import {
   type EffectValue,
   paramName,
@@ -14,6 +15,7 @@ import {
   resolveEffectName,
 } from './effect-registry.js';
 import { parseMessageLink } from './links.js';
+import { isQuoteThemeName, type QuoteThemeName, quoteThemeNames } from './quote-themes.js';
 
 export type BubbleStyle = 'transparent' | 'white';
 export type TailSide = 'left' | 'right';
@@ -93,16 +95,44 @@ export function parseAvatarArgs(rest: string): { userId?: string } | { error: 'u
   return userId ? { userId } : { error: 'usage' };
 }
 
+export interface QuoteArgs {
+  link?: string;
+  theme?: QuoteThemeName;
+  /** how many messages of the reply chain, the quoted one included (2 or more) */
+  chain?: number;
+}
+
+const themeToken = /^theme[:=](.+)$/i;
+const chainToken = /^chain(?:[:=](\d+))?$/i;
+
 /**
- * Parses the words after `?quote`: nothing (quote the replied-to message) or exactly one message
- * link or ID. Anything else, free text included, is a usage error: only real messages are quoted,
- * so no text can be put in someone's mouth.
+ * Parses the words after `?quote`, in any order, each at most once: one message link or ID (none:
+ * quote the replied-to message), a theme (`sunset` or `theme:sunset`) and `chain` (as many
+ * messages of the reply chain as allowed) or `chain:<2-5>`. Anything else, free text included, is
+ * a usage error: only real messages are quoted, so no text can be put in someone's mouth.
  */
-export function parseQuoteArgs(rest: string): { link?: string } | { error: 'usage' } {
-  const trimmed = rest.trim();
-  if (!trimmed) return {};
-  if (/\s/.test(trimmed) || !parseMessageLink(trimmed)) return { error: 'usage' };
-  return { link: trimmed };
+export function parseQuoteArgs(rest: string): QuoteArgs | { error: 'usage' } {
+  const args: QuoteArgs = {};
+  for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
+    const lower = token.toLowerCase();
+    const theme = themeToken.exec(lower)?.[1] ?? lower;
+    const chain = chainToken.exec(lower);
+    if (isQuoteThemeName(theme)) {
+      if (args.theme) return { error: 'usage' };
+      args.theme = theme;
+    } else if (chain) {
+      if (args.chain !== undefined) return { error: 'usage' };
+      const count = chain[1] === undefined ? limits.quoteChainMessages : Number(chain[1]);
+      if (!(count >= 2 && count <= limits.quoteChainMessages)) return { error: 'usage' };
+      args.chain = count;
+    } else if (parseMessageLink(token)) {
+      if (args.link !== undefined) return { error: 'usage' };
+      args.link = token;
+    } else {
+      return { error: 'usage' };
+    }
+  }
+  return args;
 }
 
 export interface EffectArgs {
@@ -304,5 +334,5 @@ export function petpetUsage(prefix: string): string {
 }
 
 export function quoteUsage(prefix: string): string {
-  return `Usage: reply to a message with \`${prefix}quote\`, or \`${prefix}quote <message link or ID>\`. Or use \`/quote\`, or right-click a message > Apps > Quote message.`;
+  return `Usage: reply to a message with \`${prefix}quote\`, or \`${prefix}quote <message link or ID>\`. Add a theme (${quoteThemeNames.map((name) => `\`${name}\``).join(', ')}) and \`chain\` (or \`chain:2\` to \`chain:${limits.quoteChainMessages}\`) to quote the messages it replies to too. Or use \`/quote\`, or right-click a message > Apps > Quote message.`;
 }

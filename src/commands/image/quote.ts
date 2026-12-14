@@ -1,48 +1,39 @@
 import { type Args, Command } from '@sapphire/framework';
-import {
-  ApplicationCommandType,
-  type ChatInputCommandInteraction,
-  type GuildMember,
-  type Message,
-} from 'discord.js';
+import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
   commandPrefix,
   commandRemainder,
-  invokerMember,
+  defaultQuoteTheme,
+  isQuoteThemeName,
   limits,
   linkedMessage,
-  messageSnapshot,
   messages,
   parseQuoteArgs,
   prefixContext,
   prefixImageError,
   prefixImageFailure,
   prefixImageUsage,
-  produceQuoteImage,
+  prefixQuoteReply,
+  produceQuote,
+  quoteThemeNames,
+  quoteThemes,
   quoteUsage,
   repliedMessage,
-  replyWithImage,
-  writtenByPerson,
+  replyWithQuote,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
 
-/** Renders the poster of `target`, if a person wrote it. */
-async function quoteOf(target: Message, viewer: GuildMember | null, userId: string) {
-  if (!writtenByPerson(target)) return { error: messages.quoteNotPerson };
-  const snapshot = await messageSnapshot(target, viewer, { avatarSize: 512 });
-  return produceQuoteImage(snapshot, userId);
-}
-
 /**
  * Turns a real message into a mock inspirational quote: the replied-to message of `?quote`, a
  * link or ID (`?quote <link>`, `/quote message:`) or the "Quote message" context menu. Only the
  * message's text is used. There is deliberately no way to give free text: nothing can be put in
- * someone's mouth.
+ * someone's mouth. A theme picks the look, and `chain` also quotes the messages it replies to, as
+ * one conversation card (not from the context menu, which uses the default look).
  */
 export class QuoteCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -65,6 +56,23 @@ export class QuoteCommand extends Command {
             .setName('message')
             .setDescription('A message link, or the ID of a message in this channel')
             .setRequired(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('theme')
+            .setDescription('The look of the quote (default: Classic)')
+            .addChoices(
+              quoteThemeNames.map((name) => ({ name: quoteThemes[name].label, value: name })),
+            ),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('chain')
+            .setDescription(
+              'Also quote the messages it replies to: how many messages in all, this one included',
+            )
+            .setMinValue(2)
+            .setMaxValue(limits.quoteChainMessages),
         ),
     );
     registry.registerContextMenuCommand((builder) =>
@@ -77,22 +85,26 @@ export class QuoteCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
+    const theme = interaction.options.getString('theme');
+    const chain = interaction.options.getInteger('chain');
     await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
+    return replyWithQuote(interaction, async () => {
       const target = await linkedMessage(
         interaction,
         interaction.options.getString('message', true),
       );
       if (!target) return { error: messages.messageNotFound };
-      const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      return quoteOf(target, viewer, interaction.user.id);
+      return produceQuote(interaction, target, {
+        theme: theme !== null && isQuoteThemeName(theme) ? theme : defaultQuoteTheme,
+        chain: chain ?? 1,
+      });
     });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
     if (!interaction.isMessageContextMenuCommand()) return;
     await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
+    return replyWithQuote(interaction, async () => {
       // The target is a message the user is looking at, delivered with the interaction. discord.js
       // only knows its guild when the channel is cached (null in DMs and servers without the bot),
       // so refuse only a target known to be in another guild.
@@ -100,8 +112,7 @@ export class QuoteCommand extends Command {
       if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
         return { error: messages.messageNotFound };
       }
-      const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      return quoteOf(target, viewer, interaction.user.id);
+      return produceQuote(interaction, target, { theme: defaultQuoteTheme, chain: 1 });
     });
   }
 
@@ -144,10 +155,11 @@ export class QuoteCommand extends Command {
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
     }
-    const result = await quoteOf(target, message.member, message.author.id);
-    if ('file' in result) {
-      return message.reply({ files: [result.file] });
-    }
+    const result = await produceQuote(prefixContext(message), target, {
+      theme: parsed.theme ?? defaultQuoteTheme,
+      chain: parsed.chain ?? 1,
+    });
+    if ('file' in result) return message.reply(prefixQuoteReply(result));
     return message.reply(prefixImageFailure(result, quoteUsage(prefix)));
   }
 }

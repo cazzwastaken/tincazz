@@ -1,12 +1,33 @@
-import { Collection, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  Collection,
+  Events,
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+  SlashCommandBuilder,
+} from 'discord.js';
+import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { limits, messages, quoteUsage, writtenByPerson } from '../src/features/imaging/index.js';
+import {
+  conversationTimeline,
+  decodeRestyleButton,
+  encodeRestyleButton,
+  limits,
+  messages,
+  quoteThemeNames,
+  quoteThemes,
+  quoteUsage,
+  type RestyleButton,
+  writtenByPerson,
+} from '../src/features/imaging/index.js';
+import { quoteTimeline } from '../src/features/imaging/quote.js';
+import { addBotText } from '../src/features/install/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
-import { makeChatInput, makeMe } from './support/interaction.js';
+import { makeButton, makeChatInput, makeMe } from './support/interaction.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
 // preconditions. Share one client across the tests in this file.
@@ -541,5 +562,286 @@ describe('who can be quoted', () => {
     await quote?.contextMenuRun?.(interaction as never, {} as never);
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNotPerson));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+/** The GIF a reply carried, and its page count: a single quote and a conversation differ. */
+async function sentPages(calls: unknown[][], index = 0) {
+  const file = (calls[index]?.[0] as { files?: { attachment: Buffer }[] } | undefined)?.files?.[0];
+  if (!file) return 0;
+  return (await sharp(file.attachment).metadata()).pages ?? 1;
+}
+
+/** The restyle button states of a reply, decoded. */
+const sentButtons = (calls: unknown[][], index = 0) => {
+  const rows = (calls[index]?.[0] as { components?: { toJSON(): unknown }[] } | undefined)
+    ?.components;
+  return (rows ?? []).flatMap((row) =>
+    (row.toJSON() as { components: { custom_id?: string }[] }).components.map((c) =>
+      decodeRestyleButton(c.custom_id ?? ''),
+    ),
+  );
+};
+
+/** The plain text content of a reply, if any. */
+const sentContent = (calls: unknown[][]) =>
+  (calls[0]?.[0] as { content?: string } | undefined)?.content;
+
+const id = (n: number) => `40000000000000000${n}`;
+
+/** A message of a reply chain: `replyTo` is the ID it replies to. */
+function chainMessage(n: number, replyTo: number | null, over: Record<string, unknown> = {}) {
+  return {
+    ...targetMessage({ content: `message number ${n}` }),
+    id: id(n),
+    system: false,
+    reference: replyTo === null ? null : { messageId: id(replyTo), channelId, guildId, type: 0 },
+    ...over,
+  };
+}
+
+/** A guild whose channel holds `stored` messages by ID. */
+function guildHolding(
+  stored: { id: string }[],
+  permissions: { userPermissions?: bigint; botPermissions?: bigint } = {},
+) {
+  const { guild, channel } = guildWith(null, permissions);
+  const byId = new Map(stored.map((message) => [message.id, message]));
+  channel.messages.fetch = vi.fn(async (wanted: string) => {
+    const found = byId.get(wanted);
+    if (!found) throw new Error('Unknown Message');
+    return found as never;
+  });
+  return { guild, channel };
+}
+
+describe('themes', () => {
+  it('?quote <theme> renders in that theme, with restyle buttons for the invoker', async () => {
+    stubFetch();
+    const userId = '700000000000000001';
+    const message = prefixMessage('?quote Sunset', userId, { replyTo: targetMessage() });
+    await runPrefix(message);
+
+    expect(sentFile(message.reply.mock.calls)).toBe('quote.gif');
+    expect(sentButtons(message.reply.mock.calls)).toEqual([
+      { action: 'next', theme: 'sunset', chain: 1, channelId, messageId, userId },
+      { action: 'random', theme: 'sunset', chain: 1, channelId, messageId, userId },
+    ]);
+  }, 30_000);
+
+  it('/quote theme: renders in that theme', async () => {
+    stubFetch();
+    const { guild } = guildWith(targetMessage());
+    const interaction = slashInGuild('700000000000000002', guild, {
+      message: link(guildId),
+      theme: 'neon',
+    });
+    await runSlash(interaction);
+
+    expect(sentFile(interaction.editReply.mock.calls)).toBe('quote.gif');
+    expect(sentButtons(interaction.editReply.mock.calls)[0]).toMatchObject({ theme: 'neon' });
+    expect(interaction.followUp).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('registers the theme choices and the chain range', () => {
+    const quote = client.stores.get('commands').get('quote');
+    let data: { options?: Record<string, unknown>[] } = {};
+    quote?.registerApplicationCommands?.({
+      registerChatInputCommand: (build: (builder: SlashCommandBuilder) => unknown) => {
+        const builder = new SlashCommandBuilder();
+        build(builder);
+        data = builder.toJSON() as never;
+      },
+      registerContextMenuCommand: () => undefined,
+    } as never);
+    const option = (name: string) => data.options?.find((o) => o.name === name);
+    expect(option('message')).toMatchObject({ required: true });
+    expect(option('theme')).toMatchObject({
+      required: false,
+      choices: quoteThemeNames.map((name) => ({ name: quoteThemes[name].label, value: name })),
+    });
+    expect(option('chain')).toMatchObject({
+      required: false,
+      min_value: 2,
+      max_value: limits.quoteChainMessages,
+    });
+  });
+});
+
+describe('reply chains', () => {
+  it('?quote chain quotes the conversation, stopping at a bot message', async () => {
+    stubFetch();
+    const bot = chainMessage(1, null, { author: { ...targetMessage().author, bot: true } });
+    const m2 = chainMessage(2, 1);
+    const m3 = chainMessage(3, 2);
+    const { guild, channel } = guildHolding([bot, m2, m3]);
+    const message = prefixMessage('?quote chain', '700000000000000003', { guild, replyTo: m3 });
+    await runPrefix(message);
+
+    expect(sentFile(message.reply.mock.calls)).toBe('quote.gif');
+    expect(channel.messages.fetch.mock.calls.map((call) => call[0])).toEqual([id(2), id(1)]);
+    expect(await sentPages(message.reply.mock.calls)).toBe(conversationTimeline(2).length);
+    expect(sentContent(message.reply.mock.calls)).toBeUndefined();
+    expect(sentButtons(message.reply.mock.calls)[0]).toMatchObject({ chain: 5, messageId: id(3) });
+  }, 30_000);
+
+  it('caps the chain at the depth asked for, without fetching further', async () => {
+    stubFetch();
+    const stored = [1, 2, 3, 4, 5, 6].map((n) => chainMessage(n, n === 1 ? null : n - 1));
+    const { guild, channel } = guildHolding(stored);
+    const interaction = slashInGuild('c2', guild, { message: id(6), chain: 3 });
+    await runSlash(interaction);
+
+    expect(sentFile(interaction.editReply.mock.calls)).toBe('quote.gif');
+    // the target itself, then two parents
+    expect(channel.messages.fetch.mock.calls.map((call) => call[0])).toEqual([id(6), id(5), id(4)]);
+    expect(await sentPages(interaction.editReply.mock.calls)).toBe(conversationTimeline(3).length);
+  }, 30_000);
+
+  it('says privately why a chain asked for has only the one message', async () => {
+    stubFetch();
+    const { guild } = guildHolding([chainMessage(1, null)]);
+    const interaction = slashInGuild('c3', guild, { message: id(1), chain: 4 });
+    await runSlash(interaction);
+
+    expect(sentFile(interaction.editReply.mock.calls)).toBe('quote.gif');
+    expect(await sentPages(interaction.editReply.mock.calls)).toBe(quoteTimeline().length);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
+    const note = interaction.followUp.mock.calls[0]?.[0] as never;
+    expect(cardText(note)).toBe(messages.quoteChainNotReply);
+    expect((note as { flags: number }).flags & MessageFlags.Ephemeral).toBeTruthy();
+  }, 30_000);
+
+  it('stops at a deleted message', async () => {
+    stubFetch();
+    const m3 = chainMessage(3, 2);
+    const { guild } = guildHolding([m3]);
+    const message = prefixMessage('?quote chain:3', 'c4', { guild, replyTo: m3 });
+    await runPrefix(message);
+
+    expect(sentFile(message.reply.mock.calls)).toBe('quote.gif');
+    expect(sentContent(message.reply.mock.calls)).toBe(`-# ${messages.quoteChainMissing}`);
+  }, 30_000);
+
+  it('quotes just the message, without buttons, where the bot cannot read the history', async () => {
+    stubFetch();
+    const m1 = chainMessage(1, null);
+    const m2 = chainMessage(2, 1);
+    const { guild, channel } = guildHolding([m1, m2], {
+      botPermissions: PermissionFlagsBits.ViewChannel,
+    });
+    const message = prefixMessage('?quote chain', 'c5', { guild, replyTo: m2 });
+    await runPrefix(message);
+
+    expect(sentFile(message.reply.mock.calls)).toBe('quote.gif');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(sentContent(message.reply.mock.calls)).toBe(`-# ${messages.quoteChainUnreadable}`);
+    expect(sentButtons(message.reply.mock.calls)).toEqual([]);
+  }, 30_000);
+
+  it('refuses free text even next to chain and a theme', async () => {
+    const fetchMock = stubFetch();
+    const message = prefixMessage('?quote chain sunset i never said this', 'c6', {
+      replyTo: targetMessage(),
+    });
+    await runPrefix(message);
+
+    expect(cardText(message.reply.mock.calls[0]?.[0] as never)).toBe(quoteUsage('?'));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the context menu without the bot', () => {
+  it('quotes the message it was given, with no buttons (they could not refetch it)', async () => {
+    stubFetch();
+    const target = targetMessage();
+    const interaction = Object.assign(contextMenu('x9', null, target), { guild: null });
+    await runSlash(interaction);
+
+    expect(sentFile(interaction.editReply.mock.calls)).toBe('quote.gif');
+    expect(sentButtons(interaction.editReply.mock.calls)).toEqual([]);
+  }, 30_000);
+});
+
+describe('restyle buttons', () => {
+  const maker = '500000000000000000';
+
+  function press(userId: string, state: Partial<RestyleButton>, guild: unknown) {
+    const customId = encodeRestyleButton({
+      action: 'next',
+      theme: 'classic',
+      chain: 1,
+      channelId,
+      messageId,
+      userId: maker,
+      ...state,
+    });
+    const base = makeButton(client, { customId, userId, guildId });
+    const interaction = Object.assign(base, {
+      guild,
+      channelId,
+      deferUpdate: vi.fn(async () => {
+        interaction.deferred = true;
+      }),
+    });
+    client.emit(Events.InteractionCreate, interaction as never);
+    return interaction;
+  }
+
+  it('re-renders the quote in place in the next theme', async () => {
+    const fetchMock = stubFetch();
+    const { guild, channel } = guildWith(targetMessage());
+    const interaction = press(maker, {}, guild);
+    await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled(), { timeout: 15000 });
+
+    expect(interaction.deferUpdate).toHaveBeenCalled();
+    expect(channel.messages.fetch).toHaveBeenCalledWith(messageId);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const edit = interaction.editReply.mock.calls[0]?.[0] as { attachments: unknown[] };
+    expect(edit.attachments).toEqual([]);
+    expect(sentFile(interaction.editReply.mock.calls)).toBe('quote.gif');
+    expect(sentButtons(interaction.editReply.mock.calls)[0]).toMatchObject({ theme: 'light' });
+  }, 30_000);
+
+  it('answers anyone else privately and renders nothing', async () => {
+    const fetchMock = stubFetch();
+    const { guild } = guildWith(targetMessage());
+    const interaction = press('600000000000000000', { action: 'random' }, guild);
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled());
+
+    expect(interaction.reply).toHaveBeenCalledWith(errorReply(messages.quoteRestyleNotYours));
+    expect(interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('says privately when the message is gone', async () => {
+    const fetchMock = stubFetch();
+    const { guild } = guildWith(null);
+    const interaction = press(maker, {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
+
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleGone));
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('re-applies the person-written rule', async () => {
+    const fetchMock = stubFetch();
+    const target = targetMessage();
+    const { guild } = guildWith({ ...target, author: { ...target.author, bot: true } });
+    const interaction = press(maker, {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
+
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNotPerson));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers privately in a server without the bot', async () => {
+    stubFetch();
+    const interaction = press(maker, {}, null);
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled());
+
+    expect(interaction.reply).toHaveBeenCalledWith(errorReply(addBotText));
+    expect(interaction.editReply).not.toHaveBeenCalled();
   });
 });

@@ -33,6 +33,9 @@ export const messages = {
   quoteChainMissing: "I can't find the message it replies to, so I quoted just this one.",
   quoteChainUnquotable:
     "The message it replies to can't be quoted with it (a bot's, without text, or too long), so I quoted just this one.",
+  quoteRestyleNotYours: 'Only the person who made this quote can restyle it.',
+  quoteRestyleGone:
+    "I can't restyle this quote: its message is gone, out of reach, or can't be quoted any more.",
   noAttachFiles: 'I need the Attach Files permission in this channel.',
   notAnimated: 'That effect needs an animated GIF.',
   noCaptionBar: "I couldn't find a caption bar to remove.",
