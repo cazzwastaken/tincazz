@@ -23,13 +23,13 @@ so the account can rejoin once its owner has secured it. Staff set it up with
 
 ## What happens when someone posts
 
-| Who posts                                   | What Tincazz does                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------- |
-| A member                                    | DM card, then the softban, a **Honeypot kick** card in the mod log            |
-| Staff (Manage Messages or Administrator)    | A DM card explaining they weren't kicked, and a 🍯 reaction if Discord allows |
-| The server owner                            | The same as staff                                                             |
-| An app, for a member's command or button    | Treated as that member's message (see below)                                  |
-| A bot, webhook or system message on its own | Nothing                                                                       |
+| Who posts                                    | What Tincazz does                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| A member                                     | DM card, then the softban, a **Honeypot kick** card in the mod log            |
+| Staff (Manage Messages or Administrator)     | A DM card explaining they weren't kicked, and a 🍯 reaction if Discord allows |
+| The server owner                             | The same as staff                                                             |
+| A user-installed app, for a member's command | Treated as that member's message (see below)                                  |
+| A bot, webhook or system message on its own  | Nothing                                                                       |
 
 - **The DM** goes out before the ban (after it there's no shared server to send from). It says
   the account may be compromised, links Discord's recovery guide and says they may rejoin. Tincazz
@@ -38,11 +38,13 @@ so the account can rejoin once its owner has secured it. Staff set it up with
   past that the softban still happens and the mod log card says the DM was not delivered.
 - **The softban** wipes the member's messages from the last hour in every channel. If the unban
   fails, the card says the member is still banned.
-- **Apps**: a user-installed app can post for a hijacked account, and a server bot can answer a
-  member's command or button in the channel. Discord marks such a message with the member who
-  used the app, and Tincazz counts it against that member. The ban wipe only removes the member's
-  own messages, so Tincazz also deletes the app's message; the card names the app. This bot's own
-  replies are never counted.
+- **User-installed apps**: an app a member added to their own account can post for a hijacked
+  account in any server. Discord marks its reply to a command or button with the member who used
+  it and where the app was installed. When it was installed only on the member's account, Tincazz
+  counts the reply against that member. The ban wipe only removes the member's own messages, so
+  Tincazz also deletes the app's message; the card names the app. Replies from bots added to the
+  server (including when the app is installed both ways, and this bot's own) are ignored like any
+  bot message.
 - **Bursts**: a burst of messages from one account is handled once. For a minute afterwards
   further messages from it are only deleted.
 - **When it can't softban** (no Ban Members, the member's highest role is at or above the bot's,

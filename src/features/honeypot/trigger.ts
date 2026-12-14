@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import {
+  ApplicationIntegrationType,
   type ContainerBuilder,
   type MessageCreateOptions,
   MessageFlags,
@@ -57,8 +58,14 @@ export interface HoneypotMessage {
   webhookId: string | null;
   system: boolean;
   author: HoneypotUser;
-  /** Set on an app's reply to a command or button: `user` is the member who used it. */
-  interactionMetadata?: { user: HoneypotUser } | null;
+  /**
+   * Set on an app's reply to a command or button: `user` is the member who used it, and the owners
+   * say where the app was installed for that use (a server, the user, or both).
+   */
+  interactionMetadata?: {
+    user: HoneypotUser;
+    authorizingIntegrationOwners: Partial<Record<ApplicationIntegrationType, string>>;
+  } | null;
   member: HoneypotMember | null;
   guild: HoneypotGuild | null;
   delete(): Promise<unknown>;
@@ -92,18 +99,34 @@ async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   }
 }
 
+/** Whether the app answered only through the user's own install, never the server's. */
+export function userInstalledOnly(
+  owners: Partial<Record<ApplicationIntegrationType, string>>,
+): boolean {
+  return (
+    owners[ApplicationIntegrationType.UserInstall] !== undefined &&
+    owners[ApplicationIntegrationType.GuildInstall] === undefined
+  );
+}
+
 /**
- * Who a honeypot message counts against: its author, or for an app's reply to a command or
- * button (a user-installed app spamming for a hijacked account, or a server bot), the member who
- * used it. `viaApp` is then the app, whose message the ban wipe does not remove. This bot's own
- * messages are always its own.
+ * Who a honeypot message counts against: its author, or for the reply of an app the member
+ * installed on their own account (a user-installed app spamming for a hijacked account) to their
+ * command or button, that member. `viaApp` is then the app, whose message the ban wipe does not
+ * remove. A server-installed bot's replies stay the bot's (ignored like any bot message), and this
+ * bot's own messages are always its own.
  */
 export function honeypotCulprit(
   message: Pick<HoneypotMessage, 'author' | 'interactionMetadata'>,
   botUserId: string,
 ): { user: HoneypotUser; viaApp?: string } {
   const { author, interactionMetadata } = message;
-  if (author.bot && author.id !== botUserId && interactionMetadata) {
+  if (
+    author.bot &&
+    author.id !== botUserId &&
+    interactionMetadata &&
+    userInstalledOnly(interactionMetadata.authorizingIntegrationOwners)
+  ) {
     return { user: interactionMetadata.user, viaApp: author.id };
   }
   return { user: author };

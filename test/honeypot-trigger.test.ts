@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import {
+  ApplicationIntegrationType,
   DiscordAPIError,
   Events,
   type MessageCreateOptions,
@@ -269,8 +270,12 @@ describe('handleHoneypotMessage', () => {
 
   describe('an app posting for a member', () => {
     const app = { id: 'app', bot: true, createdTimestamp: 1 };
+    const userInstall = { [ApplicationIntegrationType.UserInstall]: '5' };
     /** An app's public reply to a command `user` ran; the cached member is the app's. */
-    function appReply(user: { id: string; bot: boolean; createdTimestamp: number }) {
+    function appReply(
+      user: { id: string; bot: boolean; createdTimestamp: number },
+      owners: Partial<Record<ApplicationIntegrationType, string>> = userInstall,
+    ) {
       const invoker = {
         ...user,
         send: vi.fn(async (_o: MessageCreateOptions): Promise<unknown> => ({})),
@@ -279,10 +284,28 @@ describe('handleHoneypotMessage', () => {
         author: app,
         webhookId: 'app',
         member: { ...plain, roles: { highest: { position: 50 } } },
-        interactionMetadata: { user: invoker },
+        interactionMetadata: { user: invoker, authorizingIntegrationOwners: owners },
       });
       return { m, invoker };
     }
+
+    it.each([
+      ['a server-installed bot', { [ApplicationIntegrationType.GuildInstall]: '2' }],
+      [
+        'an app installed by both',
+        {
+          [ApplicationIntegrationType.GuildInstall]: '2',
+          [ApplicationIntegrationType.UserInstall]: '5',
+        },
+      ],
+      ['an app with no owners', {}],
+    ])("ignores %s's replies like any bot message", async (_name, owners) => {
+      const { m, invoker } = appReply(author, owners);
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+    });
 
     it('softbans the member who used the app and deletes the app message', async () => {
       const { m, invoker } = appReply(author);
@@ -332,7 +355,10 @@ describe('handleHoneypotMessage', () => {
       const own = makeMessage({
         author: { ...app, id: 'bot' },
         webhookId: 'bot',
-        interactionMetadata: { user: { ...author, send: vi.fn() } },
+        interactionMetadata: {
+          user: { ...author, send: vi.fn() },
+          authorizingIntegrationOwners: userInstall,
+        },
       });
       expect(await handleHoneypotMessage(own, deps)).toBe('ignored');
       const { m } = appReply({ ...author, bot: true });
