@@ -1,5 +1,5 @@
 import type { Frames } from './frames.js';
-import { poseWarp, type WarpField, type WarpLook } from './warp.js';
+import { motionWarp, poseWarp, type WarpField, type WarpLook } from './warp.js';
 
 /** Warps sample inside the frame; a sample rounded just past its edge reads the edge pixel. */
 const inside: WarpLook = { edge: 'clamp' };
@@ -180,6 +180,142 @@ export function explode(frames: Frames, strength: number, signal?: AbortSignal):
     frames,
     (amount) => explodeField(frames.width, frames.pageHeight, most * amount),
     inside,
+    signal,
+  );
+}
+
+/**
+ * Wave: rows slide sideways along a sine down the frame and columns up and down along a sine
+ * across it (half as far), both travelling with `phase` (0-1 of a cycle). The frame is zoomed in by
+ * the amplitude, so no edge ever shows.
+ */
+export function waveField(
+  width: number,
+  height: number,
+  amplitude: number,
+  wavelength: number,
+  phase: number,
+): WarpField {
+  const cx = width / 2;
+  const cy = height / 2;
+  const ax = Math.min(amplitude, width / 4);
+  const ay = Math.min(amplitude / 2, height / 4);
+  const kx = 1 - (2 * ax) / width;
+  const ky = 1 - (2 * ay) / height;
+  const turn = 2 * Math.PI * phase;
+  const k = (2 * Math.PI) / Math.max(1, wavelength);
+  // Each row's sideways shift and each column's vertical one, once per frame.
+  const shiftX = Float32Array.from(
+    { length: height },
+    (_, y) => ax * Math.sin(k * (y + 0.5) + turn),
+  );
+  const shiftY = Float32Array.from(
+    { length: width },
+    (_, x) => ay * Math.sin(k * (x + 0.5) + turn),
+  );
+  return (xy, from, to) => {
+    for (let y = from, m = from * width * 2; y < to; y++) {
+      const sy = cy + (y + 0.5 - cy) * ky;
+      const dx = shiftX[y] ?? 0;
+      for (let x = 0; x < width; x++, m += 2) {
+        xy[m] = cx + (x + 0.5 - cx) * kx + dx;
+        xy[m + 1] = sy + (shiftY[x] ?? 0);
+      }
+    }
+  };
+}
+
+/** Steps per pixel of the ripple's slope table. */
+const rippleSteps = 4;
+
+/**
+ * Ripple: rings travelling out from the centre, like a pond after a stone. The surface's slope,
+ * cos(2π (r / wavelength - phase)), fading in over the first wavelength so the middle holds still,
+ * pushes each point along its radius by up to `amplitude` (refraction) and lights it from the top
+ * left by up to `gloss`, so the rings catch the light. Zoomed in by the amplitude so no edge shows.
+ * The slope is tabulated by distance once per frame (`rippleSteps` points per pixel).
+ */
+export function rippleField(
+  width: number,
+  height: number,
+  amplitude: number,
+  wavelength: number,
+  phase: number,
+  gloss = 0,
+): WarpField {
+  const cx = width / 2;
+  const cy = height / 2;
+  const a = Math.min(amplitude, width / 4, height / 4);
+  const kx = 1 - (2 * a) / width;
+  const ky = 1 - (2 * a) / height;
+  const lambda = Math.max(1, wavelength);
+  const k = (2 * Math.PI) / lambda;
+  const turn = 2 * Math.PI * phase;
+  const slope = new Float64Array(Math.ceil(Math.hypot(cx, cy) * rippleSteps) + 2);
+  for (let j = 0; j < slope.length; j++) {
+    const r = j / rippleSteps;
+    slope[j] = Math.cos(k * r - turn) * Math.min(1, r / lambda);
+  }
+  // Light from the top left: a slope facing it is bright.
+  const lx = -Math.SQRT1_2;
+  const ly = -Math.SQRT1_2;
+  return (xy, from, to, light) => {
+    for (let y = from, m = from * width * 2, i = from * width; y < to; y++) {
+      const dy = y + 0.5 - cy;
+      for (let x = 0; x < width; x++, m += 2, i++) {
+        const dx = x + 0.5 - cx;
+        const r = Math.sqrt(dx * dx + dy * dy);
+        const f = r * rippleSteps;
+        const j = Math.floor(f);
+        const s0 = slope[j] ?? 0;
+        const sloped = s0 + ((slope[j + 1] ?? 0) - s0) * (f - j);
+        // Along the radius: 0 at the centre, where there is no radius to follow.
+        const along = r > 0 ? sloped / r : 0;
+        xy[m] = cx + dx * kx + dx * a * along;
+        xy[m + 1] = cy + dy * ky + dy * a * along;
+        if (light) light[i] = gloss * along * (dx * lx + dy * ly);
+      }
+    }
+  };
+}
+
+/**
+ * A still's moving warps: this many frames, one cycle. Kept short because the GIF encode costs
+ * far more than the warp, about 0.4 s a frame for a 512 px photo.
+ */
+const motion = { frames: 12, delay: 80, periodMs: 1000 } as const;
+
+/** Wave and ripple sizes from a frame's short side and the strength. */
+export const waveAmplitude = (short: number, strength: number) => short * 0.008 * strength;
+export const waveLength = (short: number) => short / 2;
+export const rippleLength = (short: number) => short / 5;
+export const rippleAmplitude = (short: number, strength: number) =>
+  rippleLength(short) * (0.05 + 0.01 * strength);
+/** How strongly the ripples catch the light: a quarter of the way to white at the default. */
+export const rippleGloss = (strength: number) => 0.1 + 0.03 * strength;
+
+export function wave(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+  const short = Math.min(frames.width, frames.pageHeight);
+  const amplitude = waveAmplitude(short, strength);
+  return motionWarp(
+    frames,
+    motion,
+    (phase) => waveField(frames.width, frames.pageHeight, amplitude, waveLength(short), phase),
+    inside,
+    signal,
+  );
+}
+
+export function ripple(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+  const short = Math.min(frames.width, frames.pageHeight);
+  const amplitude = rippleAmplitude(short, strength);
+  const gloss = rippleGloss(strength);
+  return motionWarp(
+    frames,
+    motion,
+    (phase) =>
+      rippleField(frames.width, frames.pageHeight, amplitude, rippleLength(short), phase, gloss),
+    { edge: 'clamp', lit: true },
     signal,
   );
 }

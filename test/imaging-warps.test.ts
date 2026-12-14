@@ -7,11 +7,14 @@ import {
   explodeField,
   identityField,
   implodeField,
+  limits,
   poseTimeline,
   poseTiming,
+  rippleField,
   swirlAngle,
   swirlField,
   type WarpField,
+  waveField,
 } from '../src/features/imaging/index.js';
 import { mapOf, pattern } from './support/warp.js';
 
@@ -21,6 +24,8 @@ const fields = {
   bulge: (w: number, h: number, a: number) => bulgeField(w, h, a * 0.8),
   implode: (w: number, h: number, a: number) => implodeField(w, h, a * 0.8),
   explode: (w: number, h: number, a: number) => explodeField(w, h, a * 1.5),
+  wave: (w: number, h: number, a: number) => waveField(w, h, a * 20, 40, 0.3),
+  ripple: (w: number, h: number, a: number) => rippleField(w, h, a * 6, 30, 0.6, 0.4),
 } as const satisfies Record<string, (w: number, h: number, a: number) => WarpField>;
 
 const names = Object.keys(fields) as (keyof typeof fields)[];
@@ -112,6 +117,18 @@ describe('warp fields', () => {
     }
   });
 
+  it('ripple lights its rings within its gloss, both ways, and not at all without gloss', () => {
+    const w = 60;
+    const h = 40;
+    const light = new Float32Array(w * h);
+    rippleField(w, h, 4, 12, 0.25, 0.3)(new Float32Array(w * h * 2), 0, h, light);
+    expect(Math.max(...light)).toBeGreaterThan(0.1);
+    expect(Math.min(...light)).toBeLessThan(-0.1);
+    for (const v of light) expect(Math.abs(v)).toBeLessThanOrEqual(0.3 + 1e-6);
+    rippleField(w, h, 4, 12, 0.25, 0)(new Float32Array(w * h * 2), 0, h, light);
+    expect(light.every((v) => v === 0)).toBe(true);
+  });
+
   it('swirl turns either way, the same amount', () => {
     expect(swirlAngle(-5)).toBeCloseTo(-swirlAngle(5));
     expect(swirlAngle(10)).toBeCloseTo(4 * Math.PI);
@@ -122,6 +139,7 @@ describe('warp fields', () => {
 
 describe('warp effects', () => {
   const pose = ['swirl', 'bulge', 'implode', 'explode'] as const;
+  const moving = ['wave', 'ripple'] as const;
 
   it.each(pose)('%s eases a still in and out, and warps every frame of an animation', async (e) => {
     const still = await applyEffect(pattern(40, 30), e);
@@ -148,7 +166,18 @@ describe('warp effects', () => {
     ]);
   });
 
-  it.each(pose)('%s is the same every time and takes a strength', async (e) => {
+  it.each(moving)('%s moves a still through one loop and an animation in step', async (e) => {
+    const still = await applyEffect(pattern(40, 30), e);
+    expect(still.pages).toBe(12);
+    expect(still.loop).toBe(0);
+    const bytes = 40 * 30 * 4;
+    expect(still.data.subarray(0, bytes).equals(still.data.subarray(bytes, 2 * bytes))).toBe(false);
+    const out = await applyEffect(pattern(40, 30, 60, 40), e);
+    expect(out.pages).toBeGreaterThanOrEqual(60);
+    expect(out.pages).toBeLessThanOrEqual(limits.maxFrames);
+  });
+
+  it.each([...pose, ...moving])('%s is the same every time and takes a strength', async (e) => {
     const src = pattern(36, 28);
     const a = await applyEffect(src, e);
     const b = await applyEffect(src, e, { value: { kind: 'integer', amount: 5 } });
@@ -157,7 +186,7 @@ describe('warp effects', () => {
     expect(strong.data.equals(a.data)).toBe(false);
   });
 
-  it.each(pose)('%s copes with tiny and thin frames', async (e) => {
+  it.each([...pose, ...moving])('%s copes with tiny and thin frames', async (e) => {
     for (const [w, h] of [
       [1, 1],
       [2, 40],

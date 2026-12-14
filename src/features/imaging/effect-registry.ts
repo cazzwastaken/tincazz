@@ -26,7 +26,7 @@ import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
-import { bulge, explode, implode, swirl, warpStrength } from './warps.js';
+import { bulge, explode, implode, ripple, swirl, warpStrength, wave } from './warps.js';
 
 /** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
 export const effectFamilies = {
@@ -385,6 +385,20 @@ const registry = {
     family: 'warp',
     param: strength,
     apply: (frames, { value, signal }) => explode(frames, value, signal),
+  }),
+  wave: defineEffect({
+    label: 'Wave',
+    description: 'Make it wave like water.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => wave(frames, value, signal),
+  }),
+  ripple: defineEffect({
+    label: 'Ripple',
+    description: 'Send ripples across it like a pond.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => ripple(frames, value, signal),
   }),
 
   // motion
