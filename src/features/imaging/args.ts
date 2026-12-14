@@ -135,8 +135,24 @@ export function parseEffectArgs(
   return args;
 }
 
-/** A lone `|` (not part of a `||spoiler||` marker) splits the top line from the bottom one. */
-const topBottomSplit = /(?<!\|)\|(?!\|)/;
+/** A `||spoiler||` span, matched as `sanitizeCaption` matches it. */
+const spoilerSpan = /\|\|[\s\S]+?\|\|/g;
+/** A lone `|`: not part of a `||` marker. */
+const lonePipe = /(?<!\|)\|(?!\|)/g;
+
+/**
+ * Index of the `|` that splits the top line from the bottom one: the first lone `|` outside every
+ * `||spoiler||` span, so a pipe inside a spoiler never cuts it in two (and leaves it unhidden).
+ */
+export function topBottomSplitIndex(text: string): number | undefined {
+  const spans = [...text.matchAll(spoilerSpan)].map((m) => [m.index, m.index + m[0].length]);
+  for (const match of text.matchAll(lonePipe)) {
+    if (!spans.some(([start = 0, end = 0]) => match.index >= start && match.index < end)) {
+      return match.index;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Parses `?meme` / `?motivate` text: an optional leading link, then `<top> | <bottom>`. Without a
@@ -148,9 +164,9 @@ export function parseTopBottomArgs(
   options: { requireTop?: boolean } = {},
 ): { url?: string; top: string; bottom: string } | { error: 'usage' } {
   const { url, text } = parseImageTextArgs(rest);
-  const match = topBottomSplit.exec(text);
-  const top = (match ? text.slice(0, match.index) : text).trim();
-  const bottom = match ? text.slice(match.index + 1).trim() : '';
+  const split = topBottomSplitIndex(text);
+  const top = (split === undefined ? text : text.slice(0, split)).trim();
+  const bottom = split === undefined ? '' : text.slice(split + 1).trim();
   if (!top && (options.requireTop || !bottom)) return { error: 'usage' };
   return url === undefined ? { top, bottom } : { url, top, bottom };
 }
@@ -176,6 +192,15 @@ export function gifUsage(prefix: string): string {
  * The text after the prefix and the invoked command name or alias, newlines preserved (Sapphire's
  * lexer drops them). Empty when the content is not that command.
  */
+/**
+ * Whether a prefix command was invoked by mentioning the bot (`@Tincazz pet ...`) rather than with
+ * the text prefix. Image commands ignore those: their arguments only parse after the text prefix,
+ * and words like `pet`, `meme` or `reverse` usually start a question for AI chat.
+ */
+export function mentionPrefixed(prefix: unknown): boolean {
+  return typeof prefix === 'string' && /^<@[!&]?\d+>$/.test(prefix);
+}
+
 export function commandRemainder(content: string, prefix: string, commandName: string): string {
   if (!content.toLowerCase().startsWith((prefix + commandName).toLowerCase())) return '';
   const after = content.slice(prefix.length + commandName.length);

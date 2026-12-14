@@ -9,6 +9,7 @@ export {
   effectUsage,
   gifUsage,
   memeUsage,
+  mentionPrefixed,
   motivateUsage,
   parseAvatarArgs,
   parseBubbleArgs,
@@ -21,6 +22,7 @@ export {
   petpetUsage,
   quoteUsage,
   type TailSide,
+  topBottomSplitIndex,
 } from './args.js';
 export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './bubble.js';
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
@@ -69,6 +71,7 @@ export {
 export {
   applyEffect,
   captionBarHeight,
+  cropCentre,
   type EffectInfo,
   type EffectName,
   effectInfo,
@@ -77,6 +80,7 @@ export {
   effectUpscales,
   isEffectName,
   motionFrames,
+  motionLoop,
   seededRandom,
 } from './effects.js';
 export { encodeGif, type GifTuning } from './encode.js';
@@ -126,7 +130,12 @@ export {
   type ScreenshotParts,
   screenshot,
 } from './message.js';
-export { applyMotivate, motivateLayout, motivatePhotoWidth } from './motivate.js';
+export {
+  applyMotivate,
+  motivateDecodeBudget,
+  motivateLayout,
+  motivatePhotoWidth,
+} from './motivate.js';
 export {
   pendingCaptionLimit,
   pendingCaptionTtlMs,
@@ -155,6 +164,7 @@ export {
   predictRungBytes,
   type RenderResult,
   renderImage,
+  rungOutputWidth,
   rungPredictedOver,
 } from './render.js';
 export {

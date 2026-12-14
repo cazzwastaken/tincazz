@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,7 +7,9 @@ import {
   applyMeme,
   applyMotivate,
   applyPetpet,
+  blendOver,
   captionBarHeight,
+  cropCentre,
   decodeFrames,
   effectInfo,
   effectNames,
@@ -16,12 +19,16 @@ import {
   isEffectName,
   limits,
   messages,
+  motionLoop,
+  motivateDecodeBudget,
   noMentionNames,
   petpetBox,
   petpetCycle,
+  petpetSize,
   petpetSqueeze,
   petpetTimeline,
   renderImage,
+  rungOutputWidth,
   sanitizeTopBottom,
 } from '../src/features/imaging/index.js';
 import { makeGif, makePng, pixelAt } from './support/images.js';
@@ -317,5 +324,103 @@ describe('renderImage with the new operations', () => {
     expect(meta.width).toBe(result.width);
     if (needsAnimation) expect(meta.pages).toBe(4);
     if (name === 'freeze') expect(meta.loop).toBe(1);
+  });
+});
+
+describe('review fixes', () => {
+  it('cropCentre centres a raster smaller than its canvas instead of pinning it to a corner', () => {
+    const raster = { data: Buffer.alloc(4 * 4 * 4, 255), width: 4, height: 4 };
+    const out = cropCentre(raster, 8, 6);
+    const alpha = (x: number, y: number) => out[(y * 8 + x) * 4 + 3];
+    expect(alpha(0, 0)).toBe(0);
+    expect(alpha(1, 3)).toBe(0);
+    expect(alpha(2, 1)).toBe(255);
+    expect(alpha(5, 4)).toBe(255);
+    expect(alpha(6, 3)).toBe(0);
+    expect(alpha(3, 5)).toBe(0);
+  });
+
+  it('spin keeps a wide image centred at a quarter turn', async () => {
+    // 20 frames over 1200 ms is one turn, so frame 5 is at 90°.
+    const out = await applyEffect(gradient(32, 16), 'spin');
+    expect(alphaAt(out, 5, 2, 8)).toBe(0);
+    expect(alphaAt(out, 5, 16, 8)).toBe(255);
+    expect(alphaAt(out, 5, 29, 8)).toBe(0);
+  });
+
+  it('spin and shake loop forever on a still that said play once; animations keep their count', async () => {
+    for (const e of ['spin', 'shake'] as const) {
+      expect((await applyEffect({ ...gradient(), loop: 1 }, e)).loop).toBe(0);
+      expect((await applyEffect({ ...gradient(8, 8, 4), loop: 3 }, e)).loop).toBe(3);
+    }
+    expect(motionLoop({ pages: 1, loop: 1 })).toBe(0);
+  });
+
+  it('blendOver matches a pixel-by-pixel blend on any mix of alpha', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(0, 128, 255, 255, 255), { minLength: 12, maxLength: 12 }),
+        fc.integer({ min: -2, max: 3 }),
+        fc.integer({ min: -2, max: 3 }),
+        (alphas, left, top) => {
+          const src = { data: Buffer.alloc(4 * 3 * 4), width: 4, height: 3 };
+          alphas.forEach((a, i) => {
+            src.data.fill(i * 20 + 1, i * 4, i * 4 + 3);
+            src.data[i * 4 + 3] = a;
+          });
+          const page = { width: 5, height: 4 };
+          const base = Buffer.alloc(5 * 4 * 4);
+          for (let i = 0; i < base.length; i++) base[i] = (i * 37) % 256;
+          const fast = Buffer.from(base);
+          blendOver(fast, page, src, left, top);
+          const slow = Buffer.from(base);
+          for (let y = 0; y < src.height; y++) {
+            for (let x = 0; x < src.width; x++) {
+              const one = {
+                data: src.data.subarray((y * 4 + x) * 4, (y * 4 + x) * 4 + 4),
+                width: 1,
+                height: 1,
+              };
+              blendOver(slow, page, one, left + x, top + y);
+            }
+          }
+          expect(fast.equals(slow)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('a decode budget scales the page height and strip limits', async () => {
+    const tall = await makePng({ width: 100, height: 4000 });
+    const full = await decodeFrames(tall, { maxWidth: 512, upscale: true });
+    const poster = await decodeFrames(tall, {
+      maxWidth: 512,
+      upscale: true,
+      budget: motivateDecodeBudget,
+    });
+    expect(full.pageHeight).toBeLessThanOrEqual(limits.maxPageHeight);
+    expect(poster.pageHeight).toBeLessThanOrEqual(
+      Math.ceil(limits.maxPageHeight * motivateDecodeBudget),
+    );
+    expect(poster.pageHeight).toBeLessThan(full.pageHeight);
+  });
+
+  it('a motivate poster of the tallest photo stays within the page height limit', async () => {
+    const tall = await makePng({ width: 100, height: 4000 });
+    const result = await renderImage(tall, { kind: 'motivate', top: 'Title', bottom: 'a line' });
+    const meta = await sharp(result.gif, { animated: true }).metadata();
+    expect(meta.pageHeight ?? meta.height).toBeLessThanOrEqual(limits.maxPageHeight);
+  });
+
+  it('rung width prediction never overestimates an op whose output follows the rung', () => {
+    // petpet: the canvas is half the rung, so 512 -> 256 predicts 192 at 384, not 256.
+    const measured = { bytes: 12_000_000, width: petpetSize(512) };
+    for (const rung of [512, 384, 256]) {
+      expect(rungOutputWidth(rung, measured, 512, true)).toBeLessThanOrEqual(petpetSize(rung));
+    }
+    expect(rungOutputWidth(384, measured, 512, true)).toBe(192);
+    // A plain conversion of a narrow source keeps its width.
+    expect(rungOutputWidth(384, { bytes: 1, width: 300 }, 512, false)).toBe(300);
+    expect(rungOutputWidth(256, { bytes: 1, width: 300 }, 512, false)).toBe(256);
   });
 });

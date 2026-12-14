@@ -109,11 +109,19 @@ export async function applyEffect(
     case 'woow':
       return mirrorRows(frames, effect === 'woow');
     case 'invert':
-      return mapBytes(frames, (r, g, b) => [255 - r, 255 - g, 255 - b]);
+      return mapBytes(frames, (src, dst, i) => {
+        dst[i] = 255 - (src[i] ?? 0);
+        dst[i + 1] = 255 - (src[i + 1] ?? 0);
+        dst[i + 2] = 255 - (src[i + 2] ?? 0);
+      });
     case 'greyscale':
-      return mapBytes(frames, (r, g, b) => {
-        const y = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-        return [y, y, y];
+      return mapBytes(frames, (src, dst, i) => {
+        const y = Math.round(
+          0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
+        );
+        dst[i] = y;
+        dst[i + 1] = y;
+        dst[i + 2] = y;
       });
     case 'pixelate':
       return pixelate(frames);
@@ -197,14 +205,12 @@ async function jpegPage(page: Buffer, width: number, height: number): Promise<Bu
 }
 
 /** Per-pixel colour change; alpha is kept. */
-function mapBytes(frames: Frames, map: (r: number, g: number, b: number) => number[]): Frames {
+function mapBytes(frames: Frames, map: (src: Buffer, dst: Buffer, i: number) => void): Frames {
   const data = Buffer.alloc(frames.data.length);
   const src = frames.data;
+  // Writes the channels in place: no per-pixel allocation on strips of up to tens of millions.
   for (let i = 0; i < src.length; i += 4) {
-    const [r = 0, g = 0, b = 0] = map(src[i] ?? 0, src[i + 1] ?? 0, src[i + 2] ?? 0);
-    data[i] = r;
-    data[i + 1] = g;
-    data[i + 2] = b;
+    map(src, data, i);
     data[i + 3] = src[i + 3] ?? 0;
   }
   return { ...frames, data, delay: [...frames.delay] };
@@ -344,6 +350,14 @@ export function motionFrames(
 
 const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
 
+/**
+ * The loop count of a moving effect's output: a still source (whose GIF may say "play once") now
+ * moves, so it loops forever; an animation keeps its own count.
+ */
+export function motionLoop(frames: Pick<Frames, 'pages' | 'loop'>): number {
+  return frames.pages === 1 ? 0 : frames.loop;
+}
+
 /** Rotates about the centre in whole turns over the loop (about one per 1.2 s), canvas kept. */
 async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const { source, delay } = motionFrames(frames, motion.spin);
@@ -361,22 +375,28 @@ async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Fr
       .toBuffer({ resolveWithObject: true });
     return cropCentre({ data: rotated, width: info.width, height: info.height }, width, pageHeight);
   });
-  return { ...frames, data, pages: source.length, delay };
+  return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-/** The centred `width` x `height` part of a larger raster. */
-function cropCentre(
+/**
+ * `raster` centred in a transparent `width` x `height` canvas: cropped on an axis where it is
+ * larger, padded where it is smaller (a wide image turned 90° is narrower than its canvas).
+ */
+export function cropCentre(
   raster: { data: Buffer; width: number; height: number },
   width: number,
   height: number,
 ): Buffer {
   const left = Math.max(0, Math.floor((raster.width - width) / 2));
   const top = Math.max(0, Math.floor((raster.height - height) / 2));
+  const padX = Math.max(0, Math.floor((width - raster.width) / 2));
+  const padY = Math.max(0, Math.floor((height - raster.height) / 2));
   const out = Buffer.alloc(width * height * 4);
   const copyWidth = Math.min(width, raster.width - left);
-  for (let y = 0; y < Math.min(height, raster.height - top); y++) {
+  const rows = Math.min(height, raster.height - top);
+  for (let y = 0; y < rows; y++) {
     const s = ((y + top) * raster.width + left) * 4;
-    raster.data.copy(out, y * width * 4, s, s + copyWidth * 4);
+    raster.data.copy(out, ((y + padY) * width + padX) * 4, s, s + copyWidth * 4);
   }
   return out;
 }
@@ -422,7 +442,7 @@ async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<F
     }
     return out;
   });
-  return { ...frames, data, pages: source.length, delay };
+  return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
 function reverse(frames: Frames): Frames {

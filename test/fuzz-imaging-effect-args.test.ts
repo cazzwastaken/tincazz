@@ -3,17 +3,25 @@ import { describe, expect, it } from 'vitest';
 import {
   effectNames,
   isEffectName,
+  mentionPrefixed,
   parseEffectArgs,
   parsePetpetArgs,
   parseTopBottomArgs,
+  topBottomSplitIndex,
 } from '../src/features/imaging/index.js';
 
 const effect = fc.constantFrom(...effectNames);
 const userId = fc.stringMatching(/^[0-9]{17,20}$/);
 const url = fc.stringMatching(/^[a-z0-9_-]{1,30}$/).map((p) => `https://media.tenor.com/${p}.gif`);
-/** Text without a lone pipe; `||` spoiler markers are allowed. */
+/** Text without a lone pipe; whole `||spoiler||` words are allowed. */
 const side = fc
-  .array(fc.oneof(fc.stringMatching(/^[^|\s]{1,8}$/), fc.constant('||')), { maxLength: 6 })
+  .array(
+    fc.oneof(
+      fc.stringMatching(/^[^|\s]{1,8}$/),
+      fc.stringMatching(/^[^|\s]{1,8}$/).map((w) => `||${w}||`),
+    ),
+    { maxLength: 6 },
+  )
   .map((words) => words.join(' '));
 
 describe('effect args fuzz', () => {
@@ -100,6 +108,48 @@ describe('effect args fuzz', () => {
         expect(parsePetpetArgs(` ${token} `)).toEqual({ userId: user });
         expect(parsePetpetArgs(`<${link}>`)).toEqual({ url: link });
         expect(parsePetpetArgs(`${token} ${link}`)).toEqual({ error: 'usage' });
+      }),
+    );
+  });
+
+  it('a pipe inside a spoiler never splits it, so the spoiler stays hidden', () => {
+    expect(parseTopBottomArgs('||secret|plan||')).toEqual({ top: '||secret|plan||', bottom: '' });
+    expect(parseTopBottomArgs('||a|b|| | c')).toEqual({ top: '||a|b||', bottom: 'c' });
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[a-z]{1,5}$/),
+        fc.stringMatching(/^[a-z]{1,5}$/),
+        side,
+        (a, b, bottom) => {
+          const top = `||${a}|${b}||`;
+          const parsed = parseTopBottomArgs(`${top} | ${bottom}`);
+          expect(parsed).toEqual({ top, bottom: bottom.trim() });
+        },
+      ),
+    );
+  });
+
+  it('the split index is a lone pipe outside every spoiler, or none', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a|| ]{0,20}$/), (text) => {
+        const index = topBottomSplitIndex(text);
+        if (index === undefined) return;
+        expect(text[index]).toBe('|');
+        expect(text[index - 1]).not.toBe('|');
+        expect(text[index + 1]).not.toBe('|');
+      }),
+    );
+  });
+
+  it('mentionPrefixed is true only for a bare user or role mention', () => {
+    expect(mentionPrefixed('<@123456789012345678>')).toBe(true);
+    expect(mentionPrefixed('<@!123456789012345678>')).toBe(true);
+    expect(mentionPrefixed('<@&123456789012345678>')).toBe(true);
+    expect(mentionPrefixed('?')).toBe(false);
+    expect(mentionPrefixed(/x/)).toBe(false);
+    fc.assert(
+      fc.property(fc.string(), (x) => {
+        if (mentionPrefixed(x)) expect(x).toMatch(/^<@[!&]?\d+>$/);
       }),
     );
   });

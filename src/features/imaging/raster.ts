@@ -92,7 +92,14 @@ export function blendOver(
       const sa = src.data[s + 3] ?? 0;
       if (sa === 0) continue;
       if (sa === 255) {
-        src.data.copy(dst, d, s, s + 4);
+        // Copy the whole run of opaque pixels at once: a photo is one copy per row, not per pixel.
+        let end = x + 1;
+        while (end < x1 && src.data[s + (end - x) * 4 + 3] === 255) end++;
+        const run = (end - x) * 4;
+        src.data.copy(dst, d, s, s + run);
+        s += run - 4;
+        d += run - 4;
+        x = end - 1;
         continue;
       }
       // Porter-Duff "over" with straight alpha.

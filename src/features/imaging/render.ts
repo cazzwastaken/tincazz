@@ -9,7 +9,7 @@ import { ImagingError, messages } from './errors.js';
 import { type Frames, halveFrames } from './frames.js';
 import { applyGreentext, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
-import { applyMotivate, motivatePhotoWidth } from './motivate.js';
+import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
 import { applyPetpet, petpetSize } from './petpet.js';
 
 export type ImageOperation =
@@ -43,6 +43,27 @@ const squeezed: GifTuning = { dither: 0, interFrameMaxError: 32, effort: 4 };
 
 /** Predictions may be this much too high before a rung is skipped (squeezing shrinks it more). */
 const predictionSafety = 0.9;
+
+/**
+ * Output width expected at a rung of `maxWidth`, from an encode `measured` at a rung of
+ * `measuredMaxWidth`. An op that enlarges its source (`scales`) has an output that shrinks with
+ * the rung, even when it is narrower than the rung (petpet's canvas is half of it, a circle is the
+ * short side), so its width is scaled in proportion. A plain conversion keeps a narrow source's
+ * width. Too low is safe (the rung is decoded, not skipped); too high would skip rungs that fit.
+ */
+export function rungOutputWidth(
+  maxWidth: number,
+  measured: MeasuredEncode,
+  measuredMaxWidth: number,
+  scales: boolean,
+): number {
+  if (!scales) return Math.min(maxWidth, measured.width);
+  return Math.min(
+    maxWidth,
+    measured.width,
+    Math.max(1, Math.floor((measured.width * maxWidth) / measuredMaxWidth)),
+  );
+}
 
 /** Size of an encode that went over the limit, the base for predicting later rungs. */
 export interface MeasuredEncode {
@@ -119,7 +140,12 @@ function decodeOptions(op: ImageOperation, maxWidth: number, signal?: AbortSigna
     case 'effect':
       return { maxWidth, upscale: effectUpscales(op.effect), signal };
     case 'motivate':
-      return { maxWidth: motivatePhotoWidth(maxWidth), upscale: true, signal };
+      return {
+        maxWidth: motivatePhotoWidth(maxWidth),
+        upscale: true,
+        budget: motivateDecodeBudget,
+        signal,
+      };
     case 'petpet':
       return { maxWidth: petpetSize(maxWidth), upscale: true, signal };
     default:
@@ -143,9 +169,15 @@ export async function renderImage(
   let frameMaxWidth = 0;
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
+  let measuredMaxWidth = 0;
+  // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
+  const probe = decodeOptions(op, limits.maxWidth);
+  const scales = probe.upscale !== false;
   for (const [step, rung] of ladder.entries()) {
     // Measure the encoded canvas, not the thumbnail on a greentext post.
-    const width = Math.min(rung.maxWidth, measured?.width ?? rung.maxWidth);
+    const width = measured
+      ? rungOutputWidth(rung.maxWidth, measured, measuredMaxWidth, scales)
+      : rung.maxWidth;
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
@@ -166,6 +198,7 @@ export async function renderImage(
       return { gif, width: current.width, pages: current.pages, step };
     }
     measured = { bytes: gif.length, width: current.width };
+    measuredMaxWidth = rung.maxWidth;
   }
   signal?.throwIfAborted();
   throw new ImagingError(messages.outputTooBig);
