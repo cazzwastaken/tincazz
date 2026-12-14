@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import {
   cropCentre,
   frameBytes,
+  loopCycles,
   mapBytes,
   mapPagePixels,
   mapPages,
@@ -218,11 +219,14 @@ export async function circle(frames: Frames): Promise<Frames> {
   return { ...frames, ...out, data, delay: [...frames.delay] };
 }
 
-/** Rotates about the centre in whole turns over the loop (about one per 1.2 s), canvas kept. */
+/**
+ * Rotates about the centre in whole turns over the loop (about one per 1.2 s, at most one per 6
+ * frames so a slow GIF does not alias), canvas kept.
+ */
 export async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const { source, delay } = motionFrames(frames, motion.spin);
   const total = delay.reduce((sum, d) => sum + d, 0);
-  const turns = Math.max(1, Math.round(total / motion.spin.msPerTurn));
+  const turns = loopCycles(total, motion.spin.msPerTurn, source.length);
   const { width, pageHeight } = frames;
   const data = await renderPages(frames, source.length, signal, async (index) => {
     const angle = ((360 * turns * index) / source.length) % 360;

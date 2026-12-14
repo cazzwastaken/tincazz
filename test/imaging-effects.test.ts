@@ -510,6 +510,15 @@ describe('review fixes', () => {
     expect(alphaAt(out, 5, 29, 8)).toBe(0);
   });
 
+  it('spin turns a slideshow at most once per 6 frames, so it never aliases', async () => {
+    // Three 2 s frames, repeated to 21: 35 turns by time would step 240° a frame. Capped at 3
+    // turns, frames 0, 7 and 14 are upright and the ones between are turned.
+    const out = await applyEffect(gradient(32, 16, 3, 2000), 'spin');
+    expect(out.pages).toBe(21);
+    for (const page of [0, 7, 14]) expect(alphaAt(out, page, 0, 0)).toBe(255);
+    for (const page of [1, 3, 8, 10]) expect(alphaAt(out, page, 0, 0)).toBe(0);
+  });
+
   it('spin and shake loop forever on a still that said play once; animations keep their count', async () => {
     for (const e of ['spin', 'shake'] as const) {
       expect((await applyEffect({ ...gradient(), loop: 1 }, e)).loop).toBe(0);
