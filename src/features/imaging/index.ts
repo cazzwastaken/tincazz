@@ -23,6 +23,7 @@ export {
   parseQuoteArgs,
   parseTopBottomArgs,
   petpetUsage,
+  type QuoteArgs,
   quoteUsage,
   type TailSide,
   topBottomSplitIndex,
@@ -64,6 +65,7 @@ export {
   produceImage,
   produceMessageImage,
   produceQuoteImage,
+  readableChannel,
   repliedMessage,
   replyData,
   replyWithImage,
@@ -197,11 +199,56 @@ export {
 } from './petpet.js';
 export {
   composeQuote,
+  type QuoteOptions,
   type QuoteParts,
   type QuoteResult,
   quoteText,
   renderQuote,
 } from './quote.js';
+export {
+  decodeRestyleButton,
+  encodeRestyleButton,
+  type RestyleAction,
+  type RestyleButton,
+  restyledTheme,
+  restyleRow,
+  takeRestyleSlot,
+} from './quote-buttons.js';
+export {
+  type ChainGraph,
+  type ChainStop,
+  type ChainWalk,
+  chainFits,
+  chainNote,
+  walkChain,
+} from './quote-chain.js';
+export {
+  composeConversation,
+  conversationCard,
+  conversationTimeline,
+  layoutConversation,
+  renderConversation,
+} from './quote-conversation.js';
+export {
+  prefixQuoteReply,
+  produceQuote,
+  type QuoteProduced,
+  type QuoteRequest,
+  quoteChain,
+  replyParentId,
+  replyWithQuote,
+} from './quote-discord.js';
+export {
+  contrastRatio,
+  defaultQuoteTheme,
+  isQuoteThemeName,
+  nextQuoteTheme,
+  type QuoteTheme,
+  type QuoteThemeName,
+  quoteThemeNames,
+  quoteThemes,
+  randomQuoteTheme,
+} from './quote-themes.js';
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   type ImageOperation,

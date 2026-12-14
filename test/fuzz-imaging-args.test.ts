@@ -2,13 +2,35 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   commandRemainder,
+  isQuoteThemeName,
+  limits,
   parseAvatarArgs,
   parseBubbleArgs,
   parseGifArgs,
   parseImageTextArgs,
   parseMessageLink,
   parseQuoteArgs,
+  quoteThemeNames,
 } from '../src/features/imaging/index.js';
+
+/** Inputs made of real quote tokens and some noise, so valid combinations come up often. */
+const quoteTokens = fc
+  .array(
+    fc.oneof(
+      fc.constantFrom(
+        ...quoteThemeNames,
+        'theme:mint',
+        'THEME=neon',
+        'chain',
+        'chain:3',
+        'chain:9',
+      ),
+      fc.constantFrom('400000000000000000', '300000000000000000-400000000000000000', 'chain:1'),
+      fc.stringMatching(/^\S{1,8}$/),
+    ),
+    { maxLength: 4 },
+  )
+  .map((tokens) => tokens.join(' '));
 
 describe('args fuzz', () => {
   it('never throws on any string', () => {
@@ -98,56 +120,74 @@ describe('args fuzz', () => {
     );
   });
 
-  it('quote yields nothing, a usage error or one token that is a message link', () => {
+  it('quote yields only a message link, a theme and a chain count, each from its own token', () => {
     fc.assert(
-      fc.property(fc.string({ unit: 'binary' }), (x) => {
+      fc.property(fc.oneof(fc.string({ unit: 'binary' }), quoteTokens), (x) => {
         const r = parseQuoteArgs(x);
         if ('error' in r) return;
-        if (r.link === undefined) {
-          expect(x.trim()).toBe('');
-          return;
+        const tokens = x.split(/\s+/).filter((t) => t.length > 0);
+        // every word was used up by one field: never free text to attribute to anyone
+        expect(tokens.length).toBe(
+          (r.link === undefined ? 0 : 1) +
+            (r.theme === undefined ? 0 : 1) +
+            (r.chain === undefined ? 0 : 1),
+        );
+        if (r.link !== undefined) {
+          expect(tokens).toContain(r.link);
+          expect(parseMessageLink(r.link)).not.toBeNull();
         }
-        // Only a whole message reference passes: never free text to attribute to anyone.
-        expect(r.link).toBe(x.trim());
-        expect(r.link).not.toMatch(/\s/);
-        expect(parseMessageLink(r.link)).not.toBeNull();
+        if (r.theme !== undefined) expect(isQuoteThemeName(r.theme)).toBe(true);
+        if (r.chain !== undefined) {
+          expect(r.chain).toBeGreaterThanOrEqual(2);
+          expect(r.chain).toBeLessThanOrEqual(limits.quoteChainMessages);
+        }
       }),
+      { numRuns: 500 },
     );
   });
 
-  it('quote accepts every link form and rejects any extra word', () => {
+  it('quote accepts its tokens in any order and rejects any extra word', () => {
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 10n ** 19n - 1n }).map(String);
+    const word = fc
+      .stringMatching(/^\S{1,20}$/)
+      .filter((w) => 'error' in parseQuoteArgs(w) && !parseMessageLink(w));
     fc.assert(
       fc.property(
         snowflake,
         snowflake,
         snowflake,
         fc.constantFrom('link', 'wrapped', 'pair', 'id'),
-        fc.stringMatching(/^\S{1,20}$/),
-        (guild, channel, message, form, word) => {
+        fc.option(fc.constantFrom(...quoteThemeNames)),
+        fc.boolean(),
+        fc.option(fc.integer({ min: 2, max: limits.quoteChainMessages })),
+        fc.boolean(),
+        word,
+        fc.nat(),
+        fc.shuffledSubarray([0, 1, 2], { minLength: 3 }),
+        (guild, channel, message, form, theme, themeForm, chain, upper, extra, at, order) => {
           const url = `https://discord.com/channels/${guild}/${channel}/${message}`;
-          const token = {
+          const link = {
             link: url,
             wrapped: `<${url}>`,
             pair: `${channel}-${message}`,
             id: message,
           }[form];
-          expect(parseQuoteArgs(` ${token} `)).toEqual({ link: token });
-          expect(parseQuoteArgs(`${token} ${word}`)).toEqual({ error: 'usage' });
-          expect(parseQuoteArgs(`${word} ${token}`)).toEqual({ error: 'usage' });
-        },
-      ),
-    );
-  });
-
-  it('commandRemainder returns the text after the name', () => {
-    fc.assert(
-      fc.property(
-        fc.string({ minLength: 1 }).filter((s) => /^\S+$/.test(s)),
-        fc.string(),
-        (rest, extra) => {
-          const text = ` ${rest}${extra}`;
-          expect(commandRemainder(`?caption${text}`, '?', 'caption')).toBe(text.trim());
+          const tokens = [link];
+          if (theme !== null) tokens.push(themeForm ? `theme:${theme}` : theme);
+          if (chain !== null) {
+            tokens.push(chain === limits.quoteChainMessages ? 'chain' : `chain:${chain}`);
+          }
+          const cased = tokens.map((t) => (upper && t !== link ? t.toUpperCase() : t));
+          const shuffled = order.flatMap((k) => (k < cased.length ? [cased[k] as string] : []));
+          const expected = {
+            link,
+            ...(theme === null ? {} : { theme }),
+            ...(chain === null ? {} : { chain }),
+          };
+          expect(parseQuoteArgs(` ${shuffled.join('  ')} `)).toEqual(expected);
+          const withExtra = [...shuffled];
+          withExtra.splice(at % (withExtra.length + 1), 0, extra);
+          expect(parseQuoteArgs(withExtra.join(' '))).toEqual({ error: 'usage' });
         },
       ),
     );

@@ -26,6 +26,7 @@ import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
 import { paramName } from '../imaging/effect-params.js';
 import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-registry.js';
+import { quoteThemeNames, quoteThemes } from '../imaging/quote-themes.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
 import { accents, coins } from '../ui/index.js';
@@ -158,6 +159,8 @@ function images(prefix: string): Page {
       [
         '### 📜 Quote',
         `Turns a member's message into an inspirational quote GIF, with their avatar and name. **Reply** to it with \`${prefix}quote\`, use \`${prefix}quote <link>\` or \`/quote message:<link>\`, or right-click it, then **Apps**, then **Quote message**.`,
+        `**Themes**: ${quoteThemeNames.map((name) => quoteThemes[name].label).join(', ')}. Add one with \`/quote theme:\` or \`${prefix}quote sunset\`; the **Next** and **Surprise me** buttons under a quote restyle it (only for whoever made it).`,
+        `**Chains**: \`/quote chain:3\` or \`${prefix}quote chain\` also quotes the messages it replies to, as one conversation (up to ${limits.quoteChainMessages} messages).`,
         `Only messages people wrote can be quoted, not bots or webhooks (up to ${limits.quoteChars} characters and ${limits.quoteLines} lines); images in them are left out.`,
       ].join('\n'),
       [

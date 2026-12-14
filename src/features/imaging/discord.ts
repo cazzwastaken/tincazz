@@ -10,6 +10,7 @@ import {
   type Guild,
   type GuildBasedChannel,
   type GuildMember,
+  type GuildTextBasedChannel,
   type Message,
   MessageReferenceType,
   type ModalSubmitInteraction,
@@ -25,6 +26,7 @@ import { type ImageJobs, imageJobs } from './jobs.js';
 import { parseMessageLink } from './links.js';
 import { type MessageSnapshot, renderScreenshot } from './message.js';
 import { quoteText, renderQuote } from './quote.js';
+import type { QuoteThemeName } from './quote-themes.js';
 import { type ImageOperation, renderImage } from './render.js';
 import {
   type AttachmentData,
@@ -287,8 +289,8 @@ export function interactionMentionNames(
   return { users, roles, channels };
 }
 
-type Produced = { file: AttachmentBuilder } | { error: string | null };
-type ProduceDeps = { fetch?: Fetcher; jobs?: ImageJobs };
+export type Produced = { file: AttachmentBuilder } | { error: string | null };
+export type ProduceDeps = { fetch?: Fetcher; jobs?: ImageJobs };
 
 /** What a queued job hands back: the GIF, its size-ladder step and, when known, the input size. */
 interface JobOutput {
@@ -302,7 +304,7 @@ interface JobOutput {
  * the per-user lock cover the downloads too, and attaches the GIF as `fileName`. `ImagingError`s
  * become their user-safe message; anything unexpected is rethrown.
  */
-async function queuedJob(
+export async function queuedJob(
   kind: string,
   fileName: string,
   userId: string,
@@ -479,6 +481,7 @@ export async function produceQuoteImage(
   snapshot: MessageSnapshot,
   userId: string,
   deps: ProduceDeps = {},
+  options: { theme?: QuoteThemeName } = {},
 ): Promise<Produced> {
   try {
     quoteText(snapshot.message.content, snapshot.names);
@@ -487,7 +490,7 @@ export async function produceQuoteImage(
     throw error;
   }
   return queuedJob('quote', 'quote.gif', userId, deps, async (fetch, signal) => {
-    const quote = await renderQuote(snapshot, { fetch, signal });
+    const quote = await renderQuote(snapshot, { fetch, signal, ...options });
     return { gif: quote.gif, step: quote.step };
   });
 }
@@ -573,6 +576,33 @@ export async function canReadHistory(
 }
 
 /**
+ * A text channel of the interaction's guild whose history both the invoker and the bot may read,
+ * or `null` (no cached guild, the bot is not in the server, another guild, or a missing read
+ * permission). What `linkedMessage` checks before it fetches, and the quote's reply chain too.
+ */
+export async function readableChannel(
+  interaction: InteractionContext,
+  channelId: string,
+): Promise<GuildTextBasedChannel | null> {
+  const guild = interaction.guild;
+  if (!guild || interaction.guildId !== guild.id) return null;
+  const channel =
+    guild.channels.cache.get(channelId) ??
+    (await guild.channels.fetch(channelId).catch(() => null));
+  if (!channel || channel.guildId !== guild.id || !channel.isTextBased()) return null;
+
+  const [member, me] = await Promise.all([
+    guild.members.fetch(interaction.user.id).catch(() => null),
+    guild.members.me ?? guild.members.fetchMe().catch(() => null),
+  ]);
+  if (!member || !me) return null;
+  if (!(await canReadHistory(channel, member)) || !(await canReadHistory(channel, me))) {
+    return null;
+  }
+  return channel;
+}
+
+/**
  * Resolves `/bubble message:` (also `/caption message:`, the caption modal, `/quote message:` and
  * `?quote <link>` through `prefixContext`) to a message, or `null` for anything the invoker may not see: a bad
  * link, another guild, a channel outside this guild, a channel the invoker or the bot cannot read
@@ -590,19 +620,8 @@ export async function linkedMessage(
 
   const channelId = link.channelId ?? interaction.channelId;
   if (!channelId) return null;
-  const channel =
-    guild.channels.cache.get(channelId) ??
-    (await guild.channels.fetch(channelId).catch(() => null));
-  if (!channel || channel.guildId !== guild.id || !channel.isTextBased()) return null;
-
-  const [member, me] = await Promise.all([
-    guild.members.fetch(interaction.user.id).catch(() => null),
-    guild.members.me ?? guild.members.fetchMe().catch(() => null),
-  ]);
-  if (!member || !me) return null;
-  if (!(await canReadHistory(channel, member)) || !(await canReadHistory(channel, me))) {
-    return null;
-  }
+  const channel = await readableChannel(interaction, channelId);
+  if (!channel) return null;
 
   const message = await channel.messages.fetch(link.messageId).catch(() => null);
   if (!message || message.guildId !== guild.id || message.channelId !== channel.id) return null;

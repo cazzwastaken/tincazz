@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
@@ -338,6 +339,22 @@ describe('avatarFade', () => {
       expect(avatarFade(x)).toBeLessThanOrEqual(last);
       last = avatarFade(x);
     }
+  });
+
+  it('holds the avatar longer with a later fade start, and never brightens', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: quoteCard.avatarSize }),
+        fc.double({ min: 0, max: 0.9, noNaN: true }),
+        fc.double({ min: 0, max: 0.9, noNaN: true }),
+        (x, a, b) => {
+          const [early, late] = a <= b ? [a, b] : [b, a];
+          expect(avatarFade(x, late)).toBeGreaterThanOrEqual(avatarFade(x, early));
+          expect(avatarFade(x, late)).toBeLessThanOrEqual(1);
+        },
+      ),
+    );
+    expect(avatarFade(quoteCard.avatarSize * 0.45, 0.5)).toBe(1);
   });
 });
 

@@ -25,6 +25,16 @@ export const limits = {
   /** a quote poster holds at most this many characters and lines; longer is refused, never cut */
   quoteChars: 280,
   quoteLines: 8,
+  /**
+   * a reply-chain quote shows at most this many messages, the quoted one included, and their text
+   * together stays within these characters and lines; older messages that would go over are left
+   * out (the chain is trimmed from the top, no message is ever cut)
+   */
+  quoteChainMessages: 5,
+  quoteChainChars: 600,
+  quoteChainLines: 16,
+  /** the least time between two restyles by one person (each is a fetch, a render and an upload) */
+  quoteRestyleCooldownMs: 3_000,
   jobTimeoutMs: 20_000,
   concurrency: 2,
   queueSize: 10,

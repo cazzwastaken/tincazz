@@ -3,10 +3,16 @@
 The URL allowlist (`urls.ts`), the capped downloader with redirect checks, source picking
 (attachment, link, reply, message link, avatar, sticker), message-link parsing, decode, bubble and
 caption rendering with sharp, the Discord-style message screenshot (`message.ts`), the quote card
-(`quote.ts`: greyscale avatar, fancy text, attribution), GIF encoding with a size ladder,
-effects (the registry in `effect-registry.ts`, implementations in `effects.ts`, `tint.ts` and
-the like, shared helpers in `effect-kit.ts`, parameters in `effect-params.ts`, `/effect`
-autocomplete in `effect-choices.ts`; see below), the `effect`, `motivate`, `meme` and `petpet`
+(`quote.ts`: themed avatar, fancy text, attribution; `quote-themes.ts`: the themes, each text
+colour at WCAG contrast 4.5 or more on every background stop, `test/quote-themes.test.ts`;
+`quote-conversation.ts`: a reply chain drawn as one conversation card; `quote-chain.ts`: the pure
+reply-chain walk and its text budget; `quote-discord.ts`: the Discord side, fetching only from the
+quoted message's channel after `readableChannel` checks both the invoker and the bot;
+`quote-buttons.ts`: the `qr:*` restyle button custom IDs and the per-person restyle throttle),
+GIF encoding with a size ladder, effects (the registry in `effect-registry.ts`, implementations in
+`effects.ts`, `tint.ts` and the like, shared helpers in `effect-kit.ts`, parameters in
+`effect-params.ts`, `/effect` autocomplete in `effect-choices.ts`; see below), the `effect`,
+`motivate`, `meme` and `petpet`
 operations in `render.ts`; `motivate` decodes its photo at `motivateDecodeBudget` of the page
 height and strip limits, since the poster around it is up to 2.5 times its pixels, and the ladder
 predicts a rung's width in proportion for ops that follow the rung, `rungOutputWidth`), the job
@@ -20,6 +26,14 @@ minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters.
 Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the `urls.ts`
 allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`. The allowlist and font
 rules are in the root "Images".
+
+## Quotes
+
+The default theme (`classic`) must keep drawing exactly what it did before themes (the
+theme code reduces to the old blends on black). A new theme goes in `quoteThemes` and must pass the
+contrast test; its name is a prefix token and a slash choice, so keep it one short lowercase word.
+A chain is trimmed from the top (older messages left out), never cut, and every message in it
+passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 
 ## Effects
 
