@@ -251,6 +251,83 @@ describe('handleHoneypotMessage', () => {
     expect(honeypot(container.db, '2').kicks).toBe(0);
   });
 
+  describe('an app posting for a member', () => {
+    const app = { id: 'app', bot: true, createdTimestamp: 1 };
+    /** An app's public reply to a command `user` ran; the cached member is the app's. */
+    function appReply(user: { id: string; bot: boolean; createdTimestamp: number }) {
+      const invoker = {
+        ...user,
+        send: vi.fn(async (_o: MessageCreateOptions): Promise<unknown> => ({})),
+      };
+      const m = makeMessage({
+        author: app,
+        webhookId: 'app',
+        member: { ...plain, roles: { highest: { position: 50 } } },
+        interactionMetadata: { user: invoker },
+      });
+      return { m, invoker };
+    }
+
+    it('softbans the member who used the app and deletes the app message', async () => {
+      const { m, invoker } = appReply(author);
+      m.delete.mockImplementationOnce(async () => {
+        expect(isOwnDelete('70', '80')).toBe(true);
+        return {};
+      });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      // The member is fetched: the app's member (above the bot) must not decide the hierarchy.
+      expect(m.guild.members.fetch).toHaveBeenCalledWith('5');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.author.send).not.toHaveBeenCalled();
+      expect(m.delete).toHaveBeenCalledOnce();
+      expect(deps.log).toHaveBeenCalledWith(
+        '2',
+        expect.objectContaining({
+          type: 'honeypot_kick',
+          userId: '5',
+          viaApp: { appId: 'app', appMessageDeleted: true },
+        }),
+      );
+    });
+
+    it('says when the app message could not be deleted', async () => {
+      const { m } = appReply(author);
+      m.delete.mockRejectedValue(new Error('Missing Permissions'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(deps.log).toHaveBeenCalledWith(
+        '2',
+        expect.objectContaining({ viaApp: { appId: 'app', appMessageDeleted: false } }),
+      );
+    });
+
+    it('notifies staff who used an app instead of kicking them', async () => {
+      const { m, invoker } = appReply(author);
+      m.guild.members.fetch.mockResolvedValue({
+        ...plain,
+        permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages),
+      });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+    });
+
+    it("ignores this bot's own replies and bots that answer other bots", async () => {
+      const own = makeMessage({
+        author: { ...app, id: 'bot' },
+        webhookId: 'bot',
+        interactionMetadata: { user: { ...author, send: vi.fn() } },
+      });
+      expect(await handleHoneypotMessage(own, deps)).toBe('ignored');
+      const { m } = appReply({ ...author, bot: true });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      for (const message of [own, m]) {
+        expect(message.guild.bans.create).not.toHaveBeenCalled();
+        expect(message.delete).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   it('still notifies an exempt member when Discord refuses the reaction', async () => {
     const m = makeMessage({ guildOwner: '5' });
     m.react.mockRejectedValue(new Error('Missing Permissions'));

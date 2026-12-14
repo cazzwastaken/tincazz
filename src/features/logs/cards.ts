@@ -1141,6 +1141,11 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         [
           `${mention(event.userId)} was kicked for triggering the honeypot in <#${event.channelId}>`,
           `User ID: ${event.userId} · Created: ${discordTime(event.createdAt)}${event.joinedAt === undefined ? '' : ` · Joined: ${discordTime(event.joinedAt)}`}`,
+          ...(event.viaApp
+            ? [
+                `Posted through the app ${mention(event.viaApp.appId)}${event.viaApp.appMessageDeleted ? '' : ': its message could not be deleted'}`,
+              ]
+            : []),
           ...(event.dmSent ? [] : ['DM not delivered']),
           ...(event.unbanFailed ? ['⚠️ still banned, unban failed'] : []),
         ],

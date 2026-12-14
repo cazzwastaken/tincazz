@@ -361,6 +361,8 @@ export type ModEvent =
       joinedAt?: number;
       dmSent: boolean;
       unbanFailed: boolean;
+      /** The member posted through this app (a command or button reply), not by themselves. */
+      viaApp?: { appId: string; appMessageDeleted: boolean };
     }
   | {
       type: 'honeypot_failed';

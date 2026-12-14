@@ -446,9 +446,30 @@ it('keeps a clean honeypot kick card short', () => {
       1000,
     ),
   );
-  for (const absent of ['Joined', 'DM not delivered', 'still banned']) {
+  for (const absent of ['Joined', 'DM not delivered', 'still banned', 'app']) {
     expect(out).not.toContain(absent);
   }
+});
+
+it('names the app a honeypot kick was posted through', () => {
+  const card = (appMessageDeleted: boolean) =>
+    json(
+      modLogCard(
+        {
+          type: 'honeypot_kick',
+          userId: '1',
+          channelId: '70',
+          createdAt: 1_000_000,
+          dmSent: true,
+          unbanFailed: false,
+          viaApp: { appId: '8', appMessageDeleted },
+        },
+        1000,
+      ),
+    );
+  expect(card(true)).toContain('Posted through the app <@8>');
+  expect(card(true)).not.toContain('could not be deleted');
+  expect(card(false)).toContain('Posted through the app <@8>: its message could not be deleted');
 });
 
 it('says when a honeypot message could not be deleted', () => {
