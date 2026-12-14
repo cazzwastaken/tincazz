@@ -24,6 +24,7 @@ import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
+import { paramName } from '../imaging/effect-params.js';
 import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-registry.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
@@ -111,14 +112,24 @@ function games(prefix: string): Page {
   };
 }
 
-/** Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`. */
-function effectList(): string {
+/**
+ * Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`, then the
+ * effects that take a value.
+ */
+function effectList(prefix: string): string {
   const groups = Object.entries(effectFamilies).flatMap(([family, label]) => {
     const names = effectNames.filter((name) => effectRegistry[name].family === family);
     if (names.length === 0) return [];
     return [`**${label}:** ${names.join(', ')}`];
   });
-  return `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar, and the GIF timing ones need a GIF.`;
+  const valued = effectNames.flatMap((name) => {
+    const { param } = effectRegistry[name];
+    return param ? [`\`${prefix}${name} [${paramName(param)}]\``] : [];
+  });
+  return [
+    `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar, and the GIF timing ones need a GIF.`,
+    `Some take a value right after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
+  ].join('\n');
 }
 
 function images(prefix: string): Page {
@@ -153,8 +164,8 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### ✨ Effects',
-        `\`/effect\` or \`${prefix}effect <name> [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
-        effectList(),
+        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+        effectList(prefix),
       ].join('\n'),
       [
         '### 📢 Motivate & meme',

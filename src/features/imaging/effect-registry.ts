@@ -20,6 +20,7 @@ import {
 } from './effects.js';
 import { ImagingError, messages } from './errors.js';
 import type { Frames } from './frames.js';
+import { tint } from './tint.js';
 
 /** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
 export const effectFamilies = {
@@ -160,6 +161,13 @@ const registry = {
     description: 'Drain the colour out.',
     family: 'colour',
     apply: greyscale,
+  }),
+  tint: defineEffect({
+    label: 'Tint',
+    description: 'Recolour it in shades of one colour.',
+    family: 'colour',
+    param: { kind: 'colour', default: 'red' },
+    apply: (frames, { value }) => tint(frames, value),
   }),
 
   // shape

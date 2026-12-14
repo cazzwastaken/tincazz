@@ -120,7 +120,7 @@ export function acceptedValues(param: EffectParam): string {
 }
 
 /** A user's text, safe to show inside inline code in an error: no backticks, at most 24 characters. */
-function shown(input: string): string {
+export function shownInput(input: string): string {
   const text = input.trim().replace(/`/g, "'");
   return [...text].length > 24 ? `${[...text].slice(0, 23).join('')}…` : text;
 }
@@ -135,14 +135,14 @@ export function parseEffectValue(
   if (param.kind === 'colour') {
     const rgb = parseColour(input);
     if (rgb) return { value: { kind: 'colour', rgb } };
-    return { error: `\`${shown(input)}\` is not a colour. Use ${acceptedValues(param)}.` };
+    return { error: `\`${shownInput(input)}\` is not a colour. Use ${acceptedValues(param)}.` };
   }
   const amount = parseWhole(input);
   if (amount !== undefined && amount >= param.min && amount <= param.max) {
     return { value: { kind: 'integer', amount } };
   }
   return {
-    error: `\`${shown(input)}\` is not a valid ${param.name}. Use ${acceptedValues(param)}.`,
+    error: `\`${shownInput(input)}\` is not a valid ${param.name}. Use ${acceptedValues(param)}.`,
   };
 }
 

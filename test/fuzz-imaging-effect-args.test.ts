@@ -1,16 +1,49 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  colourNames,
+  type EffectName,
   effectNames,
+  effectParam,
+  hexOf,
   isEffectName,
   mentionPrefixed,
+  parseColour,
   parseEffectArgs,
+  parseEffectOptions,
+  parseEffectValue,
   parsePetpetArgs,
   parseTopBottomArgs,
   topBottomSplitIndex,
 } from '../src/features/imaging/index.js';
 
 const effect = fc.constantFrom(...effectNames);
+const valueEffects = effectNames.filter((name) => effectParam(name));
+/** An effect with a parameter, a valid way to write a value and the value it parses to. */
+const valued = fc.constantFrom(...valueEffects).chain((e) => {
+  const param = effectParam(e);
+  if (!param) throw new Error('unreachable');
+  const text =
+    param.kind === 'colour'
+      ? fc.oneof(
+          fc.constantFrom(...colourNames).chain((n) => fc.constantFrom(n, n.toUpperCase())),
+          fc.tuple(fc.nat(255), fc.nat(255), fc.nat(255), fc.boolean()).map(([r, g, b, upper]) => {
+            const code = hexOf({ r, g, b });
+            return upper ? code.toUpperCase() : code;
+          }),
+        )
+      : fc.integer({ min: param.min, max: param.max }).map(String);
+  return text.map((t) => {
+    const parsed = parseEffectValue(param, t);
+    if ('error' in parsed) throw new Error(`invalid ${t}`);
+    return { effect: e, text: t, value: parsed.value };
+  });
+});
+const valueError = (e: EffectName) => ({
+  error: 'value',
+  effect: e,
+  message: expect.stringContaining('Use '),
+});
 const userId = fc.stringMatching(/^[0-9]{17,20}$/);
 const url = fc.stringMatching(/^[a-z0-9_-]{1,30}$/).map((p) => `https://media.tenor.com/${p}.gif`);
 /** Text without a lone pipe; whole `||spoiler||` words are allowed. */
@@ -62,22 +95,106 @@ describe('effect args fuzz', () => {
     fc.assert(
       fc.property(effect, effect, (alias, other) => {
         expect(parseEffectArgs('', alias)).toEqual({ effect: alias });
-        expect(parseEffectArgs(other, alias)).toEqual({ error: 'usage' });
-        expect(parseEffectArgs(`${alias} ${other}`)).toEqual({ error: 'usage' });
+        // Right after an effect that takes a value, another effect name is a bad value instead.
+        expect(parseEffectArgs(other, alias)).toEqual(
+          effectParam(alias) ? valueError(alias) : { error: 'usage' },
+        );
+        expect(parseEffectArgs(`${alias} ${other}`)).toEqual(
+          effectParam(alias) ? valueError(alias) : { error: 'usage' },
+        );
+        expect(parseEffectArgs(`${alias} <https://media.tenor.com/a.gif> ${other}`)).toEqual({
+          error: 'usage',
+        });
         expect(parseEffectArgs('')).toEqual({ error: 'usage' });
       }),
     );
   });
 
-  it('unknown words are a usage error', () => {
+  it('unknown words are a usage error, or a value error right after an effect with a value', () => {
     fc.assert(
       fc.property(
         effect,
-        fc.stringMatching(/^[a-z]{1,12}$/).filter((w) => !isEffectName(w)),
+        fc.stringMatching(/^[a-z]{1,12}$/).filter((w) => !isEffectName(w) && !parseColour(w)),
         (e, word) => {
-          expect(parseEffectArgs(`${e} ${word}`)).toEqual({ error: 'usage' });
+          const param = effectParam(e);
+          expect(parseEffectArgs(`${e} ${word}`)).toEqual(
+            param ? valueError(e) : { error: 'usage' },
+          );
+          expect(parseEffectArgs(word, e)).toEqual(param ? valueError(e) : { error: 'usage' });
+          // Anywhere else the word is not a value.
+          expect(parseEffectArgs(`${e} <@123456789012345678> ${word}`)).toEqual({
+            error: 'usage',
+          });
         },
       ),
+    );
+  });
+
+  it('a value right after the effect name (or first after its alias) is parsed', () => {
+    fc.assert(
+      fc.property(
+        valued,
+        fc.option(url, { nil: undefined }),
+        fc.option(userId, { nil: undefined }),
+        fc.boolean(),
+        fc.boolean(),
+        ({ effect: e, text, value }, link, user, alias, sourceFirst) => {
+          const sources: string[] = [];
+          if (link) sources.push(link);
+          if (user) sources.push(`<@!${user}>`);
+          const expected: Record<string, unknown> = { effect: e, value };
+          if (link) expected.url = link;
+          if (user) expected.userId = user;
+          if (alias) {
+            expect(parseEffectArgs([text, ...sources].join(' '), e)).toEqual(expected);
+          } else {
+            const words = sourceFirst ? [...sources, e, text] : [e, text, ...sources];
+            expect(parseEffectArgs(words.join(' '))).toEqual(expected);
+          }
+          // Given twice, the second is an unknown word.
+          expect(parseEffectArgs(`${text} ${text}`, e)).toEqual({ error: 'usage' });
+        },
+      ),
+    );
+  });
+
+  it('a link or user where the value would be is a source, and the default is used', () => {
+    fc.assert(
+      fc.property(valued, url, userId, ({ effect: e }, link, user) => {
+        expect(parseEffectArgs(`${e} ${user}`)).toEqual({ effect: e, userId: user });
+        expect(parseEffectArgs(`<${link}> ${user}`, e)).toEqual({
+          effect: e,
+          url: link,
+          userId: user,
+        });
+      }),
+    );
+  });
+
+  it('/effect options: any case, the value checked against the parameter', () => {
+    fc.assert(
+      fc.property(effect, fc.string(), fc.boolean(), (e, text, upper) => {
+        const name = upper ? ` ${e.toUpperCase()} ` : e;
+        const param = effectParam(e);
+        const result = parseEffectOptions(name, text);
+        if (!text.trim()) {
+          expect(result).toEqual({ effect: e });
+        } else if (!param) {
+          expect(result).toEqual({ error: expect.stringContaining('takes no value') });
+        } else {
+          const parsed = parseEffectValue(param, text);
+          expect(result).toEqual('error' in parsed ? parsed : { effect: e, value: parsed.value });
+        }
+      }),
+    );
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary' }), fc.string(), (name, text) => {
+        const result = parseEffectOptions(name, text);
+        if (!isEffectName(name.trim().toLowerCase())) {
+          expect(result).toEqual({ error: expect.stringContaining('There is no effect called') });
+          expect('error' in result && result.error.length).toBeLessThan(120);
+        }
+      }),
     );
   });
 

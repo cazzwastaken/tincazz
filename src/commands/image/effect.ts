@@ -8,6 +8,7 @@ import {
   effectInfo,
   effectNames,
   effectUsage,
+  effectValueUsage,
   interactionInputs,
   isEffectName,
   limits,
@@ -105,7 +106,13 @@ export class EffectCommand extends Command {
       commandRemainder(message.content, prefix, invoked),
       isEffectName(alias) ? alias : undefined,
     );
-    if ('error' in parsed) return message.reply(prefixImageUsage(effectUsage(prefix)));
+    if ('error' in parsed) {
+      return message.reply(
+        parsed.error === 'value'
+          ? prefixImageError(effectValueUsage(prefix, parsed.effect, parsed.message))
+          : prefixImageUsage(effectUsage(prefix)),
+      );
+    }
 
     const inputs = await prefixImageInputs(message, parsed);
     if ('error' in inputs) return message.reply(prefixImageError(inputs.error));
@@ -114,7 +121,7 @@ export class EffectCommand extends Command {
     }
     const result = await produceImage(
       inputs,
-      { kind: 'effect', effect: parsed.effect },
+      { kind: 'effect', effect: parsed.effect, value: parsed.value },
       message.author.id,
     );
     if ('file' in result) return message.reply({ files: [result.file] });

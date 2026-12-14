@@ -6,7 +6,14 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
-import { effectNames, effectUsage, isEffectName, messages } from '../src/features/imaging/index.js';
+import {
+  effectNames,
+  effectUsage,
+  effectValueUsage,
+  isEffectName,
+  messages,
+  parseEffectArgs,
+} from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
@@ -160,6 +167,32 @@ describe('effect command', () => {
       const message = prefixMessage(content, `u-${content}`);
       expect(cardText((await replyOf(message)) as never)).toBe(effectUsage('?'));
     }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a value follows the effect name: ?tint blue and ?effect tint #hex recolour the image', async () => {
+    for (const content of ['?tint blue', '?effect TINT #1e88e5', '?tint']) {
+      stubFetch();
+      const reply = (await replyOf(prefixMessage(content, `t-${content}`))) as {
+        files: AttachmentBuilder[];
+      };
+      expect((await sentGif(reply, 'tint.gif')).format).toBe('gif');
+      const gif = reply.files[0]?.attachment as Buffer;
+      const { data } = await sharp(gif).raw().toBuffer({ resolveWithObject: true });
+      // The source is red; blue wins only with the blue tint, and the default tint is red.
+      const [r = 0, , b = 0] = data;
+      expect(b > r, content).toBe(content !== '?tint');
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a bad value names the accepted values without fetching', async () => {
+    const fetchMock = stubFetch();
+    const reply = await replyOf(prefixMessage('?tint purpleish', 'tv'));
+    const parsed = parseEffectArgs('purpleish', 'tint');
+    if (!('error' in parsed) || parsed.error !== 'value') throw new Error('expected a value error');
+    expect(cardText(reply as never)).toBe(effectValueUsage('?', 'tint', parsed.message));
+    expect(cardText(reply as never)).toContain('#ff8800');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -6,7 +6,9 @@ export {
   captionUsage,
   commandRemainder,
   type EffectArgs,
+  type EffectArgsError,
   effectUsage,
+  effectValueUsage,
   gifUsage,
   memeUsage,
   mentionPrefixed,
@@ -14,6 +16,7 @@ export {
   parseAvatarArgs,
   parseBubbleArgs,
   parseEffectArgs,
+  parseEffectOptions,
   parseGifArgs,
   parseImageTextArgs,
   parsePetpetArgs,
@@ -95,6 +98,7 @@ export {
   type Rgb,
   rankByText,
   resolveParamValue,
+  shownInput,
   type ValueChoice,
 } from './effect-params.js';
 export {

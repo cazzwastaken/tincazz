@@ -278,6 +278,8 @@ describe('help pages', () => {
       expect(parseTopic(name), name).toBe('images');
       expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('images');
     }
+    expect(text).toContain('Some take a value right after the name');
+    expect(page('images', '!')).toContain('`!tint [colour]`');
     for (const label of Object.values(effectFamilies)) {
       const used = effectNames.some(
         (name) => effectFamilies[effectRegistry[name].family] === label,

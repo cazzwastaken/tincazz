@@ -1,4 +1,11 @@
-import { type EffectName, effectNames, isEffectName } from './effect-registry.js';
+import { type EffectValue, paramName, parseEffectValue, shownInput } from './effect-params.js';
+import {
+  type EffectName,
+  effectInfo,
+  effectNames,
+  effectParam,
+  isEffectName,
+} from './effect-registry.js';
 import { parseMessageLink } from './links.js';
 
 export type BubbleStyle = 'transparent' | 'white';
@@ -93,30 +100,48 @@ export function parseQuoteArgs(rest: string): { link?: string } | { error: 'usag
 
 export interface EffectArgs {
   effect: EffectName;
+  /** the parsed parameter, when one was given (the effect's default is used otherwise) */
+  value?: EffectValue;
   url?: string;
   userId?: string;
 }
 
+/** Why `?effect` words did not parse: bad words, or a bad value for the effect's parameter. */
+export type EffectArgsError =
+  | { error: 'usage' }
+  | { error: 'value'; effect: EffectName; message: string };
+
 /**
  * Parses the words after `?effect` (an effect name, then an optional link or user, in any order) or
  * after an effect's own alias such as `?deepfry`, which is passed as `invoked` and then takes no
- * effect name. A repeated kind, an unknown word or no effect at all is a usage error.
+ * effect name. An effect with a parameter reads it from the word right after its name (the first
+ * word after an alias): `?tint red <link>`. That word is a source instead when it is a link or a
+ * user (a mention or a 17-20 digit ID), and then the default value is used. A repeated kind, an
+ * unknown word or no effect at all is a usage error; a word that is not a valid value is a value
+ * error naming the accepted values.
  */
-export function parseEffectArgs(
-  rest: string,
-  invoked?: EffectName,
-): EffectArgs | { error: 'usage' } {
+export function parseEffectArgs(rest: string, invoked?: EffectName): EffectArgs | EffectArgsError {
   let effect = invoked;
+  let value: EffectValue | undefined;
   let url: string | undefined;
   let userId: string | undefined;
+  // Whether the next word may be the effect's value: right after its name.
+  let valueNext = invoked !== undefined;
 
   for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
     const lower = token.toLowerCase();
     const urlMatch = urlToken.exec(token);
     const userMatch = userToken.exec(token);
-    if (isEffectName(lower)) {
+    const param = valueNext && effect ? effectParam(effect) : undefined;
+    valueNext = false;
+    if (effect && param && !urlMatch && !userMatch) {
+      const parsed = parseEffectValue(param, token);
+      if ('error' in parsed) return { error: 'value', effect, message: parsed.error };
+      value = parsed.value;
+    } else if (isEffectName(lower)) {
       if (effect) return { error: 'usage' };
       effect = lower;
+      valueNext = true;
     } else if (urlMatch?.[1]) {
       if (url) return { error: 'usage' };
       url = urlMatch[1];
@@ -130,9 +155,36 @@ export function parseEffectArgs(
 
   if (!effect) return { error: 'usage' };
   const args: EffectArgs = { effect };
+  if (value) args.value = value;
   if (url) args.url = url;
   if (userId) args.userId = userId;
   return args;
+}
+
+/**
+ * Checks `/effect`'s options (never trusting autocomplete): the effect name (any case), and the
+ * optional value text for its parameter. Errors are whole sentences for a private reply.
+ */
+export function parseEffectOptions(
+  effectText: string,
+  valueText: string | null,
+): { effect: EffectName; value?: EffectValue } | { error: string } {
+  const name = effectText.trim().toLowerCase();
+  if (!isEffectName(name)) {
+    return {
+      error: `There is no effect called \`${shownInput(effectText)}\`. Pick one from the list.`,
+    };
+  }
+  const text = valueText?.trim() ?? '';
+  if (!text) return { effect: name };
+  const param = effectParam(name);
+  if (!param) {
+    return {
+      error: `${effectInfo[name].label} takes no value. Leave \`value\` empty.`,
+    };
+  }
+  const parsed = parseEffectValue(param, text);
+  return 'error' in parsed ? parsed : { effect: name, value: parsed.value };
 }
 
 /** A `||spoiler||` span, matched as `sanitizeCaption` matches it. */
@@ -221,7 +273,19 @@ export function captionUsage(prefix: string): string {
 }
 
 export function effectUsage(prefix: string): string {
-  return `Usage: \`${prefix}effect <effect> [link | @user]\`, or the effect as the command (like \`${prefix}deepfry\`), with an image attached or as a reply to one. Effects: ${effectNames.join(', ')}. Or use \`/effect\`.`;
+  const valued = effectNames.flatMap((name) => {
+    const param = effectParam(name);
+    return param ? [`\`${prefix}${name} [${paramName(param)}]\``] : [];
+  });
+  const values = valued.length > 0 ? ` Some take a value first: ${valued.join(', ')}.` : '';
+  return `Usage: \`${prefix}effect <effect> [value] [link | @user]\`, or the effect as the command (like \`${prefix}deepfry\` or \`${prefix}tint blue\`), with an image attached or as a reply to one. Effects: ${effectNames.join(', ')}.${values} Or use \`/effect\`.`;
+}
+
+/** A bad value for `effect`'s parameter: the parse error, then an example with a good one. */
+export function effectValueUsage(prefix: string, effect: EffectName, message: string): string {
+  const param = effectParam(effect);
+  const example = param?.kind === 'colour' ? 'blue' : String(param?.default ?? '');
+  return `${message} Like \`${prefix}${effect} ${example}\`, or leave it out for the default.`;
 }
 
 export function motivateUsage(prefix: string): string {
