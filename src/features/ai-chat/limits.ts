@@ -9,6 +9,12 @@ export interface Limits {
   alert(guildId: string, kind: string, now: number): boolean;
   /** Whether a held-back user may be shown so now (once per `aiChat.heldNoticeMs`); counts it. */
   held(userId: string, now: number): boolean;
+  /**
+   * Whether a user may be told AI chat is off here now: once per person per server per
+   * `aiChat.disabledNotice.perUserMs`, and once per channel per `perChannelMs`, so a crowd of
+   * mentions shows one notice at a time. Counts it when it may.
+   */
+  disabled(guildId: string, channelId: string, userId: string, now: number): boolean;
 }
 
 /** A per-user cooldown plus a global requests-per-minute window, both in memory. */
@@ -20,7 +26,24 @@ export function createLimits(
   let recent: number[] = [];
   const lastAlert = new Map<string, number>();
   const lastHeld = new Map<string, number>();
+  const lastDisabled = new Map<string, number>();
   return {
+    disabled(guildId, channelId, userId, now) {
+      const { perUserMs, perChannelMs } = aiChat.disabledNotice;
+      const userKey = `u:${guildId}:${userId}`;
+      const channelKey = `c:${channelId}`;
+      const lastUser = lastDisabled.get(userKey);
+      if (lastUser !== undefined && now - lastUser < perUserMs) return false;
+      const lastChannel = lastDisabled.get(channelKey);
+      if (lastChannel !== undefined && now - lastChannel < perChannelMs) return false;
+      lastDisabled.set(userKey, now);
+      lastDisabled.set(channelKey, now);
+      if (lastDisabled.size > 1_000) {
+        const window = Math.max(perUserMs, perChannelMs);
+        for (const [id, at] of lastDisabled) if (now - at >= window) lastDisabled.delete(id);
+      }
+      return true;
+    },
     held(userId, now) {
       const last = lastHeld.get(userId);
       if (last !== undefined && now - last < aiChat.heldNoticeMs) return false;

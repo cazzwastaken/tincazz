@@ -25,7 +25,13 @@ import {
   type StickerPicture,
   unreadableNote,
 } from './images.js';
-import { isMentioned, leadingCommandWord, parseQuestion, truncateChars } from './mention.js';
+import {
+  isMentioned,
+  leadingCommandWord,
+  parseQuestion,
+  startsWithMention,
+  truncateChars,
+} from './mention.js';
 import { fetchPages, formatPages } from './pages.js';
 import { createProgress, editMessageReply, type Progress } from './progress.js';
 import { type AskDiagnostics, type AskResult, askModel } from './provider.js';
@@ -39,7 +45,13 @@ import {
   searchWeb,
   wantsVerification,
 } from './search.js';
-import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import {
+  type AskerRoles,
+  aiChatAllowed,
+  aiChatChannelContext,
+  aiChatEnabled,
+  aiChatPrompt,
+} from './store.js';
 import { type AnsweringQuestion, startAnswering } from './taken-back.js';
 import { inlinePictures } from './vision.js';
 
@@ -338,6 +350,36 @@ function canReply(message: AiChatMessage): boolean {
   ]);
 }
 
+/** Whether the asker can turn AI chat on: `/settings` needs Manage Server. Unknown counts as no. */
+function askerCanEnable(message: AiChatMessage): boolean {
+  const permissions =
+    message.askerPermissions ??
+    (message.member && message.channel.permissionsFor
+      ? message.channel.permissionsFor(message.member as never)
+      : null);
+  return permissions ? permissions.has([PermissionFlagsBits.ManageGuild]) : false;
+}
+
+/**
+ * Tells the asker AI chat is off in this server. A reply to a message cannot be private, so it
+ * deletes itself after `aiChat.disabledNotice.deleteAfterMs`.
+ */
+async function sendDisabledNotice(message: AiChatMessage, logger: AiChatDeps['logger']) {
+  const text = askerCanEnable(message) ? replies.disabledStaff : replies.disabled;
+  let posted: { delete?: () => Promise<unknown> } | undefined;
+  try {
+    posted = (await message.reply(replyOptions(text))) as typeof posted;
+  } catch (error) {
+    logger.error(`AI chat: the reply failed (${error instanceof Error ? error.name : 'error'})`);
+    return;
+  }
+  if (typeof posted?.delete !== 'function') return;
+  const remove = posted.delete.bind(posted);
+  setTimeout(() => {
+    void remove().catch(() => undefined);
+  }, aiChat.disabledNotice.deleteAfterMs).unref?.();
+}
+
 /** Whether the bot may react here. Unknown permissions count as allowed. */
 function canReact(message: AiChatMessage): boolean {
   const me = message.guild?.members.me;
@@ -571,7 +613,11 @@ async function handleMention(
   // A given question is not a message that could be a command.
   const word =
     options.question === undefined ? leadingCommandWord(message.content, botId) : undefined;
-  if (word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()))) {
+  // A command word that still reaches here is "@bot help <question>": with AI chat off, the help
+  // command answers it itself, so the off notice would be a second reply.
+  const commandWord =
+    word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()));
+  if (commandWord) {
     // "@bot help me with this code" runs the help command in the framework's eyes but is a question.
     const helpRest =
       options.question === undefined ? mentionHelpRest(message.content, botId) : undefined;
@@ -591,7 +637,25 @@ async function handleMention(
   };
   if (isHoneypotChannel(db, guildId, message.channelId)) return 'honeypot';
   const asker = message.askerRoles ?? message.member;
-  if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) return 'not_allowed';
+  if (!aiChatAllowed(db, guildId, message.channelId, message.channel, asker)) {
+    // Off for the whole server (the default): say so, or people never learn it exists. A channel
+    // left off the allowlist stays quiet, since staff chose that. An edited question replies by
+    // editing its answer (`keepOnFailure`), which the notice must never replace. Only a message
+    // that starts with the mention is addressed to the bot: "gg @bot" or "?bal @bot" is not.
+    if (
+      !options.viaInteraction &&
+      !options.keepOnFailure &&
+      options.question === undefined &&
+      !commandWord &&
+      startsWithMention(message.content, botId) &&
+      !aiChatEnabled(db, guildId) &&
+      canReply(message) &&
+      runtime.limits.disabled(guildId, message.channelId, message.author.id, now())
+    ) {
+      await sendDisabledNotice(message, logger);
+    }
+    return 'not_allowed';
+  }
   // Answering costs money, so do not call the model for a reply that cannot be posted.
   if (!options.viaInteraction && !canReply(message)) return 'cannot_reply';
   // A message held back by a limit gets no reply, which would be a reply to spam: one quiet

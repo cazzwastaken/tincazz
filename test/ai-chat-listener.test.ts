@@ -232,11 +232,12 @@ describe('AI chat listener', () => {
     expect(message.reply).not.toHaveBeenCalled();
   });
 
-  it('does nothing in a server that has not turned it on', async () => {
+  it('tells the asker AI chat is off in a server that has not turned it on', async () => {
     const message = makeMessage(ask, { guildId: '77' });
     await emit(message);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(message.reply).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
   });
 
   it('only answers in the listed channels, and counts a thread as its parent', async () => {
@@ -2026,5 +2027,188 @@ describe('replying to another message', () => {
       'Moon landing was staged, see https://claims.example/post',
     );
     expect(opened.sort()).toEqual(['https://claims.example/post', 'https://nasa.example/a']);
+  });
+});
+
+describe('AI chat disabled notice', () => {
+  const withPermissions = (allowed: bigint[]) => ({
+    channel: {
+      isThread: () => false,
+      permissionsFor: () => ({
+        has: (wanted: bigint[]) => wanted.every((p) => allowed.includes(p)),
+      }),
+    },
+    guild: { members: { me: {} } },
+    member: { roles: { cache: new Set<string>() } },
+  });
+  const botCan = [PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory];
+
+  beforeEach(() => {
+    setAiChatEnabled(container.db, '2', false, 2);
+  });
+
+  it('asks a member to get an admin, and deletes the notice after a while', async () => {
+    vi.useFakeTimers();
+    const remove = vi.fn(async () => undefined);
+    const message = makeMessage(ask, {
+      ...withPermissions(botCan),
+      reply: vi.fn(async () => ({ id: 'n1', delete: remove })),
+    });
+    const outcome = await direct(message);
+    expect(outcome).toEqual({ status: 'skipped', reason: 'not_allowed' });
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(aiChat.disabledNotice.deleteAfterMs - 1);
+    expect(remove).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells someone with Manage Server how to turn it on', async () => {
+    const me = {};
+    const member = { roles: { cache: new Set<string>() } };
+    const message = makeMessage(ask, {
+      guild: { members: { me } },
+      member,
+      channel: {
+        isThread: () => false,
+        // The bot can post but cannot manage the server; the asker can.
+        permissionsFor: (who: unknown) => ({
+          has: (wanted: bigint[]) =>
+            wanted.every((p) =>
+              who === me ? botCan.includes(p) : p === PermissionFlagsBits.ManageGuild,
+            ),
+        }),
+      },
+    });
+    await direct(message);
+    expect(message.reply).toHaveBeenCalledWith(replyOptions(replies.disabledStaff));
+    const botOnly = makeMessage(ask, {
+      author: { bot: false, id: '5' },
+      channelId: '4',
+      guild: { members: { me } },
+      member,
+      channel: {
+        isThread: () => false,
+        permissionsFor: (who: unknown) => ({
+          has: (wanted: bigint[]) =>
+            wanted.every((p) =>
+              who === me ? [...botCan, PermissionFlagsBits.ManageGuild].includes(p) : false,
+            ),
+        }),
+      },
+    });
+    await direct(botOnly);
+    expect(botOnly.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
+    expect(replies.disabledStaff).toContain('/settings aichat set enabled:true');
+  });
+
+  it('tells each person once per window', async () => {
+    const first = makeMessage(ask);
+    await direct(first);
+    const again = makeMessage(ask, { channelId: '4' });
+    await direct(again);
+    const other = makeMessage(ask, { author: { bot: false, id: '5' }, channelId: '5' });
+    await direct(other);
+    expect(first.reply).toHaveBeenCalledTimes(1);
+    expect(again.reply).not.toHaveBeenCalled();
+    expect(other.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays quiet where the bot cannot post, for non-questions and commands', async () => {
+    const cannot = makeMessage(ask, withPermissions([]));
+    await direct(cannot);
+    expect(cannot.reply).not.toHaveBeenCalled();
+    const notQuestion = makeMessage('what is a pointer?', { author: { bot: false, id: '6' } });
+    await direct(notQuestion);
+    expect(notQuestion.reply).not.toHaveBeenCalled();
+    const command = makeMessage(`<@${BOT}> ping`, { author: { bot: false, id: '7' } });
+    await emit(command);
+    expect(command.reply).not.toHaveBeenCalledWith(replyOptions(replies.disabled));
+  });
+
+  it('posts one notice in a channel at a time', async () => {
+    const first = makeMessage(ask);
+    await direct(first);
+    const crowd = makeMessage(ask, { author: { bot: false, id: '5' } });
+    await direct(crowd);
+    expect(first.reply).toHaveBeenCalledTimes(1);
+    expect(crowd.reply).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet in a honeypot channel and for interactions', async () => {
+    setHoneypot(container.db, '2', '3', 'card', 1);
+    const trap = makeMessage(ask);
+    await direct(trap);
+    expect(trap.reply).not.toHaveBeenCalled();
+    const deps = {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: () => false,
+      logger: logger as never,
+      now: () => CREATED,
+    };
+    const menu = makeMessage(ask, { channelId: '4', author: { bot: false, id: '5' } });
+    await answerMention(menu as never, deps, { question: 'explain this', viaInteraction: true });
+    const button = makeMessage(ask, { channelId: '5', author: { bot: false, id: '6' } });
+    await answerMention(button as never, deps, { viaInteraction: true });
+    expect(menu.reply).not.toHaveBeenCalled();
+    expect(button.reply).not.toHaveBeenCalled();
+  });
+
+  it('leaves "@bot help <question>" to the help command, which answers it', async () => {
+    const message = makeMessage(`<@${BOT}> help me with this code`);
+    const outcome = await answerMention(message as never, {
+      db: container.db,
+      runtime: container.aiChat as AiChatRuntime,
+      botId: BOT,
+      isCommand: (word) => word === 'help',
+      logger: logger as never,
+      now: () => CREATED,
+    });
+    expect(outcome).toEqual({ status: 'skipped', reason: 'not_allowed' });
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('only answers a message that starts with the mention', async () => {
+    const passing = [
+      makeMessage(`gg <@${BOT}>`),
+      makeMessage(`?bal <@${BOT}>`, { author: { bot: false, id: '5' } }),
+      makeMessage(`?coinflip <@${BOT}> 50`, { author: { bot: false, id: '6' } }),
+    ];
+    for (const message of passing) await emit(message);
+    for (const message of passing)
+      expect(message.reply, message.content).not.toHaveBeenCalledWith(
+        replyOptions(replies.disabled),
+      );
+    const leading = makeMessage(`  <@!${BOT}> what is this?`, { author: { bot: false, id: '7' } });
+    await direct(leading);
+    expect(leading.reply).toHaveBeenCalledWith(replyOptions(replies.disabled));
+  });
+
+  it('never puts the notice over an answer being replaced', async () => {
+    const message = makeMessage(ask);
+    await answerMention(
+      message as never,
+      {
+        db: container.db,
+        runtime: container.aiChat as AiChatRuntime,
+        botId: BOT,
+        isCommand: () => false,
+        logger: logger as never,
+        now: () => CREATED,
+      },
+      { keepOnFailure: true },
+    );
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet outside the allowlist when AI chat is on', async () => {
+    setAiChatEnabled(container.db, '2', true, 3);
+    addAiChatChannel(container.db, '2', 'allowed', 1);
+    const message = makeMessage(ask);
+    expect(await direct(message)).toEqual({ status: 'skipped', reason: 'not_allowed' });
+    expect(message.reply).not.toHaveBeenCalled();
   });
 });

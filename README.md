@@ -78,7 +78,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
   in every channel when it is limited to a few. It looks at attached pictures and reads attached
   text and code files (never archives or documents). Bare questions about
   current versions or named sources can be web-searched first when a search key is set. Off
-  until `REFUSELESS_API_KEY` is set and a server turns it on with `/settings aichat`. A daily USD
+  until `REFUSELESS_API_KEY` is set and a server turns it on with `/settings aichat` (until then a
+  mention gets a short, self-deleting reply saying so). A daily USD
   budget, a per-user cooldown and a global rate limit keep the cost bounded. See
   [AI chat](docs/ai-chat.md).
 - `/setup`: a private guided setup for staff with Manage Server. Set log channels and message

@@ -268,6 +268,12 @@ export const aiChat = {
   /** At most one such reaction per person in this window. */
   heldNoticeMs: 60_000,
   /**
+   * A mention in a server that has AI chat off gets a short reply saying so (a message reply
+   * cannot be private), deleted after `deleteAfterMs`, at most once per person per `perUserMs`
+   * and once per channel per `perChannelMs` (so at most one is up in a channel at a time).
+   */
+  disabledNotice: { deleteAfterMs: 15_000, perUserMs: 5 * 60_000, perChannelMs: 15_000 },
+  /**
    * No reasoning-effort field is sent: the provider's docs could not be reached, and an unknown
    * field may be rejected with a 400 on every call.
    */
@@ -346,4 +352,9 @@ export const replies = {
   notFound: "I don't know that and couldn't find it with a web search.",
   failure: "Couldn't get an answer right now, try again in a bit.",
   outOfBudget: "I'm out of AI budget for today, so I'll be quiet until tomorrow (UTC).",
+  /** AI chat is off in this server, told to someone who cannot turn it on. */
+  disabled: 'AI chat is currently disabled in this server. Ask a server admin to enable it.',
+  /** AI chat is off in this server, told to someone with Manage Server. */
+  disabledStaff:
+    'AI chat is disabled in this server. Enable it with `/settings aichat set enabled:true`.',
 } as const;

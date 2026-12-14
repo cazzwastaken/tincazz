@@ -374,7 +374,7 @@ function aiChatPage(): Page {
       ].join('\n'),
       [
         '### Staff',
-        'Off until a server turns it on, and only if the bot has an API key.',
+        'Off until a server turns it on, and only if the bot has an API key. Until then a mention gets a short reply saying so, which deletes itself.',
         '`/settings aichat set enabled:true` turns it on in every channel. `/settings aichat add channel:#ask` limits it to chosen channels (up to ' +
           aiChat.maxChannels +
           '), `remove` takes one off, and with none listed it answers everywhere. `/settings aichat bypass role:@role` lets that role ask in every channel (no role clears it). `/settings aichat prompt` opens a form for the instructions that shape how I answer in your server (persona, tone, topics; up to ' +
