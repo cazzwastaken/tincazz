@@ -10,12 +10,16 @@ import {
   actionText,
   bump,
   castOf,
+  countLine,
   drawScene,
   ease,
   frameTime,
+  markdownName,
+  pairStatsText,
   parseActArgs,
   progress,
   renderAction,
+  shipText,
   stage,
   track,
   wiggle,
@@ -199,6 +203,51 @@ describe('parseActArgs', () => {
       ['hug', `${id} ${id}`],
     ] as const) {
       expect(parseActArgs(invoked, rest), `${invoked} ${rest}`).toEqual({ error: 'usage' });
+    }
+  });
+});
+
+describe('message text', () => {
+  // markdownName leaves line-start markdown alone, so a template must never start a line with a
+  // name: these would become a heading, a quote, small text or a list item.
+  const risky = ['# x', '## x', '> x', '>>> x', '-# x', '- x', '* x', '1. x'];
+  const casts = ['pair', 'to-bot', 'self', 'self-bot'] as const;
+
+  /** Every line of `text`, past a template's own `-# ` or `### `, must not start with a name. */
+  function expectNoLineStartsWithAName(text: string, names: string[]) {
+    for (const line of text.split('\n')) {
+      const body = line.replace(/^(-# |### )/, '');
+      for (const name of names) expect(body.startsWith(name), line).toBe(false);
+      expect(body, line).not.toMatch(/^(#{1,3} |> |>>> |-# |[-*] |\d+\. )/);
+    }
+  }
+
+  it('never starts a line with a name, in any template', () => {
+    for (const raw of risky) {
+      const name = markdownName(raw);
+      const names = { actor: name, target: name, bot: name };
+      const party = (id: string) => ({ id, name: raw, avatarUrl: '', member: true });
+      for (const action of actionNames) {
+        for (const cast of casts) {
+          expectNoLineStartsWithAName(actionLine(action, cast, names), [name]);
+          for (const [count, counted] of [
+            [1, true],
+            [1, false],
+            [7, true],
+          ] as const) {
+            expectNoLineStartsWithAName(countLine(action, cast, names, count, counted), [name]);
+          }
+        }
+      }
+      for (const [a, b] of [
+        [party('1'), party('2')],
+        [party('1'), party('1')],
+      ] as const) {
+        expectNoLineStartsWithAName(shipText(a, b), [name]);
+        expectNoLineStartsWithAName(pairStatsText(a, b, []), [name]);
+        const counts = actionNames.map((action) => ({ action, given: 2, received: 3 }));
+        expectNoLineStartsWithAName(pairStatsText(a, b, counts), [name]);
+      }
     }
   });
 });

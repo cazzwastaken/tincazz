@@ -115,7 +115,7 @@ describe('count lines', () => {
     expect(countLine('highfive', 'to-bot', names, 3)).toBe(
       "-# That's 3 high fives from Alice to Bob.",
     );
-    expect(countLine('slap', 'self', names, 1)).toBe("-# Alice's first slap to themselves.");
+    expect(countLine('slap', 'self', names, 1)).toBe('-# First slap Alice gave themselves.');
     expect(countLine('hug', 'self-bot', names, 4)).toBe("-# That's 4 hugs Alice gave themselves.");
     // A repeat inside the cooldown is not the first one again.
     expect(countLine('kiss', 'pair', names, 1, false)).toBe("-# That's 1 kiss from Alice to Bob.");

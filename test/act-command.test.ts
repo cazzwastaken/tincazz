@@ -228,7 +228,7 @@ describe('prefix actions', () => {
     const fetchMock = await stubAvatarFetch();
     const reply = await replyOf(client, socialMessage(client, `?bite <@${alice.id}>`, alice));
     expect(reply.content).toBe(
-      "😬 **Alice** bites themselves. Are you okay?\n-# Alice's first bite to themselves.",
+      '😬 **Alice** bites themselves. Are you okay?\n-# First bite Alice gave themselves.',
     );
     expect(fetchedUrls(fetchMock)).toEqual([avatar(alice)]);
   });

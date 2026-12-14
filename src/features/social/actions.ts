@@ -158,7 +158,12 @@ export function actionCast(
   return 'pair';
 }
 
-/** The first line of an action message, e.g. "🤗 **A** hugs **B**". */
+/**
+ * The first line of an action message, e.g. "🤗 **A** hugs **B**". Like every line built around
+ * a name (`countLine`, `shipText`, `pairStatsText`), it never starts with one: `markdownName`
+ * leaves line-start markdown (`# `, `> `, `-# `, `- `) alone, so a name there would turn the line
+ * into a heading or a quote (`test/social-actions.test.ts` checks every template).
+ */
 export function actionLine(action: ActionName, cast: ActionCast, names: ActionNames): string {
   const info = actionInfo[action];
   switch (cast) {
@@ -175,7 +180,8 @@ export function actionLine(action: ActionName, cast: ActionCast, names: ActionNa
 
 /**
  * The count line under an action, as small text: the running total from the actor to the target
- * (or of the actor's self-actions), "first" when this one made it 1 (`counted`).
+ * (or of the actor's self-actions), "first" when this one made it 1 (`counted`). A name never
+ * follows `-# ` directly (see `actionLine`).
  */
 export function countLine(
   action: ActionName,
@@ -188,7 +194,7 @@ export function countLine(
   const self = cast === 'self' || cast === 'self-bot';
   if (count <= 1 && counted) {
     return self
-      ? `-# ${names.actor}'s first ${info.noun} to themselves.`
+      ? `-# First ${info.noun} ${names.actor} gave themselves.`
       : `-# First ${info.noun} from ${names.actor} to ${names.target}!`;
   }
   const total = `${count.toLocaleString('en-US')} ${count === 1 ? info.noun : info.plural}`;

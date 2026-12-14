@@ -184,7 +184,10 @@ export function countAction(
   return countLine(action, cast, actionNamesOf(actor, target, bot), count, counted);
 }
 
-/** `/act stats`: what two members did to each other (or one did to themselves) in a server. */
+/**
+ * `/act stats`: what two members did to each other (or one did to themselves) in a server. Every
+ * line starts with an emoji, never a name (see `actionLine` in `actions.ts`).
+ */
 export function pairStatsText(first: Party, second: Party, counts: readonly PairCounts[]): string {
   const a = markdownName(first.name);
   const b = markdownName(second.name);
