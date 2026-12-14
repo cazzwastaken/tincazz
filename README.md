@@ -48,6 +48,11 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/meme` or `?meme [link] <top> | <bottom>`: put white outlined meme text at the top and bottom.
 - `/petpet`, `?petpet`, `?pet` or `?pat`: pet an avatar or image with a drawn hand, as a GIF (also
   right-click a user > Apps > Pet).
+- Avatar templates, all drawn from scratch (see [avatar templates](docs/templates.md)):
+  `/triggered` (a shaking red TRIGGERED GIF), `/wanted` (a parchment poster with a bounty),
+  `/jail` (behind steel bars), `/rip` (a headstone with an epitaph), `/watermark` (text-only
+  parody watermarks: ifunny, hypercam, bandicam, shutterstock, imgflip, each also a `?` command)
+  and `/frame` (a gilded painting, a pinned polaroid or a retro TV). Each also has a `?` form.
 
 **Social** (see [social](docs/social.md))
 
@@ -141,10 +146,10 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 
 Tincazz can be added to a server or to your own Discord account.
 
-| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                             |
-| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/quote`, `/ship`, `/act`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                               |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
   `applications.commands` gets a private reply asking an admin to add Tincazz.

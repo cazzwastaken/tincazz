@@ -20,6 +20,17 @@ export type DecodeOptions = {
    * for an op whose output is much larger than its source (a poster around the photo). Default 1.
    */
   budget?: number;
+  /**
+   * Most frames the op can use from pages of the decoded size (an op that caps its output frames),
+   * so the strip only keeps those (sampled like the strip cap): it trims the frames kept, not the
+   * pages read, which every page still is.
+   */
+  maxFrames?: (width: number, pageHeight: number) => number;
+  /**
+   * Only the pages that start in the first `firstMs` ms of an animation are decoded (an op that
+   * plays only its start), so the rest is never read.
+   */
+  firstMs?: number;
 } & ({ upscale?: boolean; maxHeight?: never } | { maxHeight: number; upscale?: never });
 
 /**
@@ -90,6 +101,21 @@ function thumbnailGeometry(width: number, height: number, maxWidth: number, maxH
   };
 }
 
+/** How many of `pages` start within the first `firstMs` ms (all of them without a limit). */
+export function leadingPages(
+  pages: number,
+  delays: readonly number[] | undefined,
+  firstMs: number | undefined,
+): number {
+  if (firstMs === undefined || pages < 2) return pages;
+  let start = 0;
+  for (let page = 0; page < pages; page++) {
+    if (page > 0 && start >= firstMs) return page;
+    start += playedDelay(delays?.[page]);
+  }
+  return pages;
+}
+
 async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
   const { maxWidth, maxHeight, signal } = options;
   const budget = clamp(options.budget ?? 1, Number.MIN_VALUE, 1);
@@ -98,7 +124,7 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
   const head = await sharp(input).metadata();
   signal?.throwIfAborted();
   const source = sourceSize(head);
-  const { width: srcWidth, pageHeight: srcPageHeight, pages: total } = source;
+  const { width: srcWidth, pageHeight: srcPageHeight, pages: srcPages } = source;
   if (!srcWidth || !srcPageHeight) throw new ImagingError(messages.notImage);
   if (sourceTooLarge(source)) throw new ImagingError(messages.tooManyPixels);
 
@@ -113,9 +139,11 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
         )
       : thumbnailGeometry(srcWidth, srcPageHeight, maxWidth, maxHeight);
   const chunkPages = decodeChunkPages(width, pageHeight);
-  const cap = Math.min(limits.maxFrames, Math.floor(maxStripPixels / (width * pageHeight)));
-  if (cap < 1) throw new ImagingError(messages.tooManyPixels);
+  const stripCap = Math.min(limits.maxFrames, Math.floor(maxStripPixels / (width * pageHeight)));
+  if (stripCap < 1) throw new ImagingError(messages.tooManyPixels);
+  const cap = Math.max(1, Math.min(stripCap, options.maxFrames?.(width, pageHeight) ?? stripCap));
 
+  const total = leadingPages(srcPages, head.delay, options.firstMs);
   const groups = sampleGroups(total, cap);
   const frameBytes = width * pageHeight * 4;
   const data = Buffer.alloc(frameBytes * groups.length);
@@ -134,7 +162,7 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
       pages: count,
       limitInputPixels: limits.maxSourceSide ** 2 * chunkPages,
       // EXIF orientation only applies to a single still image
-      autoOrient: total === 1,
+      autoOrient: srcPages === 1,
     })
       .timeout({ seconds: limits.jobTimeoutMs / 1000 })
       .resize({ width, height: pageHeight, fit: 'fill' })

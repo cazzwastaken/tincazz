@@ -280,6 +280,7 @@ export {
   type SourcePick,
   type StickerData,
 } from './source.js';
+export * from './templates/index.js';
 export {
   cleanMessageText,
   escapeMarkup,

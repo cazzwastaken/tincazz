@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs';
+import type { User } from 'discord.js';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { ImagingError } from '../src/features/imaging/errors.js';
+import {
+  bundledCodePoints,
+  bundledFontFiles,
+  cleanSubjectName,
+  cmapCodePoints,
+  drawableText,
+  sanitizeTemplateText,
+  subjectOf,
+  undrawableText,
+} from '../src/features/imaging/templates/index.js';
+import { noMentionNames } from '../src/features/imaging/text.js';
+
+const code = (char: string) => char.codePointAt(0) ?? 0;
+
+/** Characters that need no glyph of their own. */
+const ignorable = (c: number) =>
+  c === 0x200c || c === 0x200d || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xe0020 && c <= 0xe007f);
+
+describe('bundled font coverage', () => {
+  it('reads every bundled face', () => {
+    for (const file of bundledFontFiles) {
+      expect(cmapCodePoints(readFileSync(file)).size, file).toBeGreaterThan(50);
+    }
+  });
+
+  it('covers Latin, Cyrillic, Greek and emoji, and nothing CJK, Arabic, Hebrew or Thai', () => {
+    const points = bundledCodePoints();
+    for (const char of ['A', 'é', 'ệ', 'Ж', 'Ω', '$', '€', '😀', '👍', '❤']) {
+      expect(points.has(code(char)), char).toBe(true);
+    }
+    for (const char of ['田', 'あ', '한', 'م', 'ש', 'ส', 'अ']) {
+      expect(points.has(code(char)), char).toBe(false);
+    }
+  });
+});
+
+describe('drawableText', () => {
+  it('keeps what the fonts draw and leaves out the rest', () => {
+    expect(drawableText('Cazz the Kid')).toBe('Cazz the Kid');
+    expect(drawableText('Привет Ωμέγα')).toBe('Привет Ωμέγα');
+    expect(drawableText('Tiếng Việt')).toBe('Tiếng Việt');
+    expect(drawableText('田中 Bob')).toBe('Bob');
+    expect(drawableText('Bob 田中 Lee')).toBe('Bob Lee');
+    expect(drawableText('مرحبا')).toBe('');
+    expect(drawableText('line one\n田\nline two')).toBe('line one\nline two');
+  });
+
+  it('cuts colour emoji sequences to what the monochrome emoji font shows', () => {
+    expect(drawableText('👍🏽 ok')).toBe('👍 ok');
+    expect(drawableText('👨‍👩‍👧 fam')).toBe('👨 fam');
+    expect(drawableText('🇫🇷 France')).toBe('🏳 France');
+    expect(drawableText('🏴󠁧󠁢󠁥󠁮󠁧󠁿 eng')).toBe('🏴 eng');
+    expect(drawableText('1️⃣')).toBe('1️');
+    expect(drawableText('❤️')).toBe('❤️');
+  });
+
+  it('only ever keeps code points some bundled face has, and is stable', () => {
+    const points = bundledCodePoints();
+    fc.assert(
+      fc.property(fc.string({ unit: 'grapheme', maxLength: 40 }), (raw) => {
+        const text = drawableText(raw);
+        for (const char of text) {
+          const c = code(char);
+          expect(
+            char === '\n' || char === ' ' || ignorable(c) || points.has(c),
+            `U+${c.toString(16)}`,
+          ).toBe(true);
+        }
+        expect(drawableText(text)).toBe(text);
+      }),
+    );
+  });
+});
+
+describe('template text the fonts cannot draw', () => {
+  it('drops uncovered characters, and refuses text with none left', () => {
+    expect(sanitizeTemplateText('$5 and 田中', 'reward', noMentionNames)).toBe('$5 and');
+    expect(() => sanitizeTemplateText('田中さん', 'epitaph', noMentionNames)).toThrow(
+      undrawableText,
+    );
+    expect(() => sanitizeTemplateText('สวัสดี', 'caption', noMentionNames)).toThrow(ImagingError);
+  });
+
+  it('names fall back to one the fonts can draw', () => {
+    const user = { id: '1', username: 'tanaka', globalName: '田中' } as unknown as User;
+    expect(subjectOf(user, null).name).toBe('tanaka');
+    expect(subjectOf(user, { displayName: 'Ж-man 🇫🇷' } as never).name).toBe('Ж-man 🏳');
+    expect(subjectOf({ ...user, globalName: 'Tanaka 🐱' } as unknown as User, null).name).toBe(
+      'Tanaka 🐱',
+    );
+    expect(cleanSubjectName('田中')).toBe('');
+  });
+});

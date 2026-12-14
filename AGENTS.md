@@ -56,7 +56,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change gamba or dice odds: see `src/features/gamba/AGENTS.md` and `src/features/dice/AGENTS.md`.
 - Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
   `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
-- Add an image source or op: see `src/features/imaging/AGENTS.md`.
+- Add an image source or op: see `src/features/imaging/AGENTS.md` (an avatar template goes in
+  `src/features/imaging/templates/`).
 - Add an image effect: one `defineEffect` entry in `src/features/imaging/effect-registry.ts` and
   its implementation (see `src/features/imaging/AGENTS.md`); help, aliases and autocomplete follow.
 - Add a help topic: see `src/features/help/AGENTS.md`.
@@ -111,7 +112,9 @@ src/
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
                   private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
-                  an alias), motivate, meme, petpet, ship, act; details: image/AGENTS.md
+                  an alias), motivate, meme, petpet, ship, act, and the avatar templates triggered,
+                  wanted, jail, rip, watermark (each style an alias) and frame; details:
+                  image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
@@ -143,7 +146,8 @@ src/
     help/         the paged `/help` card and topics; details: help/AGENTS.md
     honeypot/     per-guild honeypot channel softban, its warning card and name rotation;
                   details: honeypot/AGENTS.md
-    imaging/      image commands' logic, URL allowlist; details: imaging/AGENTS.md
+    imaging/      image commands' logic, URL allowlist, avatar templates (`templates/`);
+                  details: imaging/AGENTS.md
     install/      install types, utility lists, handler base class; details: install/AGENTS.md
     logs/         log routes, events and cards; details: logs/AGENTS.md
     members/      departed-member tracking: hidden from boards and ranks, a daily reconcile of each
@@ -169,7 +173,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `social.md`, `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
+docs/             `games.md` (player-facing rules), `social.md`, `templates.md` (avatar templates), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
                   `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS

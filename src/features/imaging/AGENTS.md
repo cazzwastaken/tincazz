@@ -1,4 +1,4 @@
-# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif, /avatar, /effect, /motivate, /meme and /petpet
+# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif, /avatar, /effect, /motivate, /meme, /petpet and the avatar templates
 
 The URL allowlist (`urls.ts`), the capped downloader with redirect checks, source picking
 (attachment, link, reply, message link, avatar, sticker), message-link parsing, decode, bubble and
@@ -28,7 +28,40 @@ missing or broken one is `null` and drawn as a placeholder), then the op draws i
 ladder for drawn frames (redraws at a smaller scale, then halves frames). A produced file can carry
 message `content`, which `replyWithImage` sends with it.
 
+Avatar templates (`templates/`): one `ImageOperation` kind, `template`, carries a `TemplateOp`
+(triggered, wanted, jail, rip, watermark, frame) whose text the command already sanitised and
+resolved (`sanitizeTemplateText` limits in `templateText`, `wantedOp` and `ripOp` fill names, the
+per-user bounty `defaultBounty` and `ripYears`), so rendering looks nothing up. `ops.ts` routes a
+template to its decode options and its renderer. Scenes are sized from the rung, never the source,
+so outputs follow the rung for `rungOutputWidth`; a photo in a box of a clamped shape decodes at
+twice the box's width, capped at the rung (`photoDecode`), so a wide source is cropped and scaled
+down rather than up. `maxFrames` (from `frameCap` of the scene) trims the frames decode keeps, so
+the strip holds only what the op draws; every page is still read. Only `firstMs` skips reading:
+triggered plays only an animation's first two seconds, so a GIF whose first frame lasts that long
+becomes one frame and shakes like a still. `framePhoto` yields to the event loop every four
+frames. Lines in Barlow Condensed (`displayFont`) or DM Serif Display (names, rewards, the TV
+subtitle, the rip stone, the painting's title) use `displayMarkup`, so Cyrillic and Greek are set
+in Noto Sans SemiBold instead of the thin regular face Pango's fallback picks; long names wrap onto two lines (`fitName`) and the painting's placard grows with its title
+(`placardText`). Everything is drawn procedurally: SVG shapes and fixed labels
+(`label`, with the bundled faces registered for librsvg by `ensureTemplateFonts`), seeded noise
+textures (`valueNoise`, `fractalNoise`), and user text through Pango (`renderTextRaster`) for its
+emoji fallback. Production has no system fonts, only `assets/fonts`: user text and display names
+pass `drawableText` (`glyphs.ts`, the bundled faces' `cmap` tables), which leaves out graphemes no
+bundled face draws (CJK, Arabic, Hebrew, Thai would be boxes) and cuts colour emoji sequences the
+monochrome emoji font shows as blobs (ZWJ to the first emoji, flags to a plain flag, skin tones
+dropped). `||Spoilers||` are left out. Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
+text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`
+pointing at a config whose only `<dir>` is `assets/fonts`. Never add logos, brand art or template pictures: the watermarks are text-only
+parodies. A still source gives a still GIF (triggered always moves); an animation keeps its frames
+up to `frameCap`, which holds width x height x frames under `encodePixelBudget` so busy GIFs encode
+within the job timeout (animated posters and scenes are drawn at three quarters of the rung or less).
+
 ## Where to change things
+
+Adding an avatar template: a renderer in `templates/`, its case in `templates/ops.ts`, a command in
+`src/commands/image/` (in `utilityCommands`), its help line in the `templates` help topic,
+`docs/templates.md`, `test/imaging-templates.test.ts` (sizes, rung prediction, extreme sources) and
+`test/fuzz-imaging-templates.test.ts` for its arguments.
 
 Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the `urls.ts`
 allowlist intact, `test/imaging-*.test.ts` and `fuzz-imaging-*.test.ts`. The allowlist and font
