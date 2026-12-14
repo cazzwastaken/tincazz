@@ -210,7 +210,7 @@ Every automatic card goes to the mod log, so while timed bans wait and no mod lo
 If Discord refuses or rate-limits the unban, or its answer is lost, Tincazz never tries it again on
 its own: the case is **failed** or **unconfirmed** and the mod log card says it was automatic and
 how to finish it with `/unban`. A staff action on the same user waits for an
-expiry in progress, and the other way round. A honeypot softban (a ban and an immediate unban) uses
+expiry in progress, and the other way round. A [honeypot](honeypot.md) softban (a ban and an immediate unban) uses
 the same per-member guard: while a moderation action or an expiry for that member is running, it does
 not softban, deletes the message and posts a **Honeypot failed** card saying why, so its unban can
 never undo a ban staff are placing.
@@ -504,6 +504,7 @@ staff permissions minimal and `/antinuke status` free of warnings.
 | Turn on the age kick                   | Manage Server, Manage Roles and Kick Members                       | Kick Members                                                                           |
 | Kick young accounts on join            | (set by `/settings gate age`)                                      | Kick Members, and a role above the member                                              |
 | Set the honeypot channel               | Manage Server and Ban Members                                      | Ban Members, View Channel, Send Messages and Manage Messages in the channel            |
+| Rename the honeypot or rotate its name | Manage Server, and Manage Channels in the channel                  | View Channel and Manage Channels in the channel                                        |
 | Configure anti-nuke                    | Owner or highest-role Administrator, not quarantined               | None                                                                                   |
 | Count actions made outside Tincazz     | (set by `/antinuke enable`)                                        | View Audit Log                                                                         |
 | Quarantine, and restore                | (set by `/antinuke enable`; restore needs the same access)         | Manage Roles, and a role above the roles it removes or gives back                      |

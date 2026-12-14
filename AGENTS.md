@@ -139,7 +139,8 @@ src/
     health/       the heartbeat file the container healthcheck reads (touched every 30 s while the
                   gateway is ready), started from the ready listener
     help/         the paged `/help` card and topics; details: help/AGENTS.md
-    honeypot/     per-guild honeypot channel softban; details: honeypot/AGENTS.md
+    honeypot/     per-guild honeypot channel softban, its warning card and name rotation;
+                  details: honeypot/AGENTS.md
     imaging/      image commands' logic, URL allowlist; details: imaging/AGENTS.md
     install/      install types, utility lists, handler base class; details: install/AGENTS.md
     logs/         log routes, events and cards; details: logs/AGENTS.md
@@ -163,7 +164,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `reminders.md`, `moderation.md`, `ai-chat.md`,
+docs/             `games.md` (player-facing rules), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `moderation.md`, `ai-chat.md`,
                   `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
@@ -270,6 +271,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
   - `aichat prompt` (a form; submitting it empty clears)
   - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
+  - `honeypot rename` (an action on the channel, not a stored value) and `honeypot rotate every:`
+    (`off` is the clear)
 
   A new setting gets a line, naming the command that changes it, in a `settingsSections` section
   (`features/settings/cards.ts`), and its problems in that section's `problems` so the overview
