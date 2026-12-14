@@ -203,28 +203,40 @@ describe('the rotation job', () => {
   });
 
   it('reads each server again after the pause, so staff changes during it win', async () => {
-    for (const id of ['3', '4']) {
+    for (const id of ['3', '4', '6']) {
       setHoneypot(container.db, id, `7${id}`, `card-${id}`, 1);
       setHoneypotRotation(container.db, id, 'daily', 1);
     }
-    let clock = 10 * 86_400_000;
+    const start = 10 * 86_400_000;
+    let clock = start;
     const c2 = channel('70');
     const c3 = channel('73');
     const c4 = channel('74');
-    // While the job pauses after server 2, staff rename server 3 by hand and stop server 4's rotation.
-    c2.setName.mockImplementation(async (name: string) => {
-      clock += 1_000;
-      claimHoneypotRename(container.db, '3', clock, 0);
-      setHoneypotRotation(container.db, '4', 'off', clock);
-      return { name };
-    });
+    const c6 = channel('76');
+    // During the pause after server 2: time passes, staff stop server 3's rotation and rename
+    // server 4 by hand. Server 6 is untouched.
+    const realTimeout = globalThis.setTimeout;
+    const timeout = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms: number,
+    ) => {
+      if (ms === 1) {
+        clock += 5_000;
+        setHoneypotRotation(container.db, '3', 'off', clock);
+        claimHoneypotRename(container.db, '4', clock, 0);
+      }
+      return realTimeout(fn, ms);
+    }) as never);
     const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => clock });
-    await job.run(client({ '2': c2, '3': c3, '4': c4 }), 10 * 86_400_000);
+    await job.run(client({ '2': c2, '3': c3, '4': c4, '6': c6 }), start);
+    timeout.mockRestore();
     expect(c2.setName).toHaveBeenCalledOnce();
     expect(c3.setName).not.toHaveBeenCalled();
     expect(c4.setName).not.toHaveBeenCalled();
-    // Server 2's claim was taken at the time of its request.
-    expect(honeypotNaming(container.db, '2').renamedAt).toBe(10 * 86_400_000);
+    expect(c6.setName).toHaveBeenCalledOnce();
+    // Each claim carries the time of its own request, not the tick's.
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(start);
+    expect(honeypotNaming(container.db, '6').renamedAt).toBe(start + 5_000);
   });
 
   it('pauses only after a server that sent Discord a request', async () => {
