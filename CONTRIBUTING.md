@@ -71,8 +71,8 @@ The SQLite database is created under `./data/` on first start.
 11. A new table with a `guild_id` column is added to `guildTables`
     (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from.
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
-    [docs/games.md](docs/games.md) for rule or payout changes, and AGENTS.md (layout, conventions)
-    plus this file when a convention changes.
+    [docs/games.md](docs/games.md) for rule or payout changes, [docs/effects.md](docs/effects.md)
+    for image effects, and AGENTS.md (layout, conventions) plus this file when a convention changes.
 
 Moderation, the join gate, appeals and anti-nuke have their own safety rules (staff authority
 checked separately from the bot's, cases reserved before any Discord write, uncertain actions never
