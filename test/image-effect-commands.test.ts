@@ -1,5 +1,12 @@
 import { container } from '@sapphire/framework';
-import { ApplicationCommandType, type AttachmentBuilder, Collection, Events } from 'discord.js';
+import {
+  ApplicationCommandType,
+  type AttachmentBuilder,
+  Collection,
+  Events,
+  MessageFlags,
+  SlashCommandBuilder,
+} from 'discord.js';
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -200,6 +207,107 @@ describe('effect command', () => {
     stubFetch();
     const reply = await replyOf(prefixMessage('?reverse', 'e4'));
     expect(cardText(reply as never)).toContain(messages.notAnimated);
+  });
+});
+
+describe('/effect', () => {
+  function slash(options: Record<string, unknown>, userId: string) {
+    const base = interaction('effect', userId);
+    return Object.assign(base, {
+      options: {
+        ...base.options,
+        getString: (name: string) => (options[name] as string | undefined) ?? null,
+      },
+    });
+  }
+
+  function autocomplete(focused: string, typed: string, options: Record<string, string> = {}) {
+    const respond = vi.fn(async (_choices: unknown) => undefined);
+    // A DM through the user app: no guild at all.
+    client.emit(Events.InteractionCreate, {
+      isAutocomplete: () => true,
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      commandName: 'effect',
+      commandId: '1',
+      client,
+      guildId: null,
+      guild: null,
+      channel: null,
+      user: { id: 'ac' },
+      options: {
+        getFocused: (full?: boolean) => (full ? { name: focused, value: typed } : typed),
+        getString: (name: string) => options[name] ?? null,
+      },
+      respond,
+    } as never);
+    return respond;
+  }
+
+  async function choicesOf(respond: ReturnType<typeof autocomplete>) {
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    return respond.mock.calls[0]?.[0] as { name: string; value: string }[];
+  }
+
+  it('registers effect and value as autocomplete options, not choices', async () => {
+    const command = client.stores.get('commands').get('effect');
+    let json:
+      | { options: { name: string; autocomplete?: boolean; choices?: unknown }[] }
+      | undefined;
+    command?.registerApplicationCommands?.({
+      registerChatInputCommand: (build: (b: SlashCommandBuilder) => SlashCommandBuilder) => {
+        json = build(new SlashCommandBuilder()).toJSON() as never;
+      },
+    } as never);
+    const option = (name: string) => json?.options.find((o) => o.name === name);
+    expect(option('effect')).toMatchObject({ autocomplete: true, required: true });
+    expect(option('effect')?.choices).toBeUndefined();
+    expect(option('value')).toMatchObject({ autocomplete: true });
+  });
+
+  it('autocompletes effects anywhere, the bot not needed', async () => {
+    const choices = await choicesOf(autocomplete('effect', 'dee'));
+    expect(choices[0]).toEqual({ name: 'Deep fry · Filter', value: 'deepfry' });
+  });
+
+  it("autocompletes the chosen effect's values, and none for an effect without one", async () => {
+    const colours = await choicesOf(autocomplete('value', 'bl', { effect: 'tint' }));
+    expect(colours.map((c) => c.value)).toEqual(['blue', 'blurple']);
+    expect(await choicesOf(autocomplete('value', '', { effect: 'deepfry' }))).toEqual([]);
+  });
+
+  it('refuses an unknown effect or a bad value privately, before doing any work', async () => {
+    const fetchMock = stubFetch();
+    const cases: [Record<string, unknown>, string][] = [
+      [{ effect: 'sparkle' }, 'There is no effect called `sparkle`'],
+      [{ effect: 'tint', value: 'reddish' }, '`reddish` is not a colour'],
+      [{ effect: 'deepfry', value: 'red' }, 'Deep fry takes no value'],
+    ];
+    for (const [options, text] of cases) {
+      const run = slash({ ...options, url: attachment.url }, `bad-${text}`);
+      client.emit(Events.InteractionCreate, run as never);
+      await vi.waitFor(() => expect(run.reply).toHaveBeenCalled(), { timeout: 3000 });
+      const reply = (run.reply.mock.calls as unknown[][])[0]?.[0] as { flags: number };
+      expect(cardText(reply as never)).toContain(text);
+      expect(reply.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+      expect(run.deferReply).not.toHaveBeenCalled();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('applies the effect with its value, the name in any case', async () => {
+    stubFetch();
+    const run = slash({ effect: ' Tint ', value: 'BLUE', url: attachment.url }, 'tint-slash');
+    client.emit(Events.InteractionCreate, run as never);
+    await vi.waitFor(() => expect(run.editReply).toHaveBeenCalled(), { timeout: 5000 });
+    const reply = run.editReply.mock.calls[0]?.[0] as { files: AttachmentBuilder[] };
+    expect((await sentGif(reply, 'tint.gif')).format).toBe('gif');
+    const { data } = await sharp(reply.files[0]?.attachment as Buffer)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect((data[2] ?? 0) > (data[0] ?? 0)).toBe(true);
   });
 });
 

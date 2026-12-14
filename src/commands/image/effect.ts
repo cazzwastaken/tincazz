@@ -1,19 +1,21 @@
 import { type Args, Command } from '@sapphire/framework';
-import type { ChatInputCommandInteraction, Message } from 'discord.js';
+import type { AutocompleteInteraction, ChatInputCommandInteraction, Message } from 'discord.js';
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
   commandPrefix,
   commandRemainder,
-  effectInfo,
+  effectChoices,
   effectNames,
   effectUsage,
+  effectValueChoices,
   effectValueUsage,
   interactionInputs,
   isEffectName,
   limits,
   messages,
   parseEffectArgs,
+  parseEffectOptions,
   prefixImageError,
   prefixImageFailure,
   prefixImageInputs,
@@ -45,14 +47,19 @@ export class EffectCommand extends Command {
         .setDescription(this.description)
         .setIntegrationTypes(...everywhere.integrationTypes)
         .setContexts(...everywhere.contexts)
+        // Autocomplete, not choices: Discord takes at most 25 choices.
         .addStringOption((option) =>
           option
             .setName('effect')
             .setDescription('The effect')
             .setRequired(true)
-            .addChoices(
-              ...effectNames.map((name) => ({ name: effectInfo[name].label, value: name })),
-            ),
+            .setAutocomplete(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('value')
+            .setDescription('For effects that take a value, like a colour for tint')
+            .setAutocomplete(true),
         )
         .addAttachmentOption((option) =>
           option.setName('image').setDescription('The image or GIF to use'),
@@ -65,19 +72,36 @@ export class EffectCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const effect = interaction.options.getString('effect', true);
-    if (!isEffectName(effect))
-      return interaction.reply(errorReply('Pick an effect from the list.'));
+    // Autocomplete only suggests: the options can hold any text.
+    const parsed = parseEffectOptions(
+      interaction.options.getString('effect', true),
+      interaction.options.getString('value'),
+    );
+    if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
     await interaction.deferReply();
     return replyWithImage(
       interaction,
       () =>
         produceImage(
           interactionInputs(interaction),
-          { kind: 'effect', effect },
+          { kind: 'effect', effect: parsed.effect, value: parsed.value },
           interaction.user.id,
         ),
       'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
+    );
+  }
+
+  /**
+   * Suggests effects, or values for the chosen effect's parameter. Runs without preconditions, so
+   * also in DMs and servers without the bot; it reads nothing but the typed options.
+   */
+  public override async autocompleteRun(interaction: AutocompleteInteraction) {
+    const focused = interaction.options.getFocused(true);
+    const typed = String(focused.value);
+    return interaction.respond(
+      focused.name === 'value'
+        ? effectValueChoices(interaction.options.getString('effect'), typed)
+        : effectChoices(typed),
     );
   }
 

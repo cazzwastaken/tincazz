@@ -72,6 +72,12 @@ export {
   writtenByPerson,
 } from './discord.js';
 export {
+  effectChoice,
+  effectChoices,
+  effectValueChoices,
+  rankEffects,
+} from './effect-choices.js';
+export {
   cropCentre,
   frameBytes,
   mapBytes,
