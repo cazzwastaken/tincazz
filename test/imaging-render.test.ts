@@ -17,7 +17,7 @@ import {
   rungPredictedOver,
   sniffImage,
 } from '../src/features/imaging/index.js';
-import { makeGif, makePng } from './support/images.js';
+import { frameColor, makeGif, makePng, pixelAt } from './support/images.js';
 
 const bubble: ImageOperation = { kind: 'bubble', style: 'white', tail: 'left' };
 const caption: ImageOperation = { kind: 'caption', text: 'hello there' };
@@ -232,7 +232,20 @@ describe('encode budget', () => {
     expect(kept.pages).toBe(4);
     expect([...kept.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 6, 9]);
     expect(kept.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27 + 28, 29]);
+    // an animation that stops still ends on its last frame
+    const once = keepEvery({ ...frames, pages: 8, delay: frames.delay.slice(0, 8), loop: 1 }, 3);
+    expect([...once.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 7]);
+    expect(once.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27]);
   });
+
+  it('ends a frozen animation over the budget on its last frame', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const frozen = await renderImage(input, { kind: 'effect', effect: 'freeze' });
+    expect(frozen.pages).toBeLessThan(100);
+    const back = await decodeFrames(frozen.gif, { maxWidth: 512 });
+    expect(pixelAt(back, back.pages - 1)).toEqual(frameColor(99));
+    expect(pixelAt(back, 0)).toEqual(frameColor(0));
+  }, 60_000);
 
   it('encodes a long animation within the budget, playing as long', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });

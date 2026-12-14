@@ -60,6 +60,15 @@ describe('halveFrames', () => {
     expect(pixelAt(halved, 2)).toEqual(frameColor(4));
   });
 
+  it('still ends an animation that stops on its last frame', () => {
+    const once = halveFrames(strip(4, 3, [10, 20, 30, 40], 1));
+    expect(once.delay).toEqual([30, 70]);
+    expect(pixelAt(once, 0)).toEqual(frameColor(0));
+    expect(pixelAt(once, 1)).toEqual(frameColor(3));
+    // a looping one keeps the first of every pair
+    expect(pixelAt(halveFrames(strip(4, 3, [10, 20, 30, 40], 0)), 1)).toEqual(frameColor(2));
+  });
+
   it('leaves a single frame alone', () => {
     const one = strip(2, 2, [0]);
     expect(halveFrames(one)).toEqual(one);

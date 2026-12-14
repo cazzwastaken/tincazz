@@ -7,7 +7,7 @@ import type { EffectValue } from './effect-params.js';
 import { applyEffect, type EffectName, effectUpscales } from './effect-registry.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, halveFrames } from './frames.js';
+import { type Frames, halveFrames, keptPage } from './frames.js';
 import { applyGreentext, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
@@ -107,7 +107,10 @@ export function encodeStride(pages: number, pagePixels: number): number {
   return Math.min(stride, Math.max(1, pages));
 }
 
-/** One frame in `stride`, each taking the delays of the frames dropped after it: it plays as long. */
+/**
+ * One frame in `stride` (`keptPage`: the first of each group, but an animation that stops still
+ * ends on its last frame), each taking the delays of its group: it plays as long.
+ */
 export function keepEvery(frames: Frames, stride: number): Frames {
   if (stride <= 1) return frames;
   const bytes = frames.width * frames.pageHeight * 4;
@@ -116,7 +119,8 @@ export function keepEvery(frames: Frames, stride: number): Frames {
   const delay: number[] = [];
   for (let page = 0; page < pages; page++) {
     const first = page * stride;
-    frames.data.copy(data, page * bytes, first * bytes, (first + 1) * bytes);
+    const source = keptPage(frames, first, stride);
+    frames.data.copy(data, page * bytes, source * bytes, (source + 1) * bytes);
     delay.push(frames.delay.slice(first, first + stride).reduce((sum, d) => sum + d, 0));
   }
   return { ...frames, data, pages, delay };
