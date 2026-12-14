@@ -19,6 +19,7 @@ import {
   messages,
   predictRungBytes,
   renderImage,
+  rungOutputWidth,
   rungPredictedOver,
   sniffImage,
 } from '../src/features/imaging/index.js';
@@ -95,6 +96,30 @@ describe('renderImage', () => {
       gif.mockRestore();
     }
   }, 60_000);
+
+  it.each([
+    // A portrait narrower than the rung turns on its side as wide as each rung allows.
+    ['rotate', { kind: 'integer' as const, amount: 90 }, [380, 760], 512, 384],
+    ['squish', undefined, [600, 900], 256, 192],
+    ['tile', undefined, [600, 900], 510, 384],
+  ] as const)(
+    '%s steps down to a narrower rung as predicted',
+    async (effect, value, [width, height], full, smaller) => {
+      const input = await noisyGif(width, height, 1);
+      const op: ImageOperation = { kind: 'effect', effect, value };
+      const first = await renderImage(input, op);
+      expect(first).toMatchObject({ step: 0, width: full });
+      // Step 1 (same width) predicts 0.9 x size, still over; step 2 at the 384 rung fits.
+      const maxBytes = Math.floor(first.gif.length * 0.8);
+      const result = await renderImage(input, op, { maxBytes });
+      expect(result).toMatchObject({ step: 2, width: smaller });
+      expect(result.gif.length).toBeLessThanOrEqual(maxBytes);
+      // The ladder's width prediction is never above the real width (it would skip a rung that fits).
+      const measured = { bytes: first.gif.length, width: first.width };
+      expect(rungOutputWidth(384, measured, 512, true)).toBeLessThanOrEqual(result.width);
+    },
+    60_000,
+  );
 
   it('rejects with outputTooBig when no step fits', async () => {
     const input = await makeGif({ width: 100, height: 80, frames: 3, delay: 40, loop: 0 });
@@ -273,6 +298,15 @@ describe('encode budget', () => {
   }, 60_000);
 });
 
+describe('moving effects on a tall still', () => {
+  it('render only frames the encode budget keeps', async () => {
+    // 500 x 1000: 16 frames fit limits.encodePixels, so rainbow's 24 become 16 and none is dropped.
+    const input = await makePng({ width: 500, height: 1000 });
+    const result = await renderImage(input, { kind: 'effect', effect: 'rainbow' });
+    expect(result).toMatchObject({ step: 0, width: 500, pages: 16 });
+  }, 60_000);
+});
+
 describe('frame-wise ops', () => {
   /** A strip whose pixels all differ (odd sizes, so block and cell edges fall mid-page). */
   const strip = (pages: number, loop: number): Frames => {
@@ -302,11 +336,28 @@ describe('frame-wise ops', () => {
   ];
 
   it('lists the effects that move, retime or read one frame for all as not frame-wise', () => {
-    const not: EffectName[] = ['spin', 'shake', 'reverse', 'speed', 'slow', 'freeze', 'uncaption'];
+    const not: EffectName[] = [
+      'spin',
+      'shake',
+      'zoom',
+      'bounce',
+      'slide',
+      'fade',
+      'glitch',
+      'rainbow',
+      'rotate',
+      'reverse',
+      'speed',
+      'slow',
+      'freeze',
+      'boomerang',
+      'jumble',
+      'uncaption',
+    ];
     for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
     expect(frameWise({ kind: 'petpet' })).toBe(false);
     expect(frameWise({ kind: 'greentext', text: '>hi' })).toBe(false);
-    expect(ops.length).toBeGreaterThan(12);
+    expect(ops.length).toBeGreaterThan(22);
   });
 
   for (const op of ops) {

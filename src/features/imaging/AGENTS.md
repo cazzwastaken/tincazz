@@ -10,7 +10,8 @@ reply-chain walk and its text budget; `quote-discord.ts`: the Discord side, fetc
 quoted message's channel after `readableChannel` checks both the invoker and the bot;
 `quote-buttons.ts`: the `qr:*` restyle button custom IDs and the per-person restyle throttle),
 GIF encoding with a size ladder, effects (the registry in `effect-registry.ts`, implementations in
-`effects.ts`, `tint.ts` and the like, shared helpers in `effect-kit.ts`, parameters in
+`effects.ts`, `tint.ts`, `colour-effects.ts`, `filter-effects.ts`, `shape-effects.ts`,
+`motion-effects.ts` and `timing-effects.ts`, shared helpers in `effect-kit.ts`, parameters in
 `effect-params.ts`, `/effect` autocomplete in `effect-choices.ts`; see below), the `effect`,
 `motivate`, `meme` and `petpet`
 operations in `render.ts`; `motivate` decodes its photo at `motivateDecodeBudget` of the page
@@ -84,9 +85,9 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   hold. The stride is a whole number, so the cut comes in steps: 100 frames of 512 x 512 keep
   25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
   it (498 x 280 up to 57 frames).
-- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects in
-  `frameWiseEffects`) get the stride before they run, learnt from their first two frames, so
-  they only work on the frames kept; the bytes are the same as dropping frames at encode
+- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects marked
+  `frameWise` in the registry) get the stride before they run, learnt from their first two
+  frames, so they only work on the frames kept; the bytes are the same as dropping frames at encode
   (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
   own drop frames at encode, after running on all of them.
 - Measured on the worst sources (100 noisy 512 px frames, deepfried or spun): the encode takes
@@ -106,9 +107,9 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
 - The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
-  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors,
-  the meme and poster loops, the templates; `pixelate` does not yet). A 100-frame strip is 26
-  million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
+  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors, the
+  meme and poster loops, the templates; the effects' `mapPagePixels` and `animate`). A 100-frame
+  strip is 26 million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
   `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
 
 ## Quotes
@@ -122,27 +123,63 @@ passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 ## Effects
 
 `effect-registry.ts` is the one list of effects: each `defineEffect` entry declares its label,
-description, `family`, `needsAnimation` (still images refused), `upscales` (default true), an
-optional `param` and `apply`. `effectNames`, `effectInfo`, the prefix aliases, the help aliases and
-the `/help images` list, `/effect` autocomplete and the usage text all derive from it.
+description, `family`, `needsAnimation` (still images refused), `minFrames` (shorter animations
+refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `frameWise` (frames can be dropped
+before it, default false), `upscales` (default true), an optional `param` and `apply`.
+`effectNames`, `effectInfo`, the prefix aliases, the help aliases and the `/help effects` list,
+`/effect` autocomplete and the usage text all derive from it. Player-facing descriptions live in
+`docs/effects.md` (one table per family): add a row there too.
 
 To add an effect:
 
 1. Write `(frames: Frames, ...) => Frames | Promise<Frames>` in any file of this folder
    (`effects.ts`, or a new one like `warp.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
-   `motionFrames`, ...). Never import the registry from it.
+   `mapPagePixels`, `animate`, `motionFrames`, ...). Never import the registry from it.
 2. Add one entry to `registry` under its family's comment (a new family also goes in
-   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`.
+   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`. The context
+   is `{ value, signal, maxWidth }`: `maxWidth` is the size ladder rung's width (`applyEffect`
+   without one: the source's), for an effect that changes the shape (`rotate`).
 3. For a value, set `param`: `{ kind: 'colour', default: 'red' }` or `{ kind: 'integer', name:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
    value)`. Parsing, errors and suggestions come from `effect-params.ts`; no other file changes.
-4. If every output frame comes from its own source frame alone (no motion, retiming or reading
-   one frame for all), add it to `frameWiseEffects` in `render.ts`, so frames over the encode
-   budget are dropped before it runs; the frame-wise test in `test/imaging-render.test.ts` then
-   checks its bytes.
-5. Tests: `test/imaging-effects.test.ts` (output; the registry and render checks run over every
-   effect already) and, for a new value kind, `effect-params.ts` with its tests.
+4. If every output frame comes from its own source frame alone, at one size whatever the frame
+   count (no motion, retiming or reading one frame for all), set `frameWise: true`, so frames
+   over the encode budget are dropped before it runs; the frame-wise test in
+   `test/imaging-render.test.ts` then checks its bytes.
+5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts` (output; the
+   registry and render checks run over every effect already) and, for a new value kind,
+   `effect-params.ts` with its tests.
+
+Effects run on the bot's event loop, so:
+
+- Prefer a sharp operation per page (`mapPages`; it runs in libvips's threads). Restore alpha with
+  `copyAlpha` after one that changes it (`convolve`). `modulate` is slow: a hue turn in JavaScript
+  is faster.
+- Per-pixel JavaScript runs one page at a time with a turn of the event loop between pages:
+  `mapBytes` for a per-pixel colour map, `mapPagePixels` for any other same-size page work (it also
+  checks `signal`), `animate` for a moving effect (frames from `motionFrames`, the loop from
+  `motionLoop`). Avoid allocating per pixel (no arrays or destructuring in the inner loop).
+- A moving effect on a still gets at most `limits.encodePixels` (frames x width x height):
+  `motionFrames` gives a tall still fewer, longer frames over the same loop, so the encode budget
+  never drops frames it rendered (rainbow keeps its 24 up to 512 x 651; 512 x 2048 gets 7). Its
+  cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about one per
+  `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that changes at
+  its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch 100 ms.
+- Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
+  render at once), so the output is the same every time.
+- Keep the output within the decode limits: no wider than the source, or than the context's
+  `maxWidth` for an effect that changes the shape (the size ladder predicts a rung's width in
+  proportion, `rungOutputWidth`; check a new one with a `renderImage` test that steps down, as for
+  `rotate` in `test/imaging-render.test.ts`), at most `limits.maxFrames` frames and
+  `limits.maxStripPixels` in all (see `boomerangPlan`, `rotatedSize`), and sizes derived from the
+  width so a smaller ladder rung looks the same (pixel-scale detail is the exception: `sharpen`'s
+  3x3 kernel, and `dither`'s 2 px dots, which would break a photo up if they grew).
+- A still turned into motion loops forever (`motionLoop`); an animation keeps its loop count.
+
+With nothing typed, `/effect` offers `popularEffects` (`effect-choices.ts`): hand-picked favourites
+plus the first effect of any family none of them covers. Add a new favourite there if it deserves
+it (25 at most).
 
 The name must be one lower-case word that no other command uses as a name or alias
 (`test/image-effect-commands.test.ts` checks it). The prefix form reads the value from the first

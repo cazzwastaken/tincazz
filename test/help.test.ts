@@ -272,24 +272,33 @@ describe('help pages', () => {
     }
   });
 
-  it('lists every effect from the registry, and each name opens the images page', () => {
-    const text = page('images');
+  it('lists every effect from the registry by family, and each name opens the effects page', () => {
+    const text = page('effects');
     for (const name of effectNames) {
-      expect(text, name).toMatch(new RegExp(`[ ,]${name}[,. ]`));
-      expect(parseTopic(name), name).toBe('images');
-      expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('images');
+      expect(text, name).toMatch(new RegExp(`[ ,]${name}(?:[,. ]|\\\\n)`));
+      expect(parseTopic(name), name).toBe('effects');
+      expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('effects');
     }
     const gifSentence = /, and ([a-z, ]+) need a GIF\./.exec(text)?.[1] ?? '';
     const gifOnly = gifSentence.split(/, | and /);
     expect(gifOnly).toEqual(effectNames.filter((name) => effectRegistry[name].needsAnimation));
     expect(text).toContain('Some take a value after the name');
-    expect(page('images', '!')).toContain('`!tint [colour]`');
+    expect(page('effects', '!')).toContain('`!tint [colour]`');
     for (const label of Object.values(effectFamilies)) {
       const used = effectNames.some(
         (name) => effectFamilies[effectRegistry[name].family] === label,
       );
       expect(text.includes(`**${label}:**`), label).toBe(used);
     }
+    expect(parseTopic('effects')).toBe('effects');
+    expect(parseTopic('effect')).toBe('effects');
+  });
+
+  it('points from the images page to the effects page', () => {
+    const text = page('images', '!');
+    expect(text).toContain('`/effect`');
+    expect(text).toContain('`!help effects`');
+    expect(text).toContain(`one of ${effectNames.length} effects`);
   });
 
   it('each action name opens the social page', () => {

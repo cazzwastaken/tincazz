@@ -30,6 +30,7 @@ export {
 } from './args.js';
 export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './bubble.js';
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
+export { posterizeLevels } from './colour-effects.js';
 export { limits } from './config.js';
 export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from './custom-ids.js';
 export {
@@ -79,16 +80,20 @@ export {
   effectChoice,
   effectChoices,
   effectValueChoices,
+  popularEffects,
+  popularFrom,
   rankEffects,
 } from './effect-choices.js';
 export {
   cropCentre,
   frameBytes,
+  loopCycles,
   mapBytes,
   mapPages,
   motionFrames,
   motionLoop,
   seededRandom,
+  spreadDelay,
 } from './effect-kit.js';
 export {
   acceptedValues,
@@ -122,6 +127,7 @@ export {
   type EffectName,
   type EffectSpec,
   effectFamilies,
+  effectFrameWise,
   effectInfo,
   effectNames,
   effectNeedsAnimation,
@@ -133,7 +139,7 @@ export {
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
 export { encodeGif, type GifTuning, maxGifDelayMs } from './encode.js';
-export { ImagingError, messages } from './errors.js';
+export { fewFramesMessage, ImagingError, messages } from './errors.js';
 export {
   downloadBytes,
   downloadImage,
@@ -141,6 +147,7 @@ export {
   type ImageFormat,
   sniffImage,
 } from './fetch.js';
+export { glitchFrames, vignetteMask } from './filter-effects.js';
 export {
   captionFont,
   captionFontFile,
@@ -179,6 +186,7 @@ export {
   type ScreenshotParts,
   screenshot,
 } from './message.js';
+export { zoomCrop } from './motion-effects.js';
 export {
   applyMotivate,
   motivateDecodeBudget,
@@ -272,6 +280,7 @@ export {
   rungOutputWidth,
   rungPredictedOver,
 } from './render.js';
+export { rotatedSize } from './shape-effects.js';
 export {
   type AttachmentData,
   type EmbedData,
@@ -296,4 +305,5 @@ export {
   stripMarkdown,
   type TextRun,
 } from './text.js';
+export { boomerangPlan, jumbleOrder } from './timing-effects.js';
 export { checkUrl, extractUrls, isAllowedHost, removeUrl, type UrlCheck } from './urls.js';

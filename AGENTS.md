@@ -60,6 +60,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
   `src/features/imaging/templates/`).
 - Add an image effect: one `defineEffect` entry in `src/features/imaging/effect-registry.ts` and
   its implementation (see `src/features/imaging/AGENTS.md`); help, aliases and autocomplete follow.
+  Describe it in `docs/effects.md`.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
 - Add a DB column or table: `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`,
@@ -173,7 +174,7 @@ src/
 assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `social.md`, `templates.md` (avatar templates), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
+docs/             `games.md` (player-facing rules), `effects.md` (every image effect), `social.md`, `templates.md` (avatar templates), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
                   `moderation-live-test.md` (manual checklist before a moderation rollout) and
                   `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS

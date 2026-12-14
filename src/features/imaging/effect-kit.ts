@@ -46,19 +46,64 @@ export async function mapBytes(
 }
 
 /**
+ * Per-pixel JavaScript, one page at a time: `run` fills `dst` (zeroed, the page's size) from the
+ * page `src`, with the page's index. The event loop gets a turn between pages, so the work cannot
+ * stall the bot for a whole animation, and `signal` is checked between pages.
+ */
+export async function mapPagePixels(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  run: (src: Buffer, dst: Buffer, index: number) => void,
+): Promise<Frames> {
+  const bytes = frameBytes(frames);
+  const data = Buffer.alloc(bytes * frames.pages);
+  for (let index = 0; index < frames.pages; index++) {
+    await yieldToLoop();
+    signal?.throwIfAborted();
+    run(pageOf(frames, index), data.subarray(index * bytes, (index + 1) * bytes), index);
+  }
+  return { ...frames, data, delay: [...frames.delay] };
+}
+
+/** Copies each pixel's alpha from `src` onto `dst` (same size): sharp filters also change it. */
+export function copyAlpha(src: Buffer, dst: Buffer): Buffer {
+  for (let i = 3; i < dst.length; i += 4) dst[i] = src[i] ?? 0;
+  return dst;
+}
+
+/**
+ * `count` delays in whole centiseconds (all a GIF stores) adding up to `total` ms, as even as they
+ * can be.
+ */
+export function spreadDelay(total: number, count: number): number[] {
+  const ticks = Math.round(total / 10);
+  return Array.from(
+    { length: count },
+    (_, i) => 10 * (Math.round(((i + 1) * ticks) / count) - Math.round((i * ticks) / count)),
+  );
+}
+
+/**
  * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms; an animation of fewer than that many frames is repeated until it has at least as many (as
- * far as the frame and pixel limits allow), so the motion stays smooth. Returns the source page
- * and delay of each output frame.
+ * ms, or fewer and longer ones (the same loop length) when that would pass the encode budget
+ * (`limits.encodePixels`), so the encode never drops frames it rendered: rainbow keeps all 24 up
+ * to 512 x 651, and the tallest page (512 x 2048) still gets 7. An animation of fewer than `still.frames` frames is
+ * repeated until it has at least as many (as far as the frame and pixel limits allow), so the
+ * motion stays smooth. Returns the source page and delay of each output frame.
  */
 export function motionFrames(
   frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
   still: { frames: number; delay: number },
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
+    const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
+    const count = Math.min(still.frames, fit);
     return {
-      source: Array.from({ length: still.frames }, () => 0),
-      delay: Array.from({ length: still.frames }, () => still.delay),
+      source: Array.from({ length: count }, () => 0),
+      delay:
+        count === still.frames
+          ? Array.from({ length: count }, () => still.delay)
+          : spreadDelay(still.frames * still.delay, count),
     };
   }
   const cap = Math.min(
@@ -80,6 +125,64 @@ export function motionFrames(
  */
 export function motionLoop(frames: Pick<Frames, 'pages' | 'loop'>): number {
   return frames.pages === 1 ? 0 : frames.loop;
+}
+
+/** What `animate` passes to draw one output frame. */
+export interface MotionFrame {
+  /** the source page shown in this frame (raw RGBA, the source's size; do not write to it) */
+  page: Buffer;
+  /** this frame's index, from 0 */
+  index: number;
+  /** how many frames the output has */
+  count: number;
+  /** when this frame starts, in ms from the start of the output */
+  start: number;
+  /** total play time of the output, in ms */
+  total: number;
+}
+
+/**
+ * A moving effect: the output frames of `motionFrames(frames, still)`, each drawn by `draw` at the
+ * source's size, looping as `motionLoop` says. The event loop gets a turn before each frame and
+ * `signal` is checked between frames. Anything random must be drawn before calling this, since
+ * frames are drawn several at a time.
+ */
+export async function animate(
+  frames: Frames,
+  still: { frames: number; delay: number },
+  signal: AbortSignal | undefined,
+  draw: (frame: MotionFrame) => Buffer | Promise<Buffer>,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, still);
+  const starts: number[] = [];
+  let total = 0;
+  for (const d of delay) {
+    starts.push(total);
+    total += d;
+  }
+  // Turns are chained, so each frame's JavaScript gets its own pass of the event loop even though
+  // `renderPages` starts several at once (sharp work in a frame still overlaps).
+  let turns = Promise.resolve();
+  const data = await renderPages(frames, source.length, signal, async (index) => {
+    const turn = turns.then(yieldToLoop);
+    turns = turn;
+    await turn;
+    signal?.throwIfAborted();
+    const page = pageOf(frames, source[index] ?? 0);
+    return draw({ page, index, count: source.length, start: starts[index] ?? 0, total });
+  });
+  return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
+}
+
+/**
+ * Whole cycles of a looping motion over `total` ms of `frames` output frames: about one per
+ * `msPerCycle` (one for a still's loop), at least one, and at most one per 6 frames. Without that
+ * cap a slow animation (a slideshow of 2 s frames) would get dozens of cycles over a handful of
+ * frames, and the motion would alias into jumps or stand still.
+ */
+export function loopCycles(total: number, msPerCycle: number, frames: number): number {
+  const most = Math.max(1, Math.floor(frames / 6));
+  return Math.min(most, Math.max(1, Math.round(total / msPerCycle)));
 }
 
 /**

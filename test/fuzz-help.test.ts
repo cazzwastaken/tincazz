@@ -5,7 +5,9 @@ import { effectNames } from '../src/features/imaging/index.js';
 
 const known: [string, HelpPage][] = [
   // Every effect is a help alias, derived from the registry.
-  ...effectNames.map((name): [string, HelpPage] => [name, 'images']),
+  ...effectNames.map((name): [string, HelpPage] => [name, 'effects']),
+  ['effects', 'effects'],
+  ['effect', 'effects'],
   ['home', 'home'],
   ['games', 'games'],
   ['game', 'games'],
@@ -79,6 +81,24 @@ const known: [string, HelpPage][] = [
   ['gate', 'moderation'],
   ['verify', 'moderation'],
   ['verification', 'moderation'],
+  ['greentext', 'images'],
+  ['gt', 'images'],
+  ['gif', 'images'],
+  ['avatar', 'images'],
+  ['av', 'images'],
+  ['motivate', 'images'],
+  ['meme', 'images'],
+  ['petpet', 'images'],
+  ['pet', 'images'],
+  ['pat', 'images'],
+  ['action', 'social'],
+  ['actions', 'social'],
+  ['giveaway', 'giveaways'],
+  ['giveaways', 'giveaways'],
+  ['appeal', 'moderation'],
+  ['appeals', 'moderation'],
+  ['antinuke', 'moderation'],
+  ['nuke', 'moderation'],
 ];
 
 const whitespace = fc.stringMatching(/^[ \t\n]{0,4}$/);

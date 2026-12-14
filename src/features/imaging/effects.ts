@@ -2,7 +2,9 @@ import sharp from 'sharp';
 import {
   cropCentre,
   frameBytes,
+  loopCycles,
   mapBytes,
+  mapPagePixels,
   mapPages,
   motionFrames,
   motionLoop,
@@ -54,10 +56,14 @@ export function greyscale(frames: Frames): Promise<Frames> {
   });
 }
 
-export function blur(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+/**
+ * A Gaussian blur whose radius follows the width, so it looks the same at every output size:
+ * `strength` 4 (the default) is a sigma of an 80th of the width, at least 2 px.
+ */
+export function blur(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
   return mapPages(frames, signal, (page, width, height) =>
     sharp(page, rawInput(width, height))
-      .blur(Math.max(2, width / 80))
+      .blur(Math.max(strength / 2, (width * strength) / 320))
       .raw()
       .toBuffer(),
   );
@@ -148,14 +154,14 @@ export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
   return { ...frames, data, delay: [...frames.delay] };
 }
 
-/** Blocks of about a 32nd of the width (at least 2 px), each filled with its average colour. */
-export function pixelate(frames: Frames): Frames {
+/**
+ * `blocks` blocks across (each at least 2 px; the default 32 is a 32nd of the width), each filled
+ * with its average colour. The event loop gets a turn between pages.
+ */
+export function pixelate(frames: Frames, blocks: number, signal?: AbortSignal): Promise<Frames> {
   const { width, pageHeight } = frames;
-  const block = Math.max(2, Math.round(width / 32));
-  const data = Buffer.alloc(frames.data.length);
-  const src = frames.data;
-  for (let page = 0; page < frames.pages; page++) {
-    const base = page * frameBytes(frames);
+  const block = Math.max(2, Math.round(width / blocks));
+  return mapPagePixels(frames, signal, (src, data) => {
     for (let by = 0; by < pageHeight; by += block) {
       const yEnd = Math.min(pageHeight, by + block);
       for (let bx = 0; bx < width; bx += block) {
@@ -163,7 +169,7 @@ export function pixelate(frames: Frames): Frames {
         const sum = [0, 0, 0, 0];
         for (let y = by; y < yEnd; y++) {
           for (let x = bx; x < xEnd; x++) {
-            const i = base + (y * width + x) * 4;
+            const i = (y * width + x) * 4;
             for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (src[i + c] ?? 0);
           }
         }
@@ -171,14 +177,13 @@ export function pixelate(frames: Frames): Frames {
         const avg = sum.map((s) => Math.round(s / n));
         for (let y = by; y < yEnd; y++) {
           for (let x = bx; x < xEnd; x++) {
-            const i = base + (y * width + x) * 4;
+            const i = (y * width + x) * 4;
             for (let c = 0; c < 4; c++) data[i + c] = avg[c] ?? 0;
           }
         }
       }
     }
-  }
-  return { ...frames, data, delay: [...frames.delay] };
+  });
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */
@@ -214,11 +219,14 @@ export async function circle(frames: Frames): Promise<Frames> {
   return { ...frames, ...out, data, delay: [...frames.delay] };
 }
 
-/** Rotates about the centre in whole turns over the loop (about one per 1.2 s), canvas kept. */
+/**
+ * Rotates about the centre in whole turns over the loop (about one per 1.2 s, at most one per 6
+ * frames so a slow GIF does not alias), canvas kept.
+ */
 export async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const { source, delay } = motionFrames(frames, motion.spin);
   const total = delay.reduce((sum, d) => sum + d, 0);
-  const turns = Math.max(1, Math.round(total / motion.spin.msPerTurn));
+  const turns = loopCycles(total, motion.spin.msPerTurn, source.length);
   const { width, pageHeight } = frames;
   const data = await renderPages(frames, source.length, signal, async (index) => {
     const angle = ((360 * turns * index) / source.length) % 360;

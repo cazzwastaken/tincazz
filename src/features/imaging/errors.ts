@@ -42,3 +42,7 @@ export const messages = {
   notAnimated: 'That effect needs an animated GIF.',
   noCaptionBar: "I couldn't find a caption bar to remove.",
 } as const;
+
+/** An effect that reorders frames refused for an animation too short to show it. */
+export const fewFramesMessage = (count: number) =>
+  `That effect needs an animated GIF of at least ${count} frames.`;

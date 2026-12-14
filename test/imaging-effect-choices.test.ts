@@ -10,6 +10,8 @@ import {
   effectValueChoices,
   isEffectName,
   parseEffectOptions,
+  popularEffects,
+  popularFrom,
   rankEffects,
   resolveEffectName,
   valueTextOf,
@@ -18,9 +20,45 @@ import {
 const values = (choices: { value: string }[]) => choices.map((choice) => choice.value);
 
 describe('effect autocomplete', () => {
-  it('lists the first 25 effects in registry order for nothing typed', () => {
-    expect(values(effectChoices(''))).toEqual(effectNames.slice(0, 25));
-    expect(values(effectChoices('   '))).toEqual(effectNames.slice(0, 25));
+  it('lists the hand-picked popular effects for nothing typed', () => {
+    expect(values(effectChoices(''))).toEqual([...popularEffects]);
+    expect(values(effectChoices('   '))).toEqual([...popularEffects]);
+  });
+
+  it('picks popular effects from every family, in registry order, within 25', () => {
+    expect(popularEffects.length).toBeLessThanOrEqual(25);
+    expect(new Set(popularEffects).size).toBe(popularEffects.length);
+    const families = new Set(effectNames.map((name) => effectRegistry[name].family));
+    expect(new Set(popularEffects.map((name) => effectRegistry[name].family))).toEqual(families);
+    const order = popularEffects.map((name) => effectNames.indexOf(name));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(popularEffects).toEqual(expect.arrayContaining(['deepfry', 'tint', 'spin', 'reverse']));
+  });
+
+  it('adds the first effect of a family no favourite covers, and keeps 25 at most', () => {
+    const family: Record<string, string> = {
+      fry: 'filter',
+      blur: 'filter',
+      swirl: 'warp',
+      bulge: 'warp',
+      spin: 'motion',
+      zoom: 'motion',
+    };
+    const names = Object.keys(family);
+    // No favourite is a warp: the first warp joins, in list order, and only it.
+    expect(popularFrom(['zoom', 'fry'], names, (name) => family[name] ?? '')).toEqual([
+      'fry',
+      'swirl',
+      'zoom',
+    ]);
+    // Every family covered: just the favourites.
+    expect(popularFrom(['blur', 'bulge', 'spin'], names, (name) => family[name] ?? '')).toEqual([
+      'blur',
+      'bulge',
+      'spin',
+    ]);
+    const many = Array.from({ length: 40 }, (_, i) => `e${i}`);
+    expect(popularFrom(many, many, () => 'one')).toEqual(many.slice(0, 25));
   });
 
   it('shows the label and family, with the name as the value', () => {

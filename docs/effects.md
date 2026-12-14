@@ -1,0 +1,97 @@
+# Image effects
+
+`/effect` or `?effect <name> [value] [link | @user]` changes an image, GIF or avatar. Every effect
+is also its own prefix command, so `?deepfry` is the same as `?effect deepfry`. Attach an image,
+paste a Discord, Tenor or Giphy link, name a user to use their avatar, or reply to a message with an
+image. `/effect` suggests the effects as you type (with nothing typed, a few favourites from every
+family) and then the values the chosen one takes. `/help effects` lists them all in Discord.
+
+Some effects take a value after the name: `?tint blue`, `?tile 4`, `?rotate -90`. Leave it out for
+the default. The value can also come after the link or user: `?tint @someone blue`. `?pixelate` and
+`?blur` take one too, so a word after them is now read as their value: `?blur 8` works, and
+`?blur please` gets the valid range back instead of a blur.
+
+The moving effects (the Motion family, `glitch` and `rainbow`) turn a still image into a short
+looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
+stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames). A very
+tall image gets fewer, longer frames over the same loop. The GIF timing effects only work on a GIF.
+Large images may be resized and long animations may lose frames to stay within the limits.
+
+## Filter
+
+| Effect     | What it does                                                      | Value                                       |
+| ---------- | ----------------------------------------------------------------- | ------------------------------------------- |
+| `deepfry`  | Cranks the colours and fries it to a crispy JPEG.                 |                                             |
+| `jpeg`     | Crushes it through a very low quality JPEG.                       |                                             |
+| `pixelate` | Big chunky pixels.                                                | blocks across, 4 to 128 (32): `?pixelate 8` |
+| `blur`     | Blurs it.                                                         | strength, 1 to 10 (4): `?blur 10`           |
+| `sharpen`  | Sharpens edges and details.                                       |                                             |
+| `vignette` | Darkens the edges and corners, like an old lens.                  |                                             |
+| `dither`   | Retro ordered dithering in a few colours.                         | levels per colour, 2 to 6 (2): `?dither 3`  |
+| `glitch`   | Flickering digital glitches: torn rows and split colours (moves). |                                             |
+
+## Mirror
+
+| Effect  | What it does                          |
+| ------- | ------------------------------------- |
+| `haah`  | Mirrors the left half onto the right. |
+| `waaw`  | Mirrors the right half onto the left. |
+| `hooh`  | Mirrors the bottom half onto the top. |
+| `woow`  | Mirrors the top half onto the bottom. |
+| `hflip` | Flips it left to right.               |
+| `vflip` | Flips it upside down.                 |
+
+## Colour
+
+| Effect      | What it does                                                           | Value                                             |
+| ----------- | ---------------------------------------------------------------------- | ------------------------------------------------- |
+| `invert`    | Inverts the colours.                                                   |                                                   |
+| `greyscale` | Drains the colour out.                                                 |                                                   |
+| `tint`      | Recolours it in shades of one colour.                                  | a colour name or hex code (red): `?tint #ff8800`  |
+| `hue`       | Turns every colour around the colour wheel, keeping greys.             | degrees, -359 to 359 (180): `?hue 90`, `?hue -30` |
+| `posterize` | Flattens the colours into a few bold bands.                            | levels per colour, 2 to 8 (4): `?posterize 2`     |
+| `rainbow`   | Cycles it through every colour of the rainbow, greys included (moves). |                                                   |
+
+`tint` takes red, crimson, orange, gold, yellow, lime, green, mint, teal, cyan, sky, blue, navy,
+indigo, blurple, purple, violet, magenta, pink, rose, brown and sepia, or any `#rgb` or `#rrggbb`
+code (`?tint sepia` is the old photo look).
+
+## Shape
+
+| Effect      | What it does                                                       | Value                                                  |
+| ----------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `circle`    | Crops it to a circle.                                              |                                                        |
+| `uncaption` | Cuts the white caption bar off the top (refused when it has none). |                                                        |
+| `rotate`    | Turns it clockwise; a minus turns it the other way.                | degrees, -359 to 359 (90): `?rotate 45`, `?rotate -90` |
+| `stretch`   | Squashes it flat so it looks twice as wide.                        |                                                        |
+| `squish`    | Squeezes it thin so it looks twice as tall.                        |                                                        |
+| `tile`      | Repeats it in a grid.                                              | grid size, 2 to 8 (3): `?tile 5`                       |
+
+A turn that is not a quarter turn keeps the corners in view on a transparent background, so the
+image gets a little smaller. A tall image turned on its side gets as wide as the size limit allows,
+rather than shrinking to its old width.
+
+## Motion
+
+| Effect   | What it does                                                          |
+| -------- | --------------------------------------------------------------------- |
+| `spin`   | Spins it.                                                             |
+| `shake`  | Shakes it.                                                            |
+| `zoom`   | A dramatic zoom into the middle; a still holds the close-up a moment. |
+| `bounce` | Bounces it, squashing a little as it lands.                           |
+| `slide`  | Scrolls it sideways in an endless loop.                               |
+| `fade`   | Fades it to black and back.                                           |
+
+## GIF timing
+
+These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jumble` at least 4
+(fewer would look the same as the original).
+
+| Effect      | What it does                                                                  |
+| ----------- | ----------------------------------------------------------------------------- |
+| `reverse`   | Plays it backwards.                                                           |
+| `speed`     | Plays it twice as fast.                                                       |
+| `slow`      | Plays it at half speed.                                                       |
+| `freeze`    | Plays it once, then stops.                                                    |
+| `boomerang` | Plays it forwards, then backwards (a long GIF keeps every other frame or so). |
+| `jumble`    | Shuffles its frames (the same shuffle every time).                            |

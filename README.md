@@ -40,10 +40,12 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/avatar`, `?avatar` or `?av`: get a user's avatar as a GIF you can save, animated if the avatar
   is (name them, reply to their message, or right-click them > Apps > Avatar).
 - `/effect` or `?effect <name> [value]` (every effect is also its own prefix command, e.g.
-  `?deepfry`): apply a fun effect to an image, GIF or avatar: filters like deepfry, jpeg and blur,
-  mirrors (haah, woow...), colour effects like `tint` (`?tint blue`, `?tint #ff8800`), spin, shake,
-  uncaption and, for GIFs only, timing effects like reverse and speed. `/effect` autocompletes the
-  effect and its value; `/help images` lists them all.
+  `?deepfry`): apply an effect to an image, GIF or avatar: filters (deepfry, jpeg, pixelate,
+  blur, sharpen, vignette, dither, glitch), mirrors and flips (haah, woow, hflip...), colour
+  (`?tint blue`, `?hue 90`, posterize, rainbow), shape (circle, uncaption, `?rotate -90`, stretch,
+  squish, `?tile 4`), motion (spin, shake, zoom, bounce, slide, fade) and, for GIFs only, timing
+  (reverse, speed, slow, freeze, boomerang, jumble). `/effect` autocompletes the effect and its
+  value; `/help effects` lists them all and [docs/effects.md](docs/effects.md) describes each.
 - `/motivate` or `?motivate [link] <top> | <bottom>`: make a demotivational poster from an image.
 - `/meme` or `?meme [link] <top> | <bottom>`: put white outlined meme text at the top and bottom.
 - `/petpet`, `?petpet`, `?pet` or `?pat`: pet an avatar or image with a drawn hand, as a GIF (also

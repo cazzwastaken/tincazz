@@ -158,13 +158,14 @@ describe('effect registry', () => {
         return frames;
       },
     });
-    await colourful.apply(gradient(), undefined, undefined);
-    await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined);
-    await counted.apply(gradient(), undefined, undefined);
-    await counted.apply(gradient(), { kind: 'integer', amount: 7 }, undefined);
+    const context = { signal: undefined, maxWidth: 512 };
+    await colourful.apply(gradient(), undefined, context);
+    await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, context);
+    await counted.apply(gradient(), undefined, context);
+    await counted.apply(gradient(), { kind: 'integer', amount: 7 }, context);
     expect(seen).toEqual([{ r: 16, g: 32, b: 48 }, { r: 1, g: 2, b: 3 }, 3, 7]);
     await expect(
-      counted.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, undefined),
+      counted.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, context),
     ).rejects.toThrow('expected a value of kind integer');
     await expect(
       applyEffect(gradient(), 'invert', { value: { kind: 'integer', amount: 1 } }),
@@ -223,6 +224,76 @@ describe('pixel effects', () => {
     // 64 / 32 = 2 px blocks
     expect(pixelAt(out, 0, 0, 0)).toEqual(pixelAt(out, 0, 1, 1));
     expect(pixelAt(out, 0, 0, 0)).not.toEqual(pixelAt(out, 0, 2, 0));
+  });
+
+  it('pixelate and blur default to their old output, and take a value', async () => {
+    // The parameters before values existed: blocks a 32nd of the width (at least 2 px), each the
+    // rounded average of its pixels, and a blur of sigma max(2, width / 80).
+    const oldPixelate = (frames: Frames) => {
+      const { width, pageHeight } = frames;
+      const block = Math.max(2, Math.round(width / 32));
+      const data = Buffer.alloc(frames.data.length);
+      for (let page = 0; page < frames.pages; page++) {
+        const base = page * width * pageHeight * 4;
+        for (let by = 0; by < pageHeight; by += block) {
+          for (let bx = 0; bx < width; bx += block) {
+            const ys = Math.min(pageHeight, by + block);
+            const xs = Math.min(width, bx + block);
+            for (let c = 0; c < 4; c++) {
+              let sum = 0;
+              for (let y = by; y < ys; y++)
+                for (let x = bx; x < xs; x++)
+                  sum += frames.data[base + (y * width + x) * 4 + c] ?? 0;
+              const avg = Math.round(sum / ((ys - by) * (xs - bx)));
+              for (let y = by; y < ys; y++)
+                for (let x = bx; x < xs; x++) data[base + (y * width + x) * 4 + c] = avg;
+            }
+          }
+        }
+      }
+      return data;
+    };
+    const oldBlur = async (frames: Frames) => {
+      const bytes = frames.width * frames.pageHeight * 4;
+      const pages = await Promise.all(
+        Array.from({ length: frames.pages }, (_, page) =>
+          sharp(frames.data.subarray(page * bytes, (page + 1) * bytes), {
+            raw: { width: frames.width, height: frames.pageHeight, channels: 4 },
+          })
+            .blur(Math.max(2, frames.width / 80))
+            .raw()
+            .toBuffer(),
+        ),
+      );
+      return Buffer.concat(pages);
+    };
+    // 64 wide is on both floors; 200 and 320 are past them (6 and 10 px blocks, sigma 2.5 and 4).
+    for (const [width, height] of [
+      [64, 48],
+      [200, 30],
+      [320, 24],
+    ] as const) {
+      const frames = gradient(width, height, 2);
+      expect((await applyEffect(frames, 'pixelate')).data.equals(oldPixelate(frames))).toBe(true);
+      expect((await applyEffect(frames, 'blur')).data.equals(await oldBlur(frames))).toBe(true);
+    }
+    const src = gradient(64, 48, 2);
+    // 64 / 8 = 8 px blocks
+    const chunky = await applyEffect(src, 'pixelate', { value: { kind: 'integer', amount: 8 } });
+    expect(pixelAt(chunky, 0, 0, 0)).toEqual(pixelAt(chunky, 0, 7, 7));
+    expect(pixelAt(chunky, 0, 0, 0)).not.toEqual(pixelAt(chunky, 0, 8, 0));
+    const soft = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 1 } });
+    const hard = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 10 } });
+    expect(soft.data.equals(hard.data)).toBe(false);
+  });
+
+  it('pixelate gives the event loop a turn between pages', async () => {
+    let ran = false;
+    setImmediate(() => {
+      ran = true;
+    });
+    await applyEffect(gradient(16, 12, 3), 'pixelate');
+    expect(ran).toBe(true);
   });
 
   it('circle crops to the centred square with transparent corners', async () => {
@@ -412,7 +483,8 @@ describe('renderImage with the new operations', () => {
     const meta = await sharp(result.gif, { animated: true }).metadata();
     expect(meta.format).toBe('gif');
     expect(meta.width).toBe(result.width);
-    if (needsAnimation) expect(meta.pages).toBe(4);
+    // A boomerang of 4 frames plays 0 1 2 3 2 1.
+    if (needsAnimation) expect(meta.pages).toBe(name === 'boomerang' ? 6 : 4);
     if (name === 'freeze') expect(meta.loop).toBe(1);
   });
 });
@@ -436,6 +508,15 @@ describe('review fixes', () => {
     expect(alphaAt(out, 5, 2, 8)).toBe(0);
     expect(alphaAt(out, 5, 16, 8)).toBe(255);
     expect(alphaAt(out, 5, 29, 8)).toBe(0);
+  });
+
+  it('spin turns a slideshow at most once per 6 frames, so it never aliases', async () => {
+    // Three 2 s frames, repeated to 21: 35 turns by time would step 240° a frame. Capped at 3
+    // turns, frames 0, 7 and 14 are upright and the ones between are turned.
+    const out = await applyEffect(gradient(32, 16, 3, 2000), 'spin');
+    expect(out.pages).toBe(21);
+    for (const page of [0, 7, 14]) expect(alphaAt(out, page, 0, 0)).toBe(255);
+    for (const page of [1, 3, 8, 10]) expect(alphaAt(out, page, 0, 0)).toBe(0);
   });
 
   it('spin and shake loop forever on a still that said play once; animations keep their count', async () => {

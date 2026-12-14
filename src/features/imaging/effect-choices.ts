@@ -17,12 +17,66 @@ export function effectChoice(name: EffectName): ValueChoice {
 }
 
 /**
+ * The favourites offered when nothing is typed: with this many effects, the first 25 in registry
+ * order would leave whole families out. At most 25 (with room for a family none of them covers).
+ */
+const popularPicks: readonly EffectName[] = [
+  'deepfry',
+  'jpeg',
+  'pixelate',
+  'blur',
+  'glitch',
+  'haah',
+  'woow',
+  'invert',
+  'tint',
+  'hue',
+  'rainbow',
+  'circle',
+  'uncaption',
+  'tile',
+  'stretch',
+  'spin',
+  'shake',
+  'zoom',
+  'bounce',
+  'reverse',
+  'speed',
+  'boomerang',
+];
+
+/**
+ * The effects listed when nothing is typed, in the order of `names`: the hand-picked `picks`, plus
+ * the first effect of any family none of them covers, so every family shows; at most 25. `family`
+ * gives an effect's family (the registry's by default; tests pass their own).
+ */
+export function popularFrom<N extends string>(
+  picks: readonly N[],
+  names: readonly N[],
+  family: (name: N) => string = (name) => effectRegistry[name as unknown as EffectName].family,
+): N[] {
+  const covered = new Set(picks.map(family));
+  const firsts = new Set<N>();
+  const seen = new Set<string>();
+  for (const name of names) {
+    const own = family(name);
+    if (!covered.has(own) && !seen.has(own)) firsts.add(name);
+    seen.add(own);
+  }
+  return names.filter((name) => picks.includes(name) || firsts.has(name)).slice(0, maxChoices);
+}
+
+/** `popularFrom` over the registry: what `/effect` lists when nothing is typed. */
+export const popularEffects: readonly EffectName[] = popularFrom(popularPicks, effectNames);
+
+/**
  * `/effect`'s `effect` suggestions for what was typed: the effect of exactly that name, then those
  * whose name or label starts with it, then those whose name, label or family contains it, each in
- * registry order. Nothing typed lists the first 25 in registry order.
+ * registry order. Nothing typed lists `popularEffects`.
  */
 export function effectChoices(typed: string): ValueChoice[] {
-  return rankEffects(effectNames, typed).slice(0, maxChoices).map(effectChoice);
+  const names = typed.trim() ? rankEffects(effectNames, typed) : popularEffects;
+  return names.slice(0, maxChoices).map(effectChoice);
 }
 
 /** The ranking behind `effectChoices`, over any list of effect names (exported for tests). */
