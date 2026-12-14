@@ -69,8 +69,13 @@ rules are in the root "Images".
 
 ## Performance
 
-Image jobs share the bot's event loop and have `limits.jobTimeoutMs` (20 s), two at a time.
+Image jobs share the bot's event loop and have `limits.jobTimeoutMs` (20 s, download included),
+two at a time. GIF encoding is most of a job, on one core, and grows with the pixels encoded.
 
+- `encodeGif` encodes at effort 4 (`gifEffort`). libvips's default, 7, spends 2-5 times the CPU
+  on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
+  files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.
+  The retry rungs (`squeezed`) also drop dithering.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
   yields per page itself with `yieldToLoop` (`mapBytes`, `circle`, the mirrors, the meme and poster
   loops). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for

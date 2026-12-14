@@ -68,7 +68,7 @@ describe('renderImage', () => {
     expect(result.gif.length).toBeLessThanOrEqual(maxBytes);
   }, 60_000);
 
-  it('skips a rung predicted to stay over the limit and retries with effort 4', async () => {
+  it('skips a rung predicted to stay over the limit and encodes at effort 4', async () => {
     const input = await noisyGif(600, 400, 5);
     const first = await renderImage(input, bubble);
     expect(first).toMatchObject({ step: 0, width: 512 });
@@ -80,7 +80,7 @@ describe('renderImage', () => {
       expect(result).toMatchObject({ step: 2, width: 384 });
       expect(result.gif.length).toBeLessThanOrEqual(maxBytes);
       const efforts = gif.mock.calls.map(([options]) => (options as { effort?: number }).effort);
-      expect(efforts).toEqual([7, 4]);
+      expect(efforts).toEqual([4, 4]);
     } finally {
       gif.mockRestore();
     }

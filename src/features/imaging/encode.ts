@@ -10,6 +10,14 @@ export interface GifTuning {
 }
 
 /**
+ * libvips's GIF `effort` (1-10; libimagequant's speed is 11 minus it). Its default, 7, spends 2-5
+ * times the CPU of 4 on animations (a 100-frame 512 px deepfry: 71 s against 14 s, far over the
+ * job timeout) for files 5-14% smaller that look the same. Below 4 saves little more and makes
+ * animations bigger.
+ */
+const gifEffort = 4;
+
+/**
  * Encode the strip as a GIF, keeping delays and loop. A single static frame carries no delay. A
  * frame over the GIF format's 16 bit sides is reported as too many pixels.
  */
@@ -19,7 +27,7 @@ export async function encodeGif(frames: Frames, tuning: GifTuning = {}): Promise
       .gif({
         loop: frames.loop,
         ...(frames.pages > 1 ? { delay: frames.delay } : {}),
-        effort: 7,
+        effort: gifEffort,
         ...tuning,
       })
       .timeout({ seconds: limits.jobTimeoutMs / 1000 })

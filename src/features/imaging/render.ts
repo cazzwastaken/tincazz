@@ -43,7 +43,10 @@ interface LadderStep {
   halve?: boolean;
 }
 
-/** Retry rungs also encode at a lower effort: they must fit the job timeout after a failed try. */
+/**
+ * Retry rungs drop dithering and keep pixels that barely change between frames: much smaller, and
+ * cheap enough to fit the job timeout after a failed try.
+ */
 const squeezed: GifTuning = { dither: 0, interFrameMaxError: 32, effort: 4 };
 
 /** Predictions may be this much too high before a rung is skipped (squeezing shrinks it more). */
