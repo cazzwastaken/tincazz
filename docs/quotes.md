@@ -41,7 +41,9 @@ A quote comes with two buttons: **Next** switches to the next theme in the list 
 **Surprise me** picks a random different one. The card is redrawn in place. Only the person who
 made the quote can press them; anyone else gets a private note. A restyle reads the message again
 with the same rules as a new quote, so a deleted message, or one you can no longer read, cannot be
-restyled (you are told privately). The buttons appear only where Tincazz can fetch the message
+restyled: you are told privately and the buttons are removed. If the redraw fails for another
+reason (you already have an image in progress, or it took too long), the buttons stay so you can
+try again. The buttons appear only where Tincazz can fetch the message
 again: in a server with the bot, in a channel where it can read the history.
 
 ## Reply chains
@@ -63,8 +65,8 @@ The chain follows replies upward and stops, without failing, at the first messag
 - has no text, or is too long to quote on its own (see the limits below);
 - would take the chain over its total limits. The oldest messages are left out, never cut.
 
-The chain is never longer than you asked for, and at most 5 messages. Tincazz fetches one message
-per step, so a chain costs at most 4 lookups.
+The chain is never longer than you asked for, and at most 5 messages: Tincazz makes at most 4
+message lookups for it, one per message above the quoted one.
 
 If you asked for a chain and only the one message could be quoted, the reply says why: privately
 for `/quote`, in small print under the card for `?quote`.

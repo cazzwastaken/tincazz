@@ -77,22 +77,36 @@ export function restyledTheme(
     : randomQuoteTheme(button.theme, random);
 }
 
+/** When each person last restyled, oldest first (a restyle moves its person to the end). */
 const lastRestyle = new Map<string, number>();
+/** The most people tracked at once; past it the oldest entry goes, cooled down or not. */
+const restyleTracked = 5000;
 
 /**
  * Whether `userId` may restyle now (at most once per `limits.quoteRestyleCooldownMs`, on top of
- * the job queue's one image per person), and if so records it. In memory, lost on restart.
+ * the job queue's one image per person), and if so records it. Entries past their cooldown are
+ * dropped from the front as it goes, so the map holds only people inside it (and at most
+ * `restyleTracked`). In memory, lost on restart.
  */
 export function takeRestyleSlot(userId: string, now = Date.now()): boolean {
+  for (const [user, at] of lastRestyle) {
+    if (now - at < limits.quoteRestyleCooldownMs) break;
+    lastRestyle.delete(user);
+  }
   const last = lastRestyle.get(userId);
   if (last !== undefined && now - last < limits.quoteRestyleCooldownMs) return false;
-  if (lastRestyle.size >= 1000) {
-    for (const [user, at] of lastRestyle) {
-      if (now - at >= limits.quoteRestyleCooldownMs) lastRestyle.delete(user);
-    }
+  lastRestyle.delete(userId);
+  if (lastRestyle.size >= restyleTracked) {
+    const oldest = lastRestyle.keys().next();
+    if (!oldest.done) lastRestyle.delete(oldest.value);
   }
   lastRestyle.set(userId, now);
   return true;
+}
+
+/** How many people `takeRestyleSlot` is tracking (for tests). */
+export function trackedRestylers(): number {
+  return lastRestyle.size;
 }
 
 /** The row of restyle buttons under a quote in `state.theme`. */

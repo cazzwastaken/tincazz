@@ -768,7 +768,13 @@ describe('restyle buttons', () => {
   let maker = 500000000000000000n;
   const nextMaker = () => String(++maker);
 
-  function press(userId: string, state: Partial<RestyleButton>, guild: unknown, by = userId) {
+  function press(
+    userId: string,
+    state: Partial<RestyleButton>,
+    guild: unknown,
+    by = userId,
+    message: Record<string, unknown> = {},
+  ) {
     const customId = encodeRestyleButton({
       action: 'next',
       theme: 'classic',
@@ -780,6 +786,7 @@ describe('restyle buttons', () => {
     });
     const base = makeButton(client, { customId, userId, guildId });
     const interaction = Object.assign(base, {
+      message: { ...base.message, ...message },
       guild,
       channelId,
       deferUpdate: vi.fn(async () => {
@@ -823,7 +830,22 @@ describe('restyle buttons', () => {
     await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleGone));
-    expect(interaction.editReply).not.toHaveBeenCalled();
+    // the dead buttons go
+    expect(interaction.editReply).toHaveBeenCalledWith({ components: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a message the presser can no longer read as gone, without fetching it', async () => {
+    const fetchMock = stubFetch();
+    const { guild, channel } = guildWith(targetMessage(), {
+      userPermissions: PermissionFlagsBits.ViewChannel,
+    });
+    const interaction = press(nextMaker(), {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleGone));
+    expect(interaction.editReply).toHaveBeenCalledWith({ components: [] });
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -835,7 +857,108 @@ describe('restyle buttons', () => {
     await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
 
     expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNotPerson));
+    expect(interaction.editReply).toHaveBeenCalledWith({ components: [] });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('retires the buttons of a message edited down to nothing', async () => {
+    stubFetch();
+    const { guild } = guildWith(targetMessage({ content: '' }));
+    const interaction = press(nextMaker(), {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteNoText));
+    expect(interaction.editReply).toHaveBeenCalledWith({ components: [] });
+  });
+
+  it('redraws a whole chain, keeping its depth, and clears a prefix note that no longer applies', async () => {
+    const fetchMock = stubFetch();
+    const stored = [chainMessage(1, null), chainMessage(2, 1), chainMessage(3, 2)];
+    const { guild, channel } = guildHolding(stored);
+    const interaction = press(nextMaker(), { chain: 3, messageId: id(3), theme: 'ocean' }, guild);
+    await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled(), { timeout: 20_000 });
+
+    expect(channel.messages.fetch.mock.calls.map((call) => call[0])).toEqual([id(3), id(2), id(1)]);
+    // one avatar download for the one author
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await sentPages(interaction.editReply.mock.calls)).toBe(conversationTimeline(3).length);
+    expect(sentButtons(interaction.editReply.mock.calls)[0]).toMatchObject({
+      theme: 'aurora',
+      chain: 3,
+      messageId: id(3),
+    });
+    expect(sentContent(interaction.editReply.mock.calls)).toBe('');
+  }, 30_000);
+
+  it('refreshes the small-print note of a prefix quote', async () => {
+    stubFetch();
+    const { guild } = guildHolding([chainMessage(1, null)]);
+    const interaction = press(nextMaker(), { chain: 3, messageId: id(1) }, guild);
+    await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalled(), { timeout: 15_000 });
+
+    expect(sentContent(interaction.editReply.mock.calls)).toBe(`-# ${messages.quoteChainNotReply}`);
+    expect(interaction.followUp).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('sends the note of a /quote reply privately and leaves its content alone', async () => {
+    stubFetch();
+    const { guild } = guildHolding([chainMessage(1, null)]);
+    const who = nextMaker();
+    const interaction = press(who, { chain: 3, messageId: id(1) }, guild, who, {
+      interactionMetadata: { id: '1' },
+    });
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 15_000 });
+
+    expect(sentContent(interaction.editReply.mock.calls)).toBeUndefined();
+    const note = interaction.followUp.mock.calls[0]?.[0] as never;
+    expect(cardText(note)).toBe(messages.quoteChainNotReply);
+    expect((note as { flags: number }).flags & MessageFlags.Ephemeral).toBeTruthy();
+  }, 30_000);
+
+  it('keeps the buttons while the presser is busy, and when a redraw times out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      // the avatar download hangs until the job's timeout aborts it
+      const fetchMock = vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const { guild } = guildWith(targetMessage());
+      const who = nextMaker();
+      const first = press(who, {}, guild);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled(), { timeout: 10_000 });
+
+      // past the restyle cooldown, but the first redraw still holds the person's job
+      vi.setSystemTime(Date.now() + 2 * limits.quoteRestyleCooldownMs);
+      const second = press(who, { action: 'random' }, guild);
+      await vi.waitFor(() => expect(second.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+      expect(second.followUp).toHaveBeenCalledWith(errorReply(messages.busyUser));
+      expect(second.editReply).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(limits.jobTimeoutMs);
+      await vi.waitFor(() => expect(first.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+      expect(first.followUp).toHaveBeenCalledWith(errorReply(messages.timeout));
+      expect(first.editReply).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
+  it('answers privately when a redraw fails unexpectedly', async () => {
+    stubFetch();
+    const broken = Object.defineProperty({ ...targetMessage() }, 'author', {
+      get() {
+        throw new Error('boom');
+      },
+    });
+    const { guild } = guildWith(broken);
+    const interaction = press(nextMaker(), {}, guild);
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+
+    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleFailed));
   });
 
   it('throttles a second restyle by the same person', async () => {

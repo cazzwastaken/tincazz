@@ -9,6 +9,7 @@ import {
   restyledTheme,
   restyleRow,
   takeRestyleSlot,
+  trackedRestylers,
 } from '../src/features/imaging/quote-buttons.js';
 import { nextQuoteTheme, quoteThemeNames } from '../src/features/imaging/quote-themes.js';
 
@@ -121,14 +122,44 @@ describe('takeRestyleSlot', () => {
     expect(takeRestyleSlot('800000000000000001', now + limits.quoteRestyleCooldownMs)).toBe(true);
   });
 
-  it('keeps letting new people in after many restyles (old entries are pruned)', () => {
+  it('drops people once their cooldown is over', () => {
+    const start = 2_000_000;
     for (let i = 0; i < 1500; i++) {
-      expect(
-        takeRestyleSlot(
-          `9000000000000${String(i).padStart(5, '0')}`,
-          2_000_000 + i * limits.quoteRestyleCooldownMs,
-        ),
-      ).toBe(true);
+      const user = `9000000000000${String(i).padStart(5, '0')}`;
+      expect(takeRestyleSlot(user, start + i * limits.quoteRestyleCooldownMs)).toBe(true);
     }
+    expect(trackedRestylers()).toBe(1);
+  });
+
+  it('tracks a bounded number of people however many restyle at once', () => {
+    const now = 10_000_000_000;
+    for (let i = 0; i < 6000; i++)
+      takeRestyleSlot(`91000000000000${String(i).padStart(4, '0')}`, now);
+    expect(trackedRestylers()).toBeLessThanOrEqual(5000);
+    // the most recent ones are still held to their cooldown
+    expect(takeRestyleSlot('910000000000005999', now + 1)).toBe(false);
+  });
+
+  it('matches a model of one restyle per cooldown per person', () => {
+    let clock = 20_000_000_000;
+    fc.assert(
+      fc.property(
+        fc.array(fc.record({ user: fc.integer({ min: 0, max: 4 }), wait: fc.nat({ max: 4000 }) }), {
+          maxLength: 60,
+        }),
+        (steps) => {
+          clock += 1_000_000;
+          const last = new Map<number, number>();
+          for (const { user, wait } of steps) {
+            clock += wait;
+            const before = last.get(user);
+            const expected =
+              before === undefined || clock - before >= limits.quoteRestyleCooldownMs;
+            expect(takeRestyleSlot(`92000000000000000${user}`, clock)).toBe(expected);
+            if (expected) last.set(user, clock);
+          }
+        },
+      ),
+    );
   });
 });
