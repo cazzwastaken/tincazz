@@ -227,17 +227,61 @@ describe('pixel effects', () => {
   });
 
   it('pixelate and blur default to their old output, and take a value', async () => {
+    // The parameters before values existed: blocks a 32nd of the width (at least 2 px), each the
+    // rounded average of its pixels, and a blur of sigma max(2, width / 80).
+    const oldPixelate = (frames: Frames) => {
+      const { width, pageHeight } = frames;
+      const block = Math.max(2, Math.round(width / 32));
+      const data = Buffer.alloc(frames.data.length);
+      for (let page = 0; page < frames.pages; page++) {
+        const base = page * width * pageHeight * 4;
+        for (let by = 0; by < pageHeight; by += block) {
+          for (let bx = 0; bx < width; bx += block) {
+            const ys = Math.min(pageHeight, by + block);
+            const xs = Math.min(width, bx + block);
+            for (let c = 0; c < 4; c++) {
+              let sum = 0;
+              for (let y = by; y < ys; y++)
+                for (let x = bx; x < xs; x++)
+                  sum += frames.data[base + (y * width + x) * 4 + c] ?? 0;
+              const avg = Math.round(sum / ((ys - by) * (xs - bx)));
+              for (let y = by; y < ys; y++)
+                for (let x = bx; x < xs; x++) data[base + (y * width + x) * 4 + c] = avg;
+            }
+          }
+        }
+      }
+      return data;
+    };
+    const oldBlur = async (frames: Frames) => {
+      const bytes = frames.width * frames.pageHeight * 4;
+      const pages = await Promise.all(
+        Array.from({ length: frames.pages }, (_, page) =>
+          sharp(frames.data.subarray(page * bytes, (page + 1) * bytes), {
+            raw: { width: frames.width, height: frames.pageHeight, channels: 4 },
+          })
+            .blur(Math.max(2, frames.width / 80))
+            .raw()
+            .toBuffer(),
+        ),
+      );
+      return Buffer.concat(pages);
+    };
+    // 64 wide is on both floors; 200 and 320 are past them (6 and 10 px blocks, sigma 2.5 and 4).
+    for (const [width, height] of [
+      [64, 48],
+      [200, 30],
+      [320, 24],
+    ] as const) {
+      const frames = gradient(width, height, 2);
+      expect((await applyEffect(frames, 'pixelate')).data.equals(oldPixelate(frames))).toBe(true);
+      expect((await applyEffect(frames, 'blur')).data.equals(await oldBlur(frames))).toBe(true);
+    }
     const src = gradient(64, 48, 2);
-    expect((await applyEffect(src, 'pixelate')).data).toEqual(
-      (await applyEffect(src, 'pixelate', { value: { kind: 'integer', amount: 32 } })).data,
-    );
     // 64 / 8 = 8 px blocks
     const chunky = await applyEffect(src, 'pixelate', { value: { kind: 'integer', amount: 8 } });
     expect(pixelAt(chunky, 0, 0, 0)).toEqual(pixelAt(chunky, 0, 7, 7));
     expect(pixelAt(chunky, 0, 0, 0)).not.toEqual(pixelAt(chunky, 0, 8, 0));
-    expect((await applyEffect(src, 'blur')).data).toEqual(
-      (await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 4 } })).data,
-    );
     const soft = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 1 } });
     const hard = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 10 } });
     expect(soft.data.equals(hard.data)).toBe(false);
