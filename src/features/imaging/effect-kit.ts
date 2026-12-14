@@ -46,6 +46,32 @@ export async function mapBytes(
 }
 
 /**
+ * Per-pixel JavaScript, one page at a time: `run` fills `dst` (zeroed, the page's size) from the
+ * page `src`. Unlike `mapBytes`, the event loop gets a turn between pages, so work heavier than a
+ * byte map cannot stall the bot for a whole animation. `signal` is checked between pages.
+ */
+export async function mapPagePixels(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  run: (src: Buffer, dst: Buffer, index: number) => void,
+): Promise<Frames> {
+  const bytes = frameBytes(frames);
+  const data = Buffer.alloc(bytes * frames.pages);
+  for (let index = 0; index < frames.pages; index++) {
+    await yieldToLoop();
+    signal?.throwIfAborted();
+    run(pageOf(frames, index), data.subarray(index * bytes, (index + 1) * bytes), index);
+  }
+  return { ...frames, data, delay: [...frames.delay] };
+}
+
+/** Copies each pixel's alpha from `src` onto `dst` (same size): sharp filters also change it. */
+export function copyAlpha(src: Buffer, dst: Buffer): Buffer {
+  for (let i = 3; i < dst.length; i += 4) dst[i] = src[i] ?? 0;
+  return dst;
+}
+
+/**
  * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
  * ms; an animation of fewer than that many frames is repeated until it has at least as many (as
  * far as the frame and pixel limits allow), so the motion stays smooth. Returns the source page
@@ -80,6 +106,51 @@ export function motionFrames(
  */
 export function motionLoop(frames: Pick<Frames, 'pages' | 'loop'>): number {
   return frames.pages === 1 ? 0 : frames.loop;
+}
+
+/** What `animate` passes to draw one output frame. */
+export interface MotionFrame {
+  /** the source page shown in this frame (raw RGBA, the source's size; do not write to it) */
+  page: Buffer;
+  /** this frame's index, from 0 */
+  index: number;
+  /** how many frames the output has */
+  count: number;
+  /** total play time of the output, in ms */
+  total: number;
+}
+
+/**
+ * A moving effect: the output frames of `motionFrames(frames, still)`, each drawn by `draw` at the
+ * source's size, looping as `motionLoop` says. The event loop gets a turn before each frame and
+ * `signal` is checked between frames. Anything random must be drawn before calling this, since
+ * frames are drawn several at a time.
+ */
+export async function animate(
+  frames: Frames,
+  still: { frames: number; delay: number },
+  signal: AbortSignal | undefined,
+  draw: (frame: MotionFrame) => Buffer | Promise<Buffer>,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, still);
+  const total = delay.reduce((sum, d) => sum + d, 0);
+  // Turns are chained, so each frame's JavaScript gets its own pass of the event loop even though
+  // `renderPages` starts several at once (sharp work in a frame still overlaps).
+  let turns = Promise.resolve();
+  const data = await renderPages(frames, source.length, signal, async (index) => {
+    const turn = turns.then(yieldToLoop);
+    turns = turn;
+    await turn;
+    signal?.throwIfAborted();
+    const page = pageOf(frames, source[index] ?? 0);
+    return draw({ page, index, count: source.length, total });
+  });
+  return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
+}
+
+/** Whole cycles of a looping motion in `total` ms, about one per `msPerCycle` and at least one. */
+export function cyclesIn(total: number, msPerCycle: number): number {
+  return Math.max(1, Math.round(total / msPerCycle));
 }
 
 /**

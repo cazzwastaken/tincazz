@@ -225,6 +225,32 @@ describe('pixel effects', () => {
     expect(pixelAt(out, 0, 0, 0)).not.toEqual(pixelAt(out, 0, 2, 0));
   });
 
+  it('pixelate and blur default to their old output, and take a value', async () => {
+    const src = gradient(64, 48, 2);
+    expect((await applyEffect(src, 'pixelate')).data).toEqual(
+      (await applyEffect(src, 'pixelate', { value: { kind: 'integer', amount: 32 } })).data,
+    );
+    // 64 / 8 = 8 px blocks
+    const chunky = await applyEffect(src, 'pixelate', { value: { kind: 'integer', amount: 8 } });
+    expect(pixelAt(chunky, 0, 0, 0)).toEqual(pixelAt(chunky, 0, 7, 7));
+    expect(pixelAt(chunky, 0, 0, 0)).not.toEqual(pixelAt(chunky, 0, 8, 0));
+    expect((await applyEffect(src, 'blur')).data).toEqual(
+      (await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 4 } })).data,
+    );
+    const soft = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 1 } });
+    const hard = await applyEffect(src, 'blur', { value: { kind: 'integer', amount: 10 } });
+    expect(soft.data.equals(hard.data)).toBe(false);
+  });
+
+  it('pixelate gives the event loop a turn between pages', async () => {
+    let ran = false;
+    setImmediate(() => {
+      ran = true;
+    });
+    await applyEffect(gradient(16, 12, 3), 'pixelate');
+    expect(ran).toBe(true);
+  });
+
   it('circle crops to the centred square with transparent corners', async () => {
     const out = await applyEffect(gradient(20, 10), 'circle');
     expect([out.width, out.pageHeight]).toEqual([10, 10]);

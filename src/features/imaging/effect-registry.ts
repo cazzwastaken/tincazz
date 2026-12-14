@@ -114,13 +114,29 @@ const registry = {
     label: 'Pixelate',
     description: 'Turn it into big chunky pixels.',
     family: 'filter',
-    apply: pixelate,
+    param: {
+      kind: 'integer',
+      name: 'blocks',
+      min: 4,
+      max: 128,
+      default: 32,
+      suggestions: [8, 16, 32, 64],
+    },
+    apply: (frames, { value, signal }) => pixelate(frames, value, signal),
   }),
   blur: defineEffect({
     label: 'Blur',
     description: 'Blur it.',
     family: 'filter',
-    apply: (frames, { signal }) => blur(frames, signal),
+    param: {
+      kind: 'integer',
+      name: 'strength',
+      min: 1,
+      max: 10,
+      default: 4,
+      suggestions: [1, 4, 10],
+    },
+    apply: (frames, { value, signal }) => blur(frames, value, signal),
   }),
 
   // mirror
