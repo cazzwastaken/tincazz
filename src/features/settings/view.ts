@@ -24,6 +24,7 @@ import {
   honeypot,
   honeypotChannelProblem,
   honeypotNaming,
+  honeypotReachGaps,
   honeypotRenameProblem,
 } from '../honeypot/index.js';
 import { logKinds } from '../logs/config.js';
@@ -111,11 +112,16 @@ export function buildSettingsView(
   const potNaming = honeypotNaming(db, guildId);
   let potProblem: string | undefined;
   let potRenameProblem: string | undefined;
+  let potReachGaps: string[] = [];
   if (pot.channelId) {
     const channel = guild?.channels.cache.get(pot.channelId);
     potProblem = channel
       ? honeypotChannelProblem(channel as never, me)
       : 'channel no longer exists';
+    const everyone = guild?.roles.everyone;
+    if (channel && everyone && !potProblem) {
+      potReachGaps = honeypotReachGaps(channel as never, everyone);
+    }
     if (channel && potNaming.rotation !== 'off') {
       potRenameProblem = honeypotRenameProblem(channel as never, me);
     }
@@ -198,6 +204,7 @@ export function buildSettingsView(
       rotation: potNaming.rotation,
       problem: potProblem,
       renameProblem: potRenameProblem,
+      reachGaps: potReachGaps,
     },
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,

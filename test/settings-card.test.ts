@@ -67,6 +67,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       rotation: 'weekly',
       problem: honeypotChannelProblem(channel, me),
       renameProblem: honeypotRenameProblem(channel, me),
+      reachGaps: ['View Channel', 'Send Messages', 'Attach Files'],
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
     antinuke: {
@@ -190,6 +191,9 @@ describe('settings sections length', () => {
       }
       for (const { name } of view.moderation.missingPermissions ?? []) expect(text).toContain(name);
       expect(text).toContain('**Honeypot name:** a new one from the list, weekly');
+      expect(text).toContain(
+        '`@everyone` lacks View Channel, Send Messages and Attach Files there',
+      );
       // Shortened channel lists say how many are left out.
       for (const [from, total] of [
         [400, 25],

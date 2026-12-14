@@ -46,6 +46,8 @@ export interface SettingsView {
     problem?: string;
     /** Why a rotating honeypot can't be renamed. */
     renameProblem?: string;
+    /** What `@everyone` lacks there to post (and so be caught). */
+    reachGaps?: string[];
   };
   gate: {
     channelId?: string;
@@ -115,6 +117,8 @@ interface Layout {
   channelsShown: number;
 }
 
+const joinNames = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 const warn = (problem?: string) => (problem ? ` ⚠️ ${problem}` : '');
 const cmd = (text: string) => ` · \`${text}\``;
 const count = (n: number, one: string, many = `${one}s`) =>
@@ -451,6 +455,11 @@ export const settingsSections: readonly SectionSpec[] = [
       const lines = [
         `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${honeypot.lastCaughtAt === undefined ? '' : `, last ${discordTime(honeypot.lastCaughtAt)}`}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
         '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
+        ...(honeypot.channelId && honeypot.reachGaps && honeypot.reachGaps.length > 0
+          ? [
+              `-# ⚠️ \`@everyone\` lacks ${joinNames(honeypot.reachGaps)} there, so an account without them can't post and isn't caught. Fine if a role every member has allows them.`,
+            ]
+          : []),
         ...(honeypot.channelId
           ? [
               `**Honeypot name:** ${honeypot.rotation === 'off' ? 'kept' : `a new one from the list, ${honeypot.rotation}`}${warn(honeypot.renameProblem)}${cmd('/settings honeypot rotate')}`,

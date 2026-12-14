@@ -3,6 +3,7 @@ import {
   type GuildMember,
   PermissionFlagsBits,
   type PermissionsBitField,
+  type Role,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
@@ -37,6 +38,25 @@ export function honeypotChannelProblem(
     return 'I need the Ban Members permission.';
   }
   return undefined;
+}
+
+const reachPermissions = [
+  ['View Channel', PermissionFlagsBits.ViewChannel],
+  ['Send Messages', PermissionFlagsBits.SendMessages],
+  ['Attach Files', PermissionFlagsBits.AttachFiles],
+] as const;
+
+/**
+ * What `@everyone` lacks in the honeypot to post there, by name. A spam account that can't post
+ * (or can't attach the image it spams) is never caught. Not a hard problem: a role every member
+ * has (such as the join gate's) may give them instead.
+ */
+export function honeypotReachGaps(
+  channel: { permissionsFor(role: Role): Readonly<PermissionsBitField> | null },
+  everyone: Role,
+): string[] {
+  const permissions = channel.permissionsFor(everyone);
+  return reachPermissions.filter(([, bit]) => !permissions?.has(bit)).map(([name]) => name);
 }
 
 /** Why this channel can't become the honeypot (a log, game or Hall of Fame channel), or undefined. */
