@@ -28,7 +28,7 @@ export interface DrawnStep {
   halve?: boolean;
 }
 
-/** Retry rungs encode at a lower effort, as the main ladder's do. */
+/** Retry rungs drop dithering and reuse unchanged pixels, as the main ladder's do. */
 const squeezed: GifTuning = { dither: 0, interFrameMaxError: 32, effort: 4 };
 
 /** Full size first, then cheaper encodes, then a smaller drawing, then half the frames. */
