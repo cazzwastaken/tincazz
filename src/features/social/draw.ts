@@ -1,7 +1,6 @@
 import sharp from 'sharp';
 import {
   blendOver,
-  captionFont,
   captionFontFile,
   ensureFonts,
   escapeMarkup,
@@ -89,8 +88,21 @@ export interface LabelStyle {
   outline?: string;
   /** outline radius in pixels (default: a twelfth of the size) */
   stroke?: number;
-  /** Pango font description; default Barlow Condensed Black with the emoji fallback */
+  /** Pango font description; default `labelFont` */
   font?: string;
+}
+
+/**
+ * Barlow Condensed Black, then Noto Sans (Cyrillic, Greek and the Latin Barlow lacks), then Noto
+ * Emoji: only bundled fonts, the ones `coverage.ts` checks a name against.
+ */
+export function labelFont(size: number): string {
+  return `Barlow Condensed, Noto Sans, Noto Emoji, Black ${size}`;
+}
+
+/** Noto Sans SemiBold (a bundled weight) with the emoji fallback, for plain lines. */
+export function plainFont(size: number): string {
+  return `Noto Sans, Noto Emoji, SemiBold ${size}`;
 }
 
 /**
@@ -101,7 +113,7 @@ export async function label(text: string, style: LabelStyle): Promise<Raster> {
   await ensureFonts();
   const radius = style.outline ? Math.max(1, style.stroke ?? Math.round(style.size / 12)) : 0;
   const glyphs = await renderTextRaster(`<span foreground="white">${escapeMarkup(text)}</span>`, {
-    font: style.font ?? captionFont(style.size),
+    font: style.font ?? labelFont(style.size),
     fontfile: captionFontFile,
     width: Math.max(1, style.width - 2 * radius),
   });

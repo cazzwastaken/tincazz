@@ -16,6 +16,9 @@ slash commands and menus also work as a user app (in DMs, group DMs and servers 
   between is equally likely.
 - The couple name is the first half of the first name and the second half of the second.
 - Shipping someone with themselves always gives 100%.
+- The card draws Latin, Cyrillic and Greek names and simple emoji. A name in another script is
+  left off the card (it is still in the message), and emoji the card cannot draw, such as flags,
+  are left out of the name.
 
 ## Actions
 

@@ -31,6 +31,13 @@ export {
   staleActionUsers,
 } from './counts.js';
 export {
+  bundledFontsHave,
+  cardName,
+  drawableName,
+  drawsGrapheme,
+  fontCodePoints,
+} from './coverage.js';
+export {
   type ActionCounter,
   actionParties,
   actionText,

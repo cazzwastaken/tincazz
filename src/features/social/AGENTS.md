@@ -19,7 +19,15 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
 - `draw.ts`: SVG rendering, outlined text with the bundled fonts (production has no system fonts:
   never SVG `<text>`), `blendAt` (rounds positions for `blendOver`), the heart path, a seeded
   random.
-- `ship-card.ts`: the card, one still frame through `encodeDrawn`.
+- `coverage.ts`: which names the bundled fonts draw (production has only `assets/fonts`).
+  `fontCodePoints` reads a font's `cmap`; `drawableName` keeps a name whose every grapheme draws,
+  drops undrawable emoji (ZWJ families, flags, skin tones, keycaps: the monochrome Noto Emoji
+  breaks them apart) and leaves off a name with any other undrawable grapheme (CJK, Arabic,
+  Hebrew, Thai...: dropping letters would garble it). `cardName` applies it with the bundled
+  fonts. Text on a card uses `labelFont` or `plainFont` (`draw.ts`), bundled families and weights
+  only; `test/social-coverage.test.ts` checks every verdict and popped word draws. Check how a
+  change looks with fontconfig limited to `assets/fonts` (`FONTCONFIG_FILE`), as in the image.
+- `ship-card.ts`: the card, one still frame through `encodeDrawn`. The verdict is one line.
 - `actions.ts`: `actionNames` (also the `?act` aliases: check a new one against every command
   name and alias, `test/command-names.test.ts` refuses a clash), each action's words and kind, and
   the cast: a kind action done to yourself is done to you by the bot, a rough one you do to

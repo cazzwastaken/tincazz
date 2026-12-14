@@ -1,5 +1,14 @@
 import { avatarDisc, type DrawnResult, encodeDrawn, type Frames } from '../imaging/index.js';
-import { blendAt, fittedLabel, heartPath, seeded, svgDocument, svgRaster } from './draw.js';
+import { cardName } from './coverage.js';
+import {
+  blendAt,
+  fittedLabel,
+  heartPath,
+  plainFont,
+  seeded,
+  svgDocument,
+  svgRaster,
+} from './draw.js';
 import type { Ship } from './ship.js';
 
 /** The ship card at scale 1, in pixels. */
@@ -13,9 +22,10 @@ export const shipCard = {
   heart: { x: 256, y: 146, size: 124 },
   bar: { x: 106, y: 236, width: 300, height: 16 },
   nameBox: { top: 12, height: 58, width: 470 },
-  verdictBox: { top: 262, height: 50, width: 470 },
+  /** one line, clear of the meter (which ends at 252) and the bottom edge */
+  verdictBox: { top: 264, height: 40, width: 470 },
   nameSizes: [48, 42, 36, 30, 26],
-  verdictSizes: [24, 21, 18],
+  verdictSizes: [24, 22, 20, 18],
 } as const;
 
 const colors = {
@@ -142,17 +152,21 @@ export async function drawShipCard(
   const { width, height, avatarSize, left, right, heart, nameBox, verdictBox } = shipCard;
   const page = { width: s(width), height: s(height) };
   const size = s(avatarSize);
+  const couple = cardName(info.name);
   const [base, first, second, name, percent, verdict] = await Promise.all([
     svgRaster(cardSvg(info, scale)),
     avatarDisc(avatars[0], size),
     avatarDisc(avatars[1], size),
-    fittedLabel(
-      info.name,
-      shipCard.nameSizes.map(s),
-      { width: s(nameBox.width), height: s(nameBox.height) },
-      { fill: colors.name, outline: colors.nameOutline },
-      true,
-    ),
+    // A name the bundled fonts cannot draw is left off; the message text carries it.
+    couple === null
+      ? null
+      : fittedLabel(
+          couple,
+          shipCard.nameSizes.map(s),
+          { width: s(nameBox.width), height: s(nameBox.height) },
+          { fill: colors.name, outline: colors.nameOutline },
+          true,
+        ),
     fittedLabel(
       `${info.percent}%`,
       [s(34), s(30), s(26)],
@@ -167,19 +181,22 @@ export async function drawShipCard(
         width: s(verdictBox.width),
         height: s(verdictBox.height),
       },
-      { fill: colors.verdict, font: `Noto Sans, Noto Emoji, Bold ${s(shipCard.verdictSizes[0])}` },
+      { fill: colors.verdict, font: plainFont(s(shipCard.verdictSizes[0])) },
+      true,
     ),
   ]);
   const data = base.data;
   blendAt(data, page, first, s(left.x) - size / 2, s(left.y) - size / 2);
   blendAt(data, page, second, s(right.x) - size / 2, s(right.y) - size / 2);
-  blendAt(
-    data,
-    page,
-    name,
-    (page.width - name.width) / 2,
-    s(nameBox.top) + (s(nameBox.height) - name.height) / 2,
-  );
+  if (name) {
+    blendAt(
+      data,
+      page,
+      name,
+      (page.width - name.width) / 2,
+      s(nameBox.top) + (s(nameBox.height) - name.height) / 2,
+    );
+  }
   // The percentage sits in the round middle of the heart, a little above its centre.
   blendAt(data, page, percent, s(heart.x) - percent.width / 2, s(heart.y - 4) - percent.height / 2);
   blendAt(
