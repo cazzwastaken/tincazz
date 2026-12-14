@@ -18,21 +18,26 @@ export type TemplateField = keyof typeof templateText;
 export const undrawableText =
   "I can't draw those characters. Use Latin, Cyrillic or Greek letters, numbers or emoji.";
 
+/** A spoiler span, `||text||`, which may cross lines like Discord's. */
+const spoilerSpan = /\|\|[\s\S]+?\|\|/g;
+
 /**
- * Sanitises a template's text like a caption (`sanitizeCaption`: mentions become names, spoilers
- * are blocked out, invisible characters go), then keeps only what the bundled fonts draw
- * (`drawableText`). Empty stays empty; one-line fields join their lines. Throws an `ImagingError`
- * when it is over the field's limit or nothing of it can be drawn.
+ * Sanitises a template's text like a caption (`sanitizeCaption`: mentions become names, invisible
+ * characters go), then keeps only what the bundled fonts draw (`drawableText`). `||spoilers||` are
+ * left out (the templates draw no spoiler boxes), so text that is all spoiler is empty. Empty stays
+ * empty; one-line fields join their lines. Throws an `ImagingError` when it is over the field's
+ * limit (counted with mentions as the names they show) or nothing of it can be drawn.
  */
 export function sanitizeTemplateText(
   raw: string,
   field: TemplateField,
   names: MentionNames,
 ): string {
-  if (raw.trim().length === 0) return '';
+  const shown = raw.replace(spoilerSpan, ' ');
+  if (shown.trim().length === 0) return '';
   let text: string;
   try {
-    text = sanitizeCaption(raw, names);
+    text = sanitizeCaption(shown, names);
   } catch (error) {
     if (error instanceof ImagingError && error.message === messages.emptyCaption) return '';
     throw error;
@@ -41,7 +46,11 @@ export function sanitizeTemplateText(
   const lines = text.split('\n');
   text = limit.lines === 1 ? lines.join(' ') : lines.slice(0, limit.lines).join('\n');
   if ([...text].length > limit.chars) {
-    throw new ImagingError(`Keep the ${limit.label} under ${limit.chars} characters.`);
+    // A mention counts as the name it shows, which can be longer than what was typed.
+    const mentions = /<(?:@[!&]?|#)\d+>/.test(shown)
+      ? ' (mentions count as the names they show)'
+      : '';
+    throw new ImagingError(`Keep the ${limit.label} under ${limit.chars} characters${mentions}.`);
   }
   const drawn = drawableText(text);
   if (drawn.length === 0) throw new ImagingError(undrawableText);
@@ -175,12 +184,15 @@ export function jailUsage(prefix: string): string {
   return `Usage: \`${prefix}jail [@user | link]\`, or reply to a message with it (uses its image, or its author). With nothing it uses you. Or use \`/jail\`.`;
 }
 
+/** Said in the usage of a template that takes text after its source. */
+const userIdNote = 'A leading 17-20 digit number is a user ID, not text.';
+
 export function wantedUsage(prefix: string): string {
-  return `Usage: \`${prefix}wanted [@user | link] [name |] [reward]\`, e.g. \`${prefix}wanted @someone 5 cookies\` or \`${prefix}wanted my cat | $1m\`. With no reward, a user's bounty is always the same. Or use \`/wanted\`.`;
+  return `Usage: \`${prefix}wanted [@user | link] [name |] [reward]\`, e.g. \`${prefix}wanted @someone 5 cookies\` or \`${prefix}wanted my cat | $1m\`. With no reward, a user's bounty is always the same. ${userIdNote} Or use \`/wanted\`.`;
 }
 
 export function ripUsage(prefix: string): string {
-  return `Usage: \`${prefix}rip [@user | link] [name |] [epitaph]\`, e.g. \`${prefix}rip @someone died of cringe\`. Or use \`/rip\`.`;
+  return `Usage: \`${prefix}rip [@user | link] [name |] [epitaph]\`, e.g. \`${prefix}rip @someone died of cringe\`. ${userIdNote} Or use \`/rip\`.`;
 }
 
 export function watermarkUsage(prefix: string): string {
@@ -188,5 +200,5 @@ export function watermarkUsage(prefix: string): string {
 }
 
 export function frameUsage(prefix: string): string {
-  return `Usage: \`${prefix}frame <style> [@user | link] [caption]\`, e.g. \`${prefix}frame polaroid best day ever\`. Styles: ${frameStyles.join(', ')}. Or use \`/frame\`.`;
+  return `Usage: \`${prefix}frame <style> [@user | link] [caption]\`, e.g. \`${prefix}frame polaroid best day ever\`. Styles: ${frameStyles.join(', ')}. ${userIdNote} Or use \`/frame\`.`;
 }

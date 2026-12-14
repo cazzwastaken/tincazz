@@ -3,15 +3,18 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanSubjectName,
   frameStyles,
+  frameUsage,
   ImagingError,
   noMentionNames,
   parseFrameArgs,
   parseNamedTemplateArgs,
   parseSourceOnlyArgs,
   parseWatermarkArgs,
+  ripUsage,
   sanitizeTemplateText,
   type TemplateField,
   templateText,
+  wantedUsage,
   watermarkStyles,
 } from '../src/features/imaging/index.js';
 
@@ -145,6 +148,34 @@ describe('template text', () => {
         }
       }),
     );
+  });
+
+  it('leaves spoilers out, so text that is all spoiler is empty', () => {
+    expect(sanitizeTemplateText('my ||secret|| cat', 'name', noMentionNames)).toBe('my cat');
+    expect(sanitizeTemplateText('||secret||', 'name', noMentionNames)).toBe('');
+    expect(sanitizeTemplateText('||a\nb||', 'epitaph', noMentionNames)).toBe('');
+    fc.assert(
+      fc.property(fc.string({ maxLength: 60 }), (inner) => {
+        const text = sanitizeTemplateText(`a ||${inner}x|| b`, 'caption', noMentionNames);
+        expect(text).toBe('a b');
+      }),
+    );
+  });
+
+  it('says mentions count as their names when they push text over the limit', () => {
+    const names = { ...noMentionNames, users: new Map([[id, 'n'.repeat(40)]]) };
+    expect(() => sanitizeTemplateText(`<@${id}>`, 'name', names)).toThrow(
+      `Keep the name under ${templateText.name.chars} characters (mentions count as the names they show).`,
+    );
+    expect(() => sanitizeTemplateText('x'.repeat(40), 'name', names)).toThrow(
+      `Keep the name under ${templateText.name.chars} characters.`,
+    );
+  });
+
+  it('usage of text templates says a leading long number is a user ID', () => {
+    for (const usage of [wantedUsage, ripUsage, frameUsage]) {
+      expect(usage('?')).toContain('17-20 digit number is a user ID');
+    }
   });
 
   it('display names become one short line', () => {
