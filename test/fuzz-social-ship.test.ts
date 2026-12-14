@@ -134,6 +134,10 @@ describe('name properties', () => {
       '\u0301',
       '\u180e',
       '\t',
+      '\u2065',
+      '\ufff0',
+      '\u{e0080}',
+      '\u{1d159}',
     );
     fc.assert(
       fc.property(fc.array(invisible, { maxLength: 12 }), (parts) => {

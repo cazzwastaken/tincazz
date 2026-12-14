@@ -17,12 +17,17 @@ function joins(char: string): boolean {
 }
 
 // Characters that draw as nothing but are not whitespace or format characters (Hangul fillers,
-// the blank braille pattern, the Mongolian vowel separator): treated as spaces.
-const blanks = /[\u115F\u1160\u180E\u2800\u3164\uFFA0]/gu;
+// the blank braille pattern, the Mongolian vowel separator, the musical symbol null notehead):
+// treated as spaces.
+const blanks = /[\u115F\u1160\u180E\u2800\u3164\uFFA0\u{1D159}]/gu;
 
-/** Whether `text` has something visible: not only spaces, joiners, marks or variation selectors. */
+/**
+ * Whether `text` has something visible: not only spaces, joiners, marks, variation selectors or
+ * other default-ignorable code points (unassigned ones such as U+2065, U+FFF0 or U+E0080 too).
+ * Only this check skips them: the name itself keeps them, as VS16, ZWJ and tags build emoji.
+ */
 function visible(text: string): boolean {
-  return text.replace(/[\s\p{Cf}\p{M}]/gu, '').length > 0;
+  return text.replace(/[\s\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}]/gu, '').length > 0;
 }
 
 /**
