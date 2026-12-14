@@ -7,12 +7,14 @@ import { rawInput } from './raster.js';
 // loop; an animation plays through with the motion over its playback (repeated when it is shorter
 // than the still loop, as far as the frame limits allow).
 
+// Frame counts for a still are kept near spin's 20: GIF encoding (about half a second a frame for a
+// tall photo, where every pixel changes) costs far more than drawing, and must fit the job timeout.
 const motion = {
   /** zoom: the last frame is held for `hold` ms on a still, before it starts over */
-  zoom: { frames: 24, delay: 50, hold: 700, scale: 2.5 },
+  zoom: { frames: 16, delay: 60, hold: 700, scale: 2.5 },
   bounce: { frames: 16, delay: 40, msPerCycle: 640 },
-  slide: { frames: 24, delay: 50, msPerCycle: 1200 },
-  fade: { frames: 20, delay: 60, msPerCycle: 1200 },
+  slide: { frames: 18, delay: 70, msPerCycle: 1260 },
+  fade: { frames: 16, delay: 75, msPerCycle: 1200 },
 } as const;
 
 /** The crop of a `width` x `height` frame zoomed in `scale` times about its centre. */

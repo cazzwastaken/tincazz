@@ -8,7 +8,7 @@ import { rawInput } from './raster.js';
 // (moving) glitch. Each keeps alpha.
 
 /** A still image becomes this many frames of `delay` ms for `glitch`. */
-const glitchMotion = { frames: 12, delay: 80 } as const;
+const glitchMotion = { frames: 6, delay: 100 } as const;
 
 /** A 3x3 sharpening kernel (sums to 1): `sharpen()` works in LAB and costs ten times as much. */
 const sharpenKernel = [-0.5, -0.5, -0.5, -0.5, 5, -0.5, -0.5, -0.5, -0.5];

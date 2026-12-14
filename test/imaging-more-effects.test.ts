@@ -225,7 +225,7 @@ describe('filters', () => {
 
   it('glitch flickers on a still, the same every time, and stays opaque on an opaque image', async () => {
     const out = await applyEffect(gradient(40, 30), 'glitch');
-    expect(out.pages).toBe(12);
+    expect(out.pages).toBe(6);
     expect(out.loop).toBe(0);
     expect(alphas(out).every((a) => a === 255)).toBe(true);
     const plans = glitchFrames(12, 40, 30);
@@ -345,11 +345,11 @@ describe('mirror and shape', () => {
 
 describe('motion', () => {
   it.each([
-    ['zoom', 24],
+    ['zoom', 16],
     ['bounce', 16],
-    ['slide', 24],
-    ['fade', 20],
-    ['glitch', 12],
+    ['slide', 18],
+    ['fade', 16],
+    ['glitch', 6],
     ['rainbow', 24],
   ] as const)('%s turns a still into a %i frame loop of the same size', async (effect, pages) => {
     const out = await applyEffect({ ...gradient(), loop: 1 }, effect);
@@ -376,7 +376,7 @@ describe('motion', () => {
     const out = await applyEffect(src, 'zoom');
     expect(out.data.subarray(0, 40 * 30 * 4).equals(src.data)).toBe(true);
     expect(out.delay.at(-1)).toBe(700);
-    expect(out.delay.slice(0, -1).every((d) => d === 50)).toBe(true);
+    expect(out.delay.slice(0, -1).every((d) => d === 60)).toBe(true);
     expect(zoomCrop(40, 30, 2.5)).toEqual({ left: 12, top: 9, width: 16, height: 12 });
     expect(zoomCrop(3, 3, 100)).toEqual({ left: 1, top: 1, width: 1, height: 1 });
   });
@@ -384,18 +384,18 @@ describe('motion', () => {
   it('slide moves the image sideways, wrapping around', async () => {
     const src = gradient(24, 6);
     const out = await applyEffect(src, 'slide');
-    // Frame 12 of 24 is half way: 12 px along.
-    expect(pixelAt(out, 12, 0, 2)).toEqual(pixelAt(src, 0, 12, 2));
-    expect(pixelAt(out, 12, 12, 2)).toEqual(pixelAt(src, 0, 0, 2));
+    // Frame 9 of 18 is half way: 12 px along.
+    expect(pixelAt(out, 9, 0, 2)).toEqual(pixelAt(src, 0, 12, 2));
+    expect(pixelAt(out, 9, 12, 2)).toEqual(pixelAt(src, 0, 0, 2));
     expect(pixelAt(out, 0, 5, 2)).toEqual(pixelAt(src, 0, 5, 2));
   });
 
   it('fade goes to black half way and back', async () => {
     const out = await applyEffect(flat(4, 4, [200, 100, 50, 180]), 'fade');
     expect(pixelAt(out, 0)).toEqual([200, 100, 50]);
-    expect(pixelAt(out, 10)).toEqual([0, 0, 0]);
-    expect(pixelAt(out, 5)[0]).toBeGreaterThan(80);
-    expect(pixelAt(out, 5)[0]).toBeLessThan(120);
+    expect(pixelAt(out, 8)).toEqual([0, 0, 0]);
+    expect(pixelAt(out, 4)[0]).toBeGreaterThan(80);
+    expect(pixelAt(out, 4)[0]).toBeLessThan(120);
     expect(alphas(out).every((a) => a === 180)).toBe(true);
   });
 
