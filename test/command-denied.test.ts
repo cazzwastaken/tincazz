@@ -2,6 +2,8 @@ import { container, Events, UserError } from '@sapphire/framework';
 import { MessageFlags } from 'discord.js';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { openDatabase } from '../src/db/index.js';
+import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
@@ -83,4 +85,45 @@ it('replies ephemerally to a denied context menu command', async () => {
   client.emit(Events.ContextMenuCommandDenied, denied(), { interaction } as never);
   await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1));
   expect(interaction.reply).toHaveBeenCalledWith(errorReply('Wait 5s'));
+});
+
+it('stays quiet for an image command a mention left to AI chat, and replies where AI chat is off', async () => {
+  const botId = '123456789012345678';
+  const previous = { aiChat: container.aiChat, db: container.db };
+  container.db = openDatabase(':memory:');
+  try {
+    const petpet = client.stores.get('commands').get('petpet');
+    const help = client.stores.get('commands').get('help');
+    const messageStub = (id: string) => ({
+      id,
+      guildId: '2',
+      channelId: '3',
+      channel: { id: '3' },
+      member: null,
+      reply: vi.fn(async (_options?: unknown) => undefined),
+    });
+    const emitMention = (message: ReturnType<typeof messageStub>, command: unknown) =>
+      client.emit(Events.MessageCommandDenied, denied(), {
+        message,
+        command,
+        context: { prefix: `<@${botId}>`, commandName: 'pet', commandPrefix: `<@${botId}>` },
+      } as never);
+
+    container.aiChat = {} as never;
+    setAiChatEnabled(container.db, '2', true, 1);
+    const quiet = messageStub('8');
+    emitMention(quiet, petpet);
+    const other = messageStub('9');
+    emitMention(other, help);
+    await vi.waitFor(() => expect(other.reply).toHaveBeenCalledTimes(1));
+    expect(quiet.reply).not.toHaveBeenCalled();
+
+    container.aiChat = undefined;
+    const off = messageStub('10');
+    emitMention(off, petpet);
+    await vi.waitFor(() => expect(off.reply).toHaveBeenCalledTimes(1));
+  } finally {
+    container.aiChat = previous.aiChat;
+    container.db = previous.db;
+  }
 });

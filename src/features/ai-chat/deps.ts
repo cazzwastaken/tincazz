@@ -35,6 +35,9 @@ export function createAiChatDeps(
       const command = commands.get(word) ?? commands.aliases.get(word);
       return command !== undefined && typeof command.messageRun === 'function';
     },
+    // Image commands leave a mention to AI chat (`mentionLeftToAiChat`): "@bot pet names?" is a question.
+    yieldsMention: (word) =>
+      (commands.get(word) ?? commands.aliases.get(word))?.category === 'image',
     prefix: client.options.defaultPrefix,
     logger,
   };

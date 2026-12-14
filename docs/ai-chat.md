@@ -20,6 +20,9 @@ read text and code files attached to a question (see "Attachments").
   starts with "help" (`@bot help me with this code`) is a question for the AI wherever AI chat is on;
   where it is off, the help card is shown as before. A `?help ...` with
   the command prefix is always the command.
+- Where AI chat answers, a mention never runs an image command: `@bot pet names for a dog?` or
+  `@bot reverse this list` is a question, even though `pet` and `reverse` are image commands. Use
+  `?pet` or `/petpet` for the command. Where AI chat is off, the command runs as before.
 - A mention with only a picture or file attached and no text asks "What is this? Explain it."
 - When you reply to one of its answers it is also sent the earlier questions and answers of that
   conversation. Mentioning it again in the same channel within 10 minutes of its last answer to

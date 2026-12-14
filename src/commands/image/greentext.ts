@@ -1,5 +1,6 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
+import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   attachmentData,
   canAttachFiles,
@@ -107,6 +108,16 @@ export class GreentextCommand extends Command {
 
   public override async messageRun(message: Message, args: Args) {
     if (!message.inGuild()) return;
+    if (
+      mentionLeftToAiChat(
+        this.container.aiChat,
+        this.container.db,
+        message,
+        args.commandContext.prefix,
+      )
+    ) {
+      return;
+    }
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }

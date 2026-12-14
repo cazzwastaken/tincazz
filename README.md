@@ -45,6 +45,8 @@ Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
 - `/meme` or `?meme [link] <top> | <bottom>`: put white outlined meme text at the top and bottom.
 - `/petpet`, `?petpet` or `?pet`: pet an avatar or image with a drawn hand, as a GIF (also
   right-click a user > Apps > Pet).
+- Where AI chat is on, `@Tincazz pet ...` (or any image command after a mention) is a question for
+  AI chat; use the `?` prefix or the slash command for the image.
 
 **Economy**
 

@@ -1,7 +1,11 @@
+import { container } from '@sapphire/framework';
 import { ApplicationCommandType, type AttachmentBuilder, Collection, Events } from 'discord.js';
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { openDatabase } from '../src/db/index.js';
+import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
+import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { effectUsage, messages } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
@@ -188,5 +192,58 @@ describe('petpet command', () => {
     await vi.waitFor(() => expect(menu.editReply).toHaveBeenCalled(), { timeout: 5000 });
     expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p4/a.png`);
     expect((await sentGif(menu.editReply.mock.calls[0]?.[0], 'petpet.gif')).pages).toBe(10);
+  });
+});
+
+describe('mentions are left to AI chat when it answers them', () => {
+  const botId = '123456789012345678';
+
+  async function mentionPet(aiChatOn: boolean) {
+    const fetchMock = stubFetch();
+    const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
+    client.id = botId;
+    container.db = openDatabase(':memory:');
+    container.aiChat = aiChatOn ? ({} as never) : undefined;
+    if (aiChatOn) setAiChatEnabled(container.db, '2', true, 1);
+    try {
+      const petpet = client.stores.get('commands').get('petpet');
+      if (!petpet?.messageRun) throw new Error('petpet command not loaded');
+      const run = vi.spyOn(petpet, 'messageRun');
+      const message = prefixMessage(`<@${botId}> pet names for a dog?`, `m-${aiChatOn}`, false);
+      client.emit(Events.MessageCreate, message as never);
+      await vi.waitFor(() => expect(run).toHaveBeenCalled(), { timeout: 5000 });
+      await run.mock.results[0]?.value;
+      return { message, fetchMock };
+    } finally {
+      client.id = previous.id;
+      container.aiChat = previous.aiChat;
+      container.db = previous.db;
+    }
+  }
+
+  it('an image command invoked by mention stands aside where AI chat answers', async () => {
+    const { message, fetchMock } = await mentionPet(true);
+    expect(message.reply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('where AI chat is off the command still runs, so the mention gets a reply', async () => {
+    const { message } = await mentionPet(false);
+    expect(message.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("AI chat's deps keep image commands as commands but let them yield a mention", () => {
+    const deps = createAiChatDeps(
+      { ...container, aiChat: {} as never, client, stores: client.stores } as never,
+      botId,
+    );
+    if (!deps?.yieldsMention) throw new Error('no deps');
+    for (const word of ['pet', 'petpet', 'meme', 'motivate', 'reverse', 'slow', 'caption']) {
+      expect(deps.isCommand(word), word).toBe(true);
+      expect(deps.yieldsMention(word), word).toBe(true);
+    }
+    expect(deps.isCommand('help')).toBe(true);
+    expect(deps.yieldsMention('help')).toBe(false);
+    expect(deps.yieldsMention('gamba')).toBe(false);
   });
 });
