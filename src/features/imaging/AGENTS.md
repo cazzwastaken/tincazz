@@ -81,14 +81,17 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   even stride, so a loop shows no hitch, each frame taking the dropped ones' delays, so it plays
   as long), and the later rungs keep that stride: each encodes fewer pixels, and the predictions
   by width hold. The worst case measured, 100 noisy 512 px frames deepfried, encodes at about
-  0.55-0.9 µs per pixel: a whole job of 6-8 s here, so a VPS twice as slow running two jobs
-  still has room for the download. Most GIFs are under it (498 x 280 up to 57 frames); 100 frames
+  0.55-0.9 µs per pixel: a whole job of 5-8 s here (two at once took 5-10% longer each), so a
+  VPS twice as slow still fits the timeout when the first rung fits, as every source measured
+  did at 0.81 bytes a pixel or less. A forced second rung took up to 14 s, and the op itself still
+  runs on every frame. It is the backstop for every op; the templates also cap their frames at
+  decode, below it (`encodePixelBudget`), so their op work shrinks too. Most GIFs are under it (498 x 280 up to 57 frames); 100 frames
   of 512 x 512 keep 25, and a spin of a still taller than 512 x 780 keeps 10 of its 20. The
   ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels too.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
   yields per page itself with `yieldToLoop` (`mapBytes`, `circle`, the mirrors, the meme and poster
-  loops). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for
+  loops; `pixelate` does not yet). A 100-frame strip is 26 million pixels: one loop over all of it holds the whole bot for
   100 ms to 1 s. `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
 
 ## Quotes
