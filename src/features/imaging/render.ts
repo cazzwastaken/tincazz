@@ -12,6 +12,7 @@ import { applyGreentext, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
 import { applyPetpet, petpetSize } from './petpet.js';
+import { applyTemplate, type TemplateOp, templateDecodeOptions } from './templates/ops.js';
 
 export type ImageOperation =
   | { kind: 'bubble'; style: BubbleStyle; tail: TailSide; shape?: BubbleShape }
@@ -24,7 +25,9 @@ export type ImageOperation =
   | { kind: 'motivate'; top: string; bottom: string }
   /** at least one of the two has text */
   | { kind: 'meme'; top: string; bottom: string }
-  | { kind: 'petpet' };
+  | { kind: 'petpet' }
+  /** an avatar template (`templates/`): triggered, wanted, jail, rip, watermark, frame */
+  | { kind: 'template'; template: TemplateOp };
 
 export interface RenderResult {
   gif: Buffer;
@@ -125,6 +128,8 @@ async function operate(
       return applyMeme(frames, op.top, op.bottom, signal);
     case 'petpet':
       return applyPetpet(frames, petpetSize(width), signal);
+    case 'template':
+      return applyTemplate(frames, op.template, width, signal);
   }
 }
 
@@ -150,6 +155,8 @@ function decodeOptions(op: ImageOperation, maxWidth: number, signal?: AbortSigna
       };
     case 'petpet':
       return { maxWidth: petpetSize(maxWidth), upscale: true, signal };
+    case 'template':
+      return templateDecodeOptions(op.template, maxWidth, signal);
     default:
       return { maxWidth, upscale: true, signal };
   }

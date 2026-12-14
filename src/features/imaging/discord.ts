@@ -39,6 +39,7 @@ import {
   type StickerData,
   visibleReplyImage,
 } from './source.js';
+import { templateFileName } from './templates/ops.js';
 import { type MentionNames, mentionPatterns } from './text.js';
 
 const avatarOptions = { size: 512, extension: 'png', forceStatic: false } as const;
@@ -342,7 +343,9 @@ function renderJob(
     ? 'image.gif'
     : op.kind === 'effect'
       ? `${op.effect}.gif`
-      : `${op.kind}.gif`,
+      : op.kind === 'template'
+        ? templateFileName(op.template)
+        : `${op.kind}.gif`,
 ): Promise<Produced> {
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
     const buffer = await prepare(fetcher, signal);

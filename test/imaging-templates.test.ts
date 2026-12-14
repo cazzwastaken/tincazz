@@ -1,0 +1,322 @@
+import fc from 'fast-check';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import {
+  applyTemplate,
+  capFrames,
+  decodeFrames,
+  defaultBounty,
+  defaultEpitaph,
+  encodePixelBudget,
+  type Frames,
+  formatBounty,
+  frameCap,
+  frameStyles,
+  type ImageOperation,
+  limits,
+  renderImage,
+  rewardText,
+  ripYears,
+  rungOutputWidth,
+  stockImageId,
+  type TemplateOp,
+  templateDecodeOptions,
+  templateFileName,
+  tickTimeline,
+  triggeredCycle,
+  triggeredSize,
+  tvBarrel,
+  wantedAnimatedScale,
+  watermarkStripHeight,
+  watermarkStyles,
+} from '../src/features/imaging/index.js';
+import { makeGif, makePng } from './support/images.js';
+
+/** A still RGBA gradient, opaque unless `alpha`. */
+function gradient(width = 64, height = 48, pages = 1, alpha = false): Frames {
+  const data = Buffer.alloc(width * height * 4 * pages);
+  for (let p = 0; p < pages; p++) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = ((p * height + y) * width + x) * 4;
+        data[i] = (x * 4 + p * 10) % 256;
+        data[i + 1] = (y * 5) % 256;
+        data[i + 2] = 128;
+        data[i + 3] = alpha && x < width / 2 ? 0 : 255;
+      }
+    }
+  }
+  return {
+    data,
+    width,
+    pageHeight: height,
+    pages,
+    delay: Array.from({ length: pages }, () => (pages > 1 ? 50 : 0)),
+    loop: 0,
+  };
+}
+
+const pixel = (frames: Frames, page: number, x: number, y: number) => {
+  const i = ((page * frames.pageHeight + y) * frames.width + x) * 4;
+  return [...frames.data.subarray(i, i + 4)];
+};
+
+const templates: [string, TemplateOp][] = [
+  ['triggered', { kind: 'triggered' }],
+  ['wanted', { kind: 'wanted', name: 'Somebody', reward: '$5,000' }],
+  ['jail', { kind: 'jail' }],
+  ['rip', { kind: 'rip', name: 'Somebody', years: '2019 – 2026', epitaph: 'gg' }],
+  ...watermarkStyles.map((style): [string, TemplateOp] => [
+    `watermark ${style}`,
+    { kind: 'watermark', style },
+  ]),
+  ...frameStyles.map((style): [string, TemplateOp] => [
+    `frame ${style}`,
+    { kind: 'frame', style, caption: 'a caption' },
+  ]),
+];
+
+/** Decode `input` for `op` at a rung and draw the template, as `renderImage` does. */
+async function draw(input: Buffer, op: TemplateOp, rung = 512): Promise<Frames> {
+  const decoded = await decodeFrames(input, templateDecodeOptions(op, rung));
+  return applyTemplate(decoded, op, rung);
+}
+
+describe('template timelines and frame budgets', () => {
+  it('a still shakes for one cycle; an animation plays through within the cap', () => {
+    const still = tickTimeline([], 20, 10);
+    expect(still.source).toEqual(Array.from({ length: 10 }, () => 0));
+    expect(still.delay.every((d) => d === 20)).toBe(true);
+    const long = tickTimeline(
+      Array.from({ length: 100 }, () => 40),
+      20,
+      10,
+      50,
+    );
+    expect(long.source.length).toBeLessThanOrEqual(50);
+    // 4 s of animation at 80 ms per frame
+    expect(long.delay[0]).toBe(80);
+    expect(long.source[1]).toBe(2);
+    const short = tickTimeline([20, 20], 20, 10);
+    expect(short.source).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
+  });
+
+  it('keeps every source page in range and the length about the same', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 10, max: 2000 }), { minLength: 2, maxLength: 120 }),
+        fc.integer({ min: 1, max: 100 }),
+        (delays, cap) => {
+          const { source, delay } = tickTimeline(delays, 20, 10, cap);
+          expect(source.length).toBeGreaterThan(0);
+          expect(source.length).toBeLessThanOrEqual(Math.min(cap, limits.maxFrames));
+          for (const page of source) expect(page).toBeLessThan(delays.length);
+          expect(delay.every((d) => d >= 20)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('caps frames to the encode budget and keeps the total duration', () => {
+    const frames = gradient(8, 8, 30);
+    const capped = capFrames(frames, 7);
+    expect(capped.pages).toBe(7);
+    expect(capped.delay.reduce((a, b) => a + b, 0)).toBe(30 * 50);
+    expect(capFrames(frames, 40)).toBe(frames);
+    expect(frameCap(1)).toBe(limits.maxFrames);
+    expect(frameCap(encodePixelBudget)).toBe(1);
+    expect(frameCap(encodePixelBudget * 10)).toBe(1);
+  });
+});
+
+describe('wanted rewards', () => {
+  it('gives each user the same two-figure bounty every time', () => {
+    const a = defaultBounty('123456789012345678');
+    expect(defaultBounty('123456789012345678')).toBe(a);
+    expect(defaultBounty('123456789012345679')).not.toBe(a);
+    fc.assert(
+      fc.property(fc.string(), (id) => {
+        const bounty = defaultBounty(id);
+        expect(bounty).toBeGreaterThanOrEqual(100);
+        expect(bounty).toBeLessThanOrEqual(10_000_000);
+        expect(String(bounty).replace(/0+$/, '').length).toBeLessThanOrEqual(2);
+      }),
+    );
+  });
+
+  it('reads typed amounts as dollars and keeps other text', () => {
+    expect(formatBounty(1_250_000)).toBe('$1,250,000');
+    expect(rewardText('5000', '1')).toBe('$5,000');
+    expect(rewardText('$2.5m', '1')).toBe('$2,500,000');
+    expect(rewardText('1,000', '1')).toBe('$1,000');
+    expect(rewardText('3k', '1')).toBe('$3,000');
+    expect(rewardText('3 cookies', '1')).toBe('3 cookies');
+    expect(rewardText('', '42')).toBe(formatBounty(defaultBounty('42')));
+    expect(rewardText('  ', '42')).toBe(formatBounty(defaultBounty('42')));
+  });
+
+  it('never throws and never returns nothing', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 60 }), fc.string(), (text, id) => {
+        expect(rewardText(text, id).length).toBeGreaterThan(0);
+      }),
+    );
+  });
+});
+
+describe('rip years', () => {
+  it('runs from the year the account was made to now', () => {
+    // 175928847299117063 was made on 2016-04-30 (Discord's documentation example).
+    expect(ripYears('175928847299117063', Date.UTC(2026, 11, 14))).toBe('2016 – 2026');
+    expect(ripYears('not an id', Date.now())).toBe('');
+  });
+});
+
+describe('template rendering', () => {
+  it('triggered shakes a still in a fast loop, the same every time', async () => {
+    const png = await makePng({ width: 120, height: 120 });
+    const op: TemplateOp = { kind: 'triggered' };
+    const out = await draw(png, op);
+    expect(out.width).toBe(triggeredSize(512));
+    expect(out.pages).toBe(triggeredCycle.frames);
+    expect(out.delay.every((d) => d === triggeredCycle.delay)).toBe(true);
+    expect(out.loop).toBe(0);
+    expect(out.data.equals((await draw(png, op)).data)).toBe(true);
+    // red-tinted and opaque everywhere
+    const [r = 0, g = 0, b = 0, a] = pixel(out, 0, 10, 10);
+    expect(a).toBe(255);
+    expect(r).toBeGreaterThan(g + 40);
+    expect(r).toBeGreaterThan(b + 40);
+    // the frames differ: it shakes
+    const page = out.width * out.pageHeight * 4;
+    expect(out.data.subarray(0, page).equals(out.data.subarray(page, 2 * page))).toBe(false);
+  });
+
+  it('triggered plays an animation within its frame cap', async () => {
+    const out = await applyTemplate(gradient(40, 40, 100), { kind: 'triggered' }, 512);
+    expect(out.pages).toBeLessThanOrEqual(triggeredCycle.maxFrames);
+    expect(out.delay.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(100 * 50 - 100);
+  });
+
+  it('wanted is a portrait poster, smaller for an animation, with torn transparent corners', async () => {
+    const op: TemplateOp = { kind: 'wanted', name: '', reward: '$100' };
+    const still = await applyTemplate(gradient(), op, 512);
+    expect(still.width).toBe(512);
+    expect(still.pageHeight).toBeGreaterThan(still.width);
+    expect(pixel(still, 0, 0, 0)[3]).toBe(0);
+    expect(pixel(still, 0, 256, 300)[3]).toBe(255);
+    const named = await applyTemplate(gradient(), { ...op, name: 'Name' }, 512);
+    expect(named.pageHeight).toBeGreaterThan(still.pageHeight);
+    const animated = await applyTemplate(gradient(64, 48, 6), op, 512);
+    expect(animated.width).toBe(Math.round(512 * wantedAnimatedScale));
+    expect(animated.pages).toBe(6);
+  });
+
+  it('wanted backs a transparent photo with paper', async () => {
+    const out = await applyTemplate(
+      gradient(64, 64, 1, true),
+      { kind: 'wanted', name: '', reward: '$1' },
+      512,
+    );
+    // every pixel inside the photo box is opaque
+    const x = Math.round(out.width / 2) - 40;
+    expect(pixel(out, 0, x, Math.round(out.pageHeight * 0.45))[3]).toBe(255);
+  });
+
+  it('jail keeps the size, greys the picture and backs transparency with a wall', async () => {
+    const src = gradient(64, 48, 1, true);
+    const out = await applyTemplate(src, { kind: 'jail' }, 512);
+    expect([out.width, out.pageHeight, out.pages]).toEqual([64, 48, 1]);
+    for (let x = 0; x < 64; x += 7) {
+      const [r = 0, g = 0, b = 0, a] = pixel(out, 0, x, 30);
+      expect(a).toBe(255);
+      expect(Math.abs(r - g)).toBeLessThanOrEqual(6);
+      expect(Math.abs(b - g)).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it('rip has the same scene for any source shape and a default epitaph', async () => {
+    expect(defaultEpitaph.length).toBeGreaterThan(0);
+    const op: TemplateOp = { kind: 'rip', name: '', years: '', epitaph: '' };
+    const tall = await applyTemplate(gradient(20, 200), op, 512);
+    const wide = await applyTemplate(gradient(200, 20), op, 512);
+    expect([tall.width, tall.pageHeight]).toEqual([wide.width, wide.pageHeight]);
+    expect(pixel(tall, 0, 0, 0)[3]).toBe(255);
+  });
+
+  it('watermarks add a strip for ifunny and shutterstock only', async () => {
+    for (const style of watermarkStyles) {
+      const out = await applyTemplate(gradient(300, 200), { kind: 'watermark', style }, 512);
+      expect(out.width).toBe(300);
+      expect(out.pageHeight).toBe(200 + watermarkStripHeight(style, 300));
+    }
+    expect(watermarkStripHeight('hypercam', 300)).toBe(0);
+    expect(watermarkStripHeight('ifunny', 300)).toBeGreaterThan(0);
+  });
+
+  it('a stock photo ID is ten digits and stable for the same picture', () => {
+    const a = stockImageId(gradient());
+    expect(a).toMatch(/^\d{10}$/);
+    expect(stockImageId(gradient())).toBe(a);
+    expect(stockImageId(gradient(64, 48, 2))).not.toBe(a);
+  });
+
+  it('the TV bulge maps the centre to itself and drops nothing inside', () => {
+    const { source, light } = tvBarrel(40, 30);
+    expect(source[15 * 40 + 20]).toBe(15 * 40 + 20);
+    for (const s of source) expect(s).toBeLessThan(40 * 30);
+    expect(light[0]).toBeLessThan(light[15 * 40 + 20] ?? 0);
+  });
+
+  it('names its files after the template or style', () => {
+    expect(templateFileName({ kind: 'triggered' })).toBe('triggered.gif');
+    expect(templateFileName({ kind: 'watermark', style: 'ifunny' })).toBe('ifunny.gif');
+    expect(templateFileName({ kind: 'frame', style: 'tv', caption: '' })).toBe('tv.gif');
+  });
+});
+
+describe('templates through renderImage', () => {
+  const still = makePng({ width: 120, height: 90 });
+  const animated = makeGif({ width: 60, height: 40, frames: 4, delay: 100, loop: 0 });
+
+  it.each(templates)(
+    '%s makes a valid GIF from a still and an animation',
+    async (_name, template) => {
+      const op: ImageOperation = { kind: 'template', template };
+      for (const input of [await still, await animated]) {
+        const result = await renderImage(input, op);
+        expect(result.gif.length).toBeLessThanOrEqual(limits.outputBytes);
+        const meta = await sharp(result.gif, { animated: true }).metadata();
+        expect(meta.format).toBe('gif');
+        expect(meta.width).toBe(result.width);
+        expect(meta.pageHeight ?? meta.height).toBeLessThanOrEqual(limits.maxPageHeight);
+      }
+    },
+  );
+
+  it.each(templates)('%s never predicts a rung wider than it draws', async (_name, template) => {
+    const input = await makePng({ width: 512, height: 512 });
+    const measured = await draw(input, template, 512);
+    for (const rung of [384, 256]) {
+      const actual = await draw(input, template, rung);
+      const predicted = rungOutputWidth(rung, { bytes: 1, width: measured.width }, 512, true);
+      expect(predicted, `${rung}`).toBeLessThanOrEqual(actual.width);
+    }
+  });
+
+  it.each(templates)('%s copes with the tallest and narrowest sources', async (_name, template) => {
+    // 40 x 4000 is about the narrowest a tall source can be (`limits.minPageWidth` after the
+    // page height cap); every op refuses narrower ones.
+    for (const [width, height] of [
+      [40, 4000],
+      [4000, 16],
+      [1, 1],
+    ]) {
+      const input = await makePng({ width: width ?? 1, height: height ?? 1, alpha: true });
+      const out = await draw(input, template);
+      expect(out.width).toBeGreaterThan(0);
+      expect(out.pageHeight).toBeLessThanOrEqual(limits.maxPageHeight);
+      expect(out.width * out.pageHeight * out.pages).toBeLessThanOrEqual(limits.maxStripPixels);
+    }
+  });
+});
