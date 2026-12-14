@@ -204,6 +204,21 @@ export {
   renderQuote,
 } from './quote.js';
 export {
+  type ChainGraph,
+  type ChainStop,
+  type ChainWalk,
+  chainFits,
+  chainNote,
+  walkChain,
+} from './quote-chain.js';
+export {
+  composeConversation,
+  conversationCard,
+  conversationTimeline,
+  layoutConversation,
+  renderConversation,
+} from './quote-conversation.js';
+export {
   contrastRatio,
   defaultQuoteTheme,
   isQuoteThemeName,

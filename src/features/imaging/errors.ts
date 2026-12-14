@@ -28,6 +28,11 @@ export const messages = {
   quoteNotPerson: 'I can only quote messages people wrote, not bots, webhooks or system notices.',
   quoteNoText: 'That message has no text to quote.',
   quoteTooLong: `That message is too long to quote (over ${limits.quoteChars} characters or ${limits.quoteLines} lines).`,
+  quoteChainNotReply: "That message isn't a reply, so I quoted just it.",
+  quoteChainUnreadable: "I can't read the messages before it here, so I quoted just this one.",
+  quoteChainMissing: "I can't find the message it replies to, so I quoted just this one.",
+  quoteChainUnquotable:
+    "The message it replies to can't be quoted with it (a bot's, without text, or too long), so I quoted just this one.",
   noAttachFiles: 'I need the Attach Files permission in this channel.',
   notAnimated: 'That effect needs an animated GIF.',
   noCaptionBar: "I couldn't find a caption bar to remove.",
