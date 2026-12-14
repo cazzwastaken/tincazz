@@ -63,6 +63,8 @@ export function fontCodePoints(font: Buffer): Set<number> {
 }
 
 const zwj = 0x200d;
+/** ZWNJ: a format character text shaping draws as nothing (Persian and Indic names use it). */
+const zwnj = 0x200c;
 /** Variation selectors (text or emoji presentation): drawn as nothing, never need a glyph. */
 const presentation = (code: number) => code === 0xfe0e || code === 0xfe0f;
 /** Sequences the monochrome emoji font has no single glyph for: flags, skin tones, keycaps, tags. */
@@ -74,7 +76,7 @@ const sequencePart = (code: number) =>
 
 /**
  * Whether the fonts draw one grapheme as itself: every code point mapped (presentation selectors
- * aside), and no emoji sequence (ZWJ joins, flags, skin tones, keycaps, tag flags) they would
+ * and ZWNJ aside), and no emoji sequence (ZWJ joins, flags, skin tones, keycaps, tag flags) they would
  * break into pieces. A space always draws.
  */
 export function drawsGrapheme(grapheme: string, has: (code: number) => boolean): boolean {
@@ -86,17 +88,20 @@ export function drawsGrapheme(grapheme: string, has: (code: number) => boolean):
     // A ZWJ between letters (some scripts use it) is fine; between emoji it makes a sequence.
     if (codes.filter((code) => code !== zwj).length > 1) return false;
   }
-  return codes.every((code) => code === zwj || code === 0x20 || has(code));
+  return codes.every((code) => code === zwj || code === zwnj || code === 0x20 || has(code));
 }
 
-/** An emoji (or a flag): decoration in a name, so one the fonts cannot draw can be dropped. */
+/**
+ * An emoji (a flag, a keycap such as 1️⃣): decoration in a name, so one the fonts cannot draw can
+ * be dropped. A plain digit, `#` or `*` is not one (`\p{Emoji}` would match those).
+ */
 function emoji(grapheme: string): boolean {
-  return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(grapheme);
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(grapheme);
 }
 
 /**
  * `name` as a card can draw it: unchanged when every grapheme draws; without the emoji the fonts
- * cannot draw (decoration: a ZWJ family, a flag); `null` (leave the name off) when a letter or
+ * cannot draw (decoration: a ZWJ family, a flag, a keycap); `null` (leave the name off) when a letter or
  * other character cannot be drawn (dropping it would garble the name) or nothing visible is left.
  */
 export function drawableName(name: string, has: (code: number) => boolean): string | null {

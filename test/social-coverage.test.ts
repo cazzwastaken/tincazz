@@ -39,6 +39,20 @@ describe('drawableName', () => {
     expect(drawableName('👨‍👩‍👧', toy)).toBeNull();
   });
 
+  it('drops keycaps like other undrawable emoji, keeping plain digits and symbols', () => {
+    const ascii = (code: number) => code >= 0x20 && code <= 0x7e;
+    expect(drawableName('1️⃣ Bob', ascii)).toBe('Bob');
+    expect(drawableName('#️⃣Bob*️⃣', ascii)).toBe('Bob');
+    expect(drawableName('Player 1 #2 *', ascii)).toBe('Player 1 #2 *');
+    expect(drawableName('1️⃣', ascii)).toBeNull();
+  });
+
+  it('draws a name with a ZWNJ, like one with a ZWJ between letters', () => {
+    expect(drawsGrapheme('a\u200c', toy)).toBe(true);
+    expect(drawableName('a\u200cb', toy)).toBe('a\u200cb');
+    expect(drawableName('Mi\u200cna 😀', toy)).toBe('Mi\u200cna 😀');
+  });
+
   it('returns null or a name whose every grapheme draws', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 20 }), (name) => {
@@ -60,6 +74,8 @@ describe('the bundled fonts', () => {
       expect(cardName(name), name).toBeNull();
     }
     expect(cardName('🇯🇵 Kenji')).toBe('Kenji');
+    expect(cardName('1️⃣ Kenji')).toBe('Kenji');
+    expect(cardName('Nik\u200cki')).toBe('Nik\u200cki');
   });
 
   it('draw every verdict and every word an action pops', () => {
