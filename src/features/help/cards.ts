@@ -24,6 +24,7 @@ import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
+import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-registry.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
 import { accents, coins } from '../ui/index.js';
@@ -110,6 +111,16 @@ function games(prefix: string): Page {
   };
 }
 
+/** Every effect by family, from the registry, e.g. `**Mirror:** haah, waaw, hooh, woow`. */
+function effectList(): string {
+  const groups = Object.entries(effectFamilies).flatMap(([family, label]) => {
+    const names = effectNames.filter((name) => effectRegistry[name].family === family);
+    if (names.length === 0) return [];
+    return [`**${label}:** ${names.join(', ')}`];
+  });
+  return `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar, and the GIF timing ones need a GIF.`;
+}
+
 function images(prefix: string): Page {
   return {
     title: '# 🖼️ Images',
@@ -142,8 +153,8 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### ✨ Effects',
-        `\`/effect\` or \`${prefix}effect <name> [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF: deepfry, jpeg, invert, greyscale, pixelate, blur, circle, haah, waaw, hooh, woow, spin, shake and uncaption (removes a caption bar).`,
-        `On GIFs also reverse, speed, slow and freeze. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+        `\`/effect\` or \`${prefix}effect <name> [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`.`,
+        effectList(),
       ].join('\n'),
       [
         '### 📢 Motivate & meme',

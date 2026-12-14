@@ -1,8 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type HelpPage, helpPages, isHelpPage, parseTopic } from '../src/features/help/index.js';
+import { effectNames } from '../src/features/imaging/index.js';
 
 const known: [string, HelpPage][] = [
+  // Every effect is a help alias, derived from the registry.
+  ...effectNames.map((name): [string, HelpPage] => [name, 'images']),
   ['home', 'home'],
   ['games', 'games'],
   ['game', 'games'],
