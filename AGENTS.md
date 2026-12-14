@@ -111,7 +111,7 @@ src/
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
                   private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
-                  an alias), motivate, meme, petpet, ship; details: image/AGENTS.md
+                  an alias), motivate, meme, petpet, ship, act; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)
@@ -158,7 +158,8 @@ src/
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store and `/settings show`; details: settings/AGENTS.md
     setup/        the private `/setup` card; details: setup/AGENTS.md
-    social/       `/ship` (stable love percentage, couple name, verdict card); details:
+    social/       `/ship` (stable love percentage, couple name, verdict card) and `/act` (hug,
+                  slap, bonk...: animated two-avatar GIFs from declarative scenes); details:
                   social/AGENTS.md
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
     ui/           shared Components V2 card helpers, `card-sync.ts`; details: ui/AGENTS.md

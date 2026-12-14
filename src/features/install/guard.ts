@@ -4,6 +4,7 @@ import { errorReply } from '../ui/index.js';
 
 /** Commands built with `everywhere`: they work without the bot in the server. */
 export const utilityCommands: readonly string[] = [
+  'act',
   'avatar',
   'bubble',
   'caption',

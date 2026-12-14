@@ -1,4 +1,4 @@
-# social: /ship
+# social: /ship and /act
 
 Two-person fun commands. The commands live in `src/commands/image/` (category `image`), so they
 get the image commands' rules: `everywhere` with an entry in `utilityCommands`, the image
@@ -18,7 +18,19 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   never SVG `<text>`), `blendAt` (rounds positions for `blendOver`), the heart path, a seeded
   random.
 - `ship-card.ts`: the card, one still frame through `encodeDrawn`.
-- `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` (both avatars
-  through `producePairImage`) and the message text.
+- `actions.ts`: `actionNames` (also the `?act` aliases: check a new one against every command
+  name and alias, `test/command-names.test.ts` refuses a clash), each action's words and kind, and
+  the cast: a kind action done to yourself is done to you by the bot, a rough one you do to
+  yourself; one done to the bot gets its reply.
+- Animation toolkit: `anim.ts` (keyframe `track`s with easing, `bump`, `wiggle`; time runs 0 to
+  1 over a loop and every track ends where it starts), `sprites.ts` (original SVG props: hands,
+  fist, mallet, feather, jaws, hearts, bursts, arms), `stage.ts` (`ActionScene` and `drawScene`:
+  avatars as ringed discs posed per frame, SVG behind and in front, popping words) and
+  `scenes.ts` (one declarative scene per action, `renderAction` with `actionLadder`). A new
+  action is an entry in `actions.ts` and a scene; render it to PNG frames and look at them.
+- Sizes: 360 x 220 at scale 1, 20-28 frames of 50-70 ms. Encoding is most of a render, so the
+  first rung already uses effort 4.
+- `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and
+  `produceAction` (both avatars through `producePairImage`) and the message text.
 
 Text sent with an image names people in bold, never as mentions.

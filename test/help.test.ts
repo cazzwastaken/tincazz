@@ -114,7 +114,7 @@ describe('help pages', () => {
   it('says on the home page what needs the bot in the server and what works as a user app', () => {
     const text = page('home');
     expect(text).toContain('Games, coins and server tools need Tincazz added to the server');
-    expect(text).toContain('Images, `/ship`, `/help` and `/ping` also work as a user app');
+    expect(text).toContain('Images, `/ship`, `/act`, `/help` and `/ping` also work as a user app');
   });
 
   it('lists always-roles and the role command on the home page', () => {
@@ -293,7 +293,9 @@ describe('help pages', () => {
 
   it('describes the social commands', () => {
     const text = page('social');
-    for (const entry of ['/ship', '?ship', '**Ship**']) expect(text).toContain(entry);
+    for (const entry of ['/ship', '?ship', '**Ship**', '/act', '?hug', '?bonk', '?act']) {
+      expect(text).toContain(entry);
+    }
   });
 
   it('builds the coin lines from the economy config', () => {

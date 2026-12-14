@@ -12,7 +12,9 @@ import {
   type Produced,
   producePairImage,
 } from '../imaging/index.js';
+import { type ActionCast, type ActionName, actionCast, actionLine } from './actions.js';
 import { displayNameOf, markdownName } from './names.js';
+import { renderAction } from './scenes.js';
 import { ship } from './ship.js';
 import { renderShipCard } from './ship-card.js';
 
@@ -81,4 +83,60 @@ export async function produceShip(
     deps,
   );
   return 'file' in result ? { ...result, content: shipText(first, second) } : result;
+}
+
+/** Who is drawn doing an action to whom, by cast: the bot stands in for a kind self-action. */
+export function actionParties(
+  cast: ActionCast,
+  actor: Party,
+  target: Party,
+  bot: Party | null,
+): [Party, Party] {
+  if (cast === 'self-bot' && bot) return [bot, actor];
+  if (cast === 'self' || cast === 'self-bot') return [actor, actor];
+  return [actor, target];
+}
+
+/** The cast of `actor` doing `action` to `target` (a kind self-action needs the bot to stand in). */
+export function castOf(
+  action: ActionName,
+  actor: Party,
+  target: Party,
+  bot: Party | null,
+): ActionCast {
+  const cast = actionCast(action, actor.id, target.id, bot?.id ?? null);
+  return cast === 'self-bot' && !bot ? 'self' : cast;
+}
+
+/** The text sent with an action GIF, without its count line. */
+export function actionText(
+  action: ActionName,
+  actor: Party,
+  target: Party,
+  bot: Party | null,
+): string {
+  return actionLine(action, castOf(action, actor, target, bot), {
+    actor: markdownName(actor.name),
+    target: markdownName(target.name),
+    bot: markdownName(bot?.name ?? 'Tincazz'),
+  });
+}
+
+/** An action as `<action>.gif` with `actionText`, both avatars downloaded in one queued job. */
+export async function produceAction(
+  action: ActionName,
+  actor: Party,
+  target: Party,
+  bot: Party | null,
+  userId: string,
+  deps: Deps = {},
+): Promise<Produced> {
+  const [left, right] = actionParties(castOf(action, actor, target, bot), actor, target, bot);
+  const result = await producePairImage(
+    [left.avatarUrl, right.avatarUrl],
+    (avatars, signal) => renderAction(action, avatars, { signal }),
+    { kind: action, fileName: `${action}.gif`, userId },
+    deps,
+  );
+  return 'file' in result ? { ...result, content: actionText(action, actor, target, bot) } : result;
 }

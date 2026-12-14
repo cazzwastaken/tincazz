@@ -29,6 +29,7 @@ import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-r
 import { quoteThemeNames, quoteThemes } from '../imaging/quote-themes.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
+import { actionNames } from '../social/actions.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
 import { type HelpPage, topicInfo, topicPages } from './topics.js';
@@ -54,7 +55,7 @@ function home(prefix: string): Page {
     title: '# 📖 Tincazz help',
     body: [
       `Pick a topic below to dive in. Prefix commands use \`${prefix}\`, and every game also works as a slash command.`,
-      'Games, coins and server tools need Tincazz added to the server. Images, `/ship`, `/help` and `/ping` also work as a user app.',
+      'Games, coins and server tools need Tincazz added to the server. Images, `/ship`, `/act`, `/help` and `/ping` also work as a user app.',
       ...topicPages.map(
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
@@ -71,7 +72,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'images':
       return 'Add bubbles or captions, make memes, apply effects, pet avatars, quote messages, or convert images to GIF';
     case 'social':
-      return 'Ship two people for a love percentage and a couple name';
+      return 'Ship two people, or hug, slap, bonk and more as an animated GIF';
     case 'coins':
       return `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`;
     case 'gamba':
@@ -186,7 +187,7 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### 🐾 Pet',
-        `\`/petpet [user]\` or \`${prefix}petpet [@user | link]\` (alias \`${prefix}pet\`) pets an avatar or image as a GIF. **Reply** to a message to pet its author, or right-click a user, then **Apps**, then **Pet**.`,
+        `\`/petpet [user]\` or \`${prefix}petpet [@user | link]\` (aliases \`${prefix}pet\`, \`${prefix}pat\`) pets an avatar or image as a GIF. **Reply** to a message to pet its author, or right-click a user, then **Apps**, then **Pet**.`,
       ].join('\n'),
       [
         '### Convert to GIF',
@@ -206,6 +207,11 @@ function socialPage(prefix: string): Page {
         `\`/ship user [other]\` or \`${prefix}ship @user [@user]\` shows a love percentage, a couple name and a verdict on a card with both avatars.`,
         `One user ships them with you, two ship them with each other. **Reply** to someone with \`${prefix}ship\`, or right-click a user, then **Apps**, then **Ship**.`,
         'A pair always gets the same result, whichever way round you ask. 100% is rare.',
+      ].join('\n'),
+      [
+        '### 🤗 Actions',
+        `\`/act <action> user\` or \`${prefix}<action> @user\` (or **reply** to someone with it) plays a short animated GIF of your avatars: ${actionNames.map((name) => `\`${prefix}${name}\``).join(', ')}.`,
+        `\`${prefix}act <action> @user\` works too. Do a kind one to yourself and I do it to you instead.`,
       ].join('\n'),
     ],
   };

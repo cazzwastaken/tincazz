@@ -330,7 +330,7 @@ export function memeUsage(prefix: string): string {
 }
 
 export function petpetUsage(prefix: string): string {
-  return `Usage: \`${prefix}petpet [@user | link]\` (or \`${prefix}pet\`), or reply to a message with it (pets its image, or its author when it has none). Or use \`/petpet\`, or right-click a user > Apps > Pet.`;
+  return `Usage: \`${prefix}petpet [@user | link]\` (or \`${prefix}pet\`, \`${prefix}pat\`), or reply to a message with it (pets its image, or its author when it has none). Or use \`/petpet\`, or right-click a user > Apps > Pet.`;
 }
 
 export function quoteUsage(prefix: string): string {
