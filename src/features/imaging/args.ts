@@ -1,4 +1,4 @@
-import { type EffectName, effectNames, isEffectName } from './effects.js';
+import { type EffectName, effectNames, isEffectName } from './effect-registry.js';
 import { parseMessageLink } from './links.js';
 
 export type BubbleStyle = 'transparent' | 'white';

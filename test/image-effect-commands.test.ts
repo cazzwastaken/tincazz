@@ -6,7 +6,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
-import { effectUsage, messages } from '../src/features/imaging/index.js';
+import { effectNames, effectUsage, isEffectName, messages } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
@@ -130,6 +130,17 @@ function interaction(commandName: string, userId: string, extra: object = {}) {
 }
 
 describe('effect command', () => {
+  it('every effect name is a prefix alias of /effect and of no other command', () => {
+    const commands = client.stores.get('commands');
+    expect(commands.get('effect')?.aliases).toEqual([...effectNames]);
+    for (const command of commands.values()) {
+      if (command.name === 'effect') continue;
+      for (const word of [command.name, ...command.aliases]) {
+        expect(isEffectName(word.toLowerCase()), `${command.name}: ${word}`).toBe(false);
+      }
+    }
+  });
+
   it('an effect alias picks the effect', async () => {
     const fetchMock = stubFetch();
     const meta = await sentGif(await replyOf(prefixMessage('?spin', 'e1')), 'spin.gif');

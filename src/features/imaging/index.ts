@@ -69,20 +69,52 @@ export {
   writtenByPerson,
 } from './discord.js';
 export {
-  applyEffect,
-  captionBarHeight,
   cropCentre,
-  type EffectInfo,
-  type EffectName,
-  effectInfo,
-  effectNames,
-  effectNeedsAnimation,
-  effectUpscales,
-  isEffectName,
+  frameBytes,
+  mapBytes,
+  mapPages,
   motionFrames,
   motionLoop,
   seededRandom,
-} from './effects.js';
+} from './effect-kit.js';
+export {
+  acceptedValues,
+  type ColourName,
+  type ColourParam,
+  colourNames,
+  defaultEffectValue,
+  type EffectParam,
+  type EffectValue,
+  hexOf,
+  type IntegerParam,
+  type ParamValue,
+  paramName,
+  paramSuggestions,
+  parseColour,
+  parseEffectValue,
+  type Rgb,
+  rankByText,
+  resolveParamValue,
+  type ValueChoice,
+} from './effect-params.js';
+export {
+  applyEffect,
+  defineEffect,
+  type EffectDefinition,
+  type EffectFamily,
+  type EffectInfo,
+  type EffectName,
+  type EffectSpec,
+  effectFamilies,
+  effectInfo,
+  effectNames,
+  effectNeedsAnimation,
+  effectParam,
+  effectRegistry,
+  effectUpscales,
+  isEffectName,
+} from './effect-registry.js';
+export { captionBarHeight } from './effects.js';
 export { encodeGif, type GifTuning } from './encode.js';
 export { ImagingError, messages } from './errors.js';
 export {

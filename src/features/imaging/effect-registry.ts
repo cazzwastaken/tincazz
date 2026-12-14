@@ -1,0 +1,283 @@
+import type { EffectParam, EffectValue, ParamValue } from './effect-params.js';
+import { resolveParamValue } from './effect-params.js';
+import {
+  blur,
+  circle,
+  deepfry,
+  freeze,
+  greyscale,
+  invert,
+  jpeg,
+  mirrorColumns,
+  mirrorRows,
+  pixelate,
+  reverse,
+  shake,
+  slow,
+  speed,
+  spin,
+  uncaption,
+} from './effects.js';
+import { ImagingError, messages } from './errors.js';
+import type { Frames } from './frames.js';
+
+/** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
+export const effectFamilies = {
+  filter: 'Filter',
+  mirror: 'Mirror',
+  colour: 'Colour',
+  shape: 'Shape',
+  warp: 'Warp',
+  motion: 'Motion',
+  timing: 'GIF timing',
+} as const;
+
+export type EffectFamily = keyof typeof effectFamilies;
+
+/** One effect, as declared in the registry with `defineEffect`. */
+export interface EffectSpec<P extends EffectParam | undefined> {
+  /** the name shown in `/effect`'s autocomplete (100 characters at most) */
+  label: string;
+  /** one player-facing line */
+  description: string;
+  family: EffectFamily;
+  /** only changes an animation (timing): a still image is refused with `messages.notAnimated` */
+  needsAnimation?: boolean;
+  /**
+   * Whether the decoder enlarges a small source to the usual working width (default true). Effects
+   * that only retime or crop keep the source's own size, like a plain conversion.
+   */
+  upscales?: boolean;
+  /** an optional value the player can give, such as a colour; missing, the default is used */
+  param?: P;
+  /** The effect itself: the value is the parsed parameter or its default. */
+  apply: (
+    frames: Frames,
+    context: { value: ParamValue<P>; signal: AbortSignal | undefined },
+  ) => Frames | Promise<Frames>;
+}
+
+/** A registry entry: the declared metadata, with `apply` taking any (already parsed) value. */
+export interface EffectDefinition {
+  readonly label: string;
+  readonly description: string;
+  readonly family: EffectFamily;
+  readonly needsAnimation: boolean;
+  readonly upscales: boolean;
+  readonly param: EffectParam | undefined;
+  readonly apply: (
+    frames: Frames,
+    value: EffectValue | undefined,
+    signal: AbortSignal | undefined,
+  ) => Promise<Frames>;
+}
+
+/**
+ * Declares an effect. The implementation can live in any file (it only needs `Frames` and the
+ * helpers in `effect-kit.ts`); its `apply` gets the parameter's value typed by `param`'s kind.
+ */
+export function defineEffect<P extends EffectParam | undefined = undefined>(
+  spec: EffectSpec<P>,
+): EffectDefinition {
+  const param = spec.param as P;
+  return {
+    label: spec.label,
+    description: spec.description,
+    family: spec.family,
+    needsAnimation: spec.needsAnimation ?? false,
+    upscales: spec.upscales ?? true,
+    param,
+    apply: async (frames, value, signal) =>
+      spec.apply(frames, { value: resolveParamValue(param, value), signal }),
+  };
+}
+
+// Every `/effect` (also `?effect <name>`, and each name is its own prefix alias and help alias).
+// One entry per effect, grouped by family; the order here is the order of every list. Names are
+// lower-case words that are no other command's name or alias.
+const registry = {
+  // filter
+  deepfry: defineEffect({
+    label: 'Deep fry',
+    description: 'Crank the colours and fry it to a crispy JPEG.',
+    family: 'filter',
+    apply: (frames, { signal }) => deepfry(frames, signal),
+  }),
+  jpeg: defineEffect({
+    label: 'JPEG',
+    description: 'Crush it through a very low quality JPEG.',
+    family: 'filter',
+    apply: (frames, { signal }) => jpeg(frames, signal),
+  }),
+  pixelate: defineEffect({
+    label: 'Pixelate',
+    description: 'Turn it into big chunky pixels.',
+    family: 'filter',
+    apply: pixelate,
+  }),
+  blur: defineEffect({
+    label: 'Blur',
+    description: 'Blur it.',
+    family: 'filter',
+    apply: (frames, { signal }) => blur(frames, signal),
+  }),
+
+  // mirror
+  haah: defineEffect({
+    label: 'Haah (mirror left)',
+    description: 'Mirror the left half onto the right.',
+    family: 'mirror',
+    apply: (frames) => mirrorColumns(frames, true),
+  }),
+  waaw: defineEffect({
+    label: 'Waaw (mirror right)',
+    description: 'Mirror the right half onto the left.',
+    family: 'mirror',
+    apply: (frames) => mirrorColumns(frames, false),
+  }),
+  hooh: defineEffect({
+    label: 'Hooh (mirror bottom)',
+    description: 'Mirror the bottom half onto the top.',
+    family: 'mirror',
+    apply: (frames) => mirrorRows(frames, false),
+  }),
+  woow: defineEffect({
+    label: 'Woow (mirror top)',
+    description: 'Mirror the top half onto the bottom.',
+    family: 'mirror',
+    apply: (frames) => mirrorRows(frames, true),
+  }),
+
+  // colour
+  invert: defineEffect({
+    label: 'Invert',
+    description: 'Invert the colours.',
+    family: 'colour',
+    apply: invert,
+  }),
+  greyscale: defineEffect({
+    label: 'Greyscale',
+    description: 'Drain the colour out.',
+    family: 'colour',
+    apply: greyscale,
+  }),
+
+  // shape
+  circle: defineEffect({
+    label: 'Circle',
+    description: 'Crop it to a circle.',
+    family: 'shape',
+    apply: circle,
+  }),
+  uncaption: defineEffect({
+    label: 'Uncaption',
+    description: 'Cut the white caption bar off the top.',
+    family: 'shape',
+    upscales: false,
+    apply: uncaption,
+  }),
+
+  // warp
+
+  // motion
+  spin: defineEffect({
+    label: 'Spin',
+    description: 'Make it spin.',
+    family: 'motion',
+    apply: (frames, { signal }) => spin(frames, signal),
+  }),
+  shake: defineEffect({
+    label: 'Shake',
+    description: 'Make it shake.',
+    family: 'motion',
+    apply: (frames, { signal }) => shake(frames, signal),
+  }),
+
+  // timing
+  reverse: defineEffect({
+    label: 'Reverse',
+    description: 'Play a GIF backwards.',
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: reverse,
+  }),
+  speed: defineEffect({
+    label: 'Speed up',
+    description: 'Play a GIF twice as fast.',
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: speed,
+  }),
+  slow: defineEffect({
+    label: 'Slow down',
+    description: 'Play a GIF at half speed.',
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: slow,
+  }),
+  freeze: defineEffect({
+    label: 'Freeze',
+    description: 'Play a GIF once, then stop.',
+    family: 'timing',
+    needsAnimation: true,
+    upscales: false,
+    apply: freeze,
+  }),
+} satisfies Record<string, EffectDefinition>;
+
+export type EffectName = keyof typeof registry;
+
+/** Every effect's definition, by name. */
+export const effectRegistry: { readonly [E in EffectName]: EffectDefinition } = registry;
+
+/** Every effect name, in registry order. */
+export const effectNames = Object.keys(registry) as readonly EffectName[];
+
+export interface EffectInfo {
+  /** the autocomplete name */
+  label: string;
+  /** one player-facing line */
+  description: string;
+}
+
+export const effectInfo: { readonly [E in EffectName]: EffectInfo } = registry;
+
+export function isEffectName(value: string): value is EffectName {
+  return Object.hasOwn(registry, value);
+}
+
+export function effectNeedsAnimation(effect: EffectName): boolean {
+  return registry[effect].needsAnimation;
+}
+
+/**
+ * Whether the decoder should enlarge a small source to the usual working width. Effects that only
+ * retime or crop keep the source's own size, like a plain conversion.
+ */
+export function effectUpscales(effect: EffectName): boolean {
+  return registry[effect].upscales;
+}
+
+/** The effect's parameter, or undefined when it takes no value. */
+export function effectParam(effect: EffectName): EffectParam | undefined {
+  return registry[effect].param;
+}
+
+/**
+ * Applies `effect` to every frame, with `value` (already parsed for its parameter) or the
+ * parameter's default. An effect that needs an animation throws `messages.notAnimated` for a still
+ * source; an effect may throw its own `ImagingError` (`uncaption`: `messages.noCaptionBar`).
+ * `signal` is checked between pages.
+ */
+export async function applyEffect(
+  frames: Frames,
+  effect: EffectName,
+  options: { value?: EffectValue; signal?: AbortSignal } = {},
+): Promise<Frames> {
+  const definition = registry[effect];
+  if (definition.needsAnimation && frames.pages < 2) throw new ImagingError(messages.notAnimated);
+  return definition.apply(frames, options.value, options.signal);
+}
