@@ -38,7 +38,7 @@ export class PetpetCommand extends Command {
     super(context, {
       name: 'petpet',
       description: 'Pet someone: a patting hand over their avatar (or an image)',
-      aliases: ['pet'],
+      aliases: ['pet', 'pat'],
       cooldownDelay: limits.cooldownMs,
     });
   }

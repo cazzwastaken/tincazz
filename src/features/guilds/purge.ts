@@ -28,6 +28,7 @@ import {
   pots,
   reminders,
   rolls,
+  socialActions,
   spins,
   wallets,
 } from '../../db/schema.js';
@@ -64,6 +65,7 @@ export const guildTables = [
   antinukeQuarantineRoles,
   pendingScreenings,
   reminders,
+  socialActions,
   departedGuilds,
 ] as const;
 

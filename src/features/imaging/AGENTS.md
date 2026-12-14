@@ -21,6 +21,13 @@ caption modal custom IDs, pending caption snapshots (`pending-captions.ts`: the 
 target where the bot has no cached guild or cannot see the channel, per user and message, 15
 minutes, 5 per user, 500 at most, lost on restart) and the Discord adapters.
 
+Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord.ts`): both
+avatars are downloaded in one queued job through the allowlist (once when they are the same; a
+missing or broken one is `null` and drawn as a placeholder), then the op draws its own canvas.
+`pair.ts` has the shared parts: `avatarDisc` (first frame cut to a circle) and `encodeDrawn`, the
+ladder for drawn frames (redraws at a smaller scale, then halves frames). A produced file can carry
+message `content`, which `replyWithImage` sends with it.
+
 ## Where to change things
 
 Adding an image source or op: `source.ts`, `render.ts`, `frames.ts`..., keep the `urls.ts`

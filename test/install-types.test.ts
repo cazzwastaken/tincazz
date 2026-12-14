@@ -83,6 +83,7 @@ describe('install types and contexts', () => {
       'Pet',
       'Quote message',
       'Remind me',
+      'Ship',
       'Stats',
     ]);
   });

@@ -83,6 +83,7 @@ describe('database', () => {
       'pots',
       'reminders',
       'rolls',
+      'social_actions',
       'spins',
       'wallets',
     ]);

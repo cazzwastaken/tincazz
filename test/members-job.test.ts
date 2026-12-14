@@ -2,11 +2,12 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
-import { jobRuns, ledger, wallets } from '../src/db/schema.js';
+import { jobRuns, ledger, socialActions, wallets } from '../src/db/schema.js';
 import { members } from '../src/features/members/config.js';
 import { createMemberReconcileJob } from '../src/features/members/job.js';
 import { reconcileGuild } from '../src/features/members/reconcile.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { recordAction, socialLimits } from '../src/features/social/index.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const now = 100 * members.graceMs;
@@ -77,6 +78,171 @@ it('applies a mixed plan and returns the counts', async () => {
   expect(departedAtOf('3')).toBeUndefined();
   expectLedgerConsistent(container.db);
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+});
+
+it("a purged member's social action counts go with them, given and received", async () => {
+  seed('3', 700, now - members.graceMs); // purge
+  seed('4', 5, null); // stays
+  for (const [from, to, guildId] of [
+    ['3', '4', '2'],
+    ['4', '3', '2'],
+    ['3', '3', '2'],
+    ['4', '4', '2'],
+    ['3', '4', '9'],
+  ] as const) {
+    recordAction(container.db, { guildId, action: 'hug', fromUserId: from, toUserId: to, now: 0 });
+  }
+  await reconcileGuild(container.db, guild(['4']), now);
+  const left = container.db
+    .select()
+    .from(socialActions)
+    .all()
+    .map((row) => `${row.guildId}:${row.fromUserId}>${row.toUserId}`);
+  expect(left.sort()).toEqual(['2:4>4', '9:3>4']);
+});
+
+it('purges the old counts of wallet-less users once Discord confirms they left', async () => {
+  seed('4', 5, null); // a present member with a wallet
+  const old = now - members.graceMs - 1;
+  const counts: [string, string, number][] = [
+    ['7', '4', old], // 7: wallet-less, gone, counts older than the grace period
+    ['4', '7', old],
+    ['8', '4', now - 1000], // 8: wallet-less and gone, but counted recently
+    ['9', '4', old], // 9: wallet-less, missing from the roster but Discord still has them
+  ];
+  for (const [from, to, at] of counts) {
+    recordAction(container.db, {
+      guildId: '2',
+      action: 'poke',
+      fromUserId: from,
+      toUserId: to,
+      now: at,
+    });
+  }
+  const lookups: string[] = [];
+  const roster = guild(['4'], 1, '2', async () => undefined);
+  roster.members.fetch = (async (options?: { user: string; force: true }) => {
+    if (!options) return new Map([['4', {}]]);
+    lookups.push(options.user);
+    if (options.user === '9') return {};
+    throw Object.assign(new Error('unknown member'), { code: 10007 });
+  }) as typeof roster.members.fetch;
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups.sort()).toEqual(['7', '9']);
+  const left = container.db
+    .select()
+    .from(socialActions)
+    .all()
+    .map((row) => `${row.fromUserId}>${row.toUserId}`);
+  expect(left.sort()).toEqual(['8>4', '9>4']);
+});
+
+const poke = (from: string, to: string, at: number) =>
+  recordAction(container.db, {
+    guildId: '2',
+    action: 'poke',
+    fromUserId: from,
+    toUserId: to,
+    now: at,
+  });
+
+/** A roster of member '4' whose single-member lookups `lookup` answers (throw for an error). */
+function rosterOf(lookup: (userId: string) => Promise<unknown>) {
+  const lookups: string[] = [];
+  const roster = guild(['4'], 1, '2', async () => undefined);
+  roster.members.fetch = (async (options?: { user: string; force: true }) => {
+    if (!options) return new Map([['4', {}]]);
+    lookups.push(options.user);
+    return lookup(options.user);
+  }) as typeof roster.members.fetch;
+  return { roster, lookups };
+}
+
+const unknownMember = () => Object.assign(new Error('unknown member'), { code: 10007 });
+const countUsers = () =>
+  new Set(
+    container.db
+      .select()
+      .from(socialActions)
+      .all()
+      .map((row) => row.fromUserId),
+  );
+
+it('reaches a later wallet-less user when earlier ones stay present', async () => {
+  const old = now - members.graceMs - 1;
+  const stuck = Array.from({ length: socialLimits.purgesPerRun + 5 }, (_, i) => `1${i}`);
+  // the stuck users are stalest and have the lowest IDs: first under any order
+  for (const userId of stuck) poke(userId, '4', old - 1000);
+  poke('99', '4', old);
+  const { roster, lookups } = rosterOf(async (userId) => {
+    if (userId === '99') throw unknownMember();
+    return {};
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups.at(-1)).toBe('99');
+  expect(countUsers().has('99')).toBe(false);
+  expect(countUsers().size).toBe(stuck.length);
+});
+
+it('looks up at most lookupsPerRun wallet-less users per run', async () => {
+  const old = now - members.graceMs - 1;
+  const present = Array.from({ length: socialLimits.lookupsPerRun + 10 }, (_, i) => `1${i}`);
+  for (const userId of present) poke(userId, '4', old);
+  const { roster, lookups } = rosterOf(async () => ({}));
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups).toHaveLength(socialLimits.lookupsPerRun);
+  expect(countUsers().size).toBe(present.length);
+});
+
+it('caps wallet-less count purges per run, and the next run takes the rest', async () => {
+  const old = now - members.graceMs - 1;
+  const gone = Array.from({ length: socialLimits.purgesPerRun + 2 }, (_, i) => `1${i}`);
+  for (const userId of gone) poke(userId, '4', old);
+  const { roster } = rosterOf(async () => {
+    throw unknownMember();
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(countUsers().size).toBe(2);
+  await reconcileGuild(container.db, roster, now);
+  expect(countUsers().size).toBe(0);
+});
+
+it('keeps wallet-less counts when the lookup fails with another error, and stops after a few', async () => {
+  const old = now - members.graceMs - 1;
+  for (const userId of ['11', '12', '13', '14', '15']) poke(userId, '4', old);
+  const { roster, lookups } = rosterOf(async () => {
+    throw Object.assign(new Error('missing access'), { code: 50001 });
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(lookups).toHaveLength(socialLimits.failedChecksPerRun);
+  expect(countUsers().size).toBe(5);
+});
+
+it('gets past users whose lookup keeps failing when the next ones answer', async () => {
+  const old = now - members.graceMs - 1;
+  const failing = Array.from({ length: socialLimits.failedChecksPerRun + 2 }, (_, i) => `1${i}`);
+  // failing users interleaved with absent ones, all stalest first
+  failing.forEach((userId, i) => {
+    poke(userId, '4', old - 100 + 2 * i);
+    poke(`2${i}`, '4', old - 99 + 2 * i);
+  });
+  const { roster } = rosterOf(async (userId) => {
+    if (userId.startsWith('1')) throw Object.assign(new Error('timeout'), { code: 50001 });
+    throw unknownMember();
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(countUsers()).toEqual(new Set(failing));
+});
+
+it('keeps wallet-less counts made while the lookup was in flight', async () => {
+  const old = now - members.graceMs - 1;
+  poke('7', '4', old);
+  const { roster } = rosterOf(async (userId) => {
+    poke('4', userId, now); // counted again just before Discord answered
+    throw unknownMember();
+  });
+  await reconcileGuild(container.db, roster, now);
+  expect(countUsers()).toEqual(new Set(['7', '4']));
 });
 
 it('does nothing when fetch rejects', async () => {

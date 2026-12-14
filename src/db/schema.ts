@@ -725,3 +725,24 @@ export const reminders = sqliteTable(
     index('reminders_user_status_idx').on(table.userId, table.status),
   ],
 );
+
+/**
+ * How often each member did a social action (`/act`) to another in a server: one row per server,
+ * actor, target and action. A self-action has the same actor and target. `updated_at` is the last
+ * time it was counted, which spaces counts out (`socialLimits.countCooldownMs`).
+ */
+export const socialActions = sqliteTable(
+  'social_actions',
+  {
+    guildId: text('guild_id').notNull(),
+    fromUserId: text('from_user_id').notNull(),
+    toUserId: text('to_user_id').notNull(),
+    action: text('action').notNull(),
+    count: integer('count').notNull().default(0),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.fromUserId, table.toUserId, table.action] }),
+    index('social_actions_guild_to_idx').on(table.guildId, table.toUserId),
+  ],
+);

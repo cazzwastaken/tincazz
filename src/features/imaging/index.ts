@@ -55,6 +55,7 @@ export {
   messageInputs,
   messageMentionNames,
   messageSnapshot,
+  type Produced,
   prefixContext,
   prefixImageError,
   prefixImageFailure,
@@ -64,6 +65,7 @@ export {
   produceGreentextImage,
   produceImage,
   produceMessageImage,
+  producePairImage,
   produceQuoteImage,
   readableChannel,
   repliedMessage,
@@ -183,6 +185,13 @@ export {
   motivateLayout,
   motivatePhotoWidth,
 } from './motivate.js';
+export {
+  avatarDisc,
+  type DrawnResult,
+  type DrawnStep,
+  drawnLadder,
+  encodeDrawn,
+} from './pair.js';
 export {
   pendingCaptionLimit,
   pendingCaptionTtlMs,

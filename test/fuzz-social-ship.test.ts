@@ -1,0 +1,211 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  blendNames,
+  cleanDisplayName,
+  graphemes,
+  markdownName,
+  nameGraphemes,
+  parseUserArgs,
+  shipPercent,
+  shipVerdict,
+} from '../src/features/social/index.js';
+
+const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 63n - 1n }).map(String);
+const anyText = fc.string({ unit: 'grapheme', maxLength: 60 });
+const messyText = fc.oneof(
+  anyText,
+  fc.string({ unit: 'binary', maxLength: 60 }),
+  fc.string({ maxLength: 60 }),
+);
+
+describe('ship properties', () => {
+  it('is symmetric, stable and within 0-100', () => {
+    fc.assert(
+      fc.property(snowflake, snowflake, (a, b) => {
+        const p = shipPercent(a, b);
+        expect(Number.isInteger(p)).toBe(true);
+        expect(p).toBeGreaterThanOrEqual(0);
+        expect(p).toBeLessThanOrEqual(100);
+        expect(shipPercent(b, a)).toBe(p);
+        expect(shipPercent(a, b)).toBe(p);
+        expect(shipVerdict(b, a)).toBe(shipVerdict(a, b));
+      }),
+    );
+  });
+});
+
+describe('name properties', () => {
+  it('a blended name is never empty, short, and free of control and bidi characters', () => {
+    fc.assert(
+      fc.property(messyText, messyText, (a, b) => {
+        const name = blendNames(a, b);
+        expect(name.length).toBeGreaterThan(0);
+        expect(graphemes(name).length).toBeLessThanOrEqual(nameGraphemes);
+        expect(name).not.toMatch(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u);
+        expect(name).toBe(name.trim() || name);
+      }),
+    );
+  });
+
+  it('only uses whole graphemes of the two cleaned names', () => {
+    fc.assert(
+      fc.property(anyText, anyText, (a, b) => {
+        const name = graphemes(blendNames(a, b));
+        const pool = new Set([
+          ...graphemes(cleanDisplayName(a)),
+          ...graphemes(cleanDisplayName(b)),
+        ]);
+        for (const part of name) expect(pool.has(part)).toBe(true);
+      }),
+    );
+  });
+
+  it('starts with the first name and ends with the second for plain names', () => {
+    const word = fc.stringMatching(/^[a-z]{1,12}$/);
+    fc.assert(
+      fc.property(word, word, (a, b) => {
+        const name = blendNames(a, b);
+        expect(name.startsWith(a.slice(0, Math.ceil(a.length / 2)))).toBe(true);
+        expect(b.endsWith(name.slice(-1))).toBe(true);
+      }),
+    );
+  });
+
+  // Names stitched from link, mention and markdown pieces, so the property meets them often.
+  const linkyText = fc
+    .array(
+      fc.oneof(
+        fc.constantFrom(
+          '[',
+          '](',
+          ')',
+          '://',
+          'https',
+          'discord.gg/',
+          'discord.com/invite/',
+          '<',
+          '>',
+          '@',
+          'id:',
+          'customize',
+          '#',
+          '*',
+          '_',
+          '\\',
+          '~',
+          '|',
+          '`',
+          ']',
+          'https://_x_',
+          'https://__x__',
+          '.gg/',
+          '.com/',
+          ' ',
+          '\u200b',
+          '.',
+          '/',
+        ),
+        fc.string({ maxLength: 4 }),
+      ),
+      { maxLength: 16 },
+    )
+    .map((parts) => parts.join(''));
+
+  /**
+   * Whether every markdown character in `text` is escaped, read the way Discord does: a backslash
+   * escapes the one character after it (a backslash included), any other markdown character is live.
+   */
+  function allEscaped(text: string): boolean {
+    const markdown = new Set(['\\', '*', '_', '~', '|', '`', '[', ']']);
+    const chars = Array.from(text);
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] === '\\') {
+        if (!markdown.has(chars[i + 1] ?? '')) return false; // a stray backslash
+        i++;
+      } else if (markdown.has(chars[i] ?? '')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  it('markdown names never carry a link, mention or unescaped markdown', () => {
+    fc.assert(
+      fc.property(fc.oneof(messyText, linkyText), (raw) => {
+        const name = markdownName(raw);
+        expect(name).not.toContain('<');
+        expect(name).not.toContain('](');
+        expect(name).not.toContain('://');
+        for (const tld of ['.gg/', '.com/', '.co/']) expect(name).not.toContain(tld);
+        expect(allEscaped(name)).toBe(true);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('a name with nothing visible becomes someone', () => {
+    const invisible = fc.constantFrom(
+      ' ',
+      '\u3164',
+      '\u2800',
+      '\u115f',
+      '\u1160',
+      '\uffa0',
+      '\u200d',
+      '\u200c',
+      '\u200b',
+      '\u202e',
+      '\ufe0f',
+      '\u0301',
+      '\u180e',
+      '\t',
+      '\u2065',
+      '\ufff0',
+      '\u{e0080}',
+      '\u{1d159}',
+    );
+    fc.assert(
+      fc.property(fc.array(invisible, { maxLength: 12 }), (parts) => {
+        expect(cleanDisplayName(parts.join(''))).toBe('someone');
+      }),
+    );
+  });
+});
+
+describe('parseUserArgs properties', () => {
+  const mention = snowflake.chain((id) =>
+    fc.constantFrom(`<@${id}>`, `<@!${id}>`, id).map((token) => ({ id, token })),
+  );
+
+  it('reads up to max mentions or IDs in order', () => {
+    fc.assert(
+      fc.property(fc.array(mention, { maxLength: 2 }), (users) => {
+        const parsed = parseUserArgs(users.map((u) => u.token).join('  '), 2);
+        expect(parsed).toEqual({ userIds: users.map((u) => u.id) });
+      }),
+    );
+  });
+
+  it('refuses too many users or any other word', () => {
+    fc.assert(
+      fc.property(fc.array(mention, { minLength: 3, maxLength: 5 }), (users) => {
+        expect(parseUserArgs(users.map((u) => u.token).join(' '), 2)).toEqual({ error: 'usage' });
+      }),
+    );
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z]{1,10}$/), mention, (word, user) => {
+        expect(parseUserArgs(`${user.token} ${word}`, 2)).toEqual({ error: 'usage' });
+      }),
+    );
+  });
+
+  it('never throws on any input', () => {
+    fc.assert(
+      fc.property(messyText, fc.integer({ min: 0, max: 3 }), (rest, max) => {
+        const parsed = parseUserArgs(rest, max);
+        if ('userIds' in parsed) expect(parsed.userIds.length).toBeLessThanOrEqual(max);
+      }),
+    );
+  });
+});

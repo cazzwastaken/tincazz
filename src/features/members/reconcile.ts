@@ -6,6 +6,12 @@ import { wallets } from '../../db/schema.js';
 import { purgeWallet } from '../economy/prune.js';
 import { findWallet } from '../economy/wallets.js';
 import { logEconomy } from '../logs/send.js';
+import {
+  newestActionAt,
+  purgeMemberActions,
+  socialLimits,
+  staleActionUsers,
+} from '../social/counts.js';
 import { members } from './config.js';
 import { markDeparted, markPresent } from './departures.js';
 
@@ -95,35 +101,77 @@ export async function reconcileGuild(
     coinsRemoved: 0,
   };
   for (const userId of resultPlan.candidates) {
-    try {
-      await guild.members.fetch({ user: userId, force: true });
+    const presence = await confirmPresence(guild, userId);
+    if (presence === 'present') {
       if (markPresent(db, guild.id, userId)) result.restored++;
-    } catch (error) {
-      if (
-        !(
-          error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code === RESTJSONErrorCodes.UnknownMember
-        )
-      ) {
-        container.logger.warn(
-          `reconcile: could not confirm absence of ${userId} in ${guild.id}`,
-          error,
-        );
-        continue;
-      }
-      db.transaction((tx) => {
-        const departedAt = findWallet(tx, guild.id, userId)?.departedAt;
-        if (departedAt == null || now - departedAt < members.graceMs) return;
-        result.coinsRemoved += purgeWallet(tx, guild.id, userId, now);
-        result.purged.push(userId);
-      });
+      continue;
     }
+    if (presence === 'unknown') continue;
+    db.transaction((tx) => {
+      const departedAt = findWallet(tx, guild.id, userId)?.departedAt;
+      if (departedAt == null || now - departedAt < members.graceMs) return;
+      result.coinsRemoved += purgeWallet(tx, guild.id, userId, now);
+      purgeMemberActions(tx, guild.id, userId);
+      result.purged.push(userId);
+    });
+  }
+
+  // Social action counts of users who never had a wallet here: nothing marks when they left, so
+  // their newest count stands in. One who comes back after the grace period starts from zero.
+  // Stalest first, capped on purges and, more loosely, on lookups (REST calls), so users Discord
+  // still has hold back the rest only when more than `lookupsPerRun` of them sit in front; a few
+  // failed lookups in a row end the run early (an outage or a rate limit).
+  const before = now - members.graceMs;
+  let purgedActions = 0;
+  let lookups = 0;
+  let failedChecks = 0;
+  for (const userId of staleActionUsers(db, guild.id, memberIds, before)) {
+    if (purgedActions >= socialLimits.purgesPerRun || lookups >= socialLimits.lookupsPerRun) break;
+    lookups++;
+    const presence = await confirmPresence(guild, userId);
+    if (presence === 'unknown') {
+      if (++failedChecks >= socialLimits.failedChecksPerRun) break;
+      continue;
+    }
+    failedChecks = 0;
+    if (presence !== 'absent') continue;
+    const purged = db.transaction((tx) => {
+      if (findWallet(tx, guild.id, userId)) return false;
+      const newest = newestActionAt(tx, guild.id, userId);
+      if (newest === undefined || newest >= before) return false;
+      purgeMemberActions(tx, guild.id, userId);
+      return true;
+    });
+    if (purged) purgedActions++;
   }
 
   if (result.departed || result.restored || result.purged.length) {
     void logEconomy(guild.id, { type: 'reconcile_summary', ...result });
   }
   return result;
+}
+
+/** Asks Discord for one member: `absent` only on Unknown Member, `unknown` on any other error. */
+async function confirmPresence(
+  guild: ReconcileGuild,
+  userId: string,
+): Promise<'present' | 'absent' | 'unknown'> {
+  try {
+    await guild.members.fetch({ user: userId, force: true });
+    return 'present';
+  } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      error.code === RESTJSONErrorCodes.UnknownMember
+    ) {
+      return 'absent';
+    }
+    container.logger.warn(
+      `reconcile: could not confirm absence of ${userId} in ${guild.id}`,
+      error,
+    );
+    return 'unknown';
+  }
 }

@@ -1,9 +1,11 @@
 import { effectNames } from '../imaging/effect-registry.js';
+import { actionNames } from '../social/actions.js';
 
 export const helpPages = [
   'home',
   'games',
   'images',
+  'social',
   'coins',
   'gamba',
   'flipdice',
@@ -38,6 +40,11 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
     emoji: '🖼️',
     label: 'Images',
     description: 'Bubbles, captions, memes, effects, petpet, quotes, greentext, avatars, GIFs',
+  },
+  social: {
+    emoji: '💞',
+    label: 'Social',
+    description: 'Ship two people, or hug, kiss, slap, bonk and more as a GIF',
   },
   coins: {
     emoji: '🪙',
@@ -77,10 +84,12 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   },
 };
 
-// Every effect name (each also a prefix command) opens the images page. The handwritten aliases
-// come after, so they win a clash; an effect name must not clash (a test checks it).
+// Every effect name opens the images page and every action name the social page (each is also a
+// prefix command). The handwritten aliases come after, so they win a clash; an effect or action
+// name must not clash (a test checks it).
 const aliases: Record<string, HelpPage> = {
   ...Object.fromEntries(effectNames.map((name) => [name, 'images'])),
+  ...Object.fromEntries(actionNames.map((name) => [name, 'social'])),
   home: 'home',
   games: 'games',
   game: 'games',
@@ -100,6 +109,13 @@ const aliases: Record<string, HelpPage> = {
   meme: 'images',
   petpet: 'images',
   pet: 'images',
+  pat: 'images',
+  social: 'social',
+  ship: 'social',
+  love: 'social',
+  act: 'social',
+  action: 'social',
+  actions: 'social',
   coins: 'coins',
   coin: 'coins',
   economy: 'coins',

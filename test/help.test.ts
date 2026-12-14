@@ -24,6 +24,7 @@ import {
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
+import { actionNames } from '../src/features/social/actions.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -114,7 +115,7 @@ describe('help pages', () => {
   it('says on the home page what needs the bot in the server and what works as a user app', () => {
     const text = page('home');
     expect(text).toContain('Games, coins and server tools need Tincazz added to the server');
-    expect(text).toContain('Images, `/help` and `/ping` also work as a user app');
+    expect(text).toContain('Images, `/ship`, `/act`, `/help` and `/ping` also work as a user app');
   });
 
   it('lists always-roles and the role command on the home page', () => {
@@ -288,6 +289,20 @@ describe('help pages', () => {
         (name) => effectFamilies[effectRegistry[name].family] === label,
       );
       expect(text.includes(`**${label}:**`), label).toBe(used);
+    }
+  });
+
+  it('each action name opens the social page', () => {
+    for (const name of actionNames) {
+      expect(parseTopic(name), name).toBe('social');
+      expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('social');
+    }
+  });
+
+  it('describes the social commands', () => {
+    const text = page('social');
+    for (const entry of ['/ship', '?ship', '**Ship**', '/act', '?hug', '?bonk', '?act']) {
+      expect(text).toContain(entry);
     }
   });
 

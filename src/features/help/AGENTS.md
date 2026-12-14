@@ -1,6 +1,6 @@
 # help: the paged help card
 
-Pages: home, games, images, coins, gamba, coinflip and dice, giveaways, Hall of Fame, reminders, moderation, AI chat. Also the
+Pages: home, games, images, social, coins, gamba, coinflip and dice, giveaways, Hall of Fame, reminders, moderation, AI chat. Also the
 topic menu and aliases, built from the economy and wager config so it cannot drift. Every image
 effect name is an alias of the images page and the images card lists the effects, both read from
 the effect registry (`features/imaging/effect-registry.ts`). `hp:*` custom IDs.
