@@ -181,7 +181,12 @@ export function buildSettingsView(
           : 'role no longer exists'
         : undefined,
     },
-    honeypot: { channelId: pot.channelId, kicks: pot.kicks, problem: potProblem },
+    honeypot: {
+      channelId: pot.channelId,
+      kicks: pot.kicks,
+      lastCaughtAt: pot.lastCaughtAt,
+      problem: potProblem,
+    },
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,
     messageLogsMode: mode,

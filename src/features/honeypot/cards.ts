@@ -1,15 +1,21 @@
 import { type ContainerBuilder, escapeMarkdown } from 'discord.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, discordTime } from '../ui/index.js';
 import { honeypotConfig, honeypotCopy } from './config.js';
 
 const { emoji } = honeypotConfig;
 
-export function honeypotWarningCard(kicks: number): ContainerBuilder {
+/** The counter line: total kicks, and when the last one happened (rendered by each client). */
+export function honeypotCounter(kicks: number, lastCaughtAt?: number): string {
+  const last = lastCaughtAt === undefined ? '' : ` · last ${discordTime(lastCaughtAt)}`;
+  return `${emoji} Kicks: ${kicks.toLocaleString('en-US')}${last}`;
+}
+
+export function honeypotWarningCard(kicks: number, lastCaughtAt?: number): ContainerBuilder {
   return card(
     accents.error,
     `## ${emoji} ${honeypotCopy.heading}`,
     honeypotCopy.body,
-    `${emoji} Kicks: ${kicks.toLocaleString('en-US')}`,
+    honeypotCounter(kicks, lastCaughtAt),
   );
 }
 

@@ -63,6 +63,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     honeypot: {
       channelId: id(1),
       kicks: Number.MAX_SAFE_INTEGER,
+      lastCaughtAt: 8_640_000_000_000_000,
       problem: honeypotChannelProblem(channel, me),
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },

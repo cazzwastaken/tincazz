@@ -10,7 +10,7 @@ import type { AntinukeSettings } from '../antinuke/store.js';
 import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, discordTime } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
 import type { MessageLogsMode, ModerationDmDefaults } from './store.js';
 
@@ -37,7 +37,7 @@ export interface SettingsView {
     /** The role answered in every channel, and why it can't work. */
     bypassRole?: { roleId: string; problem?: string };
   };
-  honeypot: { channelId?: string; kicks: number; problem?: string };
+  honeypot: { channelId?: string; kicks: number; lastCaughtAt?: number; problem?: string };
   gate: {
     channelId?: string;
     roleId?: string;
@@ -435,7 +435,7 @@ export const settingsSections: readonly SectionSpec[] = [
     lines: (view) => {
       const { honeypot, gate, antinuke } = view;
       const lines = [
-        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
+        `**Honeypot:** ${honeypot.channelId ? `<#${honeypot.channelId}> · ${count(honeypot.kicks, 'kick')}${honeypot.lastCaughtAt === undefined ? '' : `, last ${discordTime(honeypot.lastCaughtAt)}`}${warn(honeypot.problem)}` : 'not set'}${cmd('/settings honeypot set')}`,
         '-# A member who posts there is softbanned (their last hour of messages is deleted). Stop with `/settings honeypot clear`.',
         `**Join gate:** ${gate.channelId && gate.roleId ? `the panel in <#${gate.channelId}> gives <@&${gate.roleId}>${warn(gate.problem)}` : 'not set'}${cmd('/settings gate set')}`,
         `**Account age:** ${gateAgeText(gate)}${warn(gate.kickProblem)}${cmd('/settings gate age')}`,

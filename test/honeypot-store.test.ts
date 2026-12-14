@@ -40,6 +40,7 @@ describe('honeypot store', () => {
       channelId: '70',
       messageId: 'm1',
       kicks: 2,
+      lastCaughtAt: 2,
     });
     expect(honeypot(db, '1').kicks).toBe(2);
   });
@@ -48,14 +49,35 @@ describe('honeypot store', () => {
     setHoneypot(db, '1', '70', 'm1', 1);
     incrementKicks(db, '1', 2);
     incrementKicks(db, '1', 2);
-    expect(clearHoneypot(db, '1', 3)).toEqual({ channelId: '70', messageId: 'm1', kicks: 2 });
-    expect(honeypot(db, '1')).toEqual({ channelId: undefined, messageId: undefined, kicks: 2 });
+    expect(clearHoneypot(db, '1', 3)).toEqual({
+      channelId: '70',
+      messageId: 'm1',
+      kicks: 2,
+      lastCaughtAt: 2,
+    });
+    expect(honeypot(db, '1')).toEqual({
+      channelId: undefined,
+      messageId: undefined,
+      kicks: 2,
+      lastCaughtAt: 2,
+    });
   });
 
   it('increments atomically and returns the new total', () => {
     expect(incrementKicks(db, '1', 1)).toBe(1);
     expect(incrementKicks(db, '1', 2)).toBe(2);
     expect(incrementKicks(db, '2', 3)).toBe(1);
+  });
+
+  it('stamps the last catch with each kick and keeps it across moves and clears', () => {
+    expect(honeypot(db, '1').lastCaughtAt).toBeUndefined();
+    setHoneypot(db, '1', '70', 'm1', 1);
+    incrementKicks(db, '1', 50);
+    incrementKicks(db, '1', 80);
+    expect(honeypot(db, '1').lastCaughtAt).toBe(80);
+    setHoneypot(db, '1', '71', 'm2', 90);
+    clearHoneypot(db, '1', 100);
+    expect(honeypot(db, '1')).toMatchObject({ kicks: 2, lastCaughtAt: 80 });
   });
 
   it('stores a re-posted card only while the channel still matches', () => {
@@ -71,7 +93,12 @@ describe('honeypot store', () => {
     setHoneypot(db, '3', '71', 'm3', 1);
     incrementKicks(db, '1', 2);
     expect(clearHoneypotChannelEverywhere(db, '70', 5).sort()).toEqual(['1', '2']);
-    expect(honeypot(db, '1')).toEqual({ channelId: undefined, messageId: undefined, kicks: 1 });
+    expect(honeypot(db, '1')).toEqual({
+      channelId: undefined,
+      messageId: undefined,
+      kicks: 1,
+      lastCaughtAt: 2,
+    });
     expect(honeypot(db, '2').channelId).toBeUndefined();
     expect(honeypot(db, '3')).toEqual({ channelId: '71', messageId: 'm3', kicks: 0 });
   });
@@ -95,6 +122,11 @@ describe('honeypot store', () => {
     incrementKicks(db, '1', 3);
     setLogChannel(db, '1', 'mod', '51', 4);
     expect(logChannelId(db, '1', 'mod')).toBe('51');
-    expect(honeypot(db, '1')).toEqual({ channelId: '70', messageId: 'm1', kicks: 1 });
+    expect(honeypot(db, '1')).toEqual({
+      channelId: '70',
+      messageId: 'm1',
+      kicks: 1,
+      lastCaughtAt: 3,
+    });
   });
 });

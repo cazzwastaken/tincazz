@@ -898,7 +898,9 @@ export class SettingsCommand extends Command {
 
     let sent: { id: string };
     try {
-      sent = await channel.send(cardReply(honeypotWarningCard(current.kicks)));
+      sent = await channel.send(
+        cardReply(honeypotWarningCard(current.kicks, current.lastCaughtAt)),
+      );
     } catch (error) {
       this.container.logger.warn(`Could not post the honeypot card in ${channel.id}`, error);
       return interaction.reply(errorReply(honeypotPostFailed(channel.id)));

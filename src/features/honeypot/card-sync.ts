@@ -11,7 +11,7 @@ const label = 'Honeypot card';
 const sync = syncedCard({
   label,
   read: (guildId) => honeypot(container.db, guildId),
-  render: ({ kicks }) => honeypotWarningCard(kicks),
+  render: ({ kicks, lastCaughtAt }) => honeypotWarningCard(kicks, lastCaughtAt),
   store: (guildId, { channelId }, messageId, now) =>
     setHoneypotMessage(container.db, guildId, channelId, messageId, now),
   guilds: () => honeypotGuilds(container.db).map(({ guildId }) => guildId),

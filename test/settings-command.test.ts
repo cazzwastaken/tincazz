@@ -913,6 +913,7 @@ describe('/settings honeypot', () => {
       channelId: undefined,
       messageId: undefined,
       kicks: 4,
+      lastCaughtAt: 2,
     });
     expect(JSON.stringify(log.send.mock.calls)).toContain('<@9> cleared the honeypot (was <#70>)');
   });

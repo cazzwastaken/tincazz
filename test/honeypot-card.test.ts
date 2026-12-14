@@ -42,6 +42,12 @@ describe('honeypot copy', () => {
       'This channel is used to catch spam bots. Any messages sent here will result in a **softban**.',
     );
     expect(out).toContain('🍯 Kicks: 1,234');
+    expect(out).not.toContain('last');
+  });
+  it('shows when the honeypot last caught someone as a relative time', () => {
+    expect(JSON.stringify(honeypotWarningCard(2, 1_700_000_000_999))).toContain(
+      '🍯 Kicks: 2 · last <t:1700000000:R>',
+    );
   });
   it('names the server in the DM', () => {
     const text = JSON.stringify(honeypotDm('Cazz'));
@@ -116,7 +122,9 @@ describe('honeypot card sync', () => {
     incrementKicks(container.db, '2', 2);
     expect(await ensureCard('2')).toBe('edited');
     expect(channel.messages.edit).toHaveBeenCalledWith('card-1', expect.anything());
-    expect(JSON.stringify(channel.messages.edit.mock.calls[0])).toContain('🍯 Kicks: 1');
+    expect(JSON.stringify(channel.messages.edit.mock.calls[0])).toContain(
+      '🍯 Kicks: 1 · last <t:0:R>',
+    );
   });
 
   it('re-posts and stores the new ID when the card is gone', async () => {
