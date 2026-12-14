@@ -1,0 +1,347 @@
+import { setImmediate } from 'node:timers/promises';
+import { motionFrames, motionLoop } from './effect-kit.js';
+import { type Frames, pageOf } from './frames.js';
+
+// The warp engine behind the `warp` effects. A warp is an inverse map: for every output pixel, the
+// point of the source it shows. The engine samples that point with bilinear filtering on
+// premultiplied alpha (so transparent pixels never bleed a dark fringe into their neighbours),
+// computes a map once and reuses it for every frame that shares it, and works in slices of rows
+// with a turn of the event loop between them: warps are plain JavaScript, so without those turns a
+// long animation would block the gateway heartbeat and every other command until it finished.
+
+/** What a sample outside the source reads: its nearest edge pixel, or transparency. */
+export type WarpEdge = 'clamp' | 'transparent';
+
+/**
+ * How a warp's output is drawn: `edge` for samples outside the source; `lit` when its fields
+ * also write light (a rippled surface catching the light), which brightens or darkens each pixel.
+ */
+export interface WarpLook {
+  edge: WarpEdge;
+  lit?: boolean;
+}
+
+/**
+ * A warp's inverse map for one frame size. It writes the source point of every output pixel in
+ * rows `from` to `to` (exclusive) into `xy`, x then y for each pixel in row order, in source pixels
+ * with a pixel's centre at +0.5 (the identity map of pixel x, y is x + 0.5, y + 0.5). A lit warp's
+ * field also writes each pixel's light into `light`, from -1 (black) through 0 (unchanged) to 1
+ * (white).
+ */
+export type WarpField = (xy: Float32Array, from: number, to: number, light?: Float32Array) => void;
+
+/**
+ * About this many pixels are warped between two turns of the event loop: a few milliseconds of
+ * work, so the gateway heartbeat, timers and other commands are never held up for long.
+ */
+export const warpSlicePixels = 1 << 16;
+
+/** Rows of a `width`-pixel frame warped between two turns of the event loop. */
+export function warpSliceRows(width: number): number {
+  return Math.max(1, Math.floor(warpSlicePixels / Math.max(1, width)));
+}
+
+/** Lets the event loop run (I/O, timers), then stops if the job was cancelled. */
+export async function nextTurn(signal: AbortSignal | undefined): Promise<void> {
+  await setImmediate();
+  signal?.throwIfAborted();
+}
+
+/** The identity map of a `width`-pixel frame: every pixel shows itself. */
+export function identityField(width: number): WarpField {
+  return (xy, from, to, light) => {
+    for (let y = from, m = from * width * 2; y < to; y++) {
+      for (let x = 0; x < width; x++, m += 2) {
+        xy[m] = x + 0.5;
+        xy[m + 1] = y + 0.5;
+      }
+    }
+    light?.fill(0, from * width, to * width);
+  };
+}
+
+/**
+ * Samples `src` (straight-alpha RGBA, `width` x `height`) at the points in `xy` for rows `from` to
+ * `to` of `dst`. Bilinear on premultiplied alpha: each tap's colour is weighted by its coverage
+ * and the sum divided by the total, so a half-transparent edge keeps its colour. A point on a
+ * pixel's centre gives that pixel exactly.
+ */
+export function sampleRows(
+  src: Uint8Array,
+  dst: Uint8ClampedArray,
+  width: number,
+  height: number,
+  xy: Float32Array,
+  edge: WarpEdge,
+  from: number,
+  to: number,
+): void {
+  const maxX = width - 1;
+  const maxY = height - 1;
+  const clamp = edge === 'clamp';
+  for (let y = from, m = from * width * 2, o = from * width * 4; y < to; y++) {
+    for (let x = 0; x < width; x++, m += 2, o += 4) {
+      const u = (xy[m] ?? 0) - 0.5;
+      const v = (xy[m + 1] ?? 0) - 0.5;
+      let x0 = Math.floor(u);
+      let y0 = Math.floor(v);
+      const fx = u - x0;
+      const fy = v - y0;
+      let x1 = x0 + 1;
+      let y1 = y0 + 1;
+      let w00 = (1 - fx) * (1 - fy);
+      let w10 = fx * (1 - fy);
+      let w01 = (1 - fx) * fy;
+      let w11 = fx * fy;
+      if (x0 < 0 || y0 < 0 || x1 > maxX || y1 > maxY) {
+        if (!clamp) {
+          // A tap outside the source is transparent: drop its weight.
+          if (x0 < 0 || x0 > maxX) {
+            w00 = 0;
+            w01 = 0;
+          }
+          if (x1 < 0 || x1 > maxX) {
+            w10 = 0;
+            w11 = 0;
+          }
+          if (y0 < 0 || y0 > maxY) {
+            w00 = 0;
+            w10 = 0;
+          }
+          if (y1 < 0 || y1 > maxY) {
+            w01 = 0;
+            w11 = 0;
+          }
+        }
+        x0 = Math.min(maxX, Math.max(0, x0));
+        x1 = Math.min(maxX, Math.max(0, x1));
+        y0 = Math.min(maxY, Math.max(0, y0));
+        y1 = Math.min(maxY, Math.max(0, y1));
+      }
+      const i00 = (y0 * width + x0) * 4;
+      const i10 = (y0 * width + x1) * 4;
+      const i01 = (y1 * width + x0) * 4;
+      const i11 = (y1 * width + x1) * 4;
+      // Premultiply: each tap counts by its weight times its alpha.
+      const a00 = w00 * (src[i00 + 3] ?? 0);
+      const a10 = w10 * (src[i10 + 3] ?? 0);
+      const a01 = w01 * (src[i01 + 3] ?? 0);
+      const a11 = w11 * (src[i11 + 3] ?? 0);
+      const alpha = a00 + a10 + a01 + a11;
+      if (!(alpha > 0)) {
+        dst[o] = 0;
+        dst[o + 1] = 0;
+        dst[o + 2] = 0;
+        dst[o + 3] = 0;
+        continue;
+      }
+      const k = 1 / alpha;
+      dst[o] =
+        ((src[i00] ?? 0) * a00 +
+          (src[i10] ?? 0) * a10 +
+          (src[i01] ?? 0) * a01 +
+          (src[i11] ?? 0) * a11) *
+        k;
+      dst[o + 1] =
+        ((src[i00 + 1] ?? 0) * a00 +
+          (src[i10 + 1] ?? 0) * a10 +
+          (src[i01 + 1] ?? 0) * a01 +
+          (src[i11 + 1] ?? 0) * a11) *
+        k;
+      dst[o + 2] =
+        ((src[i00 + 2] ?? 0) * a00 +
+          (src[i10 + 2] ?? 0) * a10 +
+          (src[i01 + 2] ?? 0) * a01 +
+          (src[i11 + 2] ?? 0) * a11) *
+        k;
+      dst[o + 3] = alpha;
+    }
+  }
+}
+
+/**
+ * Lights rows `from` to `to` of `dst` (`width` pixels each): towards white where `light` is above 0,
+ * towards black below it. Alpha is kept.
+ */
+export function lightRows(
+  dst: Uint8ClampedArray,
+  light: Float32Array,
+  width: number,
+  from: number,
+  to: number,
+): void {
+  for (let i = from * width, o = i * 4, end = to * width; i < end; i++, o += 4) {
+    const v = light[i] ?? 0;
+    if (v > 0) {
+      for (let c = o; c < o + 3; c++) dst[c] = (dst[c] ?? 0) + (255 - (dst[c] ?? 0)) * v;
+    } else if (v < 0) {
+      for (let c = o; c < o + 3; c++) dst[c] = (dst[c] ?? 0) * (1 + v);
+    }
+  }
+}
+
+/** How a warp turns source frames into output frames. */
+export interface WarpPlan {
+  /** the source page of each output frame */
+  source: readonly number[];
+  /** the delay of each output frame, in ms */
+  delay: number[];
+  loop: number;
+  look: WarpLook;
+  /**
+   * The map of output frame `index`. Consecutive frames that get the same field object share its
+   * map, computed once.
+   */
+  field: (index: number) => WarpField;
+}
+
+/**
+ * Warps `frames` by `plan`, a slice of rows at a time with a turn of the event loop between
+ * slices. `signal` is checked at each turn.
+ */
+export async function warpFrames(
+  frames: Frames,
+  plan: WarpPlan,
+  signal: AbortSignal | undefined,
+): Promise<Frames> {
+  const { width, pageHeight } = frames;
+  const pageBytes = width * pageHeight * 4;
+  const count = plan.source.length;
+  const data = Buffer.alloc(pageBytes * count);
+  const out = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length);
+  const xy = new Float32Array(width * pageHeight * 2);
+  const light = plan.look.lit ? new Float32Array(width * pageHeight) : undefined;
+  const rows = warpSliceRows(width);
+  let mapped: WarpField | undefined;
+  for (let index = 0; index < count; index++) {
+    const field = plan.field(index);
+    const fresh = field !== mapped;
+    mapped = undefined; // a cancelled or failed page leaves no half-built map behind
+    const src = pageOf(frames, plan.source[index] ?? 0);
+    const dst = out.subarray(index * pageBytes, (index + 1) * pageBytes);
+    for (let from = 0; from < pageHeight; from += rows) {
+      const to = Math.min(pageHeight, from + rows);
+      if (fresh) field(xy, from, to, light);
+      sampleRows(src, dst, width, pageHeight, xy, plan.look.edge, from, to);
+      if (light) lightRows(dst, light, width, from, to);
+      await nextTurn(signal);
+    }
+    mapped = field;
+  }
+  return { ...frames, data, pages: count, delay: plan.delay, loop: plan.loop };
+}
+
+/** The same warp on every frame, its map computed once. Timing and size are kept. */
+export function warpEvery(
+  frames: Frames,
+  field: WarpField,
+  look: WarpLook,
+  signal: AbortSignal | undefined,
+): Promise<Frames> {
+  return warpFrames(
+    frames,
+    {
+      source: Array.from({ length: frames.pages }, (_, page) => page),
+      delay: [...frames.delay],
+      loop: frames.loop,
+      look,
+      field: () => field,
+    },
+    signal,
+  );
+}
+
+/**
+ * How a still image eases into a warp and back: a moment unwarped, `ease` steps in, a hold at full
+ * strength, and the same steps back out, looping. Twelve frames: the GIF encode, not the warp, is
+ * most of a job (about 0.4 s a frame for a 512 px photo).
+ */
+export const poseTiming = { restMs: 400, ease: 6, stepMs: 60, holdMs: 1400 } as const;
+
+/** Smooth start and stop between 0 and 1. */
+export const easeInOut = (t: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, t)))) / 2;
+
+/** The amount (0 to 1) and delay of each frame of a still's pose loop (see `poseTiming`). */
+export function poseTimeline(): { amount: number; delay: number }[] {
+  const { restMs, ease, stepMs, holdMs } = poseTiming;
+  const steps = Array.from({ length: ease - 1 }, (_, i) => easeInOut((i + 1) / ease));
+  return [
+    { amount: 0, delay: restMs },
+    ...steps.map((amount) => ({ amount, delay: stepMs })),
+    { amount: 1, delay: holdMs },
+    ...steps.reverse().map((amount) => ({ amount, delay: stepMs })),
+  ];
+}
+
+/**
+ * A warp with a strength, `fieldAt(amount)` for an amount from 0 (none) to 1 (full). A still
+ * eases into it, holds it and eases back out, looping (`poseTimeline`); an animation keeps its
+ * frames and timing and gets the full warp on each.
+ */
+export function poseWarp(
+  frames: Frames,
+  fieldAt: (amount: number) => WarpField,
+  look: WarpLook,
+  signal: AbortSignal | undefined,
+): Promise<Frames> {
+  if (frames.pages > 1) return warpEvery(frames, fieldAt(1), look, signal);
+  const timeline = poseTimeline();
+  const fields = new Map<number, WarpField>();
+  const fieldOf = (amount: number) => {
+    let field = fields.get(amount);
+    if (!field) {
+      field = amount === 0 ? identityField(frames.width) : fieldAt(amount);
+      fields.set(amount, field);
+    }
+    return field;
+  };
+  return warpFrames(
+    frames,
+    {
+      source: timeline.map(() => 0),
+      delay: timeline.map((frame) => frame.delay),
+      loop: 0,
+      look,
+      field: (index) => fieldOf(timeline[index]?.amount ?? 0),
+    },
+    signal,
+  );
+}
+
+/**
+ * A moving warp, `fieldAt(phase)` for a phase from 0 to 1 of its cycle. A still becomes
+ * `still.frames` frames of `still.delay` ms, one cycle; an animation (repeated when short, like
+ * spin) gets whole cycles of about `still.periodMs` over its length, so the loop is seamless.
+ */
+export function motionWarp(
+  frames: Frames,
+  still: { frames: number; delay: number; periodMs: number },
+  fieldAt: (phase: number) => WarpField,
+  look: WarpLook,
+  signal: AbortSignal | undefined,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, still);
+  const total = delay.reduce((sum, d) => sum + d, 0);
+  const cycles = Math.max(1, Math.round(total / still.periodMs));
+  const starts: number[] = [];
+  let elapsed = 0;
+  for (const d of delay) {
+    starts.push(elapsed);
+    elapsed += d;
+  }
+  return warpFrames(
+    frames,
+    {
+      source,
+      delay,
+      loop: motionLoop(frames),
+      look,
+      field: (index) => {
+        // A still's frames are evenly spaced; an animation's follow its own timing.
+        const t = total > 0 ? (starts[index] ?? 0) / total : index / source.length;
+        return fieldAt((t * cycles) % 1);
+      },
+    },
+    signal,
+  );
+}

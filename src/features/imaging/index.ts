@@ -307,3 +307,22 @@ export {
 } from './text.js';
 export { boomerangPlan, jumbleOrder } from './timing-effects.js';
 export { checkUrl, extractUrls, isAllowedHost, removeUrl, type UrlCheck } from './urls.js';
+export {
+  easeInOut,
+  identityField,
+  lightRows,
+  motionWarp,
+  nextTurn,
+  poseTimeline,
+  poseTiming,
+  poseWarp,
+  sampleRows,
+  type WarpEdge,
+  type WarpField,
+  type WarpLook,
+  type WarpPlan,
+  warpEvery,
+  warpFrames,
+  warpSlicePixels,
+  warpSliceRows,
+} from './warp.js';
