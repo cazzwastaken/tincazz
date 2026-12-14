@@ -42,24 +42,27 @@ export const conversationCard = {
   /** between the avatar and the text */
   gutter: 18,
   /** between the name line and the message text */
-  headerGap: 6,
+  headerGap: 9,
   /** between two messages */
-  rowGap: 22,
+  rowGap: 26,
   /** the message text's font sizes, largest first; the largest that keeps the card short wins */
   textSizes: [26, 24, 23, 22, 21, 20, 19, 18, 17, 16],
   nameSize: 16,
   metaSize: 12,
   /** the card grows up to this height before the text shrinks */
   targetHeight: 720,
-  /** the faint thread joining the avatars */
+  /** the faint thread joining the avatars, stopping this far short of each */
   threadWidth: 2,
   threadAlpha: 0.45,
+  threadInset: 2,
   /** the thin ring around each avatar, in the theme's meta colour */
   ringAlpha: 0.55,
   /** the faint quotation mark in the top right corner */
   markSize: 180,
   markAlpha: 0.13,
   markTop: 8,
+  /** room kept between the first name line and the mark */
+  markGap: 12,
 } as const;
 
 const textLeft = conversationCard.paddingX + conversationCard.avatarSize + conversationCard.gutter;
@@ -88,15 +91,37 @@ export function conversationHeaderMarkup(
   return `${name}<span foreground="${theme.meta}" size="${metaSize * 1024}" letter_spacing="400">   ${metaText(entry.username, entry.createdTimestamp)}</span>`;
 }
 
-/** The name line, without the handle when both do not fit, shrunk when the name alone does not. */
-async function renderHeader(entry: QuoteParts, theme: QuoteTheme): Promise<Raster> {
+/**
+ * The name line, at most `maxWidth` wide: without the handle when both do not fit, shrunk when the
+ * name alone does not.
+ */
+async function renderHeader(
+  entry: QuoteParts,
+  theme: QuoteTheme,
+  maxWidth: number = conversationTextWidth,
+): Promise<Raster> {
   const font = messageFont(conversationCard.nameSize);
   const full = await renderText(conversationHeaderMarkup(entry, theme), font, { align: 'left' });
   const header =
-    full.width <= conversationTextWidth
+    full.width <= maxWidth
       ? full
       : await renderText(conversationHeaderMarkup(entry, theme, false), font, { align: 'left' });
-  return shrinkTo(header, { width: conversationTextWidth, height: 40 });
+  return shrinkTo(header, { width: maxWidth, height: 40 });
+}
+
+/**
+ * How far right of the raster's left edge the first line of wrapped text starts. A text raster is
+ * cut to its ink, so a later line reaching further left (an italic descender) pushes the first
+ * one right; drawing the raster this much further left lines every first line up with the names.
+ */
+export function firstLineInset(raster: Raster, lineHeight: number): number {
+  const rows = Math.min(raster.height, Math.max(1, Math.round(lineHeight)));
+  for (let x = 0; x < raster.width; x++) {
+    for (let y = 0; y < rows; y++) {
+      if ((raster.data[(y * raster.width + x) * 4 + 3] ?? 0) > 0) return x;
+    }
+  }
+  return 0;
 }
 
 interface Size {
@@ -268,7 +293,23 @@ export async function composeConversation(
   signal?.throwIfAborted();
   const { width, avatarSize, textSizes, targetHeight, paddingX } = conversationCard;
 
-  const headers = await Promise.all(entries.map((entry) => renderHeader(entry, theme)));
+  // the mark sits in the top right corner: the first name line stops short of it
+  const mark = await renderText(
+    `<span foreground="${theme.signature}">“</span>`,
+    quoteFont(conversationCard.markSize),
+  );
+  const markLeft = width - mark.width - paddingX / 2;
+  const headers = await Promise.all(
+    entries.map((entry, i) =>
+      renderHeader(
+        entry,
+        theme,
+        i === 0
+          ? Math.min(conversationTextWidth, markLeft - conversationCard.markGap - textLeft)
+          : conversationTextWidth,
+      ),
+    ),
+  );
   signal?.throwIfAborted();
 
   // the largest text size that keeps the card within `targetHeight`; the smallest when none does
@@ -304,12 +345,8 @@ export async function composeConversation(
     textRasters.map((text, i) => ({ header: headers[i] ?? text, text })),
   );
   const height = Math.min(layout.height, limits.maxPageHeight);
-  const [base, mark, avatars] = await Promise.all([
+  const [base, avatars] = await Promise.all([
     themeBackground(theme, width, height),
-    renderText(
-      `<span foreground="${theme.signature}">“</span>`,
-      quoteFont(conversationCard.markSize),
-    ),
     Promise.all(
       entries.map(async (entry) =>
         circleAvatar(
@@ -325,15 +362,17 @@ export async function composeConversation(
   blendLayer(
     base,
     { width, height },
-    { ...mark, left: width - mark.width - paddingX / 2, top: conversationCard.markTop },
+    { ...mark, left: markLeft, top: conversationCard.markTop },
     () => conversationCard.markAlpha,
   );
 
-  // Each message is one layer: its avatar, name line, text and the thread up to the one above.
+  // Each message is one layer: its avatar, name line, text and the thread up to the one above,
+  // running from avatar to avatar.
   const threadColor = hexRgb(theme.meta);
+  const { threadInset } = conversationCard;
   const layers: Layer[] = layout.rows.map((row, i) => {
     const above = layout.rows[i - 1];
-    const threadTop = above ? above.top + avatarSize + 6 : row.top;
+    const threadTop = above ? above.top + avatarSize + threadInset : row.top;
     const top = Math.min(threadTop, row.top);
     const layer: Raster = {
       data: Buffer.alloc(width * (row.top + row.height - top) * 4),
@@ -347,7 +386,7 @@ export async function composeConversation(
           left: paddingX + avatarSize / 2 - conversationCard.threadWidth / 2,
           top: threadTop - top,
           width: conversationCard.threadWidth,
-          height: row.top - 6 - threadTop,
+          height: row.top - threadInset - threadTop,
         },
         threadColor,
         conversationCard.threadAlpha,
@@ -358,7 +397,7 @@ export async function composeConversation(
     const header = headers[i];
     if (header) paste(layer, header, textLeft, row.top - top);
     const text = textRasters[i];
-    if (text) paste(layer, text, textLeft, row.textTop - top);
+    if (text) paste(layer, text, textLeft - firstLineInset(text, textSize), row.textTop - top);
     return { ...layer, left: 0, top };
   });
 

@@ -12,6 +12,7 @@ import {
   conversationHeaderMarkup,
   conversationMarkup,
   conversationTimeline,
+  firstLineInset,
   layoutConversation,
   renderConversation,
 } from '../src/features/imaging/quote-conversation.js';
@@ -192,5 +193,53 @@ describe('renderConversation', () => {
       renderConversation([snapshot('1', 'a'), snapshot('2', '')], { fetch }),
     ).rejects.toThrow(messages.quoteNoText);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('firstLineInset', () => {
+  /** A transparent raster with one opaque pixel per `[x, y]`. */
+  function inked(width: number, height: number, points: [number, number][]) {
+    const data = Buffer.alloc(width * height * 4);
+    for (const [x, y] of points) data[(y * width + x) * 4 + 3] = 255;
+    return { data, width, height };
+  }
+
+  it('finds where the first line starts when a later line reaches further left', () => {
+    // line one starts at x 3; a descender on line two reaches x 0
+    expect(
+      firstLineInset(
+        inked(20, 60, [
+          [3, 2],
+          [9, 10],
+          [0, 40],
+        ]),
+        26,
+      ),
+    ).toBe(3);
+  });
+
+  it('is 0 for a single line and for a blank raster', () => {
+    expect(
+      firstLineInset(
+        inked(20, 20, [
+          [0, 5],
+          [7, 12],
+        ]),
+        26,
+      ),
+    ).toBe(0);
+    expect(firstLineInset(inked(20, 20, []), 26)).toBe(0);
+  });
+
+  it('only ever looks at the first line', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 19 }),
+        fc.array(fc.tuple(fc.integer({ min: 0, max: 19 }), fc.integer({ min: 30, max: 59 }))),
+        (start, later) => {
+          expect(firstLineInset(inked(20, 60, [[start, 0], ...later]), 26)).toBe(start);
+        },
+      ),
+    );
   });
 });

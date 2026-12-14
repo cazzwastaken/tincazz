@@ -34,13 +34,11 @@ describe('theme list', () => {
     expect(defaultQuoteTheme).toBe('classic');
   });
 
-  it('has short lowercase names, labels and descriptions that fit a slash choice', () => {
+  it('has short lowercase names and labels that fit a slash choice', () => {
     for (const name of quoteThemeNames) {
       const theme = quoteThemes[name];
       expect(name).toMatch(/^[a-z]{3,12}$/);
       expect(theme.label.length).toBeLessThanOrEqual(25);
-      expect(theme.description.length).toBeGreaterThan(10);
-      expect(theme.description.length).toBeLessThanOrEqual(100);
       expect(theme.background.length).toBeGreaterThanOrEqual(1);
       for (const color of [
         ...theme.background,

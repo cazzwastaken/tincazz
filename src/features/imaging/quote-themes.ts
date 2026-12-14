@@ -12,8 +12,6 @@ export type AvatarTreatment =
 
 export interface QuoteTheme {
   label: string;
-  /** one line for `/help`, the docs and the slash option */
-  description: string;
   /**
    * background colours, evenly spaced from the top left corner to the bottom right one; a single
    * colour is a solid background
@@ -27,6 +25,11 @@ export interface QuoteTheme {
   avatar: AvatarTreatment;
   /** which side the avatar sits on; it fades towards the text */
   avatarSide: 'left' | 'right';
+  /**
+   * fraction of the avatar's width it stays fully drawn before fading (`quoteCard.fadeStart`
+   * when left out); light themes keep more of it, or a light portrait melts into the card
+   */
+  fadeStart?: number;
   /** the dust motes and the writing nib: `lighten` on dark backgrounds, `darken` on light ones */
   dust: { color: readonly [number, number, number]; blend: 'lighten' | 'darken' };
   /** the placeholder portrait of a member without an avatar: a figure on a backdrop */
@@ -36,7 +39,6 @@ export interface QuoteTheme {
 export const quoteThemes = {
   classic: {
     label: 'Classic',
-    description: 'Black card, greyscale portrait, gold dust: the original',
     background: ['#000000'],
     quote: '#f3f0ea',
     signature: '#e6e1d6',
@@ -49,20 +51,20 @@ export const quoteThemes = {
   },
   light: {
     label: 'Light',
-    description: 'Soft white card, greyscale portrait, charcoal ink',
     background: ['#fbfaf8', '#eceae6'],
     quote: '#1d1d1f',
     signature: '#2c2c30',
     meta: '#5f5f66',
     spoiler: '#2c2c30',
-    avatar: { kind: 'greyscale' },
+    // greyscale, but its lightest grey stays below the card so the portrait keeps its edge
+    avatar: { kind: 'duotone', shadow: '#141416', highlight: '#d6d4cf' },
     avatarSide: 'left',
+    fadeStart: 0.5,
     dust: { color: [150, 150, 158], blend: 'darken' },
     placeholder: { figure: '#f7f7f8', backdrop: '#c9c9cf' },
   },
   paper: {
     label: 'Paper',
-    description: 'Warm parchment with a sepia portrait and brown ink',
     background: ['#f6eedd', '#e9dcc1'],
     quote: '#3b2a1a',
     signature: '#5a3d22',
@@ -75,7 +77,6 @@ export const quoteThemes = {
   },
   sunset: {
     label: 'Sunset',
-    description: 'Dusk purple melting into deep coral, full colour portrait',
     background: ['#2a0f3f', '#6b1d4f', '#9a2f3e'],
     quote: '#fff4ea',
     signature: '#ffe0c2',
@@ -88,7 +89,6 @@ export const quoteThemes = {
   },
   ocean: {
     label: 'Ocean',
-    description: 'Deep navy to sea teal, with a blue duotone portrait',
     background: ['#04172e', '#0a3a5c', '#0b5560'],
     quote: '#effbff',
     signature: '#bdf0ff',
@@ -101,33 +101,31 @@ export const quoteThemes = {
   },
   aurora: {
     label: 'Aurora',
-    description: 'Northern lights: violet night fading into green, colour portrait',
     background: ['#120b2e', '#2c1a5e', '#0e4a4f'],
     quote: '#f3efff',
     signature: '#b9f7d6',
     meta: '#b3a9db',
     spoiler: '#0a0620',
     avatar: { kind: 'colour', saturation: 0.9 },
-    avatarSide: 'left',
+    avatarSide: 'right',
     dust: { color: [170, 255, 210], blend: 'lighten' },
     placeholder: { figure: '#8f84d8', backdrop: '#251a50' },
   },
   mint: {
     label: 'Mint',
-    description: 'Fresh pale mint with a green duotone portrait and pine ink',
     background: ['#f1fbf6', '#d3f1e3'],
     quote: '#0f3b2c',
     signature: '#145040',
     meta: '#3d6a5a',
     spoiler: '#0f3b2c',
-    avatar: { kind: 'duotone', shadow: '#0b3326', highlight: '#e9faf2' },
+    avatar: { kind: 'duotone', shadow: '#0b3326', highlight: '#bfe6d4' },
     avatarSide: 'right',
+    fadeStart: 0.5,
     dust: { color: [60, 140, 110], blend: 'darken' },
     placeholder: { figure: '#f1fbf6', backdrop: '#9fd3bd' },
   },
   neon: {
     label: 'Neon',
-    description: 'Midnight with a hot pink and cyan duotone portrait',
     background: ['#07040f', '#170a2c'],
     quote: '#fff0fb',
     signature: '#ff6ad5',

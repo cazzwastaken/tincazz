@@ -641,12 +641,15 @@ export async function portrait(
   return draw(placeholderSvg(size, theme));
 }
 
-/** How much of the avatar shows at column `x`: full on the left, easing into the black. */
-export function avatarFade(x: number): number {
+/**
+ * How much of the avatar shows at column `x`: full on the left up to `fadeStart` of its width,
+ * then easing into the card.
+ */
+export function avatarFade(x: number, fadeStart: number = quoteCard.fadeStart): number {
   const u = x / quoteCard.avatarSize;
-  if (u <= quoteCard.fadeStart) return 1;
+  if (u <= fadeStart) return 1;
   if (u >= 1) return 0;
-  const k = (u - quoteCard.fadeStart) / (1 - quoteCard.fadeStart);
+  const k = (u - fadeStart) / (1 - fadeStart);
   // smoothstep, then a little steeper so the last third is nearly black
   const s = k * k * (3 - 2 * k);
   return (1 - s) ** 1.4;
@@ -692,7 +695,7 @@ async function background(avatar: Buffer | null, theme: QuoteTheme): Promise<Buf
   // the avatar fades towards the text: mirrored when it sits on the right
   const fade = Array.from(
     { length: avatarSize },
-    (_, x) => avatarFade(right ? avatarSize - 1 - x : x) * 0.92,
+    (_, x) => avatarFade(right ? avatarSize - 1 - x : x, theme.fadeStart) * 0.92,
   );
   for (let y = 0; y < Math.min(avatarSize, height); y++) {
     for (let x = 0; x < Math.min(avatarSize, width); x++) {
