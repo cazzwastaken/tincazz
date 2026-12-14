@@ -990,6 +990,25 @@ describe('/settings honeypot', () => {
     }
   });
 
+  it('ignores an autocomplete answer Discord rejects (the interaction expired)', async () => {
+    const command = client.stores.get('commands').get('settings') as unknown as {
+      autocompleteRun(interaction: unknown): Promise<unknown>;
+    };
+    const respond = vi.fn(async () => {
+      throw new Error('Unknown interaction');
+    });
+    await expect(
+      command.autocompleteRun({
+        options: {
+          getFocused: () => ({ name: 'name', value: '' }),
+          getSubcommandGroup: () => 'honeypot',
+        },
+        respond,
+      }),
+    ).resolves.toBeUndefined();
+    expect(respond).toHaveBeenCalledOnce();
+  });
+
   it('explains clearing an unset honeypot', async () => {
     const result = await run('honeypot', 'clear', {}, { guild: honeypotGuild() });
     expect(result.text).toContain("The honeypot isn't set.");

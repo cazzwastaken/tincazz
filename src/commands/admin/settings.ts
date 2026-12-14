@@ -601,7 +601,10 @@ export class SettingsCommand extends Command {
       interaction.options.getSubcommandGroup(false) === 'honeypot' && focused.name === 'name'
         ? honeypotNameSuggestions(String(focused.value))
         : [];
-    return interaction.respond(choices.map((name) => ({ name, value: name })));
+    // The interaction expires after 3 seconds and a late answer throws; nothing to tell anyone.
+    await interaction
+      .respond(choices.map((name) => ({ name, value: name })))
+      .catch(() => undefined);
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {

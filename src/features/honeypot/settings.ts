@@ -191,11 +191,12 @@ export async function honeypotRotateCommand(
   ) {
     return interaction.reply(errorReply(honeypotNotSet));
   }
-  const at = now();
-  const previous = setHoneypotRotation(db, guildId, rotation, at);
-  if (previous === rotation) {
+  // Checked before writing: repeating the current value must not clear a blocked rotation's alert.
+  if (honeypotNaming(db, guildId).rotation === rotation) {
     return interaction.reply(errorReply(honeypotRotationUnchanged(rotation)));
   }
+  const at = now();
+  const previous = setHoneypotRotation(db, guildId, rotation, at);
   void logConfig(
     guildId,
     { type: 'honeypot_rotation_set', actorId: interaction.user.id, from: previous, to: rotation },

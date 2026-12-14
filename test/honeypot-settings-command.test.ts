@@ -210,9 +210,14 @@ describe('/settings honeypot rotate', () => {
     const { guild } = setup();
     expect((await run('rotate', { every: 'off' }, guild)).text).toContain("name doesn't rotate");
     setHoneypotRotation(container.db, '2', 'weekly', 1);
+    setHoneypotRotationBlocked(container.db, '2', true, 1);
     expect((await run('rotate', { every: 'weekly' }, guild)).text).toContain(
       'already gets a new name every week',
     );
+    // Nothing written: a blocked rotation keeps its alert state.
+    expect(honeypotNaming(container.db, '2').blocked).toBe(true);
+    await wait(0);
+    expect(logged()).not.toContain('rotation');
   });
 });
 
