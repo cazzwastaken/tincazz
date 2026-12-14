@@ -7,7 +7,9 @@ image. `/effect` suggests the effects as you type (with nothing typed, a few fav
 family) and then the values the chosen one takes. `/help effects` lists them all in Discord.
 
 Some effects take a value after the name: `?tint blue`, `?tile 4`, `?rotate -90`. Leave it out for
-the default. The value can also come after the link or user: `?tint @someone blue`.
+the default. The value can also come after the link or user: `?tint @someone blue`. `?pixelate` and
+`?blur` take one too, so a word after them is now read as their value: `?blur 8` works, and
+`?blur please` gets the valid range back instead of a blur.
 
 The moving effects (the Motion family, `glitch` and `rainbow`) turn a still image into a short
 looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
