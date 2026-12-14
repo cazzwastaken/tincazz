@@ -24,6 +24,7 @@ import {
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
+import { actionNames } from '../src/features/social/actions.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -288,6 +289,13 @@ describe('help pages', () => {
         (name) => effectFamilies[effectRegistry[name].family] === label,
       );
       expect(text.includes(`**${label}:**`), label).toBe(used);
+    }
+  });
+
+  it('each action name opens the social page', () => {
+    for (const name of actionNames) {
+      expect(parseTopic(name), name).toBe('social');
+      expect(parseTopic(`?${name.toUpperCase()}`), name).toBe('social');
     }
   });
 

@@ -1,4 +1,5 @@
 import { effectNames } from '../imaging/effect-registry.js';
+import { actionNames } from '../social/actions.js';
 
 export const helpPages = [
   'home',
@@ -83,10 +84,12 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   },
 };
 
-// Every effect name (each also a prefix command) opens the images page. The handwritten aliases
-// come after, so they win a clash; an effect name must not clash (a test checks it).
+// Every effect name opens the images page and every action name the social page (each is also a
+// prefix command). The handwritten aliases come after, so they win a clash; an effect or action
+// name must not clash (a test checks it).
 const aliases: Record<string, HelpPage> = {
   ...Object.fromEntries(effectNames.map((name) => [name, 'images'])),
+  ...Object.fromEntries(actionNames.map((name) => [name, 'social'])),
   home: 'home',
   games: 'games',
   game: 'games',
@@ -113,16 +116,6 @@ const aliases: Record<string, HelpPage> = {
   act: 'social',
   action: 'social',
   actions: 'social',
-  hug: 'social',
-  cuddle: 'social',
-  kiss: 'social',
-  slap: 'social',
-  punch: 'social',
-  bonk: 'social',
-  poke: 'social',
-  highfive: 'social',
-  bite: 'social',
-  tickle: 'social',
   coins: 'coins',
   coin: 'coins',
   economy: 'coins',
