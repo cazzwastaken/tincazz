@@ -156,6 +156,8 @@ export function socialInteraction(
     options: init.options ?? {},
     subcommand: init.subcommand,
     guildId: init.guildId,
+    // `notAMember` users have no member in the interaction's resolved data either.
+    absentMembers: [...outsiders],
   });
   return Object.assign(base, {
     user,

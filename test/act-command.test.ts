@@ -113,6 +113,21 @@ describe('/act', () => {
     expect(container.db.select().from(socialActions).all()).toEqual([]);
   });
 
+  it('counts nothing when the chosen user is not a member of the server', async () => {
+    await stubAvatarFetch();
+    const gone = notAMember(freshUser('Gone'));
+    const slash = socialInteraction(client, 'act', alice, {
+      subcommand: 'hug',
+      options: { user: gone },
+    });
+    client.emit(Events.InteractionCreate, slash as never);
+    await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 8000 });
+    expect((slash.editReply.mock.calls[0]?.[0] as { content?: string } | undefined)?.content).toBe(
+      '🤗 **Alice** hugs **Gone**',
+    );
+    expect(container.db.select().from(socialActions).all()).toEqual([]);
+  });
+
   it('counts nothing for a bot target, Tincazz included', async () => {
     await stubAvatarFetch();
     const tincazz = freshUser('Tincazz', true);
