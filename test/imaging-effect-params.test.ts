@@ -35,10 +35,14 @@ describe('colour values', () => {
     expect(parseColour('#F80')).toEqual({ r: 255, g: 136, b: 0 });
     expect(parseColour('#ff8800')).toEqual({ r: 255, g: 136, b: 0 });
     expect(parseColour('ff8800')).toEqual({ r: 255, g: 136, b: 0 });
+    expect(parseColour('c0ffee')).toEqual({ r: 0xc0, g: 0xff, b: 0xee });
+    expect(parseColour('#decade')).toEqual({ r: 0xde, g: 0xca, b: 0xde });
     for (const bad of [
       '',
       'f80',
       'bad',
+      'decade',
+      'FACADE',
       '#ff880',
       '#ff88000',
       '#gg0000',
@@ -47,6 +51,15 @@ describe('colour values', () => {
     ]) {
       expect(parseColour(bad), bad).toBeUndefined();
     }
+  });
+
+  it('reads a bare code only with a digit in it, so a word is never a colour', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[0-9a-fA-F]{6}$/), (code) => {
+        expect(parseColour(code) !== undefined).toBe(/\d/.test(code));
+        expect(parseColour(`#${code}`)).toBeDefined();
+      }),
+    );
   });
 
   it('every named colour parses, and the list fits one autocomplete page', () => {

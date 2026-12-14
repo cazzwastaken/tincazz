@@ -121,40 +121,35 @@ export type EffectArgsError =
 /**
  * Parses the words after `?effect` (an effect name, then an optional link or user, in any order) or
  * after an effect's own alias such as `?deepfry`, which is passed as `invoked` and then takes no
- * effect name. An effect with a parameter reads it from the word right after its name (the first
- * word after an alias): `?tint red <link>`. That word is a source instead when it is a link or a
- * user (a mention or a 17-20 digit ID), and then the default value is used. A repeated kind, an
- * unknown word or no effect at all is a usage error; a word that is not a valid value is a value
- * error naming the accepted values.
+ * effect name. An effect with a parameter reads its value from the first word after its name that
+ * is not a link or a user (a mention or a 17-20 digit ID): `?tint red <link>`, `?tint <link> red`.
+ * Without such a word the default is used. A repeated kind, an unknown word or no effect at all is
+ * a usage error; a word that is not a valid value is a value error naming the accepted values.
  */
 export function parseEffectArgs(rest: string, invoked?: EffectName): EffectArgs | EffectArgsError {
   let effect = invoked;
   let value: EffectValue | undefined;
   let url: string | undefined;
   let userId: string | undefined;
-  // Whether the next word may be the effect's value: right after its name.
-  let valueNext = invoked !== undefined;
 
   for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
     const lower = token.toLowerCase();
     const urlMatch = urlToken.exec(token);
     const userMatch = userToken.exec(token);
-    const param = valueNext && effect ? effectParam(effect) : undefined;
-    valueNext = false;
-    if (effect && param && !urlMatch && !userMatch) {
+    const param = effect && value === undefined ? effectParam(effect) : undefined;
+    if (urlMatch?.[1]) {
+      if (url) return { error: 'usage' };
+      url = urlMatch[1];
+    } else if (userMatch) {
+      if (userId) return { error: 'usage' };
+      userId = userMatch[1] ?? userMatch[2];
+    } else if (effect && param) {
       const parsed = parseEffectValue(param, token);
       if ('error' in parsed) return { error: 'value', effect, message: parsed.error };
       value = parsed.value;
     } else if (isEffectName(lower)) {
       if (effect) return { error: 'usage' };
       effect = lower;
-      valueNext = true;
-    } else if (urlMatch?.[1]) {
-      if (url) return { error: 'usage' };
-      url = urlMatch[1];
-    } else if (userMatch) {
-      if (userId) return { error: 'usage' };
-      userId = userMatch[1] ?? userMatch[2];
     } else {
       return { error: 'usage' };
     }

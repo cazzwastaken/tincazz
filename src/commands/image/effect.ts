@@ -51,7 +51,7 @@ export class EffectCommand extends Command {
         .addStringOption((option) =>
           option
             .setName('effect')
-            .setDescription('The effect')
+            .setDescription('The effect: start typing to search by name or family')
             .setRequired(true)
             .setAutocomplete(true),
         )

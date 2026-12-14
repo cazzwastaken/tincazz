@@ -135,7 +135,7 @@ function effectList(prefix: string): string {
   const needsGif = gifOnly.length > 0 ? `, and ${andList(gifOnly)} need a GIF` : '';
   return [
     `${groups.join(' · ')}. \`uncaption\` cuts off a caption bar${needsGif}.`,
-    `Some take a value right after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
+    `Some take a value after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\` or \`${prefix}tint #ff8800\`.`,
   ].join('\n');
 }
 

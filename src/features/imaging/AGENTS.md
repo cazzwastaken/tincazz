@@ -43,6 +43,8 @@ To add an effect:
    effect already) and, for a new value kind, `effect-params.ts` with its tests.
 
 The name must be one lower-case word that no other command uses as a name or alias
-(`test/image-effect-commands.test.ts` checks it). The prefix form reads the value from the word
-right after the effect name (`?tint red <link>`; a link or user there is a source instead, so a
-17-20 digit number is a user ID); `/effect` has a `value` option, checked in `chatInputRun`.
+(`test/image-effect-commands.test.ts` checks it). The prefix form reads the value from the first
+word after the effect name that is not a link or user (`?tint red <link>`, `?tint <link> red`; a
+17-20 digit number is a user ID, never a value); `/effect` has a `value` option, checked in
+`chatInputRun`, which also accepts a label or a suggestion's name as shown. A colour is a name,
+`#rgb`, `#rrggbb`, or a bare six-digit code with a digit in it (`decade` is not a colour).

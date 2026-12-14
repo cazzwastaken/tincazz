@@ -104,35 +104,33 @@ describe('effect args fuzz', () => {
         expect(parseEffectArgs(`${alias} ${other}`)).toEqual(
           effectParam(alias) ? valueError(alias) : { error: 'usage' },
         );
-        expect(parseEffectArgs(`${alias} <https://media.tenor.com/a.gif> ${other}`)).toEqual({
-          error: 'usage',
-        });
+        // After a source too, the first other word is the value of an effect that takes one.
+        expect(parseEffectArgs(`${alias} <https://media.tenor.com/a.gif> ${other}`)).toEqual(
+          effectParam(alias) ? valueError(alias) : { error: 'usage' },
+        );
         expect(parseEffectArgs('')).toEqual({ error: 'usage' });
       }),
     );
   });
 
-  it('unknown words are a usage error, or a value error right after an effect with a value', () => {
+  it('unknown words are a usage error, or a value error after an effect with a value', () => {
     fc.assert(
       fc.property(
         effect,
         fc.stringMatching(/^[a-z]{1,12}$/).filter((w) => !isEffectName(w) && !parseColour(w)),
-        (e, word) => {
-          const param = effectParam(e);
-          expect(parseEffectArgs(`${e} ${word}`)).toEqual(
-            param ? valueError(e) : { error: 'usage' },
-          );
-          expect(parseEffectArgs(word, e)).toEqual(param ? valueError(e) : { error: 'usage' });
-          // Anywhere else the word is not a value.
-          expect(parseEffectArgs(`${e} <@123456789012345678> ${word}`)).toEqual({
-            error: 'usage',
-          });
+        fc.constantFrom('', '<@123456789012345678> ', '<https://media.tenor.com/a.gif> '),
+        (e, word, source) => {
+          const expected = effectParam(e) ? valueError(e) : { error: 'usage' };
+          expect(parseEffectArgs(`${e} ${source}${word}`)).toEqual(expected);
+          expect(parseEffectArgs(`${source}${word}`, e)).toEqual(expected);
+          // Before the effect is named, no word is a value.
+          expect(parseEffectArgs(`${word} ${e}`)).toEqual({ error: 'usage' });
         },
       ),
     );
   });
 
-  it('a value right after the effect name (or first after its alias) is parsed', () => {
+  it('the first word after the effect name that is not a source is its value', () => {
     fc.assert(
       fc.property(
         valued,
@@ -149,9 +147,12 @@ describe('effect args fuzz', () => {
           if (user) expected.userId = user;
           if (alias) {
             expect(parseEffectArgs([text, ...sources].join(' '), e)).toEqual(expected);
+            // The value may also follow the sources.
+            expect(parseEffectArgs([...sources, text].join(' '), e)).toEqual(expected);
           } else {
             const words = sourceFirst ? [...sources, e, text] : [e, text, ...sources];
             expect(parseEffectArgs(words.join(' '))).toEqual(expected);
+            expect(parseEffectArgs([e, ...sources, text].join(' '))).toEqual(expected);
           }
           // Given twice, the second is an unknown word.
           expect(parseEffectArgs(`${text} ${text}`, e)).toEqual({ error: 'usage' });

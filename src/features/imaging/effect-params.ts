@@ -87,15 +87,18 @@ export function hexOf({ r, g, b }: Rgb): string {
 
 /**
  * A colour from a name in `colourNames`, `#rgb` or `#rrggbb` (the `#` may be left out of a
- * six-digit code), in any case and with surrounding spaces. Anything else is undefined.
+ * six-digit code that has a digit, like `ff8800`), in any case and with surrounding spaces.
+ * Anything else is undefined.
  */
 export function parseColour(input: string): Rgb | undefined {
   const text = input.trim().toLowerCase();
   if (Object.hasOwn(colourTable, text)) return rgbOfHex(colourTable[text as ColourName].slice(1));
   const match = hex.exec(text);
   const digits = match?.[1];
-  // A bare three-letter word such as `bad` or `fed` is read as a typo, not a colour.
-  if (!digits || (digits.length === 3 && !text.startsWith('#'))) return undefined;
+  // Without a `#`, a word made of hex letters (`bad`, `decade`) is a typo, not a colour.
+  if (!digits || (!text.startsWith('#') && (digits.length === 3 || !/\d/.test(digits)))) {
+    return undefined;
+  }
   return rgbOfHex(digits);
 }
 
