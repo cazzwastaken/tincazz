@@ -33,7 +33,7 @@ import {
 } from '../src/features/imaging/index.js';
 import { ensureTemplateFonts, photoDecode } from '../src/features/imaging/templates/draw.js';
 import { placardText } from '../src/features/imaging/templates/painting.js';
-import { displayMarkup, fitName } from '../src/features/imaging/templates/paper.js';
+import { displayMarkup, fitName, lineAdvance } from '../src/features/imaging/templates/paper.js';
 import { makeGif, makePng } from './support/images.js';
 
 /** A still RGBA gradient, opaque unless `alpha`. */
@@ -426,6 +426,23 @@ describe('template text layout', () => {
     expect(long.height).toBeGreaterThan(short.height * 1.3);
     const word = await fitName('x'.repeat(32), style, { size: 40, width: 100 });
     expect(word.width).toBeLessThanOrEqual(100);
+  });
+
+  it('measures a line advance once, and again after a failed measure', async () => {
+    let calls = 0;
+    let fail = true;
+    const render = async (text: string) => {
+      calls++;
+      if (fail) throw new Error('no text');
+      return { data: Buffer.alloc(4), width: 1, height: text.includes('\n') ? 30 : 12 };
+    };
+    const font = 'Test Advance 12';
+    await expect(lineAdvance(font, undefined, render)).rejects.toThrow('no text');
+    fail = false;
+    await expect(lineAdvance(font, undefined, render)).resolves.toBe(18);
+    const after = calls;
+    await expect(lineAdvance(font, undefined, render)).resolves.toBe(18);
+    expect(calls).toBe(after);
   });
 
   it('sets Cyrillic and Greek runs of a display line in a heavy face', () => {

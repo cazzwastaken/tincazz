@@ -106,21 +106,27 @@ const plainMarkup = (text: string, color: string) =>
   `<span foreground="${color}">${escapeMarkup(text)}</span>`;
 
 /**
- * Distance from one line to the next in `font` as Pango lays it out, cached. Text rasters are
- * cropped to their ink, so this is measured as the growth from one line to two.
+ * Distance from one line to the next in `font` as Pango lays it out, cached per font. Text rasters
+ * are cropped to their ink, so this is measured as the growth from one line to two. A failed
+ * measure is not cached, so the next call tries again. `render` is replaceable for tests.
  */
 const lineAdvances = new Map<string, Promise<number>>();
-function lineAdvance(font: string, fontfile?: string): Promise<number> {
+export function lineAdvance(
+  font: string,
+  fontfile?: string,
+  render: typeof renderTextRaster = renderTextRaster,
+): Promise<number> {
   const key = `${font}|${fontfile ?? ''}`;
-  let advance = lineAdvances.get(key);
-  if (advance === undefined) {
-    const options = { font, ...(fontfile === undefined ? {} : { fontfile }), width: 8192 };
-    advance = Promise.all([
-      renderTextRaster('Ag', options),
-      renderTextRaster('Ag\nAg', options),
-    ]).then(([one, two]) => Math.max(1, two.height - one.height));
-    lineAdvances.set(key, advance);
-  }
+  const cached = lineAdvances.get(key);
+  if (cached !== undefined) return cached;
+  const options = { font, ...(fontfile === undefined ? {} : { fontfile }), width: 8192 };
+  const advance = Promise.all([render('Ag', options), render('Ag\nAg', options)]).then(
+    ([one, two]) => Math.max(1, two.height - one.height),
+  );
+  lineAdvances.set(key, advance);
+  advance.catch(() => {
+    if (lineAdvances.get(key) === advance) lineAdvances.delete(key);
+  });
   return advance;
 }
 
