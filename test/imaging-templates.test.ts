@@ -4,18 +4,18 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { leadingPages } from '../src/features/imaging/decode.js';
 import {
   applyTemplate,
-  capFrames,
+  budgetFrames,
   decodeFrames,
   defaultBounty,
   defaultEpitaph,
-  encodePixelBudget,
   type Frames,
   formatBounty,
-  frameCap,
   frameStyles,
+  fullBudget,
   type ImageOperation,
   limits,
   renderImage,
+  renderRung,
   rewardText,
   ripYears,
   rungOutputWidth,
@@ -146,15 +146,9 @@ describe('template timelines and frame budgets', () => {
     );
   });
 
-  it('caps frames to the encode budget and keeps the total duration', () => {
-    const frames = gradient(8, 8, 30);
-    const capped = capFrames(frames, 7);
-    expect(capped.pages).toBe(7);
-    expect(capped.delay.reduce((a, b) => a + b, 0)).toBe(30 * 50);
-    expect(capFrames(frames, 40)).toBe(frames);
-    expect(frameCap(1)).toBe(limits.maxFrames);
-    expect(frameCap(encodePixelBudget)).toBe(1);
-    expect(frameCap(encodePixelBudget * 10)).toBe(1);
+  it('never plays more frames than the budget allows, a still included', () => {
+    expect(tickTimeline([], 20, 10, 4).source).toHaveLength(4);
+    expect(tickTimeline([100, 100, 100], 20, 10, 6).source).toHaveLength(6);
   });
 });
 
@@ -353,6 +347,48 @@ describe('templates through renderImage', () => {
   });
 });
 
+describe('template frame budget', () => {
+  // 100 frames, a page big enough that the budget keeps few of them at every rung.
+  const long = makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+  const framed = templates.filter(([, template]) => template.kind !== 'triggered');
+
+  it.each(framed)(
+    '%s decodes exactly the frames it draws, all within the budget',
+    async (_name, template) => {
+      for (const rung of [512, 384, 256]) {
+        const decoded = await decodeFrames(await long, templateDecodeOptions(template, rung));
+        const out = await applyTemplate(decoded, template, rung);
+        // sampled once, at decode: the template keeps every frame it was given...
+        expect(out.pages, `${rung}`).toBe(decoded.pages);
+        // ...and every one of them is encoded
+        expect(out.pages, `${rung}`).toBeLessThanOrEqual(budgetFrames(out.width * out.pageHeight));
+        expect(out.delay.reduce((a, b) => a + b, 0)).toBe(100 * 40);
+      }
+    },
+    60_000,
+  );
+
+  it.each(templates)(
+    '%s encodes no more pixels on a narrower rung',
+    async (_name, template) => {
+      const op: ImageOperation = { kind: 'template', template };
+      let budget = fullBudget;
+      let first = Number.POSITIVE_INFINITY;
+      for (const rung of [512, 384, 256]) {
+        const out = await renderRung(await long, op, rung, budget);
+        const pixels = out.width * out.pageHeight * out.pages;
+        expect(pixels, `${rung}`).toBeLessThanOrEqual(first);
+        expect(out.pages).toBeLessThanOrEqual(budgetFrames(out.width * out.pageHeight, budget));
+        if (budget === fullBudget) {
+          budget = { frames: out.pages };
+          first = pixels;
+        }
+      }
+    },
+    60_000,
+  );
+});
+
 describe('template decoding', () => {
   it('counts the pages that start within the first milliseconds', () => {
     const delays = Array.from({ length: 10 }, () => 100);
@@ -377,8 +413,8 @@ describe('template decoding', () => {
   });
 
   it('decodes a photo at twice its box, never wider than the rung', () => {
-    expect(photoDecode(100, 512, undefined, () => 1).maxWidth).toBe(200);
-    expect(photoDecode(300, 512, undefined, () => 1).maxWidth).toBe(512);
+    expect(photoDecode(100, 512, () => 1).maxWidth).toBe(200);
+    expect(photoDecode(300, 512, () => 1).maxWidth).toBe(512);
     for (const op of [
       { kind: 'rip', name: '', years: '', epitaph: '' },
       { kind: 'wanted', name: '', reward: '$1' },

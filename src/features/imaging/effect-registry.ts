@@ -21,11 +21,11 @@ import {
 } from './effects.js';
 import { fewFramesMessage, ImagingError, messages } from './errors.js';
 import { dither, glitch, sharpen, vignette } from './filter-effects.js';
-import type { Frames } from './frames.js';
+import { type FrameBudget, type Frames, fullBudget } from './frames.js';
 import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
-import { boomerang, jumble } from './timing-effects.js';
+import { boomerang, boomerangSourceFrames, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
 import { bulge, explode, implode, ripple, swirl, warpStrength, wave } from './warps.js';
 
@@ -59,8 +59,8 @@ export interface EffectSpec<P extends EffectParam | undefined> {
   /**
    * Every output frame comes from its own source frame alone, at one size for all, with the delays
    * and loop kept (no motion, retiming, reordering or reading one frame for all), so dropping
-   * frames before it gives the same bytes as after: the encode budget's stride then runs first
-   * (`frameWise` in `render.ts`) and it only works on the frames kept. Default false; the
+   * frames before it gives the same bytes as after: the decode keeps only the frames the budget
+   * allows (`decodeCap` in `render.ts`) and it only works on those. Default false; the
    * frame-wise test in `test/imaging-render.test.ts` checks every effect that sets it.
    */
   frameWise?: boolean;
@@ -69,10 +69,24 @@ export interface EffectSpec<P extends EffectParam | undefined> {
    * that only retime or crop keep the source's own size, like a plain conversion.
    */
   upscales?: boolean;
+  /**
+   * How the size ladder samples an animation for it when the encode budget keeps fewer frames than
+   * the source has (`decodeCap` in `render.ts`): `frames` maps the output frames that fit to the
+   * source frames it takes (default the same; `boomerang` shows most of them twice), and `stops`
+   * samples it as an animation that stops, ending on its last frame (`freeze` makes it stop,
+   * `boomerang` turns on it).
+   */
+  sampling?: EffectSampling;
   /** an optional value the player can give, such as a colour; missing, the default is used */
   param?: P;
   /** The effect itself: the value is the parsed parameter or its default. */
   apply: (frames: Frames, context: EffectContext<ParamValue<P>>) => Frames | Promise<Frames>;
+}
+
+/** See `EffectSpec.sampling`. */
+export interface EffectSampling {
+  frames?: (fit: number) => number;
+  stops?: boolean;
 }
 
 /** What an effect's `apply` gets besides the frames. */
@@ -86,6 +100,12 @@ export interface EffectContext<V> {
    * An effect that changes the shape (`rotate`) may grow up to it; most keep the source's width.
    */
   maxWidth: number;
+  /**
+   * The frames the output may have (`budgetFrames`): an effect that makes frames of its own (a
+   * still set moving, a pose warp, a short animation repeated) or keeps only some makes no more,
+   * so the encode keeps every frame it drew and a narrower ladder rung never draws more frames.
+   */
+  budget: FrameBudget;
 }
 
 /** A registry entry: the declared metadata, with `apply` taking any (already parsed) value. */
@@ -97,6 +117,7 @@ export interface EffectDefinition {
   readonly minFrames: number;
   readonly frameWise: boolean;
   readonly upscales: boolean;
+  readonly sampling: EffectSampling;
   readonly param: EffectParam | undefined;
   readonly apply: (
     frames: Frames,
@@ -121,6 +142,7 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     minFrames: spec.minFrames ?? (spec.needsAnimation ? 2 : 1),
     frameWise: spec.frameWise ?? false,
     upscales: spec.upscales ?? true,
+    sampling: spec.sampling ?? {},
     param,
     apply: async (frames, value, context) =>
       spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
@@ -205,7 +227,7 @@ const registry = {
     label: 'Glitch',
     description: 'Tear it up with flickering digital glitches.',
     family: 'filter',
-    apply: (frames, { signal }) => glitch(frames, signal),
+    apply: (frames, { signal, budget }) => glitch(frames, signal, budget),
   }),
 
   // mirror
@@ -214,42 +236,42 @@ const registry = {
     description: 'Mirror the left half onto the right.',
     family: 'mirror',
     frameWise: true,
-    apply: (frames) => mirrorColumns(frames, true),
+    apply: (frames, { signal }) => mirrorColumns(frames, true, signal),
   }),
   waaw: defineEffect({
     label: 'Waaw (mirror right)',
     description: 'Mirror the right half onto the left.',
     family: 'mirror',
     frameWise: true,
-    apply: (frames) => mirrorColumns(frames, false),
+    apply: (frames, { signal }) => mirrorColumns(frames, false, signal),
   }),
   hooh: defineEffect({
     label: 'Hooh (mirror bottom)',
     description: 'Mirror the bottom half onto the top.',
     family: 'mirror',
     frameWise: true,
-    apply: (frames) => mirrorRows(frames, false),
+    apply: (frames, { signal }) => mirrorRows(frames, false, signal),
   }),
   woow: defineEffect({
     label: 'Woow (mirror top)',
     description: 'Mirror the top half onto the bottom.',
     family: 'mirror',
     frameWise: true,
-    apply: (frames) => mirrorRows(frames, true),
+    apply: (frames, { signal }) => mirrorRows(frames, true, signal),
   }),
   hflip: defineEffect({
     label: 'Flip horizontally',
     description: 'Flip it left to right.',
     family: 'mirror',
     frameWise: true,
-    apply: hflip,
+    apply: (frames, { signal }) => hflip(frames, signal),
   }),
   vflip: defineEffect({
     label: 'Flip vertically',
     description: 'Flip it upside down.',
     family: 'mirror',
     frameWise: true,
-    apply: vflip,
+    apply: (frames, { signal }) => vflip(frames, signal),
   }),
 
   // colour
@@ -258,14 +280,14 @@ const registry = {
     description: 'Invert the colours.',
     family: 'colour',
     frameWise: true,
-    apply: invert,
+    apply: (frames, { signal }) => invert(frames, signal),
   }),
   greyscale: defineEffect({
     label: 'Greyscale',
     description: 'Drain the colour out.',
     family: 'colour',
     frameWise: true,
-    apply: greyscale,
+    apply: (frames, { signal }) => greyscale(frames, signal),
   }),
   tint: defineEffect({
     label: 'Tint',
@@ -273,7 +295,7 @@ const registry = {
     family: 'colour',
     frameWise: true,
     param: { kind: 'colour', default: 'red' },
-    apply: (frames, { value }) => tint(frames, value),
+    apply: (frames, { value, signal }) => tint(frames, value, signal),
   }),
   hue: defineEffect({
     label: 'Hue shift',
@@ -302,7 +324,7 @@ const registry = {
     label: 'Rainbow',
     description: 'Cycle it through every colour of the rainbow.',
     family: 'colour',
-    apply: (frames, { signal }) => rainbow(frames, signal),
+    apply: (frames, { signal, budget }) => rainbow(frames, signal, budget),
   }),
 
   // shape
@@ -311,7 +333,7 @@ const registry = {
     description: 'Crop it to a circle.',
     family: 'shape',
     frameWise: true,
-    apply: circle,
+    apply: (frames, { signal }) => circle(frames, signal),
   }),
   uncaption: defineEffect({
     label: 'Uncaption',
@@ -365,7 +387,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: { ...strength, min: -warpStrength.max, suggestions: [-5, 1, 5, 10] },
-    apply: (frames, { value, signal }) => swirl(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => swirl(frames, value, signal, budget),
   }),
   bulge: defineEffect({
     label: 'Bulge',
@@ -373,7 +395,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => bulge(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => bulge(frames, value, signal, budget),
   }),
   implode: defineEffect({
     label: 'Implode',
@@ -381,7 +403,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => implode(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => implode(frames, value, signal, budget),
   }),
   explode: defineEffect({
     label: 'Explode',
@@ -389,7 +411,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => explode(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => explode(frames, value, signal, budget),
   }),
   magik: defineEffect({
     label: 'Magik',
@@ -397,21 +419,21 @@ const registry = {
     family: 'warp',
     // Not frame-wise: its seams come from the detail of up to 8 frames across the animation.
     param: strength,
-    apply: (frames, { value, signal }) => magik(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => magik(frames, value, signal, budget),
   }),
   wave: defineEffect({
     label: 'Wave',
     description: 'Make it wave like water.',
     family: 'warp',
     param: strength,
-    apply: (frames, { value, signal }) => wave(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => wave(frames, value, signal, budget),
   }),
   ripple: defineEffect({
     label: 'Ripple',
     description: 'Send ripples across it like a pond.',
     family: 'warp',
     param: strength,
-    apply: (frames, { value, signal }) => ripple(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => ripple(frames, value, signal, budget),
   }),
 
   // motion
@@ -419,37 +441,37 @@ const registry = {
     label: 'Spin',
     description: 'Make it spin.',
     family: 'motion',
-    apply: (frames, { signal }) => spin(frames, signal),
+    apply: (frames, { signal, budget }) => spin(frames, signal, budget),
   }),
   shake: defineEffect({
     label: 'Shake',
     description: 'Make it shake.',
     family: 'motion',
-    apply: (frames, { signal }) => shake(frames, signal),
+    apply: (frames, { signal, budget }) => shake(frames, signal, budget),
   }),
   zoom: defineEffect({
     label: 'Zoom',
     description: 'Dramatically zoom into the middle.',
     family: 'motion',
-    apply: (frames, { signal }) => zoom(frames, signal),
+    apply: (frames, { signal, budget }) => zoom(frames, signal, budget),
   }),
   bounce: defineEffect({
     label: 'Bounce',
     description: 'Make it bounce.',
     family: 'motion',
-    apply: (frames, { signal }) => bounce(frames, signal),
+    apply: (frames, { signal, budget }) => bounce(frames, signal, budget),
   }),
   slide: defineEffect({
     label: 'Slide',
     description: 'Scroll it sideways in an endless loop.',
     family: 'motion',
-    apply: (frames, { signal }) => slide(frames, signal),
+    apply: (frames, { signal, budget }) => slide(frames, signal, budget),
   }),
   fade: defineEffect({
     label: 'Fade',
     description: 'Fade it to black and back.',
     family: 'motion',
-    apply: (frames, { signal }) => fade(frames, signal),
+    apply: (frames, { signal, budget }) => fade(frames, signal, budget),
   }),
 
   // timing
@@ -459,7 +481,9 @@ const registry = {
     family: 'timing',
     needsAnimation: true,
     upscales: false,
-    apply: reverse,
+    // Sampled to start backwards on the very last frame.
+    sampling: { stops: true },
+    apply: (frames, { budget }) => reverse(frames, budget),
   }),
   speed: defineEffect({
     label: 'Speed up',
@@ -483,6 +507,7 @@ const registry = {
     family: 'timing',
     needsAnimation: true,
     upscales: false,
+    sampling: { stops: true },
     apply: freeze,
   }),
   boomerang: defineEffect({
@@ -493,7 +518,8 @@ const registry = {
     // Two frames played forwards then backwards are the same two frames.
     minFrames: 3,
     upscales: false,
-    apply: boomerang,
+    sampling: { frames: boomerangSourceFrames, stops: true },
+    apply: (frames, { budget }) => boomerang(frames, budget),
   }),
   jumble: defineEffect({
     label: 'Jumble',
@@ -503,7 +529,7 @@ const registry = {
     // Any order of three frames loops as the original or as it reversed.
     minFrames: 4,
     upscales: false,
-    apply: jumble,
+    apply: (frames, { budget }) => jumble(frames, budget),
   }),
 } satisfies Record<string, EffectDefinition>;
 
@@ -560,6 +586,11 @@ export function effectUpscales(effect: EffectName): boolean {
   return registry[effect].upscales;
 }
 
+/** How the size ladder samples an animation for `effect` (see `EffectSpec.sampling`). */
+export function effectSampling(effect: EffectName): EffectSampling {
+  return registry[effect].sampling;
+}
+
 /** The effect's parameter, or undefined when it takes no value. */
 export function effectParam(effect: EffectName): EffectParam | undefined {
   return registry[effect].param;
@@ -571,12 +602,18 @@ export function effectParam(effect: EffectName): EffectParam | undefined {
  * source, and `fewFramesMessage` for one shorter than its `minFrames`; an effect may throw its own
  * `ImagingError` (`uncaption`: `messages.noCaptionBar`). `signal` is checked between pages.
  * `maxWidth` is the widest the output may be (the size ladder passes its rung's width); without
- * it, the source's width.
+ * it, the source's width. `budget` is the frames the output may have (the ladder passes its rung's;
+ * without it, the encode budget alone).
  */
 export async function applyEffect(
   frames: Frames,
   effect: EffectName,
-  options: { value?: EffectValue; signal?: AbortSignal; maxWidth?: number } = {},
+  options: {
+    value?: EffectValue;
+    signal?: AbortSignal;
+    maxWidth?: number;
+    budget?: FrameBudget;
+  } = {},
 ): Promise<Frames> {
   const definition = registry[effect];
   if (definition.needsAnimation && frames.pages < 2) throw new ImagingError(messages.notAnimated);
@@ -586,5 +623,6 @@ export async function applyEffect(
   return definition.apply(frames, options.value, {
     signal: options.signal,
     maxWidth: Math.max(frames.width, options.maxWidth ?? frames.width),
+    budget: options.budget ?? fullBudget,
   });
 }

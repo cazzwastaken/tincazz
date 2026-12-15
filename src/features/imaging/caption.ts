@@ -38,7 +38,11 @@ export async function renderCaptionText(
 }
 
 /** Adds a white bar with the caption above every frame. */
-export async function applyCaption(frames: Frames, text: string): Promise<Frames> {
+export async function applyCaption(
+  frames: Frames,
+  text: string,
+  signal?: AbortSignal,
+): Promise<Frames> {
   await ensureFonts();
 
   let size = captionLayout(frames.width).size;
@@ -48,6 +52,7 @@ export async function applyCaption(frames: Frames, text: string): Promise<Frames
     if (size < minSize) throw new ImagingError(messages.captionTooLong);
     rendered = await renderCaptionText(text, frames.width, size);
   }
+  signal?.throwIfAborted();
 
   const padding = Math.round(size / 2);
   const barHeight = rendered.height + 2 * padding;
@@ -81,6 +86,7 @@ export async function applyCaption(frames: Frames, text: string): Promise<Frames
     .png()
     .toBuffer();
 
+  signal?.throwIfAborted();
   const img = toSharp({ ...frames, data, pageHeight }).composite([
     { input: overlay, tile: true, gravity: 'northwest' },
   ]);

@@ -18,8 +18,8 @@ export const limits = {
   minWidth: 256,
   outputBytes: 10 * 1024 ** 2,
   /**
-   * most pixels (width x page height x frames) one GIF encode takes; a strip over it keeps fewer
-   * frames (`encodeStride` in `render.ts`), so no op runs into the job timeout
+   * most pixels (width x page height x frames) one GIF encode takes: an op keeps or makes only the
+   * frames that fit (`budgetFrames` in `frames.ts`), so no op runs into the job timeout
    */
   encodePixels: 8_000_000,
   captionChars: 200,

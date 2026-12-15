@@ -16,7 +16,8 @@ Every template uses, in this order:
 4. otherwise your own avatar.
 
 Animated GIFs and avatars stay animated (the frame around them stays still). Long animations are
-sampled down to fewer frames so the result stays quick to make; `/triggered` keeps its shake fast
+sampled down to fewer frames, picked evenly so they play for as long, so the result stays quick to
+make; `/triggered` keeps its shake fast
 and plays only the first two seconds of a long animation, looping (a GIF whose first frame lasts
 two seconds or more shakes like a still picture).
 

@@ -66,10 +66,12 @@ export function bubbleSvg(
 }
 
 /** Cuts (transparent) or paints (white) a speech bubble into the top of every frame. */
-export function applyBubble(
+export async function applyBubble(
   frames: Frames,
   options: { style: BubbleStyle; tail: TailSide; shape?: BubbleShape },
+  signal?: AbortSignal,
 ): Promise<Frames> {
+  signal?.throwIfAborted();
   const white = options.style === 'white';
   const svg = bubbleSvg(
     frames.width,

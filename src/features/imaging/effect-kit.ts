@@ -1,6 +1,12 @@
-import { limits } from './config.js';
-import { type Frames, pageOf } from './frames.js';
-import { renderPages, yieldToLoop } from './raster.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  samplePlan,
+} from './frames.js';
+import { forRowSlices, renderPages, takeTurn } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
 // registry, so any effect file (`effects.ts`, `tint.ts`, the warp engine in `warp.ts`) can use it.
@@ -25,42 +31,58 @@ export async function mapPages(
 
 /**
  * Per-pixel colour change; alpha is kept. `i` is the pixel's byte offset in the whole strip. The
- * event loop gets a turn before each page: a whole strip is tens of millions of pixels.
+ * event loop gets a turn (and `signal` a check) before each page and every `slicePixels` of a
+ * page: a whole strip is tens of millions of pixels.
  */
 export async function mapBytes(
   frames: Frames,
   map: (src: Buffer, dst: Buffer, i: number) => void,
+  signal?: AbortSignal,
 ): Promise<Frames> {
   const data = Buffer.alloc(frames.data.length);
   const src = frames.data;
   const bytes = frameBytes(frames);
-  for (let start = 0; start < src.length; start += bytes) {
-    await yieldToLoop();
-    // Writes the channels in place: no per-pixel allocation.
-    for (let i = start; i < start + bytes; i += 4) {
-      map(src, data, i);
-      data[i + 3] = src[i + 3] ?? 0;
-    }
+  for (let page = 0; page < src.length; page += bytes) {
+    await forRowSlices(
+      frames.width,
+      frames.pageHeight,
+      (start, end) => {
+        // Writes the channels in place: no per-pixel allocation.
+        const last = page + end * frames.width * 4;
+        for (let i = page + start * frames.width * 4; i < last; i += 4) {
+          map(src, data, i);
+          data[i + 3] = src[i + 3] ?? 0;
+        }
+      },
+      { signal },
+    );
   }
   return { ...frames, data, delay: [...frames.delay] };
 }
 
 /**
- * Per-pixel JavaScript, one page at a time: `run` fills `dst` (zeroed, the page's size) from the
- * page `src`, with the page's index. The event loop gets a turn between pages, so the work cannot
- * stall the bot for a whole animation, and `signal` is checked between pages.
+ * Per-pixel JavaScript, one page at a time and a slice of its rows at a time (`forRowSlices`):
+ * `run` fills the rows `start` to `end` of `dst` (zeroed, the page's size) from the page `src`, with
+ * the page's index; `align` keeps whole blocks of rows together. The event loop gets a turn and
+ * `signal` a check between slices, so the work cannot stall the bot even on a tall page.
  */
 export async function mapPagePixels(
   frames: Frames,
   signal: AbortSignal | undefined,
-  run: (src: Buffer, dst: Buffer, index: number) => void,
+  run: (src: Buffer, dst: Buffer, index: number, start: number, end: number) => void,
+  align = 1,
 ): Promise<Frames> {
   const bytes = frameBytes(frames);
   const data = Buffer.alloc(bytes * frames.pages);
   for (let index = 0; index < frames.pages; index++) {
-    await yieldToLoop();
-    signal?.throwIfAborted();
-    run(pageOf(frames, index), data.subarray(index * bytes, (index + 1) * bytes), index);
+    const src = pageOf(frames, index);
+    const dst = data.subarray(index * bytes, (index + 1) * bytes);
+    await forRowSlices(
+      frames.width,
+      frames.pageHeight,
+      (start, end) => run(src, dst, index, start, end),
+      { signal, align },
+    );
   }
   return { ...frames, data, delay: [...frames.delay] };
 }
@@ -84,31 +106,35 @@ export function spreadDelay(total: number, count: number): number[] {
 }
 
 /**
- * How many frames a still of this size can move in, up to `wanted`: as many as fit the encode
- * budget (`limits.encodePixels`), at least one, so the encode never drops a frame that was drawn.
+ * How many frames a still of this size can move in, up to `wanted`: as many as the encode budget
+ * allows (`budgetFrames`), at least one, so the encode never drops a frame that was drawn and a
+ * narrower ladder rung never draws more than the first.
  */
 export function stillFrameCount(
   frames: Pick<Frames, 'width' | 'pageHeight'>,
   wanted: number,
+  budget: FrameBudget = fullBudget,
 ): number {
-  const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
-  return Math.min(wanted, fit);
+  return Math.min(wanted, budgetFrames(frames.width * frames.pageHeight, budget));
 }
 
 /**
- * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms, or fewer and longer ones (the same loop length) when that would pass the encode budget
- * (`limits.encodePixels`), so the encode never drops frames it rendered: rainbow keeps all 24 up
- * to 512 x 651, and the tallest page (512 x 2048) still gets 7. An animation of fewer than `still.frames` frames is
- * repeated until it has at least as many (as far as the frame and pixel limits allow), so the
- * motion stays smooth. Returns the source page and delay of each output frame.
+ * Output frames of a moving effect, all within the encode budget (`budgetFrames`), so the encode
+ * keeps every frame drawn. A still image becomes `still.frames` frames of `still.delay` ms, or fewer
+ * and longer ones over the same loop when more would not fit: rainbow keeps all 24 up to 512 x 651,
+ * and the tallest page (512 x 2048) gets 7. An animation with more frames than fit is sampled down
+ * evenly first (`samplePlan`: each frame lasts its group, so it plays as long); one of fewer than
+ * `still.frames` frames is played over again until it has at least as many, as far as the budget
+ * allows, so the motion stays smooth and every source frame is still shown. Returns the source page
+ * and delay of each output frame.
  */
 export function motionFrames(
-  frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
+  frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'> & Partial<Pick<Frames, 'loop'>>,
   still: { frames: number; delay: number },
+  budget: FrameBudget = fullBudget,
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
-    const count = stillFrameCount(frames, still.frames);
+    const count = stillFrameCount(frames, still.frames, budget);
     return {
       source: Array.from({ length: count }, () => 0),
       delay:
@@ -117,13 +143,11 @@ export function motionFrames(
           : spreadDelay(still.frames * still.delay, count),
     };
   }
-  const cap = Math.min(
-    limits.maxFrames,
-    Math.floor(limits.maxStripPixels / (frames.width * frames.pageHeight)),
-  );
+  const fit = budgetFrames(frames.width * frames.pageHeight, budget);
+  if (frames.pages > fit) return samplePlan({ ...frames, loop: frames.loop ?? 0 }, fit);
   const repeats = Math.max(
     1,
-    Math.min(Math.ceil(still.frames / frames.pages), Math.floor(cap / frames.pages)),
+    Math.min(Math.ceil(still.frames / frames.pages), Math.floor(fit / frames.pages)),
   );
   const source: number[] = [];
   for (let r = 0; r < repeats; r++) for (let p = 0; p < frames.pages; p++) source.push(p);
@@ -163,21 +187,19 @@ export async function animate(
   still: { frames: number; delay: number },
   signal: AbortSignal | undefined,
   draw: (frame: MotionFrame) => Buffer | Promise<Buffer>,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, still);
+  const { source, delay } = motionFrames(frames, still, budget);
   const starts: number[] = [];
   let total = 0;
   for (const d of delay) {
     starts.push(total);
     total += d;
   }
-  // Turns are chained, so each frame's JavaScript gets its own pass of the event loop even though
-  // `renderPages` starts several at once (sharp work in a frame still overlaps).
-  let turns = Promise.resolve();
+  // Turns are taken in order (`takeTurn`), so each frame's JavaScript gets its own pass of the event
+  // loop even though `renderPages` starts several at once (sharp work in a frame still overlaps).
   const data = await renderPages(frames, source.length, signal, async (index) => {
-    const turn = turns.then(yieldToLoop);
-    turns = turn;
-    await turn;
+    await takeTurn();
     signal?.throwIfAborted();
     const page = pageOf(frames, source[index] ?? 0);
     return draw({ page, index, count: source.length, start: starts[index] ?? 0, total });

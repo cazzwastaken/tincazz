@@ -7,7 +7,6 @@ import { escapeMarkup } from './text.js';
 
 const minTitleSize = 12;
 
-/** Width of the photo inside a poster `posterWidth` wide: decode at it so the poster fits the rung. */
 /**
  * Share of the decode limits the photo may use (`DecodeOptions.budget`). The poster's margins and
  * text (up to 0.8 of the photo's larger side) make a page up to about 2.5 times the photo's pixels
@@ -15,8 +14,14 @@ const minTitleSize = 12;
  */
 export const motivateDecodeBudget = 0.4;
 
+/**
+ * Width of the photo inside a poster at most `posterWidth` wide (its margins included): decode at
+ * it so the poster fits the rung.
+ */
 export function motivatePhotoWidth(posterWidth: number): number {
-  return Math.round(posterWidth / 1.2);
+  let width = Math.round(posterWidth / 1.2);
+  while (width > 1 && width + 2 * motivateLayout(width).margin > posterWidth) width--;
+  return width;
 }
 
 /** Margins of a poster around a photo `width` wide: black margin, gap and white frame line. */

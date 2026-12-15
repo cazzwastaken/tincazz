@@ -12,8 +12,17 @@ import {
   transparent,
 } from './effect-kit.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, pageOf } from './frames.js';
-import { rawInput, renderPages, yieldToLoop } from './raster.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  keptPage,
+  pageOf,
+  pickPages,
+  samplePlan,
+} from './frames.js';
+import { forRowSlices, rawInput, renderPages, yieldToLoop } from './raster.js';
 
 // The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
 // where it processes page by page) and returns new frames.
@@ -37,23 +46,31 @@ export function jpeg(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   return mapPages(frames, signal, jpegPage);
 }
 
-export function invert(frames: Frames): Promise<Frames> {
-  return mapBytes(frames, (src, dst, i) => {
-    dst[i] = 255 - (src[i] ?? 0);
-    dst[i + 1] = 255 - (src[i + 1] ?? 0);
-    dst[i + 2] = 255 - (src[i + 2] ?? 0);
-  });
+export function invert(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapBytes(
+    frames,
+    (src, dst, i) => {
+      dst[i] = 255 - (src[i] ?? 0);
+      dst[i + 1] = 255 - (src[i + 1] ?? 0);
+      dst[i + 2] = 255 - (src[i + 2] ?? 0);
+    },
+    signal,
+  );
 }
 
-export function greyscale(frames: Frames): Promise<Frames> {
-  return mapBytes(frames, (src, dst, i) => {
-    const y = Math.round(
-      0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
-    );
-    dst[i] = y;
-    dst[i + 1] = y;
-    dst[i + 2] = y;
-  });
+export function greyscale(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapBytes(
+    frames,
+    (src, dst, i) => {
+      const y = Math.round(
+        0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
+      );
+      dst[i] = y;
+      dst[i + 1] = y;
+      dst[i + 2] = y;
+    },
+    signal,
+  );
 }
 
 /**
@@ -116,7 +133,11 @@ async function jpegPage(page: Buffer, width: number, height: number): Promise<Bu
 }
 
 /** haah (`keepLeft`): the left half mirrored onto the right; waaw: the right half onto the left. */
-export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<Frames> {
+export async function mirrorColumns(
+  frames: Frames,
+  keepLeft: boolean,
+  signal?: AbortSignal,
+): Promise<Frames> {
   // A fresh allocation starts at offset 0 of its own memory, so it can be read as whole pixels.
   const data = Buffer.alloc(frames.data.length);
   frames.data.copy(data);
@@ -125,7 +146,10 @@ export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<
   const rows = frames.pageHeight * frames.pages;
   const half = Math.floor(width / 2);
   for (let y = 0; y < rows; y++) {
-    if (y % frames.pageHeight === 0) await yieldToLoop();
+    if (y % frames.pageHeight === 0) {
+      await yieldToLoop();
+      signal?.throwIfAborted();
+    }
     const row = y * width;
     for (let x = 0; x < half; x++) {
       const left = row + x;
@@ -137,12 +161,21 @@ export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<
   return { ...frames, data, delay: [...frames.delay] };
 }
 
-/** woow (`keepTop`): the top half mirrored onto the bottom; hooh: the bottom half onto the top. */
-export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
+/**
+ * woow (`keepTop`): the top half mirrored onto the bottom; hooh: the bottom half onto the top. Row
+ * copies, a page at a time with a turn of the event loop before each.
+ */
+export async function mirrorRows(
+  frames: Frames,
+  keepTop: boolean,
+  signal?: AbortSignal,
+): Promise<Frames> {
   const data = Buffer.from(frames.data);
   const rowBytes = frames.width * 4;
   const h = frames.pageHeight;
   for (let page = 0; page < frames.pages; page++) {
+    await yieldToLoop();
+    signal?.throwIfAborted();
     const base = page * frameBytes(frames);
     for (let y = 0; y < Math.floor(h / 2); y++) {
       const top = base + y * rowBytes;
@@ -156,38 +189,44 @@ export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
 
 /**
  * `blocks` blocks across (each at least 2 px; the default 32 is a 32nd of the width), each filled
- * with its average colour. The event loop gets a turn between pages.
+ * with its average colour. The event loop gets a turn between slices of whole blocks.
  */
 export function pixelate(frames: Frames, blocks: number, signal?: AbortSignal): Promise<Frames> {
-  const { width, pageHeight } = frames;
+  const { width } = frames;
   const block = Math.max(2, Math.round(width / blocks));
-  return mapPagePixels(frames, signal, (src, data) => {
-    for (let by = 0; by < pageHeight; by += block) {
-      const yEnd = Math.min(pageHeight, by + block);
-      for (let bx = 0; bx < width; bx += block) {
-        const xEnd = Math.min(width, bx + block);
-        const sum = [0, 0, 0, 0];
-        for (let y = by; y < yEnd; y++) {
-          for (let x = bx; x < xEnd; x++) {
-            const i = (y * width + x) * 4;
-            for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (src[i + c] ?? 0);
+  // Slices of whole blocks of rows, so each block is averaged at once.
+  return mapPagePixels(
+    frames,
+    signal,
+    (src, data, _index, start, end) => {
+      for (let by = start; by < end; by += block) {
+        const yEnd = Math.min(end, by + block);
+        for (let bx = 0; bx < width; bx += block) {
+          const xEnd = Math.min(width, bx + block);
+          const sum = [0, 0, 0, 0];
+          for (let y = by; y < yEnd; y++) {
+            for (let x = bx; x < xEnd; x++) {
+              const i = (y * width + x) * 4;
+              for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (src[i + c] ?? 0);
+            }
           }
-        }
-        const n = (yEnd - by) * (xEnd - bx);
-        const avg = sum.map((s) => Math.round(s / n));
-        for (let y = by; y < yEnd; y++) {
-          for (let x = bx; x < xEnd; x++) {
-            const i = (y * width + x) * 4;
-            for (let c = 0; c < 4; c++) data[i + c] = avg[c] ?? 0;
+          const n = (yEnd - by) * (xEnd - bx);
+          const avg = sum.map((s) => Math.round(s / n));
+          for (let y = by; y < yEnd; y++) {
+            for (let x = bx; x < xEnd; x++) {
+              const i = (y * width + x) * 4;
+              for (let c = 0; c < 4; c++) data[i + c] = avg[c] ?? 0;
+            }
           }
         }
       }
-    }
-  });
+    },
+    block,
+  );
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */
-export async function circle(frames: Frames): Promise<Frames> {
+export async function circle(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   const side = Math.min(frames.width, frames.pageHeight);
   const left = Math.floor((frames.width - side) / 2);
   const top = Math.floor((frames.pageHeight - side) / 2);
@@ -201,20 +240,29 @@ export async function circle(frames: Frames): Promise<Frames> {
   }
   const out = { width: side, pageHeight: side };
   const data = Buffer.alloc(frameBytes(out) * frames.pages);
+  const src = frames.data;
   for (let page = 0; page < frames.pages; page++) {
-    await yieldToLoop();
     const srcBase = page * frameBytes(frames);
     const dstBase = page * frameBytes(out);
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const m = mask[y * side + x] ?? 0;
-        if (m === 0) continue;
-        const s = srcBase + ((y + top) * frames.width + x + left) * 4;
-        const d = dstBase + (y * side + x) * 4;
-        frames.data.copy(data, d, s, s + 3);
-        data[d + 3] = Math.round(((frames.data[s + 3] ?? 0) * m) / 255);
-      }
-    }
+    await forRowSlices(
+      side,
+      side,
+      (start, end) => {
+        for (let y = start; y < end; y++) {
+          for (let x = 0; x < side; x++) {
+            const m = mask[y * side + x] ?? 0;
+            if (m === 0) continue;
+            const s = srcBase + ((y + top) * frames.width + x + left) * 4;
+            const d = dstBase + (y * side + x) * 4;
+            data[d] = src[s] ?? 0;
+            data[d + 1] = src[s + 1] ?? 0;
+            data[d + 2] = src[s + 2] ?? 0;
+            data[d + 3] = Math.round(((src[s + 3] ?? 0) * m) / 255);
+          }
+        }
+      },
+      { signal },
+    );
   }
   return { ...frames, ...out, data, delay: [...frames.delay] };
 }
@@ -223,8 +271,12 @@ export async function circle(frames: Frames): Promise<Frames> {
  * Rotates about the centre in whole turns over the loop (about one per 1.2 s, at most one per 6
  * frames so a slow GIF does not alias), canvas kept.
  */
-export async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, motion.spin);
+export async function spin(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, motion.spin, budget);
   const total = delay.reduce((sum, d) => sum + d, 0);
   const turns = loopCycles(total, motion.spin.msPerTurn, source.length);
   const { width, pageHeight } = frames;
@@ -243,8 +295,12 @@ export async function spin(frames: Frames, signal: AbortSignal | undefined): Pro
 }
 
 /** Shifts each frame by a small pseudo-random offset; the uncovered edge is transparent. */
-export async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, motion.shake);
+export async function shake(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, motion.shake, budget);
   const { width, pageHeight } = frames;
   const amplitude = Math.max(2, Math.round(Math.min(width, pageHeight) * 0.04));
   const random = seededRandom(0x5eed);
@@ -274,32 +330,39 @@ export async function shake(frames: Frames, signal: AbortSignal | undefined): Pr
   return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-export function reverse(frames: Frames): Frames {
-  const bytes = frameBytes(frames);
-  const data = Buffer.alloc(frames.data.length);
-  for (let page = 0; page < frames.pages; page++) {
-    const from = frames.pages - 1 - page;
-    frames.data.copy(data, page * bytes, from * bytes, (from + 1) * bytes);
-  }
-  return { ...frames, data, delay: [...frames.delay].reverse() };
+/**
+ * Plays the animation backwards: the frames the budget keeps, sampled evenly along the reversed
+ * timeline (one that stops still ends on its first frame), copied once.
+ */
+export function reverse(frames: Frames, budget: FrameBudget = fullBudget): Frames {
+  const backwards = {
+    pages: frames.pages,
+    delay: [...frames.delay].reverse(),
+    loop: frames.loop,
+  };
+  const kept = samplePlan(backwards, budgetFrames(frames.width * frames.pageHeight, budget));
+  return pickPages(
+    frames,
+    kept.source.map((i) => frames.pages - 1 - i),
+    kept.delay,
+  );
 }
 
 /**
  * Halves each delay in whole centiseconds (GIF's unit), never below `minDelayMs`. When every frame
- * is already that fast, every other frame is dropped instead (an animation of 2 frames is kept).
+ * is already that fast, every other frame is dropped instead (an animation of 2 frames is kept), and
+ * one that stops still ends on its last frame (`keptPage`).
  */
 export function speed(frames: Frames): Frames {
   if (frames.delay.every((d) => d <= minDelayMs)) {
     if (frames.pages <= 2) return { ...frames, delay: [...frames.delay] };
-    const bytes = frameBytes(frames);
     const pages = Math.ceil(frames.pages / 2);
-    const data = Buffer.alloc(bytes * pages);
-    const delay: number[] = [];
-    for (let page = 0; page < pages; page++) {
-      frames.data.copy(data, page * bytes, page * 2 * bytes, (page * 2 + 1) * bytes);
-      delay.push(frames.delay[page * 2] ?? minDelayMs);
-    }
-    return { ...frames, data, pages, delay };
+    const source = Array.from({ length: pages }, (_, page) => keptPage(frames, page * 2, 2));
+    return pickPages(
+      frames,
+      source,
+      source.map((_, page) => frames.delay[page * 2] ?? minDelayMs),
+    );
   }
   return {
     ...frames,

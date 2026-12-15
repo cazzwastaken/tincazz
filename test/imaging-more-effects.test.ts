@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   applyEffect,
   boomerangPlan,
+  budgetFrames,
   type EffectName,
-  encodeStride,
   type Frames,
   fewFramesMessage,
   glitchFrames,
@@ -539,14 +539,89 @@ describe('motion', () => {
           const count = out.source.length;
           expect(count).toBeLessThanOrEqual(frames);
           expect(count).toBeGreaterThanOrEqual(Math.min(frames, 7));
-          // The encode never drops a frame it was given (stride 1).
+          // The encode never drops a frame it was given.
           expect(count * width * pageHeight).toBeLessThanOrEqual(limits.encodePixels);
-          expect(encodeStride(count, width * pageHeight)).toBe(1);
+          expect(budgetFrames(width * pageHeight)).toBeGreaterThanOrEqual(count);
           expect(out.delay.reduce((a, b) => a + b, 0)).toBe(frames * delay);
           expect(out.delay.every((d) => d % 10 === 0 && d > 0)).toBe(true);
         },
       ),
     );
+  });
+
+  it('fits an animation to the encode budget: sampled when long, repeated whole when short', () => {
+    const rainbowStill = { frames: 24, delay: 50 };
+    const anim = (pages: number, width = 512, pageHeight = 1024, loop = 0) => ({
+      width,
+      pageHeight,
+      pages,
+      delay: Array.from({ length: pages }, () => 100),
+      loop,
+    });
+    // 512 x 1024: 15 frames fit. Two frames play 7 times over (not 12 times, whose every other
+    // frame the encode dropped: frame 1 was never shown)...
+    expect(budgetFrames(512 * 1024)).toBe(15);
+    expect(motionFrames(anim(2), rainbowStill).source).toEqual(
+      Array.from({ length: 14 }, (_, i) => i % 2),
+    );
+    // ...three in order (dropping every other of 24 played them backwards)...
+    expect(motionFrames(anim(3), rainbowStill).source).toEqual(
+      Array.from({ length: 15 }, (_, i) => i % 3),
+    );
+    // ...twelve once, all of them (not half)...
+    expect(motionFrames(anim(12), rainbowStill).source).toEqual(
+      Array.from({ length: 12 }, (_, i) => i),
+    );
+    // ...and a long one sampled evenly down to what fits, before the cycles are counted.
+    const long = motionFrames(anim(100, 512, 512), rainbowStill);
+    expect(long.source).toHaveLength(30);
+    expect(long.delay.reduce((a, b) => a + b, 0)).toBe(10_000);
+    expect(new Set(long.delay)).toEqual(new Set([300, 400]));
+    // one that stops ends on its last frame
+    expect(motionFrames(anim(100, 512, 512, 1), rainbowStill).source.at(-1)).toBe(99);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: limits.maxFrames }),
+        fc.integer({ min: 16, max: 512 }),
+        fc.integer({ min: 16, max: limits.maxPageHeight }),
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 1, max: limits.maxFrames }),
+        (pages, width, pageHeight, wanted, frames) => {
+          const delay = Array.from({ length: pages }, (_, i) => 20 + (i % 5) * 10);
+          const budget = { frames };
+          const out = motionFrames(
+            { width, pageHeight, pages, delay, loop: 0 },
+            { frames: wanted, delay: 50 },
+            budget,
+          );
+          const fit = budgetFrames(width * pageHeight, budget);
+          // the encode keeps every frame drawn
+          expect(out.source.length).toBeLessThanOrEqual(fit);
+          expect(out.delay).toHaveLength(out.source.length);
+          const total = delay.reduce((a, b) => a + b, 0);
+          const played = out.delay.reduce((a, b) => a + b, 0);
+          if (pages > fit) {
+            expect(played).toBe(total);
+          } else {
+            // whole plays of the animation, every frame of it in each, in order
+            expect(played % total).toBe(0);
+            out.source.forEach((page, i) => {
+              expect(page).toBe(i % pages);
+            });
+          }
+        },
+      ),
+    );
+  });
+
+  it('turns a long animation by at most a sixth of a turn a frame, as it shows', async () => {
+    // 100 frames of 512 px: 30 kept, and the turns counted over those 30, so a frame never jumps.
+    const frames = { width: 512, pageHeight: 512, pages: 100, delay: Array(100).fill(100) };
+    const { source, delay } = motionFrames(frames, { frames: 20, delay: 60 });
+    const total = delay.reduce((a, b) => a + b, 0);
+    const turns = loopCycles(total, 1200, source.length);
+    expect(source).toHaveLength(30);
+    expect((360 * turns) / source.length).toBeLessThanOrEqual(60);
   });
 
   it('spreads a loop over whole centiseconds as evenly as it can', () => {
@@ -669,36 +744,60 @@ describe('boomerang and jumble', () => {
     expect((await applyEffect(gradient(4, 4, 4), 'jumble')).pages).toBe(4);
   });
 
-  it('boomerang samples a long animation down to stay within the limits', () => {
+  it('boomerang samples a long animation down to what the encode keeps, turning on its end', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 2, max: limits.maxFrames }),
         fc.integer({ min: 16, max: 512 }),
         fc.integer({ min: 16, max: 2048 }),
-        (pages, width, pageHeight) => {
-          const cap = Math.floor(limits.maxStripPixels / (width * pageHeight));
-          fc.pre(cap >= pages);
+        fc.integer({ min: 4, max: limits.maxFrames }),
+        (pages, width, pageHeight, frames) => {
           const delay = Array.from({ length: pages }, (_, i) => 20 + i);
-          const plan = boomerangPlan({ width, pageHeight, pages, delay });
-          expect(plan.pages.length).toBeLessThanOrEqual(
-            Math.max(2, Math.min(limits.maxFrames, cap)),
-          );
+          const budget = { frames };
+          const plan = boomerangPlan({ width, pageHeight, pages, delay }, budget);
+          // every frame of it is encoded
+          expect(plan.pages.length).toBeLessThanOrEqual(budgetFrames(width * pageHeight, budget));
           expect(plan.pages[0]).toBe(0);
           expect(plan.delay).toHaveLength(plan.pages.length);
-          // Forwards it shows the whole animation at its own speed.
-          const forwards = plan.delay.slice(0, Math.floor(plan.pages.length / 2) + 1);
+          // Forwards it shows the whole animation at its own speed and turns on its last frame.
+          const turn = Math.floor(plan.pages.length / 2);
+          expect(plan.pages[turn]).toBe(pages - 1);
+          const forwards = plan.delay.slice(0, turn + 1);
           expect(forwards.reduce((a, b) => a + b, 0)).toBe(delay.reduce((a, b) => a + b, 0));
+          // each frame once, then back without either end
+          expect(new Set(plan.pages.slice(0, turn + 1)).size).toBe(turn + 1);
+          expect(plan.pages.slice(turn + 1)).toEqual(plan.pages.slice(1, turn).reverse());
         },
       ),
     );
+    // 100 frames of 512 px: 30 fit, so 16 are kept and played both ways.
     const plan = boomerangPlan({
       width: 512,
       pageHeight: 512,
       pages: 100,
       delay: Array.from({ length: 100 }, () => 40),
     });
-    expect(plan.pages).toHaveLength(100);
-    expect(plan.pages[50]).toBe(98);
+    expect(plan.pages).toHaveLength(30);
+    expect(plan.pages[15]).toBe(99);
+  });
+
+  it('reverse and jumble keep and copy only the frames the encode budget keeps', async () => {
+    const src = gradient(512, 512, 100, 40);
+    src.loop = 1;
+    const backwards = await applyEffect(src, 'reverse');
+    expect(backwards.pages).toBe(30);
+    expect(backwards.data.length).toBe(30 * 512 * 512 * 4);
+    expect(backwards.delay.reduce((a, b) => a + b, 0)).toBe(4000);
+    // the last frame first; one that stops ends on the first
+    expect(pixelAt(backwards, 0)).toEqual(pixelAt(src, 99));
+    expect(pixelAt(backwards, 29)).toEqual(pixelAt(src, 0));
+    const jumbled = await applyEffect(src, 'jumble');
+    expect(jumbled.pages).toBe(30);
+    expect(jumbled.data.length).toBe(30 * 512 * 512 * 4);
+    expect(jumbled.delay.reduce((a, b) => a + b, 0)).toBe(4000);
+    const boomed = await applyEffect(src, 'boomerang');
+    expect(boomed.pages).toBe(30);
+    expect(pixelAt(boomed, 15)).toEqual(pixelAt(src, 99));
   });
 
   it('jumble shuffles every frame once, never looping as the original, the same every time', async () => {

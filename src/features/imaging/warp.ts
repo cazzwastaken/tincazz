@@ -5,7 +5,14 @@ import {
   spreadDelay,
   stillFrameCount,
 } from './effect-kit.js';
-import { type Frames, pageOf } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  samplePlan,
+} from './frames.js';
 import { yieldToLoop } from './raster.js';
 
 // The warp engine behind the `warp` effects. A warp is an inverse map: for every output pixel, the
@@ -375,23 +382,30 @@ export function poseTimeline(
  */
 export function stillPose(
   frames: Pick<Frames, 'width' | 'pageHeight'>,
+  budget: FrameBudget = fullBudget,
 ): { amount: number; delay: number }[] {
-  return poseTimeline(stillFrameCount(frames, 2 * poseTiming.ease));
+  return poseTimeline(stillFrameCount(frames, 2 * poseTiming.ease, budget));
 }
 
 /**
  * A warp with a strength, `fieldAt(amount)` for an amount from 0 (none) to 1 (full). A still
  * eases into it, holds it and eases back out, looping (`stillPose`); an animation keeps its
- * frames and timing and gets the full warp on each, its map computed once.
+ * timing and gets the full warp on each frame, its map computed once, on only the frames the
+ * budget keeps (sampled evenly, `samplePlan`), so none is warped for the encode to drop.
  */
 export function poseWarp(
   frames: Frames,
   fieldAt: (amount: number) => WarpField,
   look: WarpLook,
   signal: AbortSignal | undefined,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  if (frames.pages > 1) return warpEvery(frames, fieldAt(1), look, signal);
-  const timeline = stillPose(frames);
+  if (frames.pages > 1) {
+    const field = fieldAt(1);
+    const kept = samplePlan(frames, budgetFrames(frames.width * frames.pageHeight, budget));
+    return warpFrames(frames, { ...kept, loop: frames.loop, look, field: () => field }, signal);
+  }
+  const timeline = stillPose(frames, budget);
   const fields = new Map<number, WarpField>();
   const fieldOf = (amount: number) => {
     let field = fields.get(amount);
@@ -427,8 +441,9 @@ export function motionWarp(
   fieldAt: (phase: number) => WarpField,
   look: WarpLook,
   signal: AbortSignal | undefined,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, still);
+  const { source, delay } = motionFrames(frames, still, budget);
   const count = source.length;
   const total = delay.reduce((sum, d) => sum + d, 0);
   const cycles = loopCycles(total, still.periodMs, count);

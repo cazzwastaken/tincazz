@@ -315,13 +315,13 @@ export async function queuedJob(
   fileName: string,
   userId: string,
   deps: ProduceDeps,
-  task: (fetcher: Fetcher, signal: AbortSignal) => Promise<JobOutput>,
+  task: (fetcher: Fetcher, signal: AbortSignal, deadline: number) => Promise<JobOutput>,
 ): Promise<Produced> {
   const fetcher = deps.fetch ?? globalThis.fetch;
   const jobs = deps.jobs ?? imageJobs;
   try {
     const started = Date.now();
-    const output = await jobs.run(userId, (signal) => task(fetcher, signal));
+    const output = await jobs.run(userId, (signal, deadline) => task(fetcher, signal, deadline));
     const input = output.inputBytes === undefined ? '' : `${output.inputBytes} bytes in, `;
     container.logger?.debug(
       `imaging ${kind}: ${Date.now() - started}ms, ${input}${output.gif.length} bytes out, ladder step ${output.step}`,
@@ -347,9 +347,9 @@ function renderJob(
         ? templateFileName(op.template)
         : `${op.kind}.gif`,
 ): Promise<Produced> {
-  return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal) => {
+  return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal, deadline) => {
     const buffer = await prepare(fetcher, signal);
-    const rendered = await renderImage(buffer, op, { signal });
+    const rendered = await renderImage(buffer, op, { signal, deadline });
     return { gif: rendered.gif, step: rendered.step, inputBytes: buffer.length };
   });
 }
@@ -397,7 +397,7 @@ export async function produceGreentextImage(
   if (explicit && !explicit.ok) return { error: explicit.message };
   const targetImage = !explicit && target ? visibleReplyImage(replyData(target)) : null;
 
-  return queuedJob('greentext', 'greentext.gif', user.id, deps, async (fetch, signal) => {
+  return queuedJob('greentext', 'greentext.gif', user.id, deps, async (fetch, signal, deadline) => {
     let input: Buffer | undefined;
     let story = text;
     if (targetImage) {
@@ -427,7 +427,11 @@ export async function produceGreentextImage(
       input = await downloadImage(pick.check, { fetch, signal });
     }
 
-    const result = await renderImage(input, { kind: 'greentext', text: story }, { signal });
+    const result = await renderImage(
+      input,
+      { kind: 'greentext', text: story },
+      { signal, deadline },
+    );
     return { gif: result.gif, step: result.step, inputBytes: input.length };
   });
 }

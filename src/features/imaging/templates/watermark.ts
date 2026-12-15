@@ -1,12 +1,16 @@
 import type { DecodeOptions } from '../decode.js';
-import type { Frames } from '../frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
 import { blendOver, type Raster, renderPages } from '../raster.js';
 import {
-  capFrames,
   clamp,
   ensureTemplateFonts,
   escapeXml,
-  frameCap,
   hashSeed,
   svgDoc,
   svgFonts,
@@ -42,16 +46,19 @@ export const watermarkLabels: { readonly [S in WatermarkStyle]: string } = {
 /** Strip styles grow the page a little, so the photo keeps a little headroom. */
 export const watermarkDecodeBudget = 0.85;
 
-/**
- * Decodes at the rung's width, keeping the frames the encode budget allows for the page without its
- * strip (a lower bound of its size; `applyWatermark` caps them to the page with the strip).
- */
-export function watermarkDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
+/** Decodes at the rung's width, keeping the frames the encode budget allows for the page and its strip. */
+export function watermarkDecode(
+  style: WatermarkStyle,
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
   return {
     maxWidth,
     upscale: true,
     budget: watermarkDecodeBudget,
-    maxFrames: (width, pageHeight) => frameCap(width * pageHeight),
+    maxFrames: (width, pageHeight) =>
+      budgetFrames(width * (pageHeight + watermarkStripHeight(style, width)), budget),
     signal,
   };
 }
@@ -168,12 +175,13 @@ export async function applyWatermark(
   source: Frames,
   style: WatermarkStyle,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   const { width, pageHeight: photoHeight } = source;
   const stripHeight = watermarkStripHeight(style, width);
   const height = photoHeight + stripHeight;
-  const frames = capFrames(source, frameCap(width * height));
+  const frames = sampleFrames(source, budgetFrames(width * height, budget));
   const imageId = stockImageId(frames);
   const overlay = await svgRaster(overlaySvg(style, width, photoHeight));
   const strip: Raster | null =

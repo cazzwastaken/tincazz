@@ -16,7 +16,8 @@ into a short looping GIF; on a GIF they play over the whole animation (a short o
 the motion stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames).
 The other warps also turn a still image into a loop (see [Warp](#warp)). A very tall image gets
 fewer, longer frames over the same loop. The [GIF timing](#gif-timing) effects only work on a GIF.
-Large images may be resized and long animations may lose frames to stay within the limits.
+Large images may be resized, and a long animation keeps only as many frames as fit (about 30 at
+512 x 512, fewer for taller ones), picked evenly so it still plays for as long.
 
 ## Filter
 
@@ -120,5 +121,5 @@ These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jum
 | `speed`     | Plays it twice as fast.                                                       |
 | `slow`      | Plays it at half speed.                                                       |
 | `freeze`    | Plays it once, then stops.                                                    |
-| `boomerang` | Plays it forwards, then backwards (a long GIF keeps every other frame or so). |
+| `boomerang` | Plays it forwards, then backwards (a long GIF keeps just some of its frames). |
 | `jumble`    | Shuffles its frames (the same shuffle every time).                            |

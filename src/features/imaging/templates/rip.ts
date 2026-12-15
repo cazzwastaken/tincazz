@@ -1,13 +1,17 @@
 import type { DecodeOptions } from '../decode.js';
 import { messageFont, quoteFont } from '../fonts.js';
-import type { Frames } from '../frames.js';
-import { blendOver, type Raster, renderTextRaster } from '../raster.js';
 import {
-  capFrames,
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
+import { blendOver, forRowSlices, type Raster, renderTextRaster, yieldToLoop } from '../raster.js';
+import {
   clamp,
   ensureTemplateFonts,
   fractalNoise,
-  frameCap,
   framePhoto,
   label,
   photoDecode,
@@ -46,11 +50,19 @@ export const ripAnimatedScale = 0.75;
  * cover-cropped into an oval of a fixed shape, so the scene's size never follows the source's, and
  * the decode keeps only the frames an animated scene can use.
  */
-export function ripDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return photoDecode(ripPhotoSize(maxWidth).width, maxWidth, signal, () => {
-    const width = Math.round(maxWidth * ripAnimatedScale);
-    return width * ripLayout(width).height;
-  });
+export function ripDecode(
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
+  const width = Math.round(maxWidth * ripAnimatedScale);
+  return photoDecode(
+    ripPhotoSize(maxWidth).width,
+    maxWidth,
+    () => width * ripLayout(width).height,
+    budget,
+    signal,
+  );
 }
 
 /** `2019 – 2026`: the year a Discord ID was made (its snowflake time) to the year of `now`. */
@@ -208,30 +220,34 @@ async function stoneRaster(
       <rect x="${stone.left - 4 * u}" y="${stone.top + stone.height - 6 * u}" width="${stone.width + 8 * u}" height="${1.2 * u}" rx="${u}" fill="#a6aaae"/>`,
     ),
   );
-  const granite = fractalNoise(width, height, Math.max(4, 9 * u), 4, 0x570e);
+  const granite = await fractalNoise(width, height, Math.max(4, 9 * u), 4, 0x570e);
+  await yieldToLoop();
   const speck = valueNoise(width, height, 1.2, 0x5bec);
+  await yieldToLoop();
   const moss = valueNoise(width, height, Math.max(3, 6 * u), 0x3055);
   const bottom = stone.top + stone.height;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      if ((shape.data[i + 3] ?? 0) === 0) continue;
-      const p = y * width + x;
-      const s = speck[p] ?? 0.5;
-      let m = 0.82 + 0.32 * (granite[p] ?? 0.5);
-      if (s > 0.8) m *= 0.78;
-      else if (s < 0.12) m *= 1.12;
-      // A little moss creeping up from the foot.
-      const low = clamp((y - (bottom - 22 * u)) / (22 * u), 0, 1);
-      const green = low * clamp(((moss[p] ?? 0) - 0.55) * 3, 0, 1) * 0.55;
-      const r = (shape.data[i] ?? 0) * m;
-      const g = (shape.data[i + 1] ?? 0) * m;
-      const b = (shape.data[i + 2] ?? 0) * m;
-      shape.data[i] = clamp(Math.round(r * (1 - green) + 70 * green), 0, 255);
-      shape.data[i + 1] = clamp(Math.round(g * (1 - green) + 105 * green), 0, 255);
-      shape.data[i + 2] = clamp(Math.round(b * (1 - green) + 50 * green), 0, 255);
+  await forRowSlices(width, height, (start, end) => {
+    for (let y = start; y < end; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if ((shape.data[i + 3] ?? 0) === 0) continue;
+        const p = y * width + x;
+        const s = speck[p] ?? 0.5;
+        let m = 0.82 + 0.32 * (granite[p] ?? 0.5);
+        if (s > 0.8) m *= 0.78;
+        else if (s < 0.12) m *= 1.12;
+        // A little moss creeping up from the foot.
+        const low = clamp((y - (bottom - 22 * u)) / (22 * u), 0, 1);
+        const green = low * clamp(((moss[p] ?? 0) - 0.55) * 3, 0, 1) * 0.55;
+        const r = (shape.data[i] ?? 0) * m;
+        const g = (shape.data[i + 1] ?? 0) * m;
+        const b = (shape.data[i + 2] ?? 0) * m;
+        shape.data[i] = clamp(Math.round(r * (1 - green) + 70 * green), 0, 255);
+        shape.data[i + 1] = clamp(Math.round(g * (1 - green) + 105 * green), 0, 255);
+        shape.data[i + 2] = clamp(Math.round(b * (1 - green) + 50 * green), 0, 255);
+      }
     }
-  }
+  });
   return shape;
 }
 
@@ -329,6 +345,7 @@ export async function applyRip(
   options: { name: string; years: string; epitaph: string },
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   const width = frames.pages > 1 ? Math.round(maxWidth * ripAnimatedScale) : maxWidth;
@@ -415,7 +432,7 @@ export async function applyRip(
   const box = layout.photo;
   const rx = box.width / 2;
   const ry = box.height / 2;
-  return framePhoto(capFrames(frames, frameCap(width * height)), canvas, {
+  return framePhoto(sampleFrames(frames, budgetFrames(width * height, budget)), canvas, {
     background,
     overlay,
     box,

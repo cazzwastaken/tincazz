@@ -1,17 +1,29 @@
 import sharp from 'sharp';
 import { signatureFont } from '../fonts.js';
-import type { Frames } from '../frames.js';
-import { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from '../raster.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
+import {
+  blendOver,
+  forRowSlices,
+  type Raster,
+  rawInput,
+  renderPages,
+  renderTextRaster,
+  yieldToLoop,
+} from '../raster.js';
 import { escapeMarkup } from '../text.js';
 import {
   alphaBounds,
-  capFrames,
   clamp,
   coverPage,
   cropRaster,
   ensureTemplateFonts,
   fractalNoise,
-  frameCap,
   resizeRaster,
   svgDoc,
   svgRaster,
@@ -40,22 +52,26 @@ export function polaroidHeight(width: number): number {
 }
 
 /** A cork board: warm brown, mottled, with dark pits. */
-function cork(width: number, height: number): Buffer {
+async function cork(width: number, height: number): Promise<Buffer> {
   const out = Buffer.alloc(width * height * 4);
-  const mottle = fractalNoise(width, height, Math.max(6, width / 10), 3, 0xc0e);
+  const mottle = await fractalNoise(width, height, Math.max(6, width / 10), 3, 0xc0e);
+  await yieldToLoop();
   const pits = valueNoise(width, height, 1.6, 0xc0f);
+  await yieldToLoop();
   const flecks = valueNoise(width, height, 2.4, 0xc10);
-  for (let p = 0; p < width * height; p++) {
-    const i = p * 4;
-    let m = 0.78 + 0.32 * (mottle[p] ?? 0.5);
-    const pit = pits[p] ?? 0.5;
-    if (pit > 0.78) m *= 0.62;
-    else if ((flecks[p] ?? 0.5) < 0.18) m *= 1.12;
-    out[i] = clamp(Math.round(188 * m), 0, 255);
-    out[i + 1] = clamp(Math.round(138 * m), 0, 255);
-    out[i + 2] = clamp(Math.round(88 * m), 0, 255);
-    out[i + 3] = 255;
-  }
+  await forRowSlices(width, height, (start, end) => {
+    for (let p = start * width; p < end * width; p++) {
+      const i = p * 4;
+      let m = 0.78 + 0.32 * (mottle[p] ?? 0.5);
+      const pit = pits[p] ?? 0.5;
+      if (pit > 0.78) m *= 0.62;
+      else if ((flecks[p] ?? 0.5) < 0.18) m *= 1.12;
+      out[i] = clamp(Math.round(188 * m), 0, 255);
+      out[i + 1] = clamp(Math.round(138 * m), 0, 255);
+      out[i + 2] = clamp(Math.round(88 * m), 0, 255);
+      out[i + 3] = 255;
+    }
+  });
   return out;
 }
 
@@ -87,6 +103,7 @@ export async function applyPolaroid(
   caption: string,
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   const width = source.pages > 1 ? Math.round(maxWidth * 0.75) : maxWidth;
@@ -123,7 +140,7 @@ export async function applyPolaroid(
     );
   }
 
-  const background = cork(width, height);
+  const background = await cork(width, height);
   // A soft shadow of the turned card, offset down and right.
   const cx = width / 2;
   const cy = height / 2 + 1.5 * u;
@@ -151,7 +168,7 @@ export async function applyPolaroid(
   const pin = cropRaster(pinCanvas, pinBox);
   signal?.throwIfAborted();
 
-  const frames = capFrames(source, frameCap(width * height));
+  const frames = sampleFrames(source, budgetFrames(width * height, budget));
   const data = await renderPages({ width, pageHeight: height }, frames.pages, signal, async (k) => {
     const photo = await coverPage(frames, k, side, side);
     const flat = Buffer.from(face);

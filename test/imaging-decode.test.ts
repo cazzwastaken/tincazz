@@ -65,11 +65,73 @@ describe('decodeFrames', () => {
     expect(frames.delay).toHaveLength(100);
     expect(frames.delay.reduce((sum, d) => sum + d, 0)).toBe(3000);
     expect(frames.loop).toBe(2);
-    // groups alternate 1 and 2 pages; each output frame is the first page of its group
+    // groups alternate 1 and 2 pages; each output frame is the first page of its group...
     [0, 1, 3, 4, 6].forEach((source, page) => {
       expect(pixelAt(frames, page)).toEqual(frameColor(source));
     });
-    expect(pixelAt(frames, 99)).toEqual(frameColor(148));
+    // ...but an animation that stops still ends on its last page
+    expect(pixelAt(frames, 99)).toEqual(frameColor(149));
+    const looping = await decodeFrames(
+      await makeGif({ width: 256, height: 16, frames: 150, delay: 20, loop: 0 }),
+      { maxWidth: 512 },
+    );
+    expect(pixelAt(looping, 99)).toEqual(frameColor(148));
+    // an op that makes it stop samples it as one that stops
+    const stopping = await decodeFrames(
+      await makeGif({ width: 256, height: 16, frames: 150, delay: 20, loop: 0 }),
+      { maxWidth: 512, stops: true },
+    );
+    expect(pixelAt(stopping, 99)).toEqual(frameColor(149));
+  });
+
+  it('asks an op how many frames it can use, once, before decoding, and samples once', async () => {
+    const gif = await makeGif({ width: 256, height: 16, frames: 30, delay: 30, loop: 0 });
+    const asked: number[][] = [];
+    const frames = await decodeFrames(gif, {
+      maxWidth: 512,
+      maxFrames: async (width, pageHeight, pages) => {
+        asked.push([width, pageHeight, pages]);
+        return 7;
+      },
+    });
+    expect(asked).toEqual([[256, 16, 30]]);
+    expect(frames.pages).toBe(7);
+    // 30 pages in groups of 4 and 5, each frame showing its first page for the whole group
+    expect(frames.delay).toEqual([120, 120, 120, 150, 120, 120, 150]);
+    [0, 4, 8, 12, 17, 21, 25].forEach((source, page) => {
+      expect(pixelAt(frames, page)).toEqual(frameColor(source));
+    });
+    // a still is never asked
+    const still = await decodeFrames(await makePng({ width: 64, height: 32 }), {
+      maxWidth: 128,
+      maxFrames: () => {
+        throw new Error('asked');
+      },
+    });
+    expect(still.pages).toBe(1);
+  });
+
+  it("passes on what the op's frame count throws, not as a broken image", async () => {
+    const gif = await makeGif({ width: 64, height: 16, frames: 4, delay: 30, loop: 0 });
+    const bug = new TypeError('a bug in the op');
+    await expect(
+      decodeFrames(gif, {
+        maxWidth: 512,
+        maxFrames: async () => {
+          throw bug;
+        },
+      }),
+    ).rejects.toBe(bug);
+    // an op refusing the source still answers the player
+    const refused = new ImagingError(messages.tooManyPixels);
+    await expect(
+      decodeFrames(gif, {
+        maxWidth: 512,
+        maxFrames: () => {
+          throw refused;
+        },
+      }),
+    ).rejects.toBe(refused);
   });
 
   it('rejects a source frame over the side limit', async () => {

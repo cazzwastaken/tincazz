@@ -1,12 +1,16 @@
 import { messageFont, quoteFont } from '../fonts.js';
-import type { Frames } from '../frames.js';
-import { blendOver, type Raster } from '../raster.js';
 import {
-  capFrames,
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
+import { blendOver, forRowSlices, type Raster } from '../raster.js';
+import {
   clamp,
   ensureTemplateFonts,
   fractalNoise,
-  frameCap,
   framePhoto,
   photoBox,
   svgDoc,
@@ -19,17 +23,40 @@ export function paintingPhotoWidth(width: number): number {
   return Math.max(16, Math.round(width * 0.6));
 }
 
-/**
- * A lower bound of the scene's height for a source of this shape (the placard at its smallest),
- * for the decode's frame cap.
- */
-export function paintingMinHeight(
-  width: number,
-  source: Pick<Frames, 'width' | 'pageHeight'>,
-): number {
-  const box = photoBox(source, paintingPhotoWidth(width), 0.6, 1.4);
-  return box.height + Math.round(30 * (width / 100));
+/** The painting's box in a scene `width` wide, for a source of this shape. */
+export function paintingBox(width: number, source: Pick<Frames, 'width' | 'pageHeight'>) {
+  return photoBox(source, paintingPhotoWidth(width), 0.6, 1.4);
 }
+
+/**
+ * Where the painting and its placard go in a scene `width` wide around a box `boxHeight` tall
+ * with a placard `placardHeight` tall, and the scene's height.
+ */
+export function paintingLayout(width: number, boxHeight: number, placardHeight: number) {
+  const u = width / 100;
+  const frame = Math.round(8 * u);
+  const top = Math.round(9 * u + frame);
+  const placardTop = top + boxHeight + frame + Math.round(5 * u);
+  return { u, frame, top, placardTop, height: placardTop + placardHeight + Math.round(7 * u) };
+}
+
+/**
+ * The pixels of an animated scene for a rung `maxWidth` wide and a source of this shape, with its
+ * placard measured (the decode's frame cap: exactly the scene `applyPainting` draws).
+ */
+export async function paintingPixels(
+  maxWidth: number,
+  caption: string,
+  source: Pick<Frames, 'width' | 'pageHeight'>,
+): Promise<number> {
+  await ensureTemplateFonts();
+  const width = Math.round(maxWidth * paintingAnimatedScale);
+  const placard = await placardText(width, caption);
+  return width * paintingLayout(width, paintingBox(width, source).height, placard.height).height;
+}
+
+/** An animated source makes a scene this share of the rung's width. */
+export const paintingAnimatedScale = 0.75;
 
 /** Gold, light to dark, for the bands of the frame. */
 const gold = ['#fff1b8', '#e8c35e', '#b98a2c', '#7a5516', '#4a3108'];
@@ -128,14 +155,10 @@ async function scene(
   box: { width: number; height: number },
   caption: string,
 ): Promise<{ background: Buffer; height: number; left: number; top: number }> {
-  const u = width / 100;
-  const frame = Math.round(8 * u);
   const left = Math.round((width - box.width) / 2);
-  const top = Math.round(9 * u + frame);
-  const placardTop = top + box.height + frame + Math.round(5 * u);
   const text = await placardText(width, caption);
   const placard = { width: text.width, height: text.height };
-  const height = placardTop + placard.height + Math.round(7 * u);
+  const { u, frame, top, placardTop, height } = paintingLayout(width, box.height, placard.height);
   const outer = {
     left: left - frame,
     top: top - frame,
@@ -198,16 +221,18 @@ async function scene(
   const background = (await svgRaster(svg)).data;
   const page = { width, height };
   // Gilt shimmer: a fine grain over the frame only.
-  const grain = fractalNoise(width, height, Math.max(2, 1.5 * u), 2, 0x9117);
-  for (let y = Math.max(0, outer.top); y < Math.min(height, outer.bottom); y++) {
-    for (let x = Math.max(0, outer.left); x < Math.min(width, outer.right); x++) {
-      if (x >= left && x < left + box.width && y >= top && y < top + box.height) continue;
-      const i = (y * width + x) * 4;
-      const m = 0.88 + 0.24 * (grain[y * width + x] ?? 0.5);
-      for (let c = 0; c < 3; c++)
-        background[i + c] = clamp(Math.round((background[i + c] ?? 0) * m), 0, 255);
+  const grain = await fractalNoise(width, height, Math.max(2, 1.5 * u), 2, 0x9117);
+  await forRowSlices(width, height, (start, end) => {
+    for (let y = Math.max(start, outer.top); y < Math.min(end, outer.bottom); y++) {
+      for (let x = Math.max(0, outer.left); x < Math.min(width, outer.right); x++) {
+        if (x >= left && x < left + box.width && y >= top && y < top + box.height) continue;
+        const i = (y * width + x) * 4;
+        const m = 0.88 + 0.24 * (grain[y * width + x] ?? 0.5);
+        for (let c = 0; c < 3; c++)
+          background[i + c] = clamp(Math.round((background[i + c] ?? 0) * m), 0, 255);
+      }
     }
-  }
+  });
   const centre = (r: Raster) => placardLeft + Math.round((placard.width - r.width) / 2);
   blendOver(background, page, text.title, centre(text.title), placardTop + text.padY);
   blendOver(background, page, text.medium, centre(text.medium), placardTop + text.mediumTop);
@@ -239,14 +264,15 @@ export async function applyPainting(
   caption: string,
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
-  const width = frames.pages > 1 ? Math.round(maxWidth * 0.75) : maxWidth;
-  const box = photoBox(frames, paintingPhotoWidth(width), 0.6, 1.4);
+  const width = frames.pages > 1 ? Math.round(maxWidth * paintingAnimatedScale) : maxWidth;
+  const box = paintingBox(width, frames);
   const drawn = await scene(width, box, caption);
   signal?.throwIfAborted();
   const canvas = { width, height: drawn.height };
-  return framePhoto(capFrames(frames, frameCap(width * drawn.height)), canvas, {
+  return framePhoto(sampleFrames(frames, budgetFrames(width * drawn.height, budget)), canvas, {
     background: drawn.background,
     box: { left: drawn.left, top: drawn.top, ...box },
     signal,

@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { limits } from '../config.js';
 import type { DecodeOptions } from '../decode.js';
 import { captionFontFile, ensureFonts } from '../fonts.js';
-import { type Frames, pageOf, sampleGroups } from '../frames.js';
+import { budgetFrames, type FrameBudget, type Frames, fullBudget, pageOf } from '../frames.js';
 import { blendOver, type Raster, rawInput, yieldToLoop } from '../raster.js';
 
 /**
@@ -218,18 +218,22 @@ export function valueNoise(
   return out;
 }
 
-/** Several octaves of {@link valueNoise}, from `cell` px down by halves, normalised to [0, 1]. */
-export function fractalNoise(
+/**
+ * Several octaves of {@link valueNoise}, from `cell` px down by halves, normalised to [0, 1]. The
+ * event loop gets a turn after each octave (one is up to 10 ms on the largest page).
+ */
+export async function fractalNoise(
   width: number,
   height: number,
   cell: number,
   octaves: number,
   seed: number,
-): Float32Array {
+): Promise<Float32Array> {
   const out = new Float32Array(width * height);
   let amplitude = 1;
   let total = 0;
   for (let o = 0; o < octaves; o++) {
+    await yieldToLoop();
     const layer = valueNoise(width, height, Math.max(1, cell / 2 ** o), seed + o * 7919);
     for (let i = 0; i < out.length; i++) out[i] = (out[i] ?? 0) + (layer[i] ?? 0) * amplitude;
     total += amplitude;
@@ -326,14 +330,15 @@ export function tickTimeline(
   maxFrames: number = limits.maxFrames,
   maxTick = Number.POSITIVE_INFINITY,
 ): { source: number[]; delay: number[] } {
+  const cap = Math.max(1, Math.min(maxFrames, limits.maxFrames));
   if (delays.length < 2) {
+    const count = Math.min(stillFrames, cap);
     return {
-      source: Array.from({ length: stillFrames }, () => 0),
-      delay: Array.from({ length: stillFrames }, () => tick),
+      source: Array.from({ length: count }, () => 0),
+      delay: Array.from({ length: count }, () => tick),
     };
   }
   const total = delays.reduce((sum, d) => sum + d, 0);
-  const cap = Math.min(maxFrames, limits.maxFrames);
   const step = Math.min(Math.max(tick, Math.ceil(total / cap / 10) * 10), Math.max(tick, maxTick));
   const count = clamp(Math.max(stillFrames, Math.round(total / step)), 1, cap);
   const source: number[] = [];
@@ -407,50 +412,22 @@ export async function framePhoto(
 /**
  * Decode options for a photo `boxWidth` wide on a rung `maxWidth` wide: twice the box's width,
  * capped at the rung, so a wide source still has the rows to fill a box of a clamped shape and
- * `coverPage` scales down instead of up. `canvasPixels` gives the output page's pixels (or a
- * lower bound) for a decoded page size, so the decode keeps only the frames `frameCap` allows.
+ * `coverPage` scales down instead of up. `canvasPixels` gives the animated output page's pixels for
+ * a decoded page size (the same layout the template draws), so the decode keeps exactly the frames
+ * `budget` allows for it and the template never samples them again.
  */
 export function photoDecode(
   boxWidth: number,
   maxWidth: number,
-  signal: AbortSignal | undefined,
-  canvasPixels: (width: number, pageHeight: number) => number,
+  canvasPixels: (width: number, pageHeight: number) => number | Promise<number>,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
 ): DecodeOptions {
   return {
     maxWidth: Math.min(maxWidth, 2 * boxWidth),
     upscale: true,
-    maxFrames: (width, pageHeight) => frameCap(canvasPixels(width, pageHeight)),
+    maxFrames: async (width, pageHeight) =>
+      budgetFrames(await canvasPixels(width, pageHeight), budget),
     signal,
   };
-}
-
-/**
- * Output pixels (width x height x frames) an animated template stays within. Encoding busy GIF
- * frames runs at about a million pixels a second on a quiet core and several times slower on a
- * busy host, so this keeps the worst case (100 frames of a noisy source) to a few seconds and
- * inside `limits.jobTimeoutMs` even when the machine is loaded. Below the existing image commands'
- * worst case (`/meme` on 100 frames at 320 px is about 10M).
- */
-export const encodePixelBudget = 5_000_000;
-
-/** How many frames of a `canvasPixels` page fit {@link encodePixelBudget} (at least 1). */
-export function frameCap(canvasPixels: number): number {
-  return clamp(Math.floor(encodePixelBudget / Math.max(1, canvasPixels)), 1, limits.maxFrames);
-}
-
-/**
- * At most `cap` frames: an animation with more is sampled evenly (`sampleGroups`), each kept
- * frame taking the delays of the frames it stands for, so it plays as long as before.
- */
-export function capFrames(frames: Frames, cap: number): Frames {
-  if (frames.pages <= cap) return frames;
-  const groups = sampleGroups(frames.pages, cap);
-  const bytes = frames.width * frames.pageHeight * 4;
-  const data = Buffer.alloc(bytes * groups.length);
-  const delay: number[] = [];
-  groups.forEach((group, index) => {
-    pageOf(frames, group[0] ?? 0).copy(data, index * bytes);
-    delay.push(group.reduce((sum, page) => sum + (frames.delay[page] ?? 0), 0));
-  });
-  return { ...frames, data, pages: groups.length, delay };
 }

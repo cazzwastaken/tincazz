@@ -1,5 +1,5 @@
 import { seededRandom } from './effect-kit.js';
-import type { Frames } from './frames.js';
+import type { FrameBudget, Frames } from './frames.js';
 import { motionWarp, poseWarp, type WarpField, type WarpLook } from './warp.js';
 
 /** The look of the warps that only move pixels (ripple also lights them). */
@@ -229,6 +229,7 @@ export async function swirl(
   frames: Frames,
   strength: number,
   signal?: AbortSignal,
+  budget?: FrameBudget,
 ): Promise<Frames> {
   const angle = swirlAngle(strength);
   if (angle === 0) return { ...frames, delay: [...frames.delay] };
@@ -237,36 +238,55 @@ export async function swirl(
     (amount) => swirlField(frames.width, frames.pageHeight, angle * amount),
     plain,
     signal,
+    budget,
   );
 }
 
-export function bulge(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+export function bulge(
+  frames: Frames,
+  strength: number,
+  signal?: AbortSignal,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const most = 1 - 1 / bulgeMagnification(strength);
   return poseWarp(
     frames,
     (amount) => bulgeField(frames.width, frames.pageHeight, most * amount),
     plain,
     signal,
+    budget,
   );
 }
 
-export function implode(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+export function implode(
+  frames: Frames,
+  strength: number,
+  signal?: AbortSignal,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const most = implodeAmount(strength);
   return poseWarp(
     frames,
     (amount) => implodeField(frames.width, frames.pageHeight, most * amount),
     plain,
     signal,
+    budget,
   );
 }
 
-export function explode(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+export function explode(
+  frames: Frames,
+  strength: number,
+  signal?: AbortSignal,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const most = explodeAmount(strength);
   return poseWarp(
     frames,
     (amount) => explodeField(frames.width, frames.pageHeight, most * amount),
     { lit: true },
     signal,
+    budget,
   );
 }
 
@@ -388,7 +408,12 @@ export const rippleAmplitude = (short: number, strength: number) =>
 /** How bright the ripples' glints get: about a third of the way to white at most. */
 export const rippleGloss = (strength: number) => 0.25 + 0.012 * strength;
 
-export function wave(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+export function wave(
+  frames: Frames,
+  strength: number,
+  signal?: AbortSignal,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const short = Math.min(frames.width, frames.pageHeight);
   const amplitude = waveAmplitude(short, strength);
   return motionWarp(
@@ -397,10 +422,16 @@ export function wave(frames: Frames, strength: number, signal?: AbortSignal): Pr
     (phase) => waveField(frames.width, frames.pageHeight, amplitude, waveLength(short), phase),
     plain,
     signal,
+    budget,
   );
 }
 
-export function ripple(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
+export function ripple(
+  frames: Frames,
+  strength: number,
+  signal?: AbortSignal,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const short = Math.min(frames.width, frames.pageHeight);
   const amplitude = rippleAmplitude(short, strength);
   const gloss = rippleGloss(strength);
@@ -411,5 +442,6 @@ export function ripple(frames: Frames, strength: number, signal?: AbortSignal): 
       rippleField(frames.width, frames.pageHeight, amplitude, rippleLength(short), phase, gloss),
     { lit: true },
     signal,
+    budget,
   );
 }

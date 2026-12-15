@@ -22,6 +22,47 @@ const pageConcurrency = 4;
  */
 export const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+let turns: Promise<void> = Promise.resolve();
+
+/**
+ * A turn of the event loop of the caller's own: callers take turns, one per pass of the loop, so
+ * work in slices that runs at once (pages drawn together, two jobs) never runs its slices back to
+ * back between two timer checks. Plain `yieldToLoop` lets every slice queued in a pass run in it.
+ */
+export function takeTurn(): Promise<void> {
+  const turn = turns.then(yieldToLoop);
+  turns = turn;
+  return turn;
+}
+
+/**
+ * Pixels of per-pixel JavaScript between turns of the event loop: an eighth of a 512 x 2048 page,
+ * up to about 15 ms for the heaviest loops (rainbow, jail's wall; twice that the first time, before
+ * the JIT), so the gateway heartbeat and other jobs are never held near 50 ms.
+ */
+export const slicePixels = 1 << 17;
+
+/**
+ * Runs `run` over the rows of a `width` x `height` image in slices of about `slicePixels` (a
+ * multiple of `align` rows, for work done in blocks), with a turn of the event loop (`takeTurn`)
+ * and a check of `signal` before each slice. `run` gets the rows `start` (inclusive) to `end`
+ * (exclusive).
+ */
+export async function forRowSlices(
+  width: number,
+  height: number,
+  run: (start: number, end: number) => void,
+  options: { signal?: AbortSignal; align?: number } = {},
+): Promise<void> {
+  const align = Math.max(1, options.align ?? 1);
+  const rows = Math.max(align, Math.floor(slicePixels / Math.max(1, width) / align) * align);
+  for (let start = 0; start < height; start += rows) {
+    await takeTurn();
+    options.signal?.throwIfAborted();
+    run(start, Math.min(height, start + rows));
+  }
+}
+
 /**
  * Builds `count` pages of `page.width` x `page.pageHeight` into one strip, `pageConcurrency` at a
  * time, checking `signal` between batches. `render(index)` returns that page's raw RGBA. The

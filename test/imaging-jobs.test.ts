@@ -24,6 +24,14 @@ describe('ImageJobs', () => {
     await expect(jobs.run('a', async () => 2)).resolves.toBe(2);
   });
 
+  it('hands each task its deadline, the timeout from when it starts', async () => {
+    const jobs = new ImageJobs({ timeoutMs: 5000 });
+    const before = performance.now();
+    const deadline = await jobs.run('a', async (_signal, deadline) => deadline);
+    expect(deadline).toBeGreaterThanOrEqual(before + 5000);
+    expect(deadline).toBeLessThanOrEqual(performance.now() + 5000);
+  });
+
   it('runs at most `concurrency` tasks and starts the next in FIFO order', async () => {
     const jobs = new ImageJobs({ concurrency: 2 });
     const gates = [deferred(), deferred(), deferred(), deferred()];

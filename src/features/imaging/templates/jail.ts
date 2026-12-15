@@ -1,14 +1,24 @@
 import type { DecodeOptions } from '../decode.js';
-import type { Frames } from '../frames.js';
-import { blendOver, renderPages } from '../raster.js';
-import { capFrames, clamp, fractalNoise, frameCap, svgDoc, svgRaster } from './draw.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
+import { blendOver, forRowSlices, renderPages } from '../raster.js';
+import { clamp, fractalNoise, svgDoc, svgRaster } from './draw.js';
 
 /** Decodes at the rung's width, keeping the frames the encode budget allows for that page. */
-export function jailDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
+export function jailDecode(
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
   return {
     maxWidth,
     upscale: true,
-    maxFrames: (width, pageHeight) => frameCap(width * pageHeight),
+    maxFrames: (width, pageHeight) => budgetFrames(width * pageHeight, budget),
     signal,
   };
 }
@@ -93,29 +103,48 @@ function barsSvg(width: number, height: number): string {
  * Jail: the picture in greyscale (transparent parts show a concrete wall) behind steel bars. An
  * animation keeps its frames, up to the encode budget.
  */
-export async function applyJail(source: Frames, signal?: AbortSignal): Promise<Frames> {
+export async function applyJail(
+  source: Frames,
+  signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
+): Promise<Frames> {
   const { width, pageHeight: height } = source;
-  const frames = capFrames(source, frameCap(width * height));
+  const frames = sampleFrames(source, budgetFrames(width * height, budget));
   const overlay = await svgRaster(barsSvg(width, height));
-  const wall = fractalNoise(width, height, Math.max(4, width / 6), 4, 0x3a11);
+  const wall = await fractalNoise(width, height, Math.max(4, width / 6), 4, 0x3a11);
   signal?.throwIfAborted();
-  const canvas = { width, height };
   const bytes = width * height * 4;
+  const row = width * 4;
   const data = await renderPages({ width, pageHeight: height }, frames.pages, signal, async (k) => {
     const src = frames.data.subarray(k * bytes, (k + 1) * bytes);
     const out = Buffer.alloc(bytes);
-    for (let i = 0, p = 0; i < bytes; i += 4, p++) {
-      const a = (src[i + 3] ?? 0) / 255;
-      const y = 0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0);
-      const grey = clamp((y - 128) * 1.12 + 120, 0, 255);
-      const concrete = 46 + 44 * (wall[p] ?? 0.5);
-      const v = Math.round(grey * a + concrete * (1 - a));
-      out[i] = v;
-      out[i + 1] = v;
-      out[i + 2] = Math.min(255, v + 3);
-      out[i + 3] = 255;
-    }
-    blendOver(out, canvas, overlay, 0, 0);
+    // A slice of rows at a time, the bars blended over it, so a tall page never holds the loop.
+    await forRowSlices(
+      width,
+      height,
+      (start, end) => {
+        for (let i = start * row, p = start * width; i < end * row; i += 4, p++) {
+          const a = (src[i + 3] ?? 0) / 255;
+          const y = 0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0);
+          const grey = clamp((y - 128) * 1.12 + 120, 0, 255);
+          const concrete = 46 + 44 * (wall[p] ?? 0.5);
+          const v = Math.round(grey * a + concrete * (1 - a));
+          out[i] = v;
+          out[i + 1] = v;
+          out[i + 2] = Math.min(255, v + 3);
+          out[i + 3] = 255;
+        }
+        const rows = { width, height: end - start };
+        blendOver(
+          out.subarray(start * row, end * row),
+          rows,
+          { ...rows, data: overlay.data.subarray(start * row, end * row) },
+          0,
+          0,
+        );
+      },
+      { signal },
+    );
     return out;
   });
   return { ...frames, data };

@@ -4,24 +4,30 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   applyCaption,
   applyOperation,
+  budgetFrames,
   decodeFrames,
   type EffectName,
   effectNames,
   encodeGif,
-  encodeStride,
   type Frames,
   frameWise,
+  fullBudget,
   halveFrames,
   type ImageOperation,
   ImagingError,
-  keepEvery,
   limits,
   messages,
   predictRungBytes,
+  predictRungMs,
   renderImage,
+  renderRung,
+  rungOutOfTime,
   rungOutputWidth,
   rungPredictedOver,
+  sampleFrames,
+  samplePlan,
   sniffImage,
+  timeoutSeconds,
 } from '../src/features/imaging/index.js';
 import { frameColor, makeGif, makePng, pixelAt } from './support/images.js';
 
@@ -214,37 +220,136 @@ describe('rung prediction', () => {
   });
 });
 
-describe('encode budget', () => {
-  const budget = limits.encodePixels;
-
-  it('keeps every frame of a strip within the budget and one in a stride of one over it', () => {
-    expect(encodeStride(100, 256 * 256)).toBe(1);
-    // 100 x 512 x 512 is 26 million pixels
-    expect(encodeStride(100, 512 * 512)).toBe(Math.ceil((100 * 512 * 512) / budget));
-    expect(encodeStride(1, budget * 4)).toBe(1);
-    expect(encodeStride(5, budget * 4)).toBe(5);
+describe('time-aware ladder', () => {
+  it('stops an encode at the time left, in whole seconds libvips takes', () => {
+    expect(timeoutSeconds(20_000)).toBe(20);
+    expect(timeoutSeconds(1_200)).toBe(2);
+    expect(timeoutSeconds(0)).toBe(1);
+    expect(timeoutSeconds(-5_000)).toBe(1);
+    expect(timeoutSeconds(1e9)).toBe(3600);
+    // a deadline that is not a number gets the job's timeout, never NaN (sharp would throw)
+    const job = limits.jobTimeoutMs / 1000;
+    expect(timeoutSeconds(Number.NaN)).toBe(job);
+    expect(timeoutSeconds(Number.POSITIVE_INFINITY)).toBe(job);
+    expect(timeoutSeconds(Number.NEGATIVE_INFINITY)).toBe(job);
   });
 
-  it('picks the shortest stride that fits the budget', () => {
+  it('encodes with a deadline that is not a number', async () => {
+    const input = await makeGif({ width: 64, height: 64, frames: 3, delay: 100, loop: 0 });
+    const result = await renderImage(input, { kind: 'gif' }, { deadline: Number.NaN });
+    expect(result.pages).toBe(3);
+  });
+
+  it('predicts a rung from the last one: by width squared, a rebuild only for a new width', () => {
+    const cost = { buildMs: 2000, encodeMs: 4000, width: 512 };
+    expect(predictRungMs(cost, { width: 512, rebuild: false })).toBe(4000);
+    expect(predictRungMs(cost, { width: 256, rebuild: true })).toBe(500 + 1000);
+    expect(predictRungMs(cost, { width: 256, halve: true, rebuild: true })).toBe(500 + 500);
+  });
+
+  it('tries a retry rung only when it and the last rung fit, a re-encode only in the first half', () => {
+    const times = { start: 0, deadline: 20_000, end: 1000 };
+    // a narrower rung after a 9 s first try: 9 + 1.5 x (5 + 1) = 18 s, it fits
+    expect(rungOutOfTime({ ...times, now: 9000, next: 5000 })).toBe(false);
+    expect(rungOutOfTime({ ...times, now: 9000, next: 7000 })).toBe(true);
+    // the same rung as a squeezed re-encode would end at 16.5 s: past halfway
+    expect(rungOutOfTime({ ...times, now: 9000, next: 5000, reencode: true })).toBe(true);
+    // a 4 s re-encode after a 3 s first try ends at 9 s
+    expect(rungOutOfTime({ ...times, now: 3000, next: 4000, reencode: true })).toBe(false);
+    // the halfway point is of the time the render had
+    expect(rungOutOfTime({ ...times, start: 4000, now: 6000, next: 4000, reencode: true })).toBe(
+      false,
+    );
+    // and the last rung must still fit after it
+    expect(rungOutOfTime({ now: 0, start: 0, deadline: 6000, next: 2000, end: 3000 })).toBe(true);
     fc.assert(
       fc.property(
-        fc.integer({ min: 1, max: limits.maxFrames }),
-        fc.integer({ min: 1, max: 2048 * 2048 }),
-        (pages, pagePixels) => {
-          const stride = encodeStride(pages, pagePixels);
-          const kept = Math.ceil(pages / stride);
-          expect(stride).toBeGreaterThanOrEqual(1);
-          expect(stride).toBeLessThanOrEqual(pages);
-          if (kept > 1) expect(kept * pagePixels).toBeLessThanOrEqual(budget);
-          if (stride > 1) {
-            expect(Math.ceil(pages / (stride - 1)) * pagePixels).toBeGreaterThan(budget);
-          }
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 5000 }),
+        fc.boolean(),
+        (now, next, end, reencode) => {
+          const out = rungOutOfTime({ now, start: 0, deadline: 20_000, next, end, reencode });
+          // tried only when it and the last rung end in time, at 1.5 times their prediction
+          if (!out) expect(now + 1.5 * (next + end)).toBeLessThanOrEqual(20_000);
+          if (!reencode) expect(out).toBe(now + 1.5 * (next + end) > 20_000);
         },
       ),
     );
   });
 
-  it('keeps one frame in a stride, evenly, and the play time', () => {
+  // Every call of the clock moves it a second: the first rung "takes" 1 s to build and 1 s to
+  // encode, and the ladder then sees the time of its later calls.
+  const ticking = () => {
+    let t = 0;
+    return () => {
+      t += 1000;
+      return t;
+    };
+  };
+
+  it('skips to the last rung when the others would leave it no time, and always tries the first', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 8, delay: 100, loop: 0 });
+    const op: ImageOperation = { kind: 'effect', effect: 'deepfry' };
+    const first = await renderImage(input, op);
+    expect(first.step).toBe(0);
+    // Just under the first encode: the next rungs are predicted to fit.
+    const maxBytes = Math.floor(first.gif.length * 0.95);
+    const untimed = await renderImage(input, op, { maxBytes });
+    expect(untimed.step).toBeLessThan(4);
+    // A far deadline changes nothing...
+    const far = await renderImage(input, op, { maxBytes, deadline: 1e9, now: ticking() });
+    expect(far.step).toBe(untimed.step);
+    expect(far.gif.equals(untimed.gif)).toBe(true);
+    // ...a near one goes from the first rung straight to the last.
+    const near = await renderImage(input, op, { maxBytes, deadline: 6000, now: ticking() });
+    expect(near.step).toBe(4);
+    // Time enough for the squeezed re-encode, but not within the first half: 384 px instead.
+    const half = await renderImage(input, op, { maxBytes, deadline: 12_000, now: ticking() });
+    expect(half.step).toBe(2);
+    const past = await renderImage(input, op, { maxBytes, deadline: 0, now: ticking() });
+    expect(past.step).toBe(4);
+  }, 60_000);
+
+  it('counts no second build for the last rung after one of its own width', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 8, delay: 100, loop: 0 });
+    const op: ImageOperation = { kind: 'effect', effect: 'deepfry' };
+    const first = await renderImage(input, op);
+    // Only 256 px is predicted to fit: steps 1 and 2 are skipped on bytes alone.
+    const maxBytes = Math.floor(first.gif.length * 0.48);
+    expect((await renderImage(input, op, { maxBytes })).step).toBe(3);
+    // The clock reads 6 s at step 3: its 0.5 s and the last rung's 0.125 s encode (not 0.375 s
+    // with a build) fit by 7.1 s at 1.5 times.
+    const timed = await renderImage(input, op, { maxBytes, deadline: 7100, now: ticking() });
+    expect(timed.step).toBe(3);
+  }, 60_000);
+});
+
+describe('encode budget', () => {
+  const budget = limits.encodePixels;
+
+  it('keeps every frame that fits the budget, at least one, at most the budget frames', () => {
+    expect(budgetFrames(256 * 256)).toBe(limits.maxFrames);
+    // 100 x 512 x 512 is 26 million pixels: 30 frames fit
+    expect(budgetFrames(512 * 512)).toBe(Math.floor(budget / (512 * 512)));
+    expect(budgetFrames(budget * 4)).toBe(1);
+    expect(budgetFrames(256 * 256, { frames: 12 })).toBe(12);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 2048 * 2048 }),
+        fc.integer({ min: 1, max: limits.maxFrames }),
+        (pagePixels, frames) => {
+          const fit = budgetFrames(pagePixels, { frames });
+          expect(fit).toBeGreaterThanOrEqual(1);
+          expect(fit).toBeLessThanOrEqual(frames);
+          if (fit > 1) expect(fit * pagePixels).toBeLessThanOrEqual(budget);
+          if (fit < frames) expect((fit + 1) * pagePixels).toBeGreaterThan(budget);
+        },
+      ),
+    );
+  });
+
+  it('samples frames in even groups, each lasting its group, keeping the play time', () => {
     const pages = 10;
     const bytes = 4;
     const data = Buffer.alloc(pages * bytes);
@@ -257,15 +362,35 @@ describe('encode budget', () => {
       delay: Array.from({ length: pages }, (_, i) => 20 + i),
       loop: 0,
     };
-    expect(keepEvery(frames, 1)).toBe(frames);
-    const kept = keepEvery(frames, 3);
+    expect(sampleFrames(frames, 10)).toBe(frames);
+    const kept = sampleFrames(frames, 4);
     expect(kept.pages).toBe(4);
-    expect([...kept.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 6, 9]);
-    expect(kept.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27 + 28, 29]);
+    // groups of 2, 3, 2, 3: no short tail
+    expect([...kept.data].filter((_, i) => i % bytes === 0)).toEqual([0, 2, 5, 7]);
+    expect(kept.delay).toEqual([20 + 21, 22 + 23 + 24, 25 + 26, 27 + 28 + 29]);
     // an animation that stops still ends on its last frame
-    const once = keepEvery({ ...frames, pages: 8, delay: frames.delay.slice(0, 8), loop: 1 }, 3);
-    expect([...once.data].filter((_, i) => i % bytes === 0)).toEqual([0, 3, 7]);
-    expect(once.delay).toEqual([20 + 21 + 22, 23 + 24 + 25, 26 + 27]);
+    const once = sampleFrames({ ...frames, loop: 1 }, 4);
+    expect([...once.data].filter((_, i) => i % bytes === 0)).toEqual([0, 2, 5, 9]);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 200 }),
+        fc.integer({ min: 1, max: 200 }),
+        fc.integer({ min: 0, max: 3 }),
+        (total, count, loop) => {
+          const delay = Array.from({ length: total }, (_, i) => 10 + (i % 7) * 10);
+          const plan = samplePlan({ pages: total, delay, loop }, count);
+          expect(plan.source).toHaveLength(Math.min(total, count));
+          expect(plan.delay.reduce((a, b) => a + b, 0)).toBe(delay.reduce((a, b) => a + b, 0));
+          // the first page starts it, unless one frame stands for an animation that stops
+          if (plan.source.length > 1 || loop === 0) expect(plan.source[0]).toBe(0);
+          if (loop !== 0) expect(plan.source.at(-1)).toBe(total - 1);
+          // increasing, and each frame shows a page of its own group
+          for (let i = 1; i < plan.source.length; i++) {
+            expect(plan.source[i]).toBeGreaterThan(plan.source[i - 1] ?? -1);
+          }
+        },
+      ),
+    );
   });
 
   it('ends a frozen animation over the budget on its last frame', async () => {
@@ -280,15 +405,26 @@ describe('encode budget', () => {
   it('encodes a long animation within the budget, playing as long', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const result = await renderImage(input, { kind: 'gif' });
-    const stride = encodeStride(100, 512 * 512);
-    expect(stride).toBeGreaterThan(1);
-    expect(result).toMatchObject({ step: 0, width: 512, pages: Math.ceil(100 / stride) });
+    const fit = budgetFrames(512 * 512);
+    expect(fit).toBeLessThan(100);
+    expect(result).toMatchObject({ step: 0, width: 512, pages: fit });
     const meta = await sharp(result.gif, { animated: true }).metadata();
     expect(meta.pages).toBe(result.pages);
     expect((meta.delay ?? []).reduce((sum, d) => sum + d, 0)).toBe(100 * 40);
   }, 60_000);
 
-  it('keeps the first rung stride down the ladder', async () => {
+  it('plays a long boomerang both ways in the frames the encode keeps, turning on the end', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const result = await renderImage(input, { kind: 'effect', effect: 'boomerang' });
+    expect(result.pages).toBe(budgetFrames(512 * 512));
+    const back = await decodeFrames(result.gif, { maxWidth: 512 });
+    expect(pixelAt(back, 0)).toEqual(frameColor(0));
+    expect(pixelAt(back, 15)).toEqual(frameColor(99));
+    expect(pixelAt(back, 16)).toEqual(pixelAt(back, 14));
+    expect(back.delay.slice(0, 16).reduce((a, b) => a + b, 0)).toBe(100 * 40);
+  }, 60_000);
+
+  it('keeps the first rung frame count down the ladder', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const first = await renderImage(input, { kind: 'gif' });
     // too big for 512 px: a narrower rung keeps the same frames, it does not add them back
@@ -318,6 +454,37 @@ describe('moving effects on a tall still', () => {
       expect(result, effect).toMatchObject({ step: 0, width: 512, pages });
     }
   }, 60_000);
+});
+
+describe('moving effects on a short animation', () => {
+  it.each(['zoom', 'shake', 'spin'] as const)(
+    '%s shows every frame of a two-frame GIF, in turn',
+    async (effect) => {
+      // Red then blue, 512 x 1024: repeated past the budget, every other frame was dropped and
+      // only red was left.
+      const input = await makeGif({
+        width: 512,
+        height: 1024,
+        frames: 2,
+        delay: 100,
+        loop: 0,
+        colors: [
+          [255, 0, 0],
+          [0, 0, 255],
+        ],
+      });
+      const result = await renderImage(input, { kind: 'effect', effect });
+      const back = await decodeFrames(result.gif, { maxWidth: 512 });
+      // shake wants 12 frames (6 plays), zoom and spin more (7 plays fit the budget)
+      expect(back.pages).toBe(effect === 'shake' ? 12 : 14);
+      const reds = Array.from({ length: back.pages }, (_, page) => {
+        const [r = 0, , b = 0] = pixelAt(back, page, 256, 512);
+        return r > b;
+      });
+      expect(reds).toEqual(reds.map((_, i) => i % 2 === 0));
+    },
+    60_000,
+  );
 });
 
 describe('frame-wise ops', () => {
@@ -381,8 +548,8 @@ describe('frame-wise ops', () => {
     it(`${name} gives the same bytes with frames dropped before it as after`, async () => {
       for (const loop of [0, 1]) {
         const frames = strip(7, loop);
-        const before = await applyOperation(keepEvery(frames, 3), op, 512);
-        const after = keepEvery(await applyOperation(frames, op, 512), 3);
+        const before = await applyOperation(sampleFrames(frames, 3), op, 512);
+        const after = sampleFrames(await applyOperation(frames, op, 512), 3);
         expect(before.pages).toBe(after.pages);
         expect(before.delay).toEqual(after.delay);
         expect(before.loop).toBe(after.loop);
@@ -391,16 +558,124 @@ describe('frame-wise ops', () => {
     });
   }
 
-  it('renders a caption over the budget as the stride at encode would', async () => {
+  // 60 pages of 320 x 320, decoded at 512: past the size where the decode probes the op's output.
+  let probed: Promise<Buffer> | undefined;
+  const probedGif = () => {
+    probed ??= makeGif({ width: 320, height: 320, frames: 60, delay: 40, loop: 0 });
+    return probed;
+  };
+  it.each(ops.map((op) => [op.kind === 'effect' ? op.effect : op.kind, op] as const))(
+    '%s decodes exactly the frames its output fits',
+    async (_name, op) => {
+      const frames = await renderRung(await probedGif(), op, 512, fullBudget);
+      expect(frames.pages).toBe(Math.min(60, budgetFrames(frames.width * frames.pageHeight)));
+    },
+    60_000,
+  );
+
+  it('renders a caption over the budget as sampling it after would', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const result = await renderImage(input, caption);
     const captioned = await applyCaption(
       await decodeFrames(input, { maxWidth: 512, upscale: true }),
       'hello there',
     );
-    const stride = encodeStride(captioned.pages, captioned.width * captioned.pageHeight);
-    expect(stride).toBeGreaterThan(1);
-    const expected = await encodeGif(keepEvery(captioned, stride));
+    const fit = budgetFrames(captioned.width * captioned.pageHeight);
+    expect(fit).toBeLessThan(100);
+    const expected = await encodeGif(sampleFrames(captioned, fit));
     expect(result.gif.equals(expected)).toBe(true);
   }, 60_000);
+});
+
+describe('size ladder', () => {
+  /** Pixels and pages each rung encodes, the later rungs kept to the first rung's frames. */
+  async function rungs(input: Buffer, op: ImageOperation) {
+    const out: { width: number; pages: number; pixels: number }[] = [];
+    let budget = fullBudget;
+    for (const maxWidth of [512, 384, 256]) {
+      const frames = await renderRung(input, op, maxWidth, budget);
+      // The op kept to the budget itself: the encode's backstop never samples it again.
+      expect(frames.pages, `${maxWidth}`).toBeLessThanOrEqual(
+        budgetFrames(frames.width * frames.pageHeight, budget),
+      );
+      if (budget === fullBudget) budget = { frames: frames.pages };
+      out.push({
+        width: frames.width,
+        pages: frames.pages,
+        pixels: frames.pages * frames.width * frames.pageHeight,
+      });
+    }
+    return out;
+  }
+
+  // Built once: every case below reads the same tall still and the same 60-page tall GIF.
+  let tallStill: Promise<Buffer> | undefined;
+  let tallGif: Promise<Buffer> | undefined;
+  const still1400 = () => {
+    tallStill ??= makePng({ width: 512, height: 1400 });
+    return tallStill;
+  };
+  const gif1600 = () => {
+    tallGif ??= makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
+    return tallGif;
+  };
+
+  const expectNeverRises = (steps: { pages: number; pixels: number }[], name: string) => {
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]?.pages, name).toBeLessThanOrEqual(steps[i - 1]?.pages ?? 0);
+      expect(steps[i]?.pixels, name).toBeLessThanOrEqual(steps[i - 1]?.pixels ?? 0);
+    }
+  };
+
+  it('a tall still never moves in more frames on a narrower rung', async () => {
+    // 512 x 2048: 7 frames at 512 px; at 384 px 13 would fit, which encoded more pixels.
+    const input = await makePng({ width: 512, height: 2048 });
+    const steps = await rungs(input, { kind: 'effect', effect: 'rainbow' });
+    expect(steps.map((step) => step.pages)).toEqual([7, 7, 7]);
+    expectNeverRises(steps, 'rainbow');
+  }, 60_000);
+
+  it.each([
+    'spin',
+    'shake',
+    'zoom',
+    'bounce',
+    'slide',
+    'fade',
+    'glitch',
+    'swirl',
+    'bulge',
+    'implode',
+    'explode',
+    'magik',
+    'wave',
+    'ripple',
+  ] as const)(
+    '%s encodes no more pixels on a narrower rung',
+    async (effect) => {
+      expectNeverRises(
+        await rungs(await still1400(), { kind: 'effect', effect }),
+        `${effect} still`,
+      );
+      expectNeverRises(await rungs(await gif1600(), { kind: 'effect', effect }), `${effect} gif`);
+    },
+    60_000,
+  );
+
+  it.each<[string, ImageOperation]>([
+    ['gif', { kind: 'gif' }],
+    ['caption', caption],
+    ['motivate', { kind: 'motivate', top: 'TITLE', bottom: 'under it' }],
+    ['deepfry', { kind: 'effect', effect: 'deepfry' }],
+    ['reverse', { kind: 'effect', effect: 'reverse' }],
+    ['jumble', { kind: 'effect', effect: 'jumble' }],
+    ['boomerang', { kind: 'effect', effect: 'boomerang' }],
+  ])(
+    '%s keeps a tall animation to the first rung frames',
+    async (name, op) => {
+      // More than 50 pages of 512 x 1600: a narrower rung's strip could hold more of them.
+      expectNeverRises(await rungs(await gif1600(), op), name);
+    },
+    60_000,
+  );
 });

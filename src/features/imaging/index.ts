@@ -126,6 +126,7 @@ export {
   type EffectFamily,
   type EffectInfo,
   type EffectName,
+  type EffectSampling,
   type EffectSpec,
   effectFamilies,
   effectFrameWise,
@@ -134,12 +135,20 @@ export {
   effectNeedsAnimation,
   effectParam,
   effectRegistry,
+  effectSampling,
   effectUpscales,
   isEffectName,
   resolveEffectName,
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
-export { encodeGif, type GifTuning, maxGifDelayMs } from './encode.js';
+export {
+  encodeGif,
+  type GifTuning,
+  gifDelays,
+  maxGifDelayMs,
+  minGifDelayMs,
+  timeoutSeconds,
+} from './encode.js';
 export { fewFramesMessage, ImagingError, messages } from './errors.js';
 export {
   downloadBytes,
@@ -158,11 +167,18 @@ export {
   messageFontFiles,
 } from './fonts.js';
 export {
+  budgetFrames,
+  type FrameBudget,
   type Frames,
   fromSharp,
+  fullBudget,
   halveFrames,
+  keptPage,
   pageOf,
+  pickPages,
+  sampleFrames,
   sampleGroups,
+  samplePlan,
   toSharp,
 } from './frames.js';
 export { ImageJobs, imageJobs } from './jobs.js';
@@ -281,14 +297,16 @@ export {
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   applyOperation,
-  encodeStride,
   frameWise,
   type ImageOperation,
-  keepEvery,
+  type MeasuredCost,
   type MeasuredEncode,
   predictRungBytes,
+  predictRungMs,
   type RenderResult,
   renderImage,
+  renderRung,
+  rungOutOfTime,
   rungOutputWidth,
   rungPredictedOver,
 } from './render.js';
