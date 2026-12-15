@@ -193,10 +193,13 @@ describe('meme and poster pages', () => {
   for (const [name, apply] of Object.entries(ops)) {
     it(`${name} yields once per page and draws each page as it would alone`, async () => {
       const frames = strip(160, 120, 5);
+      // Meme takes its turns through `forRowSlices` (counted in 'glitch, meme and explode on
+      // tall pages'), the poster through `yieldToLoop`.
       const yields = vi.mocked(yieldToLoop);
       yields.mockClear();
       const out = await apply(frames);
-      expect(yields.mock.calls.length).toBeGreaterThanOrEqual(frames.pages);
+      if (name === 'motivate')
+        expect(yields.mock.calls.length).toBeGreaterThanOrEqual(frames.pages);
       const outBytes = out.width * out.pageHeight * 4;
       for (let index = 0; index < frames.pages; index++) {
         const alone = await apply(page(frames, index));
@@ -257,7 +260,7 @@ describe('row slices', () => {
 });
 
 describe('per-pixel effects on tall pages', () => {
-  // Pages of 512 x 300, over \`slicePixels\`, so each is done in two slices. The hashes are the
+  // Pages of 512 x 300, over `slicePixels`, so each is done in two slices. The hashes are the
   // output of the page-at-a-time loops the slices replaced: slicing changed no byte.
   const golden: Record<string, string> = {
     hue: '926cf73d79419572f95dd2d8686ef202e688617c62a4010182df1061a0371bfd',
@@ -295,7 +298,7 @@ describe('per-pixel effects on tall pages', () => {
   });
 });
 
-describe('glitch, meme and explode output', () => {
+describe('glitch, meme and explode on tall pages', () => {
   /**
    * Glyphs that do not depend on the fonts and Pango of the machine: white blobs of full and half
    * coverage, as wide as the text may be and a fixed height, so meme's hashes pin only its own
@@ -326,7 +329,7 @@ describe('glitch, meme and explode output', () => {
         budget: { frames: 3 },
       }),
   };
-  // The output of the page-at-a-time loops, pinned before they are sliced.
+  // The output of the page-at-a-time loops the slices replaced: slicing changed no byte.
   const golden: Record<keyof typeof ops, { still: string; gif: string }> = {
     glitch: {
       still: '1cfd3627d9a8ecbcfc87fe9d763e8fa1f606c8975f3592a7933f46e2b312e42a',
@@ -349,11 +352,17 @@ describe('glitch, meme and explode output', () => {
       keyof typeof sources,
       (typeof sources)[keyof typeof sources],
     ][]) {
-      it(`${name} keeps its output on a ${kind}`, async () => {
+      it(`${name} gives the event loop a turn per slice of a ${kind}'s page and keeps its output`, async () => {
         vi.mocked(renderTextRaster).mockImplementation(fakeGlyphs);
         try {
+          const turns = countTurns();
           const out = await apply(strip(width, height, pages));
+          const taken = turns.stop();
           expect(createHash('sha256').update(out.data).digest('hex')).toBe(golden[name][kind]);
+          // A turn per slice of every page drawn, which a page at a time would not reach.
+          const slices = Math.ceil(height / Math.floor(slicePixels / width));
+          expect(slices).toBeGreaterThan(1);
+          expect(taken).toBeGreaterThanOrEqual(slices * out.pages);
         } finally {
           vi.mocked(renderTextRaster).mockReset();
         }

@@ -167,13 +167,19 @@ core, and grows with the pixels encoded.
   `forRowSlices` (`raster.ts`) runs a page's rows `slicePixels` (128k) at a time, and its turns
   come from `takeTurn`, which gives work running at once (pages drawn together, two jobs) one pass
   of the loop each, so their slices never run back to back. `mapBytes`, `mapPagePixels`, rainbow,
-  `circle`, jail's pages and the templates' textures use it, and `fractalNoise` takes a turn per
-  octave; `renderPages` and `animate` take one per page, `framePhoto` every four frames, the
-  mirrors, the flips and the meme and poster loops per page, and the warp engine per slice of
-  rows. A slice of rainbow's loop takes about 8 ms (twice that the first time, before the JIT), so
-  the longest holds on a 512 x 2048 page are about 20 ms (rainbow's first slice 37 ms) where a
-  whole page held the loop for 50-120 ms. Keep a loop you add under ~15 ms between turns.
-  `test/imaging-event-loop.test.ts` checks the turns and that the output is unchanged.
+  glitch, `circle`, meme (the text's outline, sliced by its average row's brush stamps, and the
+  overlay on each page), jail's pages and the templates' textures use it, and `fractalNoise`
+  takes a turn per octave; `renderPages` and `animate` take one per page, `framePhoto` every four
+  frames, the mirrors, the flips and the poster loop per page, and the warp engine per slice of
+  rows. A slice
+  of rainbow's loop takes about 8 ms (twice that the first time, before the JIT), so the longest
+  holds on a 512 x 2048 page are about 20 ms (rainbow's first slice 37 ms) where a whole page held
+  the loop for 50-120 ms. Glitch held it 16-18 ms a 512 x 2048 page and takes 2 ms a slice; meme's
+  outline and page blends held it 9-20 ms and now 2-4 ms; explode, in the warp engine's slices
+  already, takes 6-10 ms a slice (its first, before the JIT, 13-18 ms; main-thread CPU time).
+  Keep a loop you add under ~15 ms between turns. `test/imaging-event-loop.test.ts` checks the
+  turns and that the output is unchanged (glitch, meme and explode against hashes pinned before
+  they were sliced).
 
 ## Quotes
 
@@ -231,8 +237,8 @@ Effects run on the bot's event loop, so:
   (`forRowSlices`): `mapBytes` for a per-pixel colour map, `mapPagePixels` for any other same-size
   page work (`run` gets the rows `start` to `end`; `align` keeps blocks of rows together), and
   `animate` for a moving effect (frames from `motionFrames`, the loop from `motionLoop`; a heavy
-  `draw` slices its page with `forRowSlices`, like `rainbow`). Each checks `signal`. Avoid
-  allocating per pixel (no arrays or destructuring in the inner loop).
+  `draw` slices its page with `forRowSlices`, like `rainbow` and `glitch`). Each checks `signal`.
+  Avoid allocating per pixel (no arrays or destructuring in the inner loop).
 - A moving effect makes at most the frames the budget allows (`motionFrames`): a tall still gets
   fewer, longer frames over the same loop (rainbow keeps its 24 up to 512 x 651; 512 x 2048 gets
   7); a long animation is sampled down evenly to what fits, and a short one is played over again
