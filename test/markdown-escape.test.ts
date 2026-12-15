@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { deletedExcerpt } from '../src/features/moderation/message-diff.js';
 import { staffText } from '../src/features/moderation/staff-text.js';
 import { markdownName, serverName } from '../src/features/ui/names.js';
 
@@ -117,10 +118,13 @@ describe('escaping `<` for Discord markdown', () => {
     for (const raw of ['https://x.example/a<__x__', 'https://x.example/a<:e:1>__x__ **y**']) {
       expect(liveFormatting(staffText(raw)), raw).toEqual([]);
     }
+    expect(liveFormatting(deletedExcerpt(forged))).toEqual([]);
+    expect(liveFormatting(deletedExcerpt('____a____ ****b****'))).toEqual([]);
     fc.assert(
       fc.property(formattingAfterEmoji, (raw) => {
-        for (const safe of [markdownName, serverName, staffText]) {
+        for (const safe of [markdownName, serverName, staffText, deletedExcerpt]) {
           expect(liveFormatting(safe(raw))).toEqual([]);
+          expect(discordEscapes(safe(raw)).liveAngles).toEqual([]);
         }
         expect(discordEscapes(staffText(raw)).shown).toBe(raw);
       }),
