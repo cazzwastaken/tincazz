@@ -97,6 +97,17 @@ function makeMessage(overrides: MessageOverrides = {}) {
   };
 }
 
+/** Discord's answer for a user who is not (or no longer) in the server. */
+const unknownMember = () =>
+  new DiscordAPIError(
+    { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
+    RESTJSONErrorCodes.UnknownMember,
+    404,
+    'GET',
+    '/guilds/2/members/5',
+    {},
+  );
+
 /** The text of the honeypot DM card the member was sent. */
 function dmText(message: { author: { send: { mock: { calls: unknown[][] } } } }): string {
   const [payload] = message.author.send.mock.calls[0] as [{ components: { toJSON(): unknown }[] }];
@@ -416,16 +427,7 @@ describe('handleHoneypotMessage', () => {
 
     it('softbans an app user who already left (Unknown Member)', async () => {
       const { m } = appReply(author);
-      m.guild.members.fetch.mockRejectedValue(
-        new DiscordAPIError(
-          { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
-          RESTJSONErrorCodes.UnknownMember,
-          404,
-          'GET',
-          '/guilds/2/members/5',
-          {},
-        ),
-      );
+      m.guild.members.fetch.mockRejectedValue(unknownMember());
       expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
       expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
     });
@@ -520,7 +522,7 @@ describe('handleHoneypotMessage', () => {
 
   it('softbans a member who already left by user ID', async () => {
     const m = makeMessage({ member: null });
-    m.guild.members.fetch.mockRejectedValue(new Error('Unknown Member'));
+    m.guild.members.fetch.mockRejectedValue(unknownMember());
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(m.guild.bans.create).toHaveBeenCalledWith('5', {
       deleteMessageSeconds: 3600,
@@ -528,6 +530,39 @@ describe('handleHoneypotMessage', () => {
     });
     const event = deps.log.mock.calls[0]?.[1] as { joinedAt?: number };
     expect(event.joinedAt).toBeUndefined();
+  });
+
+  it('fails closed when an uncached member cannot be fetched, so a moderator is never softbanned', async () => {
+    const m = makeMessage({ member: null });
+    m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.author.send).not.toHaveBeenCalled();
+    expect(m.delete).toHaveBeenCalledOnce();
+    expect(deps.log).toHaveBeenCalledWith('2', {
+      type: 'honeypot_failed',
+      userId: '5',
+      channelId: '70',
+      reason: memberUnchecked,
+      messageDeleted: true,
+    });
+    expect(honeypot(container.db, '2').kicks).toBe(0);
+  });
+
+  it('still ignores webhooks and bots without a member when the fetch fails', async () => {
+    const hook = makeMessage({
+      member: null,
+      webhookId: 'hook',
+      author: { ...author, id: 'hook' },
+    });
+    const bot = makeMessage({ member: null, author: { ...author, id: 'other', bot: true } });
+    for (const m of [hook, bot]) {
+      m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+    }
+    expect(deps.log).not.toHaveBeenCalled();
   });
 
   it('deletes the message and logs when the member is above the bot', async () => {

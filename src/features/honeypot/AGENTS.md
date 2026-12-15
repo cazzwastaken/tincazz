@@ -17,9 +17,9 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   someone else's app message has a different presser, who must never be softbanned). A
   server-installed bot's replies, and an app's reply to anyone but its installer, are ignored like
   any bot. Then the
-  member is fetched (the message's `member` is the app's): Unknown Member means they left, any
-  other fetch error fails closed (`memberUnchecked`) so a moderator is never taken for a plain
-  member. The DM goes to that member, and the
+  member is fetched when uncached or behind an app (the message's `member` is the app's),
+  `fetchCulprit`: Unknown Member means they left, any other fetch error fails closed
+  (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
 - The bot-wide DM budget (`takeDm`) is for softban DMs only. Exempt members' DMs have their own

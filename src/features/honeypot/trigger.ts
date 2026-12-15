@@ -92,11 +92,11 @@ export const memberUnchecked =
   "I couldn't check whether they're staff (Discord didn't return the member)";
 
 /**
- * The member who used a user-installed app: fetched, since the message's member is the app's.
+ * The member behind a message when it isn't cached (or the message's member is an app's).
  * Unknown Member means they left (`null`); any other failure is `undefined`, so the caller can't
  * mistake a moderator for a plain member when Discord is down.
  */
-async function fetchAppUser(
+async function fetchCulprit(
   guild: HoneypotGuild,
   userId: string,
 ): Promise<HoneypotMember | null | undefined> {
@@ -202,13 +202,8 @@ export async function handleHoneypotMessage(
     const { user: author, viaApp } = honeypotCulprit(message, deps.botUserId);
     // On an app's message, `message.member` is the app's, not the culprit's.
     const fetched =
-      viaApp === undefined
-        ? (message.member ??
-          (await Promise.resolve()
-            .then(() => guild.members.fetch(author.id))
-            .catch(() => null)))
-        : await fetchAppUser(guild, author.id);
-    // Undefined only when an app user's member couldn't be checked: fails closed below.
+      (viaApp === undefined ? message.member : null) ?? (await fetchCulprit(guild, author.id));
+    // Undefined only when the member couldn't be checked: fails closed below.
     const unchecked = fetched === undefined;
     const member = fetched ?? null;
 
