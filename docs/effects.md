@@ -115,11 +115,11 @@ away: about half of each side at 5, three quarters at 10.
 These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jumble` at least 4
 (fewer would look the same as the original).
 
-| Effect      | What it does                                                              |
-| ----------- | ------------------------------------------------------------------------- |
-| `reverse`   | Plays it backwards.                                                       |
-| `speed`     | Plays it twice as fast.                                                   |
-| `slow`      | Plays it at half speed.                                                   |
-| `freeze`    | Plays it once, then stops.                                                |
-| `boomerang` | Plays it forwards, then backwards (a long GIF keeps fewer of its frames). |
-| `jumble`    | Shuffles its frames (the same shuffle every time).                        |
+| Effect      | What it does                                                                  |
+| ----------- | ----------------------------------------------------------------------------- |
+| `reverse`   | Plays it backwards.                                                           |
+| `speed`     | Plays it twice as fast.                                                       |
+| `slow`      | Plays it at half speed.                                                       |
+| `freeze`    | Plays it once, then stops.                                                    |
+| `boomerang` | Plays it forwards, then backwards (a long GIF keeps just some of its frames). |
+| `jumble`    | Shuffles its frames (the same shuffle every time).                            |

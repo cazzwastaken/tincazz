@@ -119,9 +119,10 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   512 x 512 frames (30 kept) take 2.8 s as a plain GIF and 3-6 s through an effect or template
   (deepfry 5.8 s, magik 5.7 s, polaroid 5.1 s); a 512 x 2048 still 0.3-4.2 s. The encode is 0.5-0.9
   µs a pixel. Pure noise (8 frames of 512 x 1950) misses the byte limit at the first rung: wave,
-  magik and rainbow then go to 256 px in 7.5-8.7 s (walking every rung to 384 px took 17-42 s).
-  On cores half as fast a worst first try takes about 12 s and the ladder then goes straight to
-  the last rung; two such jobs on one slow core can still come close to the timeout.
+  magik and rainbow then go straight to 256 px in 7.5-8.7 s (also trying 384 px took 15-16 s).
+  On a core half as fast (an estimate, not measured) the worst first try would take about 12 s,
+  after which the ladder goes straight to the last rung; two such jobs sharing one slow core can
+  still come close to the timeout.
 - `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
   their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
   conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and
