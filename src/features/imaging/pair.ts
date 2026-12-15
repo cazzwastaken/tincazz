@@ -1,8 +1,8 @@
 import sharp from 'sharp';
 import { limits } from './config.js';
-import { encodeGif, type GifTuning } from './encode.js';
+import { encodeGif, type GifTuning, timeLeft } from './encode.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, halveFrames } from './frames.js';
+import { budgetFrames, type Frames, halveFrames, sampleFrames } from './frames.js';
 import type { Raster } from './raster.js';
 
 /**
@@ -41,13 +41,20 @@ export const drawnLadder: readonly DrawnStep[] = [
 
 /**
  * Draws at each rung's scale (only when it changes) and encodes until the GIF fits `maxBytes`.
- * Throws `outputTooBig` when no rung fits.
+ * Throws `outputTooBig` when no rung fits. Each encode stops at the job's `deadline`
+ * (`performance.now()` ms), and frames over the encode budget (`limits.encodePixels`, which the
+ * drawn ops stay well under) are sampled down evenly first.
  */
 export async function encodeDrawn(
   draw: (scale: number) => Promise<Frames>,
-  options: { maxBytes?: number; signal?: AbortSignal; steps?: readonly DrawnStep[] } = {},
+  options: {
+    maxBytes?: number;
+    signal?: AbortSignal;
+    deadline?: number;
+    steps?: readonly DrawnStep[];
+  } = {},
 ): Promise<DrawnResult> {
-  const { signal } = options;
+  const { signal, deadline } = options;
   const maxBytes = options.maxBytes ?? limits.outputBytes;
   let frames: Frames | undefined;
   let drawnScale = 0;
@@ -59,8 +66,9 @@ export async function encodeDrawn(
       drawnScale = rung.scale;
     }
     signal?.throwIfAborted();
-    const current = rung.halve ? halveFrames(frames) : frames;
-    const gif = await encodeGif(current, rung.tuning);
+    const halved = rung.halve ? halveFrames(frames) : frames;
+    const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight));
+    const gif = await encodeGif(current, rung.tuning, timeLeft(deadline));
     if (gif.length <= maxBytes) return { gif, width: current.width, pages: current.pages, step };
   }
   signal?.throwIfAborted();

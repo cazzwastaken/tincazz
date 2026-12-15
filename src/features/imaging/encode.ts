@@ -58,6 +58,11 @@ export function timeoutSeconds(ms: number): number {
   return Math.min(3600, Math.max(1, Math.ceil(time / 1000)));
 }
 
+/** The time left before a job's `deadline` (`performance.now()` ms), for `encodeGif`; none without. */
+export function timeLeft(deadline: number | undefined): number | undefined {
+  return deadline === undefined ? undefined : deadline - performance.now();
+}
+
 /**
  * Encode the strip as a GIF, keeping delays and loop. A single static frame carries no delay. A
  * frame over the GIF format's 16 bit sides is reported as too many pixels. libvips stops after

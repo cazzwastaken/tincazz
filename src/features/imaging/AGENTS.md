@@ -145,12 +145,22 @@ core, and grows with the pixels encoded.
   re-encode, 15-16 s). On a core half as fast (an estimate, not measured) the worst first try
   would take about 12 s, after which 384 px would not leave the last rung its time and the ladder
   goes to 256 px; two such jobs sharing one slow core can still come close to the timeout.
-- `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
-  their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
-  conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and
-  the chain's 600 characters and 16 lines kept every case tried under it) x 28 frames for five
-  messages, about 12.9 million (flat cards: about 1 s), an action 360 x 220 x 24 at most (scale 1)
-  and the ship card one 512 x 320 frame. The templates use the frame budget like every other op.
+- `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw canvases of their own and
+  have their own ladders; each encode stops at the job's deadline too (`timeLeft`: the task's
+  `deadline` is passed through `renderQuote`, `renderConversation` and `producePairImage`'s
+  renderer). A quote is 640 x 320 x 37 frames (7.6 million pixels), an action 360 x 220 x 24 at
+  most (scale 1) and the ship card one 512 x 320 frame, all fixed; `encodeDrawn` still samples
+  anything over `limits.encodePixels` down before encoding. A conversation is 640 wide by up to
+  `targetHeight` (720) x 28 frames for five messages, `conversationPixels` (about 12.9 million).
+  The text shrinks to stay within that height, but the chain's 600 characters and 16 lines of the
+  widest glyphs (`@`, `W`, fullwidth letters, emoji, wrapped) reach 870-940 px with the bundled
+  fonts (1330 px with a system font's `﷽`; flat cards take 1-1.6 s), so `conversationPlan` samples
+  the timeline down to what fits `conversationPixels` before any frame is drawn (each group of
+  frames shows its longest, a hold or a pause, for the whole group: the fades between them go,
+  the loop plays as long and still starts and ends on the finished card; 7 frames at
+  `limits.maxPageHeight`). This bound is above `limits.encodePixels` (8 million) on purpose: a
+  five-message card at 720 px keeps all 28 frames.
+  `test/imaging-conversation.test.ts` checks the bound at those inputs.
 - The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels.
 - Per-pixel JavaScript runs in slices with a turn of the event loop between them:
@@ -180,7 +190,9 @@ description, `family`, `needsAnimation` (still images refused), `minFrames` (sho
 refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `frameWise` (frames can be dropped
 before it, default false), `upscales` (default true), `sampling` (how the ladder samples a long
 animation for it, see "Performance": `frames` when it takes more or fewer source frames than it
-outputs, `stops` to sample it as an animation that stops), an optional `param` and `apply`.
+outputs, `stops` to sample it as an animation that stops), `outputPage` (the pixels of an output
+page whose size changes with the value, so the decode keeps the frames that fit it: `rotate`), an
+optional `param` and `apply`.
 `effectNames`, `effectInfo`, the prefix aliases, the help aliases and the `/help effects` list,
 `/effect` autocomplete and the usage text all derive from it. Player-facing descriptions live in
 `docs/effects.md` (one table per family): add a row there too.

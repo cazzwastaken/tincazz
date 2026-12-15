@@ -213,7 +213,7 @@ export async function drawShipCard(
 export function renderShipCard(
   avatars: readonly [Buffer | null, Buffer | null],
   info: Ship,
-  options: { signal?: AbortSignal; maxBytes?: number } = {},
+  options: { signal?: AbortSignal; deadline?: number; maxBytes?: number } = {},
 ): Promise<DrawnResult> {
   return encodeDrawn((scale) => drawShipCard(avatars, info, scale), options);
 }

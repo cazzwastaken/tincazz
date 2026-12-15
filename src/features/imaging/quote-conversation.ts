@@ -2,7 +2,7 @@ import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
 import type { Fetcher } from './fetch.js';
 import { messageFont, quoteFont } from './fonts.js';
-import type { Frames } from './frames.js';
+import { type Frames, sampleGroups } from './frames.js';
 import { cleanName, type MessageSnapshot } from './message.js';
 import {
   blendLayer,
@@ -199,6 +199,49 @@ export function conversationTimeline(count: number): ConversationFrame[] {
     }
   }
   return frames;
+}
+
+/**
+ * The most pixels (width x height x frames) a conversation encodes: the card at `targetHeight`
+ * through the whole loop of the longest chain, about 12.9 million. The text shrinks to keep the card
+ * within `targetHeight`, which holds for ordinary text, but the widest the chain limits allow (600
+ * wide glyphs on 16 lines, wrapped) reaches 870-940 px with the bundled fonts (1330 with a system
+ * font's widest glyph), and a card can grow to `limits.maxPageHeight`: a card taller than
+ * `targetHeight` gets fewer, longer frames.
+ */
+export const conversationPixels =
+  conversationCard.width *
+  conversationCard.targetHeight *
+  conversationTimeline(limits.quoteChainMessages).length;
+
+/**
+ * The loop for `count` messages on a card `height` tall: `conversationTimeline`, sampled evenly
+ * down to the frames that fit `conversationPixels` (`sampleGroups`; each group shows its longest
+ * frame, a hold or a pause, for as long as the whole group). Worked out before drawing, so no frame
+ * is drawn to be dropped.
+ */
+export function conversationPlan(count: number, height: number): ConversationFrame[] {
+  const full = conversationTimeline(count);
+  const fit = Math.max(1, Math.floor(conversationPixels / (conversationCard.width * height)));
+  if (full.length <= fit) return full;
+  // Each group of consecutive frames shows its longest (the last of equals) for the whole group: the
+  // holds and pauses stay and the fades between them go, so no message sits half faded through a
+  // pause and the loop plays as long. It starts on the finished card (the first frames hold it) and
+  // the last group shows its last frame, so it also ends on it.
+  const groups = sampleGroups(full.length, fit);
+  return groups.map((group, index) => {
+    const frames = group.map((page) => full[page]).filter((frame) => frame !== undefined);
+    const last = frames[frames.length - 1];
+    const shown =
+      index === groups.length - 1 && last
+        ? last
+        : frames.reduce((best, frame) => (frame.delay >= best.delay ? frame : best));
+    return {
+      delay: frames.reduce((sum, frame) => sum + frame.delay, 0),
+      time: frames[0]?.time ?? shown.time,
+      shown: shown.shown,
+    };
+  });
 }
 
 /**
@@ -409,7 +452,7 @@ export async function composeConversation(
     seedOf(entries.map((entry, i) => `${entry.username}\n${texts[i]}`).join('\n')),
     signal,
   );
-  return encodeQuoteFrames(frames, maxBytes, signal);
+  return encodeQuoteFrames(frames, maxBytes, signal, options.deadline);
 }
 
 /** Draws every frame of the conversation loop into one RGBA strip. */
@@ -421,7 +464,7 @@ async function drawConversationFrames(
   seed: number,
   signal?: AbortSignal,
 ): Promise<Frames> {
-  const timeline = conversationTimeline(layers.length);
+  const timeline = conversationPlan(layers.length, size.height);
   const total = timeline.reduce((sum, frame) => sum + frame.delay, 0);
   const frameBytes = base.length;
   const data = Buffer.alloc(frameBytes * timeline.length);
@@ -467,7 +510,12 @@ async function drawConversationFrames(
  */
 export async function renderConversation(
   snapshots: readonly MessageSnapshot[],
-  options: { fetch: Fetcher; signal?: AbortSignal; theme?: QuoteOptions['theme'] },
+  options: {
+    fetch: Fetcher;
+    signal?: AbortSignal;
+    deadline?: number;
+    theme?: QuoteOptions['theme'];
+  },
 ): Promise<QuoteResult> {
   const texts = snapshots.map((snapshot) => quoteText(snapshot.message.content, snapshot.names));
   if (!chainFits(texts)) throw new ImagingError(messages.quoteTooLong);
@@ -492,6 +540,10 @@ export async function renderConversation(
       names: snapshot.names,
       avatar: avatars[i] ?? null,
     })),
-    { signal: options.signal, ...(options.theme ? { theme: options.theme } : {}) },
+    {
+      signal: options.signal,
+      deadline: options.deadline,
+      ...(options.theme ? { theme: options.theme } : {}),
+    },
   );
 }

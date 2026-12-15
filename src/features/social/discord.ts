@@ -91,7 +91,7 @@ export async function produceShip(
   const info = ship(first, second);
   const result = await producePairImage(
     [first.avatarUrl, second.avatarUrl],
-    (avatars, signal) => renderShipCard(avatars, info, { signal }),
+    (avatars, signal, deadline) => renderShipCard(avatars, info, { signal, deadline }),
     { kind: 'ship', fileName: 'ship.gif', userId },
     deps,
   );
@@ -223,9 +223,10 @@ export async function produceAction(
   const [left, right] = actionParties(castOf(action, actor, target, bot), actor, target, bot);
   const result = await producePairImage(
     [left.avatarUrl, right.avatarUrl],
-    (avatars, signal) =>
+    (avatars, signal, deadline) =>
       renderAction(action, avatars, {
         signal,
+        deadline,
         names: [cardName(cleanDisplayName(left.name)), cardName(cleanDisplayName(right.name))],
       }),
     { kind: action, fileName: `${action}.gif`, userId },
