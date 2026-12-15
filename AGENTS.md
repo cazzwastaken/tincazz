@@ -56,11 +56,13 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change gamba or dice odds: see `src/features/gamba/AGENTS.md` and `src/features/dice/AGENTS.md`.
 - Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
   `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
-- Add an image source or op: see `src/features/imaging/AGENTS.md` (an avatar template goes in
-  `src/features/imaging/templates/`).
+- Add an image source or op: see `src/features/imaging/AGENTS.md`.
 - Add an image effect: one `defineEffect` entry in `src/features/imaging/effect-registry.ts` and
   its implementation (see `src/features/imaging/AGENTS.md`); help, aliases and autocomplete follow.
   Describe it in `docs/effects.md`.
+- Add an avatar template or a quote theme: see `src/features/imaging/AGENTS.md` ("Where to change
+  things", "Quotes"), with `docs/templates.md` or `docs/quotes.md`.
+- Add a social action (`/act`): see `src/features/social/AGENTS.md` and `docs/social.md`.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
 - Add a DB column or table: `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`,
@@ -69,6 +71,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change moderation: see `src/features/moderation/AGENTS.md` and `src/commands/admin/AGENTS.md`.
 - Change AI chat (prompt, model, prices, budget): see `src/features/ai-chat/AGENTS.md`.
 - Change the join gate: see `src/features/gate/AGENTS.md`.
+- Change the honeypot: see `src/features/honeypot/AGENTS.md` and `docs/honeypot.md`.
 - Change ban appeals: see `src/features/appeals/AGENTS.md`.
 - Change anti-nuke: see `src/features/antinuke/AGENTS.md`.
 - Add a log event: see `src/features/logs/AGENTS.md` (pick the route `logConfig`, `logMod` or
@@ -84,9 +87,9 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 2. `test/repo-invariants.test.ts` (part of `pnpm test`) must pass: see "Tests".
 3. New behavior and bug fixes have tests in `test/`; anything parsing user input has fast-check
    tests; anything moving coins is in `test/fuzz-economy.test.ts`.
-4. Docs match the change: the layout below, the README feature list, the `/help` topic,
-   `docs/games.md` for rule changes, `.env.example` for env vars, `CONTRIBUTING.md` when a
-   convention changes.
+4. Docs match the change: the layout below, the README feature list, the `/help` topic, the
+   feature's guide in `docs/` (`games.md` for rule changes, `effects.md`, `templates.md`, ...),
+   `.env.example` for env vars, `CONTRIBUTING.md` when a convention changes.
 5. Commits are logical, conventional and each pass the checks (see "Git rules").
 
 ## Layout
@@ -111,7 +114,8 @@ src/
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
-                  private `/remind list`; the "Remind me" message context menu), and the `/explain` (AI, slash only, no prefix form)
+                  private `/remind list`; the "Remind me" message context menu) and `/explain`
+                  (AI chat, slash only)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
                   an alias), motivate, meme, petpet, ship, act, and the avatar templates triggered,
                   wanted, jail, rip, watermark (each style an alias) and frame; details:
@@ -171,12 +175,15 @@ src/
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  component and modal handlers; details: interaction-handlers/AGENTS.md
   listeners/      Discord and Sapphire event listeners; details: listeners/AGENTS.md
-assets/fonts/     the OFL fonts used for image captions and quotes, each with its licence file
+assets/fonts/     the OFL fonts for every drawn text (captions, quotes, templates, social cards),
+                  each with its licence file
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
-docs/             `games.md` (player-facing rules), `effects.md` (every image effect), `social.md`, `templates.md` (avatar templates), `giveaways.md`, `halloffame.md`, `honeypot.md`, `reminders.md`, `quotes.md`, `moderation.md`, `ai-chat.md`,
-                  `moderation-live-test.md` (manual checklist before a moderation rollout) and
-                  `deploy.md` (operator guide)
+docs/             player and staff guides: `games.md` (rules and payouts), `effects.md` (every
+                  image effect), `templates.md` (avatar templates), `quotes.md`, `social.md`,
+                  `giveaways.md`, `halloffame.md`, `reminders.md`, `ai-chat.md`, `moderation.md`,
+                  `honeypot.md`; `moderation-live-test.md` (manual checklist before a moderation
+                  rollout) and `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
 
@@ -349,7 +356,7 @@ prose).
   to other services on the same host (SSRF).
 - Fonts in `assets/fonts/` must be OFL (or similarly licensed) and committed with their licence
   file. The runtime image needs `fontconfig` and `assets/` (see the Dockerfile) to render captions,
-  message screenshots and quotes.
+  message screenshots, quotes, templates and social cards; production has no other fonts.
 
 ### Tests
 

@@ -13,137 +13,154 @@ work as a user app, in DMs and in servers that have not added the bot.
 
 ## What it does
 
-Type `/help` (or `?help`) in Discord for a paged guide with the live numbers.
+Type `/help` (or `?help`) in Discord for a paged guide with the live numbers. Most commands also
+work with the `?` prefix, such as `?gamba 100` or `?caption hello`.
 
-**Games** (rules and payouts in [docs/games.md](docs/games.md))
+### Games
 
-- `/gamba`: slot-style spins with no cooldown, a progressive pot and a jackpot role
-- `/coinflip`: flip against the bot, challenge a member (also right-click them > Apps > Coinflip challenge) or open a flip anyone can take
-- `/dice`: call two dice (drawn as pictures) for high, low, seven, doubles or an exact total, then Roll again, Double or Change call
+Rules and payouts: [games](docs/games.md).
 
-**Images**
+- `/gamba`: slot-style spins with no cooldown, a progressive pot and a jackpot role.
+- `/coinflip`: flip against the bot, challenge a member (also right-click them > Apps > Coinflip
+  challenge) or open a flip anyone can take.
+- `/dice`: call two dice (drawn as pictures) for high, low, seven, doubles or an exact total, then
+  Roll again, Double or Change call.
+
+### Coins and stats
+
+- `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for
+  chatting.
+- `/coins history`: privately see your latest 10 coin changes in this server.
+- `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or
+  Stats for theirs).
+- `/eco`: staff with Manage Server give or take coins (logged to the economy log).
+
+### Images
 
 - `/bubble`: put a speech bubble on an image, GIF, avatar or a whole message (reply to it, paste
-  its link, or right-click > Apps > Bubble message)
+  its link, or right-click > Apps > Bubble message).
 - `/caption`: add a white caption bar above an image, GIF, avatar or a whole message (reply to it,
-  paste its link, or right-click > Apps > Caption message)
-- `/quote` or `?quote`: turn a member's message into a mock inspirational quote GIF with their
-  avatar and name (reply to it, paste its link, or right-click > Apps > Quote message). Pick one of
-  8 themes (`?quote sunset`), restyle it with its buttons, or add `chain` to quote the replies that
-  led to it as one conversation card. Only messages people wrote (not bots or webhooks) with text
-  can be quoted; images in them are left out. See [quotes](docs/quotes.md).
-- `/greentext`, `?greentext` or `?gt`: make an anonymous 4chan-style post as a downloadable GIF.
-  Use your avatar or supply an image. Reply to a message or right-click it > Apps > Greentext message
-  to use its text and image (or its author's avatar). The slash command and menu work with User Install.
-- `/gif` or `?gif`: convert an uploaded or linked image to a downloadable GIF. You can also
-  reply to an image with `?gif`, or right-click a message > Apps > Convert to GIF.
-- `/avatar`, `?avatar` or `?av`: get a user's avatar as a GIF you can save, animated if the avatar
-  is (name them, reply to their message, or right-click them > Apps > Avatar).
-- `/effect` or `?effect <name> [value]` (every effect is also its own prefix command, e.g.
-  `?deepfry`): apply an effect to an image, GIF or avatar: filters (deepfry, jpeg, pixelate,
-  blur, sharpen, vignette, dither, glitch), mirrors and flips (haah, woow, hflip...), colour
-  (`?tint blue`, `?hue 90`, posterize, rainbow), shape (circle, uncaption, `?rotate -90`, stretch,
-  squish, `?tile 4`), warps (swirl, bulge, implode, explode, magik, wave, ripple, with a
-  strength: `?swirl 10`), motion (spin, shake, zoom, bounce, slide, fade) and, for GIFs only, timing
-  (reverse, speed, slow, freeze, boomerang, jumble). `/effect` autocompletes the effect and its
-  value; `/help effects` lists them all and [docs/effects.md](docs/effects.md) describes each.
-- `/motivate` or `?motivate [link] <top> | <bottom>`: make a demotivational poster from an image.
-- `/meme` or `?meme [link] <top> | <bottom>`: put white outlined meme text at the top and bottom.
-- `/petpet`, `?petpet`, `?pet` or `?pat`: pet an avatar or image with a drawn hand, as a GIF (also
-  right-click a user > Apps > Pet).
-- Avatar templates, all drawn from scratch (see [avatar templates](docs/templates.md)):
-  `/triggered` (a shaking red TRIGGERED GIF), `/wanted` (a parchment poster with a bounty),
-  `/jail` (behind steel bars), `/rip` (a headstone with an epitaph), `/watermark` (text-only
-  parody watermarks: ifunny, hypercam, bandicam, shutterstock, imgflip, each also a `?` command)
-  and `/frame` (a gilded painting, a pinned polaroid or a retro TV). Each also has a `?` form.
+  paste its link, or right-click > Apps > Caption message).
+- `/quote`: turn a member's message into a mock inspirational quote GIF with their avatar and name
+  (reply to it, paste its link, or right-click > Apps > Quote message), in one of 8 themes, with
+  restyle buttons, or with the replies that led to it as one conversation card. See
+  [quotes](docs/quotes.md).
+- `/greentext` (also `?gt`): an anonymous 4chan-style post as a GIF, from your avatar, an image, or
+  a message's text and image (right-click > Apps > Greentext message).
+- `/gif`: convert an image to a GIF you can save (also right-click a message > Apps > Convert to
+  GIF).
+- `/avatar` (also `?av`): a user's avatar as a GIF, animated if the avatar is (also right-click a
+  user > Apps > Avatar).
+- `/effect` (or `?<effect>`, e.g. `?deepfry`): one of the filter, mirror, colour, shape, warp
+  (`?swirl 10`, `?magik`), motion and GIF timing effects. `/effect` autocompletes the effect and
+  its value; see [effects](docs/effects.md).
+- `/motivate` and `/meme` (`?meme [link] <top> | <bottom>`): a demotivational poster, or white
+  outlined meme text at the top and bottom.
+- `/petpet` (also `?pet`, `?pat`): pet an avatar or image with a drawn hand (also right-click a
+  user > Apps > Pet).
 
-**Social** (see [social](docs/social.md))
+### Avatar templates
 
-- `/ship`, `?ship @user [@user]` or right-click a user > Apps > Ship: a love percentage, a couple
-  name and a verdict on a card with both avatars. A pair always gets the same result.
-- `/act <action> user` or `?hug @user` (each action is its own prefix command, or reply to someone
-  with it): a short animated GIF of your two avatars. Actions: hug, cuddle, kiss, slap, punch,
-  bonk, poke, highfive, bite and tickle. Counted per server ("That's 12 hugs from A to B");
-  `/act stats` shows the counts between two people.
-- Where AI chat is on, `@Tincazz pet ...` (or any image command after a mention) is a question for
-  AI chat; use the `?` prefix or the slash command for the image.
+Drawn from scratch around an avatar or picture; see [avatar templates](docs/templates.md).
 
-**Economy**
+- `/triggered`: a shaking red TRIGGERED GIF.
+- `/wanted`: a parchment poster with a name and a bounty.
+- `/jail`: behind steel bars.
+- `/rip`: a headstone with the years and an epitaph.
+- `/watermark`: text-only parody watermarks (ifunny, hypercam, bandicam, shutterstock, imgflip,
+  each also a `?` command).
+- `/frame`: a gilded painting, a pinned polaroid or a retro TV, with a caption.
 
-- `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for chatting
-- `/coins history`: privately see your latest 10 coin changes in this server
-- `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or Stats for theirs)
-- `/eco`: staff with Manage Server give or take coins (logged to the economy log)
+### Social
 
-**Server tools**
+Two-person GIFs and cards; see [social](docs/social.md).
 
-- Staff can warn, time out, kick or ban members with `/warn`, `/timeout`, `/kick` and `/ban` (the
-  member gets a DM with the reason unless staff or the server turn it off), ban for a set time
-  (`/ban duration:7d`, lifted by Tincazz when it ends), set warnings to time out, kick or ban
-  automatically at a given count (`/settings escalation add`), reverse a warning with
-  `/revoke-warning`, keep internal notes with `/note`, review private case history with
-  `/case` and `/history` (also from right-click a user > Apps > Mod history), and use `/purge`,
-  `/slowmode`, `/lock` and `/unlock` to moderate a channel. Every one of them also works as a
-  `?` command (`?warn`, `?kick`, `?purge`, and so on). Configure separate moderation, configuration,
-  and economy logs, with opt-in message edit and delete logs. See [moderation](docs/moderation.md).
-- `/settings import dyno` previews or imports supported legacy Dyno moderation cases without
-  replaying them. Staff need access to the original channel to see them in case history.
-  See [import Dyno history](docs/moderation.md#import-dyno-history).
-- Staff can host timed reaction giveaways with `/giveaway create`. Cancel a pending draw with `/giveaway cancel`. Use `/giveaway list` to find draws in channels you can read. See [giveaways](docs/giveaways.md).
-- Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and a "Remind me" message context
-  menu) posts it in the channel or DMs you, once or repeating, with snooze buttons. Channel reminders are
-  recorded in the server's mod log. See [reminders](docs/reminders.md).
-- Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it in
-  a channel of your choice as a card with the author, the text, pictures (uploaded ones are copied, linked ones are shown through Discord's proxy) and a link back,
-  with an icon that grows with the count. Messages from bots, apps and webhooks (including this bot's
-  own giveaways and cards) are never inducted, and bot reactions never count. Staff set it up
-  with `/settings halloffame`. See [Hall of Fame](docs/halloffame.md).
-- AI chat: @-mention the bot with a question (`@Tincazz what's a pointer?`) and it replies with a
-  short LLM answer (the question is sent to a third-party AI provider). Replying to its answer
-  continues the conversation with the earlier turns; a reply must land within 6 hours of the one
-  before it. `/explain` asks about a message, and every answer has
-  Regenerate and Shorter buttons. Each server's staff set how it behaves with
-  `/settings aichat prompt`, and can let it read recent channel messages for questions about the
-  conversation (`/settings aichat context`). A bypass role (`/settings aichat bypass`) gets answers
-  in every channel when it is limited to a few. It looks at attached pictures and reads attached
-  text and code files (never archives or documents). Bare questions about
-  current versions or named sources can be web-searched first when a search key is set. Off
-  until `REFUSELESS_API_KEY` is set and a server turns it on with `/settings aichat` (until then a
-  mention gets a short, self-deleting reply saying so). A daily USD
-  budget, a per-user cooldown and a global rate limit keep the cost bounded. See
-  [AI chat](docs/ai-chat.md).
-- `/setup`: a private guided setup for staff with Manage Server. Set log channels and message
-  logging, then review optional features and the bot permissions they need. See [server setup](docs/moderation.md#guided-server-setup).
-- `/settings logs messages`: opt in to message logs with text, original links and available files
-  from edits and deletions. See [message logging](docs/moderation.md#message-logging-and-privacy).
-- `/settings`: three log channels, join roles, the jackpot role, which channels the games may be played in, the honeypot, the join gate, ban appeals and the Hall of Fame (`/settings show` also lists anti-nuke)
+- `/ship` (also right-click a user > Apps > Ship): a love percentage, a couple name and a verdict on
+  a card with both avatars. A pair always gets the same result.
+- `/act <action> user` or `?hug @user` (hug, cuddle, kiss, slap, punch, bonk, poke, highfive, bite
+  and tickle): a short animated GIF of your two avatars, counted per server ("That's 12 hugs from A
+  to B"); `/act stats` shows the counts between two people.
+
+Where AI chat is on, a mention followed by an image, template or social command (`@Tincazz pet
+...`) is a question for AI chat; use the `?` prefix or the slash command for the image.
+
+### Community
+
+- Giveaways: staff host timed reaction giveaways with `/giveaway create`, cancel a pending draw
+  with `/giveaway cancel`, and anyone finds draws in channels they can read with `/giveaway list`. See
+  [giveaways](docs/giveaways.md).
+- Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it
+  in a channel of your choice as a card with the author, the text, pictures and a link back, with
+  an icon that grows with the count. Messages from bots, apps and webhooks are never inducted, and
+  bot reactions never count. Set it up with `/settings halloffame`. See
+  [Hall of Fame](docs/halloffame.md).
+- Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and the "Remind me"
+  message menu) reminds you in the channel or by DM, once or repeating, with snooze buttons.
+  Channel reminders are recorded in the server's mod log. See [reminders](docs/reminders.md).
+
+### AI chat
+
+@-mention the bot with a question (`@Tincazz what's a pointer?`) for a short LLM answer from a
+third-party AI provider. Reply to an answer to follow up (within 6 hours), use `/explain` on a
+message, and use the Regenerate and Shorter buttons. It looks at attached pictures and reads
+attached text and code files, and can search the web first when a search key is set. Each
+server's staff shape it with `/settings aichat` (instructions, channels, a bypass role, reading
+recent messages). It is off until `REFUSELESS_API_KEY` is set and a server turns it on; a daily USD
+budget, a per-user cooldown and a global rate limit keep the cost bounded. See
+[AI chat](docs/ai-chat.md).
+
+### Server setup
+
+- `/setup`: a private guided setup for staff with Manage Server: log channels and message logging,
+  then the optional features and the bot permissions they need. See
+  [server setup](docs/moderation.md#guided-server-setup).
+- `/settings`: three log channels (mod, config, economy), opt-in
+  [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
+  roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
+  honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke included,
+  with any problems first.
 - `/settings alwaysrole add`: give a role to current and future human members after membership
-  screening and restore it when removed. Adding requires Manage Server and Manage Roles. Staff
-  with Manage Server can use `/settings alwaysrole remove` to stop enforcement and leave existing
-  assignments in place. `/settings show` lists the roles and any assignment warnings.
-- `/role add` and `/role remove`: staff with Manage Roles can change one member's roles. Use
-  `/role add-all` or `/role remove-all` for humans (the default), bots or both. The mod log records
-  changes and bulk results. Auto-roles, always-roles, the jackpot role and bulk changes are
+  screening and restore it when removed (Manage Server and Manage Roles); `remove` stops
+  enforcement and leaves existing assignments in place.
+- `/role add` and `/role remove` change one member's roles, and `/role add-all` or `remove-all`
+  change everyone's (humans by default, bots or both), for staff with Manage Roles. The mod log
+  records changes and bulk results. Auto-roles, always-roles, the jackpot role and bulk changes are
   limited to roles without moderator permissions: the moderation permissions, plus Manage
   Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
   `/role add` and `remove` need you to hold any of those the role grants.
-- Honeypot channel: `/settings honeypot set` (Manage Server and Ban Members) catches compromised accounts spamming every channel. The bot attempts a DM card before softbanning and wiping the last hour of messages server-wide, including accounts that post through a user-installed app. Staff (Manage Messages or Administrator) and the server owner get a card explaining why they weren't kicked and a 🍯 reaction if Discord allows it. Other bots are ignored. The warning card counts the kicks and shows the last one, and `/settings honeypot rename` or `rotate` gives the channel a new name from a list, now or daily or weekly. See [honeypot](docs/honeypot.md).
-- Join gate: `/settings gate set` posts a panel whose **Verify** button gives a role (you hide the
-  other channels from `@everyone` and allow that role), and `/settings gate age` kicks accounts
-  younger than a number of days as they join, with a DM, or refuses them at the button (the button
-  refuses young accounts under either action). Kicks are automatic cases; a raid is summarised in the
-  mod log. See [the join gate](docs/moderation.md#join-gate).
-- Ban appeals: `/settings appeals set` picks a staff-only channel. Every ban DM then carries an
-  **Appeal** button; the banned user appeals each ban once from the DM, and staff with Ban Members
-  accept (a normal unban case) or deny it from the card, first decision wins. The user is told the
-  decision by DM when the bot can still reach them. See [ban appeals](docs/moderation.md#ban-appeals).
-- Anti-nuke: the server owner or an administrator holding its highest role turns it on with
-  `/antinuke enable`. Bans, kicks, member prunes, and channel and role deletes count. By default,
-  5 actions in 60 seconds can quarantine even a non-owner
-  admin responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
+
+### Moderation
+
+Staff tools, logs and protection; see [moderation](docs/moderation.md).
+
+- Staff commands: `/warn`, `/timeout`, `/kick` and `/ban` (the member gets a DM with the reason
+  unless staff or the server turn it off), timed bans (`/ban duration:7d`, lifted by Tincazz),
+  warnings that time out, kick or ban at a given count (`/settings escalation add`),
+  `/revoke-warning`, internal notes with `/note`, private case history with `/case` and `/history`
+  (also right-click a user > Apps > Mod history), and `/purge`, `/slowmode`, `/lock` and `/unlock`
+  for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
+- [Dyno import](docs/moderation.md#import-dyno-history): `/settings import dyno` previews or
+  imports supported legacy Dyno cases without replaying them. Staff need access to the original
+  channel to see them in case history.
+- [Ban appeals](docs/moderation.md#ban-appeals): `/settings appeals set` picks a staff-only
+  channel. Every ban DM then carries an **Appeal** button; the banned user appeals each ban once,
+  staff with Ban Members accept (a normal unban case) or deny it, first decision wins, and the user
+  is told by DM when the bot can still reach them.
+- [Join gate](docs/moderation.md#join-gate): `/settings gate set` posts a panel whose **Verify**
+  button gives a role (you hide the other channels from `@everyone` and allow that role), and
+  `/settings gate age` kicks accounts younger than a number of days as they join, with a DM, or
+  refuses them at the button. Kicks are automatic cases; a raid is summarised in the mod log.
+- [Honeypot](docs/honeypot.md): `/settings honeypot set` (Manage Server and Ban Members) picks a
+  channel nobody should post in. Whoever posts there, including through a user-installed app, gets
+  a DM and a softban that wipes their last hour of messages; staff and the owner only get a DM and
+  a 🍯 reaction, and other bots are ignored. The warning card counts the kicks, and `/settings
+  honeypot rename` or `rotate` gives the channel a new name from a list, now or daily or weekly.
+- [Anti-nuke](docs/moderation.md#anti-nuke): the server owner or an administrator holding its
+  highest role turns it on with `/antinuke enable`. Bans, kicks, member prunes, and channel and
+  role deletes count; by default 5 actions in 60 seconds can quarantine even a non-owner admin
+  responding to a raid. The owner and mod log get an alert; `mode:alert` or `/antinuke trust`
   alerts without quarantine. While online, Tincazz also warns if its protection is weakened or
-  someone gives back a held-back role. See [anti-nuke](docs/moderation.md#anti-nuke).
-- Most commands also work with the `?` prefix, such as `?gamba 100` or `?caption hello`
+  someone gives back a held-back role.
 
 ## Server install or user app
 

@@ -43,6 +43,21 @@ register in the test server. Do not run destructive drills against production me
       DM. Remove the bot from the test guild to check the best-effort departure DM. A Discord outage
       must not be reported as removal. At the default **5 actions in 60 seconds**, a non-owner admin
       responding to a raid can also be quarantined. Check role-removal rate limits during the drill.
+- [ ] **Honeypot.** Set a honeypot with `/settings honeypot set` and post in it as a plain member:
+      check the DM, the softban (their last hour of messages gone, then unbanned) and the
+      **Honeypot kick** card. Have a member run a command of an app installed only on their
+      account in the channel: the member is softbanned, the app's message is deleted and the card
+      names the app. Repeat with a server-installed bot and with an app installed both ways: both
+      replies are ignored. Rename the channel twice in Discord, then run `/settings honeypot
+      rename` within 10 minutes: the reply ("Discord is limiting renames") comes at once, with no
+      hang. After 10 minutes, rename it with emoji, accents and capitals in `name:` and compare the
+      name Discord saved with the reply and the config log card (`parseChannelName` lowercases and
+      turns spaces into dashes; Discord may change more). Turn `rotate` on, restart the bot and
+      check that the next hourly run renames once, at the expected time. Check that the card's kick
+      count and "last" time update a few seconds after a catch, once for a burst. If a 5xx on the
+      fetch of the member behind a user-installed app's reply can be simulated, check that the bot
+      only deletes the message and posts **Honeypot failed** rather than softbanning. Details:
+      [Honeypot](honeypot.md).
 - [ ] **Dyno import.** Use a private Dyno log with test cases in the actual embed format. Preview
       and compare the count to the messages, then save and rerun the same batch. Confirm no duplicates,
       DMs, bans, appeal buttons, active warnings or timers result. Check case and history visibility
