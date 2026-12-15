@@ -22,6 +22,7 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
+- Both DMs name the server through `serverName` (`ui/names.ts`), never the raw name.
 - The bot-wide DM budget (`takeDm`) is for softban DMs only. Exempt members' DMs have their own
   per-member cooldown (`tryNotify`, `notifyCooldownMs`), so staff posting there can't use up the
   DMs meant for a raid.

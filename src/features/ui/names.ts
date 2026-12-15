@@ -65,7 +65,7 @@ const markdownChars = /[\\*_~|`[\]]/g;
 
 /**
  * A cleaned name (`cleanDisplayName`, with the same options) made safe for message text, in any
- * text the bot sends in its own voice (a social line, a DM naming a server): `<` replaced (no mention, channel, emoji, timestamp
+ * text the bot sends in its own voice (a social line, a DM naming a server: see `serverName`): `<` replaced (no mention, channel, emoji, timestamp
  * or `<id:...>` markup renders; mentions are also suppressed when sent), links broken with a
  * zero-width space (`://`, `](`, and `domain.tld/` such as an invite), so the bot never posts a
  * link or an invite embed in its own voice, then every markdown character escaped. Links are
@@ -82,6 +82,19 @@ export function markdownName(name: string, options?: NameOptions): string {
     .replaceAll('://', `:${zwsp}//`)
     .replace(/(\.\p{L}{2,})\//gu, `$1${zwsp}/`)
     .replace(markdownChars, '\\$&');
+}
+
+/** Discord's longest server name, in characters: a server name is never cut shorter. */
+const serverNameMax = 100;
+
+/**
+ * A server name for text in the bot's voice to a member (a DM saying what happened in that
+ * server): `markdownName` with Discord's 100-character limit and `the server` for a name with
+ * nothing visible, so a server named `discord.gg/...`, `https://...`, `[x](...)` or `<@&...>`
+ * shows as text, never as a link, an invite, mention markup or formatting.
+ */
+export function serverName(name: string): string {
+  return markdownName(name, { maxGraphemes: serverNameMax, fallback: 'the server' });
 }
 
 /** What `displayNameOf` reads from a member: a cached `GuildMember` or a raw API member. */
