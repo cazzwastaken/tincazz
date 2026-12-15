@@ -509,7 +509,7 @@ export async function renderImage(
     const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight, budget));
     // Each rung that encodes caps the frames of the ones after it, not only the first: a pipe's
     // early steps can fit more frames on a narrower page than the last rung kept
-    // (`bounce > circle > bounce` on a tall still: 21, 13, then 16 frames).
+    // (`bounce > circle > bounce` on a tall still: 18, 11, then 16 frames).
     sources ??= decoded;
     if (budget === fullBudget || current.pages < budget.frames) budget = { frames: current.pages };
     const started = now();

@@ -741,9 +741,10 @@ describe('size ladder', () => {
   );
 
   // A step that makes frames for a tall page, then one that makes the page small (`circle`), then
-  // one that makes frames again: a narrower rung fits more of the first step's frames (at 512 px
-  // 7 fit the tall page, at 256 px 30), which the last step plays on. Kept to the frames of the
-  // rung before (21, then 13), not only the first's (21), they never rise.
+  // one that makes frames again: a narrower rung fits more of the first step's frames (a 256 x
+  // 1024 page four times as many as a 512 x 2048 one), which the last step plays on. Kept to the
+  // frames of the rung before (18, then 11), not only the first's (18, which let 256 px make 16),
+  // they never rise.
   let still2048: Promise<Buffer> | undefined;
   it.each([
     'bounce > circle > bounce',

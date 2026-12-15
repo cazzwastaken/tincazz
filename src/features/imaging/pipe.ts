@@ -26,14 +26,16 @@ export interface PipeStep {
 export const maxPipeSteps = 5;
 
 /** The most steps a pipe runs at the whole frame budget. */
-const fullBudgetSteps = 3;
+const fullBudgetSteps = 2;
 
 /**
  * How much each step past `fullBudgetSteps` adds to the pixels a pipe's page counts for in the
  * frame budget. Five heavy steps (`swirl 10` five times) did a single effect's work five times
  * over before the encode: 12.6 s for 30 frames of 512 x 512 on one core, 16.5 s when the first
- * try missed the byte limit, so a core a third slower ran out of the job's time. At 0.18 a step,
- * five steps keep 22 frames of 512 x 512 instead of 30 and four keep 25.
+ * try missed the byte limit, so a core a third slower ran out of the job's time; three, at 30
+ * frames, took 10.2 s and 13.4 s. At 0.18 a step from the third, three steps keep 25 frames of
+ * 512 x 512 instead of 30, four keep 22 and five 19, and the slowest first try (two to five
+ * `swirl 10`) takes 8.2-8.6 s.
  */
 const extraStepCost = 0.18;
 
@@ -44,7 +46,7 @@ export function pipePageWeight(steps: number): number {
 
 /**
  * The frames a page of `pagePixels` may keep in a pipe of `steps` (`budgetFrames`, the page
- * weighed by `pipePageWeight`): all `budgetFrames` allows up to three steps, fewer past them.
+ * weighed by `pipePageWeight`): all `budgetFrames` allows up to two steps, fewer past them.
  */
 export function pipeBudgetFrames(
   pagePixels: number,
@@ -93,7 +95,7 @@ export function pipeStepError(index: number, step: PipeStep, message: string): s
 /**
  * Applies the steps in order, each to what the one before it made, with the same `signal` and
  * rung width (`maxWidth`). A step that makes frames (a still set moving) hands them on, so a later
- * step sees an animation. Up to three steps each get the frame `budget` itself; past them a step
+ * step sees an animation. Up to two steps each get the frame `budget` itself; past them a step
  * may make no more frames than its output page keeps in the pipe (`stepBudget`). After each
  * step the strip is kept to the frames its pages may have (`pipeBudgetFrames`, sampled evenly as
  * the encode would), so a step that grows its pages after an earlier one made frames (`rotate`)
@@ -154,7 +156,7 @@ async function runSteps(
 }
 
 /**
- * The frame budget of `step` in a pipe of more than three steps (`whole`): the frames its output
+ * The frame budget of `step` in a pipe of more than two steps (`whole`): the frames its output
  * page (`effectOutputPage`) keeps in the pipe (`pipeBudgetFrames`), so a step that makes or picks
  * frames makes only those the pipe keeps.
  */

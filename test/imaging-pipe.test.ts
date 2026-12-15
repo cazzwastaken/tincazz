@@ -190,10 +190,10 @@ describe('one step', () => {
   }, 60_000);
 
   it('keeps the frames of its first rung down the ladder', async () => {
-    // 60 frames of 512 x 1600: deepfry keeps 9, which spin plays twice over squish's narrower
-    // pages. A narrower rung decodes the same 9, not the 17 that would fit it, which spin could
-    // not repeat within the 18 the first rung encoded.
-    const input = await makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
+    // 60 frames of 512 x 1400: deepfry keeps 9 (three steps weigh its pages), which spin plays
+    // twice over squish's narrower pages. A narrower rung decodes the same 9, not the 16 that
+    // would fit it, which spin would play once: 16 frames, not the 18 the first rung encoded.
+    const input = await makeGif({ width: 512, height: 1400, frames: 60, delay: 40, loop: 0 });
     const op = pipe('deepfry > squish > spin');
     const first = await renderImage(input, op);
     expect(first).toMatchObject({ step: 0, pages: 18 });
@@ -287,22 +287,23 @@ describe('steps in turn', () => {
 });
 
 describe('a long pipe', () => {
-  it('keeps the whole frame budget up to three steps, and fewer frames past them', () => {
+  it('keeps the whole frame budget up to two steps, and fewer frames past them', () => {
     for (const [count, weight] of [
       [1, 1],
       [2, 1],
-      [3, 1],
-      [4, 1.18],
-      [5, 1.36],
+      [3, 1.18],
+      [4, 1.36],
+      [5, 1.54],
     ]) {
       expect(pipePageWeight(count ?? 0)).toBeCloseTo(weight ?? 0, 10);
     }
     const page = 512 * 512;
     const frames = (text: string) => pipeBudgetFrames(page, steps(text), fullBudget);
     expect(frames('invert')).toBe(budgetFrames(page));
-    expect(frames('invert > invert > invert')).toBe(30);
-    expect(frames('invert > invert > invert > invert')).toBe(25);
-    expect(frames('invert > invert > invert > invert > invert')).toBe(22);
+    expect(frames('invert > invert')).toBe(30);
+    expect(frames('invert > invert > invert')).toBe(25);
+    expect(frames('invert > invert > invert > invert')).toBe(22);
+    expect(frames('invert > invert > invert > invert > invert')).toBe(19);
     // Never more than the budget's frames, and always one.
     expect(pipeBudgetFrames(page, steps('jpeg > jpeg > jpeg > jpeg > jpeg'), { frames: 9 })).toBe(
       9,
@@ -314,13 +315,14 @@ describe('a long pipe', () => {
 
   it('decodes and makes only the frames its steps may keep', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 60, delay: 40, loop: 0 });
-    // Frame-wise or not, five steps decode 22 frames of 512 x 512 where one effect decodes 30.
+    // Frame-wise or not, five steps decode 19 frames of 512 x 512 where one effect decodes 30.
     expect((await renderRung(input, pipe('deepfry > jpeg > jpeg > jpeg > jpeg'), 512)).pages).toBe(
-      22,
+      19,
     );
-    expect((await renderRung(input, pipe('deepfry > jpeg > jpeg > jpeg'), 512)).pages).toBe(25);
+    expect((await renderRung(input, pipe('deepfry > jpeg > jpeg > jpeg'), 512)).pages).toBe(22);
+    expect((await renderRung(input, pipe('deepfry > jpeg > jpeg'), 512)).pages).toBe(25);
     expect((await renderRung(input, pipe('swirl > wave > jpeg > jpeg > jpeg'), 512)).pages).toBe(
-      22,
+      19,
     );
     // A still set moving late in a long pipe makes no more than the pipe keeps: rainbow makes 24.
     const still = await makePng({ width: 512, height: 512 });
@@ -330,8 +332,8 @@ describe('a long pipe', () => {
     const out = await applyPipe(decoded, rainbow, { maxWidth: 512, budget: fullBudget }, (f) =>
       seen.push(f.pages),
     );
-    expect(seen).toEqual([1, 1, 1, 1, 22]);
-    expect(out.pages).toBe(22);
+    expect(seen).toEqual([1, 1, 1, 1, 19]);
+    expect(out.pages).toBe(19);
     expect((await applyEffect(decoded, 'rainbow')).pages).toBe(24);
   }, 60_000);
 });

@@ -152,7 +152,8 @@ same places as for `/effect`: an attachment, a link, a user's avatar or a reply.
   `deepfry > sw` and pick `deepfry > swirl 5`. A space after a finished effect and the start of the
   next one works too: `deepfry s` offers `deepfry > swirl`.
 - The pipe is one image: the source is read once, and every step shares the time and frame limits
-  of one effect. Up to three effects, a long animation keeps as many frames as it would with a
-  single effect (fewer when a step makes its frames larger); four keep about five sixths of them
-  and five about three quarters (22 instead of 30 at 512 x 512), so a long pipe still finishes in
-  time. A still set moving early keeps its frames through the steps after it.
+  of one effect. With one or two effects, a long animation keeps as many frames as it would with a
+  single effect (fewer when a step makes its frames larger); three keep about five sixths of them,
+  four about three quarters and five under two thirds (25, 22 and 19 instead of 30 at 512 x 512),
+  so a long pipe still finishes in time. A still set moving early keeps its frames through the
+  steps after it.

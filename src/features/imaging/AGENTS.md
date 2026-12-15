@@ -128,7 +128,7 @@ core, and grows with the pixels encoded.
   merged. Each rung that encodes caps the frame count of the ones after it: they keep at most as
   many (`budget.frames`), so a narrower rung never encodes more frames or pixels than the one
   before (a pipe's early steps can fit more frames on a narrower page: `bounce > circle > bounce`
-  on a 512 x 2048 still made 21, 13, then 16) and the byte prediction by width squared holds
+  on a 512 x 2048 still made 18, 11, then 16) and the byte prediction by width squared holds
   (`predictRungBytes`; a rung is skipped when 0.9 of its prediction is still over).
   `test/imaging-render.test.ts` and `test/imaging-templates.test.ts` check pages x width x height
   never rises down the ladder for the moving effects, warps, frame-wise ops, boomerang, reverse,
@@ -315,19 +315,21 @@ effect is a step with no change here.
 - A narrower rung decodes no more source frames than the ladder's first (`buildRung`'s
   `sources`): a step that makes frames from few (spin plays a short strip twice) would otherwise
   make more from the more frames a narrower page fits, and the pixels would rise down the ladder.
-- Five steps are up to five effects' work before one encode, so past three steps a page counts
-  for more of the frame budget (`pipePageWeight`: 0.18 more a step, `pipeBudgetFrames`): four
-  steps keep 25 frames of 512 x 512 and five keep 22, where one effect keeps 30. Up to three steps
-  keep the whole budget, so a pipe of one step is the effect. The decode cap, the budget each step
-  gets and the sampling after it all use the weighed pages.
+- Five steps are up to five effects' work before one encode, so from the third step a page counts
+  for more of the frame budget (`pipePageWeight`: 0.18 more a step, `pipeBudgetFrames`): three
+  steps keep 25 frames of 512 x 512, four 22 and five 19, where one effect keeps 30. One or two
+  steps keep the whole budget, so a pipe of one step is the effect. The decode cap, the budget each
+  step gets and the sampling after it all use the weighed pages.
 - Measured pinned to one core (`taskset -c 0`, a 16-thread desktop, `configureImageWork` giving
   one job and one libvips thread, `renderImage`, encode included) on 100 noisy 512 x 512 frames:
   five `swirl 10` took 12.6 s at 30 frames and 16.5 s when the first try missed the byte limit
   (forced with a 4 MB limit; no chain missed the real one on that GIF), and timed out at 20 s on a
-  core slowed by load on its sibling. With the weighed budget the slowest first tries take
-  10.1-10.9 s (five, four and three `swirl 10` at 22, 25 and 30 frames), against 7.3 s for
-  `deepfry` and 6.4 s for `swirl 10` alone; a forced miss ends at 384 or 256 px in 12.8-14.2 s
-  (`deepfry` alone 9.8 s). A 512 x 2048 still takes 5.2-6.3 s.
+  core slowed by load on its sibling. Weighed from the fourth step, three `swirl 10` (30 frames)
+  were the slowest: 10.2 s, 13.4 s on a miss. Weighed from the third, the slowest first tries take
+  8.2-8.6 s (two to five `swirl 10` at 30, 25, 22 and 19 frames), against 6.9 s for `deepfry` and
+  5.9 s for `swirl 10` alone in the same runs; a forced miss ends at 384 px in 13.7-14.1 s, where
+  the slower first tries left time only for 256 px (`deepfry` alone 9.2 s at 256 px). A 512 x 2048
+  still takes 2.9-5.7 s.
 - Event loop holds, pinned to one core: whole pipe jobs 27-90 ms, single effects 27-69 ms in the
   same runs, over the ~50 ms target on one core and the same in kind. The largest holds are the
   decode (17-49 ms) and `deepfry` (23-58 ms, alone or chained), where libvips work and the main
