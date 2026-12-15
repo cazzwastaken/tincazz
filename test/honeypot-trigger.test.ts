@@ -297,20 +297,25 @@ describe('handleHoneypotMessage', () => {
         Reflect.construct(AuthorizingIntegrationOwners, [{}, data]) as Partial<
           Record<ApplicationIntegrationType, string>
         >;
-      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }))).toBe(
-        true,
-      );
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }), '5'),
+      ).toBe(true);
+      // Installed by someone else: a member pressing a button on another user's app message.
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }), '6'),
+      ).toBe(false);
       expect(
         userInstalledOnly(
           owners({
             [ApplicationIntegrationType.GuildInstall]: '2',
             [ApplicationIntegrationType.UserInstall]: '5',
           }),
+          '5',
         ),
       ).toBe(false);
-      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }))).toBe(
-        false,
-      );
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }), '5'),
+      ).toBe(false);
     });
 
     it.each([
@@ -329,6 +334,30 @@ describe('handleHoneypotMessage', () => {
       expect(m.guild.bans.create).not.toHaveBeenCalled();
       expect(m.delete).not.toHaveBeenCalled();
       expect(invoker.send).not.toHaveBeenCalled();
+    });
+
+    it("ignores a member pressing a button on another user's app message", async () => {
+      // The app is installed on 5's account and posted for 5; 6 pressed its button, so the reply
+      // names 6 as the user but 5 as the authorizing owner. 6 chose nothing that posted here.
+      const presser = { ...author, id: '6' };
+      const { m, invoker } = appReply(presser, { [ApplicationIntegrationType.UserInstall]: '5' });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.guild.members.fetch).not.toHaveBeenCalled();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+      expect(deps.log).not.toHaveBeenCalled();
+      expect(honeypot(container.db, '2').kicks).toBe(0);
+    });
+
+    it('softbans a member using their own installed app, whatever their ID', async () => {
+      const user = { ...author, id: '6' };
+      const { m, invoker } = appReply(user, { [ApplicationIntegrationType.UserInstall]: '6' });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.guild.members.fetch).toHaveBeenCalledWith('6');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('6', expect.anything());
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.delete).toHaveBeenCalledOnce();
     });
 
     it('softbans the member who used the app and deletes the app message', async () => {

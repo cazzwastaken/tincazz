@@ -61,7 +61,8 @@ export interface HoneypotMessage {
   author: HoneypotUser;
   /**
    * Set on an app's reply to a command or button: `user` is the member who used it, and the owners
-   * say where the app was installed for that use (a server, the user, or both).
+   * say where the app was installed for that use (the server's ID, the authorizing user's ID, or
+   * both).
    */
   interactionMetadata?: {
     user: HoneypotUser;
@@ -119,12 +120,18 @@ async function deleteMessage(message: HoneypotMessage): Promise<boolean> {
   }
 }
 
-/** Whether the app answered only through the user's own install, never the server's. */
+/**
+ * Whether the app answered only through `userId`'s own install, never the server's. The owners
+ * name who authorized the install (`UserInstall` is that user's ID), while the metadata's `user` is
+ * who triggered the interaction: on a button of someone else's app message they differ, and the
+ * presser did not choose the app that posted.
+ */
 export function userInstalledOnly(
   owners: Partial<Record<ApplicationIntegrationType, string>>,
+  userId: string,
 ): boolean {
   return (
-    owners[ApplicationIntegrationType.UserInstall] != null &&
+    owners[ApplicationIntegrationType.UserInstall] === userId &&
     owners[ApplicationIntegrationType.GuildInstall] == null
   );
 }
@@ -132,9 +139,10 @@ export function userInstalledOnly(
 /**
  * Who a honeypot message counts against: its author, or for the reply of an app the member
  * installed on their own account (a user-installed app spamming for a hijacked account) to their
- * command or button, that member. `viaApp` is then the app, whose message the ban wipe does not
- * remove. A server-installed bot's replies stay the bot's (ignored like any bot message), and this
- * bot's own messages are always its own.
+ * own command or button, that member. `viaApp` is then the app, whose message the ban wipe does
+ * not remove. A server-installed bot's replies stay the bot's (ignored like any bot message), and
+ * so do the replies of an app someone else installed (a member pressing a button on another
+ * user's app message), and this bot's own messages are always its own.
  */
 export function honeypotCulprit(
   message: Pick<HoneypotMessage, 'author' | 'interactionMetadata'>,
@@ -145,7 +153,7 @@ export function honeypotCulprit(
     author.bot &&
     author.id !== botUserId &&
     interactionMetadata &&
-    userInstalledOnly(interactionMetadata.authorizingIntegrationOwners)
+    userInstalledOnly(interactionMetadata.authorizingIntegrationOwners, interactionMetadata.user.id)
   ) {
     return { user: interactionMetadata.user, viaApp: author.id };
   }

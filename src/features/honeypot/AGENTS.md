@@ -12,7 +12,11 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
 
 - A message counts against its author, or for the reply of an app installed only on the user's
   account (`interactionMetadata`, `userInstalledOnly`) against the member who used it
-  (`honeypotCulprit`); a server-installed bot's replies are ignored like any bot. Then the
+  (`honeypotCulprit`), only when that member is the one who installed it: the `UserInstall` owner
+  is the authorizing user's ID, while `user` is whoever triggered the interaction (a button on
+  someone else's app message has a different presser, who must never be softbanned). A
+  server-installed bot's replies, and an app's reply to anyone but its installer, are ignored like
+  any bot. Then the
   member is fetched (the message's `member` is the app's): Unknown Member means they left, any
   other fetch error fails closed (`memberUnchecked`) so a moderator is never taken for a plain
   member. The DM goes to that member, and the

@@ -42,11 +42,12 @@ so the account can rejoin once its owner has secured it. Staff set it up with
   fails, the card says the member is still banned.
 - **User-installed apps**: an app a member added to their own account can post for a hijacked
   account in any server. Discord marks its reply to a command or button with the member who used
-  it and where the app was installed. When it was installed only on the member's account, Tincazz
-  counts the reply against that member. The ban wipe only removes the member's own messages, so
-  Tincazz also deletes the app's message; the card names the app. Replies from bots added to the
-  server (including when the app is installed both ways, and this bot's own) are ignored like any
-  bot message.
+  it and who installed the app. When the member who used it installed it, only on their own
+  account, Tincazz counts the reply against that member. The ban wipe only removes the member's
+  own messages, so Tincazz also deletes the app's message; the card names the app. Replies from
+  bots added to the server (including when the app is installed both ways, and this bot's own) are
+  ignored like any bot message, and so is an app's reply to someone pressing a button on another
+  user's app message (the one who pressed it did not add the app).
 - **Bursts**: a burst of messages from one account is handled once. For a minute afterwards
   further messages from it are only deleted.
 - **When it can't softban** (no Ban Members, the member's highest role is at or above the bot's,
