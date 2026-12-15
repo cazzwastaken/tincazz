@@ -26,11 +26,17 @@ const envSchema = z.object({
    */
   IMAGE_CONCURRENCY: z.preprocess(
     emptyAsUnset,
-    z.coerce
-      .number()
-      .int('IMAGE_CONCURRENCY must be a whole number')
-      .min(1, 'IMAGE_CONCURRENCY must be 1 to 8')
-      .max(8, 'IMAGE_CONCURRENCY must be 1 to 8')
+    // Plain digits only: `Number` would also read `0x2`, `1e0` or ` 2 `.
+    z
+      .string()
+      .regex(/^\d+$/, 'IMAGE_CONCURRENCY must be a whole number')
+      .transform(Number)
+      .pipe(
+        z
+          .number()
+          .min(1, 'IMAGE_CONCURRENCY must be 1 to 8')
+          .max(8, 'IMAGE_CONCURRENCY must be 1 to 8'),
+      )
       .optional(),
   ),
 });

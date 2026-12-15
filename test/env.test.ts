@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
 
@@ -67,11 +68,27 @@ describe('parseEnv', () => {
     ).toBeUndefined();
     expect(parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '1' }).IMAGE_CONCURRENCY).toBe(1);
     expect(parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '8' }).IMAGE_CONCURRENCY).toBe(8);
-    for (const value of ['0', '9', '1.5', 'two', '-1']) {
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '02' }).IMAGE_CONCURRENCY).toBe(2);
+    for (const value of ['0', '9', '1.5', 'two', '-1', '0x2', '1e0', ' 2', '2 ', '+2', '0b1']) {
       expect(() => parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: value })).toThrow(
         /IMAGE_CONCURRENCY/,
       );
     }
+  });
+
+  it('accepts IMAGE_CONCURRENCY only as plain digits worth 1 to 8', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.string({ maxLength: 6 }), fc.stringMatching(/^[0-9]{1,3}$/)),
+        (value) => {
+          const valid = /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 8;
+          const parse = () => parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: value });
+          if (value === '') expect(parse().IMAGE_CONCURRENCY).toBeUndefined();
+          else if (valid) expect(parse().IMAGE_CONCURRENCY).toBe(Number(value));
+          else expect(parse).toThrow(/IMAGE_CONCURRENCY/);
+        },
+      ),
+    );
   });
 
   it('rejects a missing token', () => {
