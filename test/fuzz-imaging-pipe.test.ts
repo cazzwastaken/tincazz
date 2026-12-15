@@ -1,0 +1,195 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  colourNames,
+  type EffectName,
+  effectInfo,
+  effectNames,
+  effectParam,
+  hexOf,
+  maxPipeSteps,
+  type PipeStep,
+  paramSuggestions,
+  parseEffectValue,
+  parsePipeChain,
+  parsePipeStep,
+  pipeSegments,
+  pipeText,
+} from '../src/features/imaging/index.js';
+
+/** A step as a player may write it, and the step it parses to. */
+interface Written {
+  text: string;
+  step: PipeStep;
+}
+
+const effect = fc.constantFrom(...effectNames);
+
+/** An effect's name in any case, or its label in any case. */
+const nameOf = (e: EffectName) =>
+  fc.tuple(fc.boolean(), fc.boolean()).map(([label, upper]) => {
+    const name = label ? effectInfo[e].label : e;
+    return upper ? name.toUpperCase() : name;
+  });
+
+/** A valid way to write a value of `e`'s parameter, or none. */
+const valueText = (e: EffectName): fc.Arbitrary<{ text: string } | undefined> => {
+  const param = effectParam(e);
+  if (!param) return fc.constant(undefined);
+  const text =
+    param.kind === 'colour'
+      ? fc.oneof(
+          fc.constantFrom(...colourNames).chain((n) => fc.constantFrom(n, n.toUpperCase())),
+          fc.tuple(fc.nat(255), fc.nat(255), fc.nat(255)).map(([r, g, b]) => hexOf({ r, g, b })),
+        )
+      : fc.integer({ min: param.min, max: param.max }).map(String);
+  return fc.option(
+    text.map((t) => ({ text: t })),
+    { nil: undefined },
+  );
+};
+
+const written: fc.Arbitrary<Written> = effect.chain((e) =>
+  fc.tuple(nameOf(e), valueText(e)).map(([name, value]) => {
+    const param = effectParam(e);
+    if (!value || !param) return { text: name, step: { effect: e } };
+    const parsed = parseEffectValue(param, value.text);
+    if ('error' in parsed) throw new Error(`invalid ${value.text}`);
+    return { text: `${name} ${value.text}`, step: { effect: e, value: parsed.value } };
+  }),
+);
+
+/** A separator with or without spaces around it (no spaces are needed). */
+const separator = fc
+  .tuple(fc.constantFrom('>', '|', ','), fc.constantFrom('', ' ', '  '), fc.constantFrom('', ' '))
+  .map(([sep, before, after]) => `${before}${sep}${after}`);
+
+/** Steps joined by separators, with stray separators (empty steps) before, between and after. */
+const chain = (min: number, max: number) =>
+  fc
+    .tuple(
+      fc.option(separator, { nil: undefined }),
+      fc.array(fc.tuple(written, separator, fc.option(separator, { nil: undefined })), {
+        minLength: min,
+        maxLength: max,
+      }),
+    )
+    .map(([lead, parts]) => ({
+      steps: parts.map(([step]) => step),
+      text:
+        (lead ?? '') +
+        parts
+          .map(
+            ([step, sep, stray], i) =>
+              `${step.text}${i < parts.length - 1 ? sep : ''}${stray ?? ''}`,
+          )
+          .join(''),
+    }));
+
+describe('pipe text', () => {
+  it('no effect name, label or value has a separator in it', () => {
+    for (const name of effectNames) {
+      expect(pipeSegments(name)).toEqual([name]);
+      expect(pipeSegments(effectInfo[name].label)).toEqual([effectInfo[name].label]);
+      const param = effectParam(name);
+      for (const choice of param ? paramSuggestions(param, '') : []) {
+        expect(pipeSegments(choice.value)).toEqual([choice.value]);
+      }
+    }
+  });
+
+  it('never throws on any string', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary' }), (text) => {
+        parsePipeChain(text);
+      }),
+    );
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z0-9 >|,#+-]{0,60}$/), (text) => {
+        parsePipeChain(text);
+      }),
+    );
+  });
+
+  it('parses steps between any separators, in any case, empty steps left out', () => {
+    fc.assert(
+      fc.property(chain(1, maxPipeSteps), ({ steps, text }) => {
+        const parsed = parsePipeChain(text);
+        if ('error' in parsed) throw new Error(`${text}: ${parsed.error}`);
+        expect(parsed.steps).toEqual(steps.map((s) => s.step));
+        // The text as written back reads the same.
+        const again = parsePipeChain(parsed.text);
+        expect(again).toEqual(parsed);
+        expect(pipeSegments(parsed.text)).toHaveLength(steps.length);
+      }),
+    );
+  });
+
+  it('refuses more steps than the cap, and no step at all', () => {
+    fc.assert(
+      fc.property(chain(maxPipeSteps + 1, maxPipeSteps + 4), ({ steps, text }) => {
+        expect(parsePipeChain(text)).toEqual({
+          error: `A pipe takes at most ${maxPipeSteps} effects, and that one has ${steps.length}.`,
+        });
+      }),
+    );
+    fc.assert(
+      fc.property(fc.array(separator, { maxLength: 4 }), (seps) => {
+        expect(parsePipeChain(seps.join(''))).toEqual({
+          error: expect.stringContaining('Name at least one effect'),
+        });
+      }),
+    );
+  });
+
+  it('names the step that does not parse', () => {
+    fc.assert(
+      fc.property(
+        fc.array(written, { minLength: 0, maxLength: maxPipeSteps - 1 }),
+        fc.oneof(
+          // an unknown word
+          fc.stringMatching(/^[a-z]{1,10}$/).filter((w) => !isStep(w)),
+          // a value for an effect that takes none, or a bad one for one that does
+          effect.map((e) => `${e} ${effectParam(e) ? 'sparkly' : '5'}`),
+          // two effects with no separator
+          fc.tuple(effect, effect).map(([a, b]) => `${a} ${b}`),
+        ),
+        (before, bad) => {
+          const text = pipeText([...before.map((s) => s.text), bad]);
+          const parsed = parsePipeChain(text);
+          expect(parsed).toEqual({
+            error: expect.stringMatching(new RegExp(`^Step ${before.length + 1}\\b`)),
+          });
+          if ('error' in parsed) expect(parsed.error.length).toBeLessThan(400);
+        },
+      ),
+    );
+  });
+
+  it('reads the messages players make of it', () => {
+    expect(parsePipeChain('deepfry swirl 5')).toEqual({
+      error: 'Step 1: `deepfry swirl 5` is more than one effect. Put a `>` between them.',
+    });
+    expect(parsePipeChain('swirl 5 > speed 2')).toEqual({
+      error: 'Step 2: Speed up takes no value, so leave out `2`.',
+    });
+    expect(parsePipeChain('deepfry > swirl 11')).toEqual({
+      error: 'Step 2 (`swirl`): `11` is not a valid strength. Use a whole number from -10 to 10.',
+    });
+    expect(parsePipeChain('deepfry > sparkle')).toEqual({
+      error: 'Step 2: there is no effect called `sparkle`.',
+    });
+    // A choice name as `/effect` shows it would drop what follows its separator: refused.
+    expect(parsePipeChain('Swirl · Warp 5')).toEqual({
+      error: expect.stringContaining('no effect called'),
+    });
+    expect(parsePipeChain('Hue shift -30 | Flip horizontally, TINT #FF8800')).toMatchObject({
+      text: 'hue -30 > hflip > tint #ff8800',
+    });
+  });
+});
+
+/** Whether `word` is a whole step by itself. */
+function isStep(word: string): boolean {
+  return !('error' in parsePipeStep(word, 0));
+}

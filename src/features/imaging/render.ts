@@ -7,6 +7,7 @@ import type { EffectValue } from './effect-params.js';
 import {
   applyEffect,
   type EffectName,
+  type EffectSampling,
   effectFrameWise,
   effectOutputPage,
   effectSampling,
@@ -26,6 +27,15 @@ import { applyGreentext, greentextLayout, greentextPhotoBounds } from './greente
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
 import { applyPetpet, petpetSize } from './petpet.js';
+import {
+  applyPipe,
+  type PipeStep,
+  pipeFrameCap,
+  pipeFrameWise,
+  pipePageWeight,
+  pipeSampling,
+  pipeUpscales,
+} from './pipe.js';
 import { applyTemplate, type TemplateOp, templateDecodeOptions } from './templates/ops.js';
 
 export type ImageOperation =
@@ -35,6 +45,8 @@ export type ImageOperation =
   | { kind: 'gif' }
   /** `value` is the effect's parsed parameter; without one its default is used */
   | { kind: 'effect'; effect: EffectName; value?: EffectValue }
+  /** effects of the registry applied one after the other (`pipe.ts`), 1 to `maxPipeSteps` */
+  | { kind: 'pipe'; steps: readonly PipeStep[] }
   /** `bottom` may be empty */
   | { kind: 'motivate'; top: string; bottom: string }
   /** at least one of the two has text */
@@ -184,6 +196,8 @@ export function frameWise(op: ImageOperation): boolean {
       return true;
     case 'effect':
       return effectFrameWise(op.effect);
+    case 'pipe':
+      return pipeFrameWise(op.steps);
     default:
       return false;
   }
@@ -217,6 +231,8 @@ export async function applyOperation(
       return frames;
     case 'effect':
       return applyEffect(frames, op.effect, { value: op.value, signal, maxWidth: width, budget });
+    case 'pipe':
+      return applyPipe(frames, op.steps, { signal, maxWidth: width, budget });
     case 'motivate':
       return applyMotivate(frames, op.top, op.bottom, signal);
     case 'meme':
@@ -240,13 +256,22 @@ function blankFrames(width: number, pageHeight: number, pages: number): Frames {
   };
 }
 
+/** How the ladder samples a long animation for an effect or a pipe (`EffectSpec.sampling`). */
+function opSampling(op: ImageOperation): EffectSampling | undefined {
+  if (op.kind === 'effect') return effectSampling(op.effect);
+  if (op.kind === 'pipe') return pipeSampling(op.steps);
+  return undefined;
+}
+
 /**
  * The most frames a rung decodes for `op`, from `pages` source pages of the decoded size: as many
  * as its output can encode (`budgetFrames`), so the source is sampled once, at decode, and the ops
  * only work on frames the GIF keeps. A frame-wise op's page size is learnt by running it on a
- * blank strip of the decoded size (unless every page fits even four times bigger); an effect keeps
- * its pages' size (or makes them smaller) and may take more or fewer than it outputs (its
- * `sampling`); a template caps its own frames at decode. Every op keeps at most `budget.frames`.
+ * blank strip of the decoded size (unless every page fits even four times bigger; a frame-wise
+ * pipe keeps to the smallest cap of its steps, `pipeFrameCap`); an effect keeps its pages' size
+ * (or makes them smaller) and may take more or fewer than it outputs (its `sampling`, a pipe's
+ * from `pipeSampling`); a template caps its own frames at decode. Every op keeps at most
+ * `budget.frames`.
  */
 function decodeCap(
   op: ImageOperation,
@@ -254,6 +279,22 @@ function decodeCap(
   budget: FrameBudget,
   signal: AbortSignal | undefined,
 ): (width: number, pageHeight: number, pages: number) => number | Promise<number> {
+  if (op.kind === 'pipe') {
+    // Every step keeps to the budget, not only the last one (`pipeFrameCap`). As for a frame-wise
+    // op, a frame-wise pipe on a strip that fits four times over needs no probe.
+    const weight = pipePageWeight(op.steps.length);
+    const probeless = pipeFrameWise(op.steps);
+    return async (width, pageHeight, pages) => {
+      if (
+        probeless &&
+        pages * width * pageHeight * weight * maxFrameWiseGrowth <= limits.encodePixels
+      ) {
+        return Math.min(pages, budget.frames);
+      }
+      const blank = blankFrames(width, pageHeight, 2);
+      return pipeFrameCap(blank, op.steps, { signal, maxWidth, budget });
+    };
+  }
   if (frameWise(op)) {
     return async (width, pageHeight, pages) => {
       if (pages * width * pageHeight * maxFrameWiseGrowth <= limits.encodePixels) {
@@ -296,17 +337,23 @@ function decodeOptions(
   maxWidth: number,
   budget: FrameBudget = fullBudget,
   signal?: AbortSignal,
+  sources?: number,
 ): DecodeOptions {
   const options = baseDecodeOptions(op, maxWidth, budget, signal);
   const own = options.maxFrames;
   const cap = decodeCap(op, maxWidth, budget, signal);
+  // A pipe's steps can make frames of their own from fewer (`squish > spin` plays a short strip
+  // twice), so a narrower rung decodes no more source frames than the first did: it then makes
+  // the same frames from them, never more.
+  const most = op.kind === 'pipe' && sources !== undefined ? sources : Number.POSITIVE_INFINITY;
   return {
     ...options,
-    ...(op.kind === 'effect' && effectSampling(op.effect).stops ? { stops: true } : {}),
+    ...(opSampling(op)?.stops ? { stops: true } : {}),
     maxFrames: async (width, pageHeight, pages) =>
       Math.min(
         await cap(width, pageHeight, pages),
         own ? await own(width, pageHeight, pages) : pages,
+        most,
       ),
   };
 }
@@ -324,6 +371,8 @@ function baseDecodeOptions(
       return { maxWidth, upscale: false, signal };
     case 'effect':
       return { maxWidth, upscale: effectUpscales(op.effect), signal };
+    case 'pipe':
+      return { maxWidth, upscale: pipeUpscales(op.steps), signal };
     case 'motivate':
       return {
         maxWidth: motivatePhotoWidth(maxWidth),
@@ -351,8 +400,24 @@ export async function renderRung(
   budget: FrameBudget = fullBudget,
   signal?: AbortSignal,
 ): Promise<Frames> {
-  const decoded = await decodeFrames(input, decodeOptions(op, maxWidth, budget, signal));
-  return applyOperation(decoded, op, maxWidth, signal, budget);
+  return (await buildRung(input, op, maxWidth, budget, signal)).frames;
+}
+
+/**
+ * `renderRung`, also saying how many source frames it decoded. `sources` is what the ladder's
+ * first rung decoded: a pipe decodes no more on a narrower rung (see `decodeOptions`).
+ */
+export async function buildRung(
+  input: Buffer,
+  op: ImageOperation,
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+  sources?: number,
+): Promise<{ frames: Frames; decoded: number }> {
+  const decoded = await decodeFrames(input, decodeOptions(op, maxWidth, budget, signal, sources));
+  const frames = await applyOperation(decoded, op, maxWidth, signal, budget);
+  return { frames, decoded: decoded.pages };
 }
 
 /**
@@ -388,6 +453,9 @@ export async function renderImage(
   let measuredMaxWidth = 0;
   let cost: MeasuredCost | undefined;
   let budget = fullBudget;
+  // The source frames the first rung decoded, a pipe's most on the later ones (`buildRung`).
+  let sources: number | undefined;
+  let decoded = 0;
   // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
   const probe = baseDecodeOptions(op, limits.maxWidth);
   const scales = probe.upscale !== false;
@@ -417,7 +485,7 @@ export async function renderImage(
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
       const started = now();
-      frames = await renderRung(input, op, rung.maxWidth, budget, signal);
+      ({ frames, decoded } = await buildRung(input, op, rung.maxWidth, budget, signal, sources));
       buildMs = now() - started;
       frameMaxWidth = rung.maxWidth;
       // A narrow source can land on the width it already encoded at. Skip the rung unless
@@ -430,7 +498,10 @@ export async function renderImage(
     // The ops keep to the budget; an op whose pages grow past what it decoded for (greentext's
     // post, a turned frame) is sampled down here, evenly.
     const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight, budget));
-    if (budget === fullBudget) budget = { frames: current.pages };
+    if (budget === fullBudget) {
+      budget = { frames: current.pages };
+      sources = decoded;
+    }
     const started = now();
     const gif = await encodeGif(
       current,

@@ -244,6 +244,26 @@ export {
   petpetTimeline,
 } from './petpet.js';
 export {
+  applyPipe,
+  maxPipeSteps,
+  type PipeStep,
+  pipeBudgetFrames,
+  pipeFrameCap,
+  pipeFrameWise,
+  pipePageWeight,
+  pipeSampling,
+  pipeStepError,
+  pipeUpscales,
+} from './pipe.js';
+export {
+  type ParsedStep,
+  parsePipeChain,
+  parsePipeStep,
+  pipeSegments,
+  pipeSeparator,
+  pipeText,
+} from './pipe-args.js';
+export {
   composeQuote,
   type QuoteOptions,
   type QuoteParts,
@@ -298,6 +318,7 @@ export {
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   applyOperation,
+  buildRung,
   frameWise,
   type ImageOperation,
   type MeasuredCost,

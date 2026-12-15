@@ -5,10 +5,13 @@ import {
   applyEffect,
   applyMeme,
   applyMotivate,
+  applyPipe,
   applyTemplate,
   type EffectName,
   type Frames,
+  fullBudget,
   mapBytes,
+  parsePipeChain,
   renderPages,
 } from '../src/features/imaging/index.js';
 import {
@@ -369,4 +372,44 @@ describe('glitch, meme and explode on tall pages', () => {
       });
     }
   }
+});
+
+describe('pipes', () => {
+  const steps = (text: string) => {
+    const parsed = parsePipeChain(text);
+    if ('error' in parsed) throw new Error(parsed.error);
+    return parsed.steps;
+  };
+
+  it('take each step in slices, as the effects alone do, and keep their output', async () => {
+    const frames = strip(512, 300, 2);
+    const chain = steps('invert > hue 90 > posterize 3');
+    let expected = frames;
+    for (const step of chain) {
+      expected = await applyEffect(expected, step.effect, { value: step.value });
+    }
+    const turns = countTurns();
+    const out = await applyPipe(frames, chain, { maxWidth: 512, budget: fullBudget });
+    const slicesPerPage = Math.ceil(300 / Math.floor(slicePixels / 512));
+    expect(turns.stop()).toBeGreaterThanOrEqual(chain.length * slicesPerPage * frames.pages);
+    expect(out.data.equals(expected.data)).toBe(true);
+  });
+
+  it('give the event loop a turn between steps that copy frames without one', async () => {
+    // reverse, jumble and boomerang pick and copy whole pages with no turn of their own.
+    const chain = steps('reverse > jumble > boomerang > reverse > jumble');
+    const frames = strip(64, 48, 12);
+    const order: string[] = [];
+    let seen = 0;
+    const out = await applyPipe(frames, chain, { maxWidth: 512, budget: fullBudget }, () => {
+      const step = seen++;
+      order.push(`step ${step}`);
+      setImmediate(() => order.push(`turn after ${step}`));
+    });
+    expect(out.pages).toBe(22);
+    // Each step after the first starts only once the loop has had a turn.
+    for (let step = 0; step < chain.length - 1; step++) {
+      expect(order.indexOf(`turn after ${step}`)).toBeLessThan(order.indexOf(`step ${step + 1}`));
+    }
+  });
 });
