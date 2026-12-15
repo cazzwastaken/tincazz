@@ -84,7 +84,8 @@ Discord allows two renames of a channel every 10 minutes, renames by staff in Di
 Tincazz renames a channel at most once per 10 minutes, and never waits out Discord's limit: if
 Discord refuses for now, nothing changes and the reply says so (a scheduled rename tries again the
 next hour). A rename Discord rate limited or rejected (a missing permission, say) doesn't count
-towards those 10 minutes; one Discord didn't confirm does, since it may have gone through.
+towards those 10 minutes; one from `rename` that Discord didn't confirm does, since it may have
+gone through. A scheduled one Discord didn't confirm is tried again the next hour.
 
 Renaming needs **Manage Channels** in the honeypot, for the bot and for the staff member using
 `rename` or turning `rotate` on. If a scheduled rename can't happen (a missing permission, a

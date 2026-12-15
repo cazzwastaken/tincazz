@@ -125,10 +125,10 @@ export async function rotateHoneypotName(
     honeypotConfig.rotationReason,
   );
   if (outcome === 'renamed') setHoneypotRotationBlocked(db, guildId, false, now);
-  // Nothing changed, so the next hourly run may try again rather than a day or a week later.
-  if (outcome === 'rate-limited' || outcome === 'refused') {
-    releaseHoneypotRename(db, guildId, now, claim.previous);
-  }
+  // Nothing changed (or, unconfirmed, maybe nothing), so the next hourly run tries again rather
+  // than a day or a week later: the claim is also the rotation's clock. An unconfirmed rename that
+  // did go through is renamed once more an hour later, well past the cooldown, which is harmless.
+  if (outcome !== 'renamed') releaseHoneypotRename(db, guildId, now, claim.previous);
   if (outcome === 'refused') alert('Discord refused the rename.');
   return outcome;
 }

@@ -141,16 +141,19 @@ describe('rotateHoneypotName', () => {
     );
   });
 
-  it('gives back the claim after a rate limit or a refusal, keeps it after an unconfirmed rename', async () => {
+  it('gives back the claim after a rate limit, a refusal or an unconfirmed rename', async () => {
     claimHoneypotRename(container.db, '2', 10, 0);
     const limited = channel('70');
     limited.setName.mockRejectedValue(new ModerationDispatchRefused('limited'));
     expect(await rotateHoneypotName('2', limited, me, deps(1_000_000))).toBe('rate-limited');
     expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    // The claim is also the rotation's clock: kept, one timeout would put the next try a day (or
+    // a week) away.
     const silent = channel('70');
     silent.setName.mockRejectedValue(new Error('socket hang up'));
     expect(await rotateHoneypotName('2', silent, me, deps(2_000_000))).toBe('unknown');
-    expect(honeypotNaming(container.db, '2').renamedAt).toBe(2_000_000);
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('never renames twice within the cooldown', async () => {
@@ -256,6 +259,20 @@ describe('the rotation job', () => {
     // Server 2 sent nothing, so the only pause is between servers 3 and 4.
     expect(timeout.mock.calls.filter(([, ms]) => ms === 1)).toHaveLength(1);
     timeout.mockRestore();
+  });
+
+  it('tries an unconfirmed weekly rename again the next hour, not a week later', async () => {
+    setHoneypotRotation(container.db, '2', 'weekly', 1);
+    const now = 30 * 86_400_000;
+    const c2 = channel('70');
+    c2.setName.mockRejectedValueOnce(new Error('socket hang up'));
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => now });
+    await job.run(client({ '2': c2 }), now);
+    expect(c2.setName).toHaveBeenCalledOnce();
+    const later = createHoneypotRotationJob({ staggerMs: 1, clock: () => now + 3_600_000 });
+    await later.run(client({ '2': c2 }), now + 3_600_000);
+    expect(c2.setName).toHaveBeenCalledTimes(2);
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(now + 3_600_000);
   });
 
   it('alerts once when a rotating honeypot channel is missing from a cached server', async () => {

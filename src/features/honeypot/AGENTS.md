@@ -34,8 +34,10 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   request (`claimHoneypotRename`), sent through `withModerationDispatch({ retryRateLimit: false })`
   so a 429 fails at once instead of discord.js waiting minutes. A 429 or a refusal gives the claim
   back (nothing changed), manual or scheduled, and so does a `/settings` reply that can't be
-  deferred (no request sent); an unconfirmed rename keeps it. Replies and logs use
-  the name Discord saved. Rotation was approved for one channel by staff who could rename it, so a
+  deferred (no request sent). An unconfirmed rename keeps it when staff asked (they check the name)
+  but gives it back when scheduled: the claim is also the rotation's clock, so keeping it would put
+  the next try a day or a week away; one that did go through is renamed again an hour later.
+  Replies and logs use the name Discord saved. Rotation was approved for one channel by staff who could rename it, so a
   move, a clear or a channel delete turns it off in the store (`writeHoneypot`,
   `clearHoneypotChannelEverywhere`). Staff and the bot both need Manage Channels in the channel.
   Scheduled renames are routine and stay quiet; a refused one, or a honeypot channel missing
