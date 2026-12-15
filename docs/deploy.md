@@ -115,11 +115,11 @@ command="cd ~/tincazz && docker compose pull && docker compose up -d --wait --wa
 - The bot's healthcheck (`HEALTHCHECK` in the `Dockerfile`: every 30 s, 90 s start period, 3
   retries) passes once the bot is connected and has touched `/app/data/heartbeat`. Checks run every
   30 s from the start, so a bot that connects within a minute is reported healthy at the 30 or 60
-  second check. A failing check counts only after the start period, so the checks at 120, 150 and
-  180 s decide: `unhealthy` comes at about 180 s, and a bot that connects in time is healthy by the
-  same check. `--wait-timeout 210` leaves that last check its 10 s timeout and some scheduling
-  slack, so the wait always ends on Docker's verdict (healthy or `unhealthy`) rather than racing
-  it; 180 would cut it off at the very moment of that check.
+  second check. A failing check counts only after the start period, so three failures after it
+  make `unhealthy` at about 150 to 180 s, depending on where the checks fall against the start
+  period. `--wait-timeout 210` leaves the latest of those checks its 10 s timeout and some slack,
+  so the wait ends on Docker's verdict (healthy or `unhealthy`) rather than racing it; 180 could
+  cut it off at the very moment of that check.
 - The bot removes the previous run's heartbeat as its process starts, before logging in: the file
   lives on the data volume, and a fresh one left by the old container would otherwise make the new
   one look healthy before it connected.
