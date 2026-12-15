@@ -13,15 +13,21 @@ import {
 } from '../src/features/imaging/index.js';
 import {
   forRowSlices,
+  renderTextRaster,
   slicePixels,
   takeTurn,
   yieldToLoop,
 } from '../src/features/imaging/raster.js';
 
-// Counts the turns the modules take through the shared helper; it still yields as before.
+// Counts the turns the modules take through the shared helper; it still yields as before. Text
+// renders as before too, unless a test stands in glyphs of its own.
 vi.mock('../src/features/imaging/raster.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/features/imaging/raster.js')>();
-  return { ...actual, yieldToLoop: vi.fn(actual.yieldToLoop) };
+  return {
+    ...actual,
+    yieldToLoop: vi.fn(actual.yieldToLoop),
+    renderTextRaster: vi.fn(actual.renderTextRaster),
+  };
 });
 
 // Image work runs on the bot's event loop: per-pixel JavaScript must give timers and I/O a turn
@@ -287,4 +293,71 @@ describe('per-pixel effects on tall pages', () => {
     // the wall's four octaves, then each page in slices
     expect(turns.stop()).toBeGreaterThanOrEqual(4 + frames.pages * ((512 * 1024) / slicePixels));
   });
+});
+
+describe('glitch, meme and explode output', () => {
+  /**
+   * Glyphs that do not depend on the fonts and Pango of the machine: white blobs of full and half
+   * coverage, as wide as the text may be and a fixed height, so meme's hashes pin only its own
+   * work (the outline and the blend).
+   */
+  const fakeGlyphs = async (_markup: string, options: { width: number }) => {
+    const width = Math.min(options.width, 300);
+    const height = 40;
+    const data = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const a = (x * 7 + y * 13) % 11 < 4 ? 255 : (x + y) % 3 === 0 ? 128 : 0;
+        data.fill(255, i, i + 3);
+        data[i + 3] = a;
+      }
+    }
+    return { data, width, height };
+  };
+
+  const ops = {
+    glitch: (frames: Frames) => applyEffect(frames, 'glitch'),
+    meme: (frames: Frames) => applyMeme(frames, 'top text', 'bottom text'),
+    // Three frames of the pose, enough to cover the warp's map and light on a tall page.
+    explode: (frames: Frames) =>
+      applyEffect(frames, 'explode', {
+        value: { kind: 'integer', amount: 10 },
+        budget: { frames: 3 },
+      }),
+  };
+  // The output of the page-at-a-time loops, pinned before they are sliced.
+  const golden: Record<keyof typeof ops, { still: string; gif: string }> = {
+    glitch: {
+      still: '1cfd3627d9a8ecbcfc87fe9d763e8fa1f606c8975f3592a7933f46e2b312e42a',
+      gif: '652b1c6c83e63880eadced67e74cf292a17abae4d8c11855a4f455b859a97ff4',
+    },
+    meme: {
+      still: '1ec9ed5df6c0ef0cdd9a898878632ef1b3f190befc9cd424aeb09423bc3e42c3',
+      gif: 'd1a2c0842854526daab543f15a12923d6538cb614d55ade16a884f6925a42ca1',
+    },
+    explode: {
+      still: 'e6a640de95e212175dda67727851ea4f2583167cc0231c67d5cf8284467a0a5f',
+      gif: '3d5017625963691dc51fefe848216e5add74e36ca2bc7340d7ac1b46a71e2b79',
+    },
+  };
+  // A 512 x 2048 still and a three-frame 512 x 300 GIF, each page over `slicePixels`.
+  const sources = { still: [512, 2048, 1], gif: [512, 300, 3] } as const;
+
+  for (const [name, apply] of Object.entries(ops) as [keyof typeof ops, typeof ops.meme][]) {
+    for (const [kind, [width, height, pages]] of Object.entries(sources) as [
+      keyof typeof sources,
+      (typeof sources)[keyof typeof sources],
+    ][]) {
+      it(`${name} keeps its output on a ${kind}`, async () => {
+        vi.mocked(renderTextRaster).mockImplementation(fakeGlyphs);
+        try {
+          const out = await apply(strip(width, height, pages));
+          expect(createHash('sha256').update(out.data).digest('hex')).toBe(golden[name][kind]);
+        } finally {
+          vi.mocked(renderTextRaster).mockReset();
+        }
+      });
+    }
+  }
 });
