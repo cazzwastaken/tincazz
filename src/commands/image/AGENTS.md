@@ -6,7 +6,8 @@
   mock inspirational quote GIF (never free text). `theme` (`?quote sunset`) picks a look and
   `chain` (`?quote chain:3`) adds the replies above it as a conversation card; the menu uses the
   default theme and no chain. Where the bot can fetch the message again, the reply carries the
-  Next / Surprise me restyle buttons (`interaction-handlers/quote-restyle.ts`).
+  Next / Surprise me restyle buttons (`interaction-handlers/quote-restyle.ts`). Player guide:
+  `docs/quotes.md`.
 - `?greentext` / `?gt` / `/greentext` (also "Greentext message") puts text next to an image or
   avatar in an anonymous imageboard GIF.
 - `?gif` / `/gif` (also the "Convert to GIF" message context menu) converts an image to a GIF.
@@ -17,14 +18,15 @@
   `?tint blue`...), and the invoked alias picks the effect. `/effect` autocompletes `effect` and
   `value` (`autocompleteRun`, which runs without preconditions, so in DMs too) and re-checks both in
   `chatInputRun`. Discord sends the typed text when no suggestion is clicked, so a label or a
-  suggestion's name as shown also works (`resolveEffectName`, `valueTextOf`). With no source `/effect` shows the usage; an explicit `user` uses that user's
-  avatar. A new effect needs no change here (see `features/imaging/AGENTS.md`).
+  suggestion's name as shown also works (`resolveEffectName`, `valueTextOf`). With no source
+  `/effect` shows the usage; an explicit `user` uses that user's avatar. A new effect needs no
+  change here (see `features/imaging/AGENTS.md`).
 - `?motivate` / `/motivate` (demotivational poster) and `?meme` / `/meme` (top and bottom text) take
   `<top> | <bottom>`.
-- `?petpet` / `?pet` / `?pat` / `/petpet` (also the "Pet" user context menu) pets an avatar or image. A prefix
-  reply pets the replied message's author unless the message has an image.
+- `?petpet` / `?pet` / `?pat` / `/petpet` (also the "Pet" user context menu) pets an avatar or
+  image. A prefix reply pets the replied message's author unless the message has an image.
 - `?ship` / `/ship` (also the "Ship" user context menu) ships two people on a card (logic in
-  `features/social`).
+  `features/social`, player guide `docs/social.md`).
 - `/act <action> user:` / `?act <action> @user`, and every action name as a prefix alias (`?hug`,
   `?bonk`...; the invoked alias picks the action): an animated GIF of the two avatars. A prefix
   reply targets the replied message's author. `pat` is `?petpet`'s, not an action. Counted only in

@@ -59,8 +59,8 @@ The SQLite database is created under `./data/` on first start.
 8. Games run through the shared animation flow (`runAnimatedGame`) and settle in one transaction
    with `settleStake`; do not hand-roll the bet and payout ledger steps (AGENTS.md "Where to
    change things" and `src/features/animation/AGENTS.md`).
-9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, AI chat, the Hall of Fame
-   channel and its exemptions) are per-guild settings in `src/features/settings/`, set by staff with
+9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, AI chat, the
+   honeypot, the Hall of Fame channel and its exemptions) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and
    `/settings show` rules in AGENTS.md "Conventions". A card the bot keeps posted in a channel goes
@@ -71,8 +71,10 @@ The SQLite database is created under `./data/` on first start.
 11. A new table with a `guild_id` column is added to `guildTables`
     (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from.
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
-    [docs/games.md](docs/games.md) for rule or payout changes, [docs/effects.md](docs/effects.md)
-    for image effects, and AGENTS.md (layout, conventions) plus this file when a convention changes.
+    the feature's guide in [docs/](docs/) ([games](docs/games.md) for rule or payout changes,
+    [effects](docs/effects.md), [templates](docs/templates.md), [quotes](docs/quotes.md),
+    [social](docs/social.md), [honeypot](docs/honeypot.md), [moderation](docs/moderation.md)...),
+    and AGENTS.md (layout, conventions) plus this file when a convention changes.
 
 Moderation, the join gate, appeals and anti-nuke have their own safety rules (staff authority
 checked separately from the bot's, cases reserved before any Discord write, uncertain actions never
@@ -119,15 +121,20 @@ The economy is balanced deliberately. Changes here get extra review:
   `test/dice-evaluate.test.ts` fails if the return leaves 98.5–99.5%.
 - A new coin faucet needs its own ledger reason, a claim function in `src/features/economy/` that
   writes in one transaction, and coverage in `test/fuzz-economy.test.ts`.
+
+Explain the reasoning (and the numbers) in the pull request.
+
+## Images and web pages
+
 - Image commands fetch sources only from the allowlist in `src/features/imaging/urls.ts`; never
   widen it to arbitrary hosts (SSRF). AI chat opens pages only through `fetchPage` in
   `src/features/ai-chat/pages.ts`, which refuses non-public addresses; never fetch a URL from a
   message or a search result any other way.
 - Add fonts to `assets/fonts/` only if they are OFL (or similarly licensed), with their licence
-  file. The runtime image needs `fontconfig` and `assets/` to render captions, message
-  screenshots and quotes.
-
-Explain the reasoning (and the numbers) in the pull request.
+  file. Production has no other fonts: the runtime image needs `fontconfig` and `assets/` to render
+  captions, message screenshots, quotes, templates and social cards.
+- Image jobs share the bot's event loop and a 20 second timeout. Keep per-pixel work yielding
+  between pages and within the encode budget (`src/features/imaging/AGENTS.md`, "Performance").
 
 ## Commits
 

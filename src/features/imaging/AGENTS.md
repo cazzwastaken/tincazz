@@ -11,10 +11,10 @@ quoted message's channel after `readableChannel` checks both the invoker and the
 `quote-buttons.ts`: the `qr:*` restyle button custom IDs and the per-person restyle throttle),
 GIF encoding with a size ladder, effects (the registry in `effect-registry.ts`, implementations in
 `effects.ts`, `tint.ts`, `colour-effects.ts`, `filter-effects.ts`, `shape-effects.ts`,
-`motion-effects.ts` and `timing-effects.ts`, shared helpers in `effect-kit.ts`, parameters in
-`effect-params.ts`, `/effect` autocomplete in `effect-choices.ts`; see below), the `effect`,
-`motivate`, `meme` and `petpet`
-operations in `render.ts`; `motivate` decodes its photo at `motivateDecodeBudget` of the page
+`motion-effects.ts`, `timing-effects.ts` and `warps.ts` (engine in `warp.ts`, `magik.ts`), shared
+helpers in `effect-kit.ts`, parameters in `effect-params.ts`, `/effect` autocomplete in
+`effect-choices.ts`; see below), the `effect`, `motivate`, `meme`, `petpet` and `template`
+operations in `render.ts` (`motivate` decodes its photo at `motivateDecodeBudget` of the page
 height and strip limits, since the poster around it is up to 2.5 times its pixels, and the ladder
 predicts a rung's width in proportion for ops that follow the rung, `rungOutputWidth`), the job
 queue (timeout, concurrency, per-user lock), prefix argument parsing, text sanitising, the `cap:*`
