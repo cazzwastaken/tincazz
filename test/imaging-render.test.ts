@@ -18,6 +18,7 @@ import {
   limits,
   messages,
   predictRungBytes,
+  predictRungMs,
   renderImage,
   renderRung,
   rungOutputWidth,
@@ -25,6 +26,7 @@ import {
   sampleFrames,
   samplePlan,
   sniffImage,
+  timeoutSeconds,
 } from '../src/features/imaging/index.js';
 import { frameColor, makeGif, makePng, pixelAt } from './support/images.js';
 
@@ -215,6 +217,53 @@ describe('rung prediction', () => {
       false,
     );
   });
+});
+
+describe('time-aware ladder', () => {
+  it('stops an encode at the time left, in whole seconds libvips takes', () => {
+    expect(timeoutSeconds(20_000)).toBe(20);
+    expect(timeoutSeconds(1_200)).toBe(2);
+    expect(timeoutSeconds(0)).toBe(1);
+    expect(timeoutSeconds(-5_000)).toBe(1);
+    expect(timeoutSeconds(1e9)).toBe(3600);
+  });
+
+  it('predicts a rung from the last one: by width squared, a rebuild only for a new width', () => {
+    const cost = { buildMs: 2000, encodeMs: 4000, width: 512 };
+    expect(predictRungMs(cost, { width: 512, rebuild: false })).toBe(4000);
+    expect(predictRungMs(cost, { width: 256, rebuild: true })).toBe(500 + 1000);
+    expect(predictRungMs(cost, { width: 256, halve: true, rebuild: true })).toBe(500 + 500);
+  });
+
+  // Every call of the clock moves it a second: the first rung "takes" 1 s to build and 1 s to
+  // encode, and the ladder then sees the time of its later calls.
+  const ticking = () => {
+    let t = 0;
+    return () => {
+      t += 1000;
+      return t;
+    };
+  };
+
+  it('skips to the last rung when the others would leave it no time, and always tries the first', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 8, delay: 100, loop: 0 });
+    const op: ImageOperation = { kind: 'effect', effect: 'deepfry' };
+    const first = await renderImage(input, op);
+    expect(first.step).toBe(0);
+    // Just under the first encode: the next rungs are predicted to fit.
+    const maxBytes = Math.floor(first.gif.length * 0.95);
+    const untimed = await renderImage(input, op, { maxBytes });
+    expect(untimed.step).toBeLessThan(4);
+    // A far deadline changes nothing...
+    const far = await renderImage(input, op, { maxBytes, deadline: 1e9, now: ticking() });
+    expect(far.step).toBe(untimed.step);
+    expect(far.gif.equals(untimed.gif)).toBe(true);
+    // ...a near one goes from the first rung straight to the last.
+    const near = await renderImage(input, op, { maxBytes, deadline: 6000, now: ticking() });
+    expect(near.step).toBe(4);
+    const past = await renderImage(input, op, { maxBytes, deadline: 0, now: ticking() });
+    expect(past.step).toBe(4);
+  }, 60_000);
 });
 
 describe('encode budget', () => {

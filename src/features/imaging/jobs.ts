@@ -8,7 +8,8 @@ interface Waiting {
 /**
  * Runs image jobs with bounded concurrency, a bounded FIFO queue and one job per user.
  *
- * The timeout counts from when a task starts. When it fires the signal is aborted and the caller
+ * The timeout counts from when a task starts; the task gets its deadline (`performance.now()` ms),
+ * so it can plan its work to finish before it. When it fires the signal is aborted and the caller
  * is rejected with `messages.timeout` at once, but a task that ignores the signal (a stuck sharp
  * call) keeps running. So the concurrency slot and the user's lock are both held until the task
  * actually settles: concurrency stays honest and a user cannot stack stuck jobs.
@@ -35,7 +36,7 @@ export class ImageJobs {
     return this.waiting.length;
   }
 
-  run<T>(userId: string, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  run<T>(userId: string, task: (signal: AbortSignal, deadline: number) => Promise<T>): Promise<T> {
     if (this.users.has(userId)) return Promise.reject(new ImagingError(messages.busyUser));
     if (this.running >= this.concurrency && this.waiting.length >= this.queueSize) {
       return Promise.reject(new ImagingError(messages.busy));
@@ -45,13 +46,14 @@ export class ImageJobs {
       const start = () => {
         this.running++;
         const controller = new AbortController();
+        const deadline = performance.now() + this.timeoutMs;
         const timer = setTimeout(() => {
           controller.abort();
           reject(new ImagingError(messages.timeout));
         }, this.timeoutMs);
         let result: Promise<T>;
         try {
-          result = task(controller.signal);
+          result = task(controller.signal, deadline);
         } catch (error) {
           result = Promise.reject(error);
         }

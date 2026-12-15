@@ -109,9 +109,38 @@ export function rungPredictedOver(
   return predictRungBytes(measured, rung) * predictionSafety > maxBytes;
 }
 
+/** The time the last rung took, the base for predicting later rungs: its decode and op, its encode. */
+export interface MeasuredCost {
+  buildMs: number;
+  encodeMs: number;
+  /** the width it encoded at */
+  width: number;
+}
+
+/**
+ * Ms a rung is expected to take: its encode, plus a new decode and op when its width changes,
+ * scaled like its bytes (by width squared, as the later rungs keep the first rung's frame count;
+ * the encode halved for half the frames).
+ */
+export function predictRungMs(
+  cost: MeasuredCost,
+  rung: { width: number; halve?: boolean; rebuild: boolean },
+): number {
+  const scale = (rung.width / cost.width) ** 2;
+  return (rung.rebuild ? cost.buildMs * scale : 0) + cost.encodeMs * scale * (rung.halve ? 0.5 : 1);
+}
+
+/**
+ * How much longer than predicted a rung may run before the job times out (a busy host, a slower
+ * second encode). A rung is skipped unless it and the last rung both fit the time left this much
+ * slower than predicted.
+ */
+const timeSafety = 1.5;
+
 /**
  * From best quality to smallest output; the first step that fits the byte limit wins. After an
- * encode over the limit, rungs predicted to stay over it are skipped without decoding.
+ * encode over the limit, rungs predicted to stay over it are skipped without decoding, and so are
+ * rungs that would leave no time for the last one (see `timeSafety`).
  */
 const ladder: readonly LadderStep[] = [
   { maxWidth: 512 },
@@ -302,33 +331,59 @@ export async function renderRung(
  *
  * The first rung that encodes sets the frame count (`FrameBudget`): every later rung keeps at most
  * as many frames, so it encodes fewer pixels (pages of a narrower rung are smaller) and the byte
- * prediction by width holds.
+ * prediction by width holds. With a `deadline` (`now()` ms, the job's), a rung is also skipped when
+ * its predicted time and the last rung's (`predictRungMs`, `timeSafety`) would not both fit before
+ * it, so a slow first try goes straight to the smallest rung instead of timing out; the last rung
+ * is always tried. Each encode stops at the deadline.
  */
 export async function renderImage(
   input: Buffer,
   op: ImageOperation,
-  options: { maxBytes?: number; signal?: AbortSignal } = {},
+  options: {
+    maxBytes?: number;
+    signal?: AbortSignal;
+    deadline?: number;
+    now?: () => number;
+  } = {},
 ): Promise<RenderResult> {
-  const { signal } = options;
+  const { signal, deadline } = options;
+  const now = options.now ?? (() => performance.now());
   const maxBytes = options.maxBytes ?? limits.outputBytes;
   let frames: Frames | undefined;
   let frameMaxWidth = 0;
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
   let measuredMaxWidth = 0;
+  let cost: MeasuredCost | undefined;
   let budget = fullBudget;
   // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
   const probe = baseDecodeOptions(op, limits.maxWidth);
   const scales = probe.upscale !== false;
+  const last = ladder.at(-1);
   for (const [step, rung] of ladder.entries()) {
     // Measure the encoded canvas, not the thumbnail on a greentext post.
     const width = measured
       ? rungOutputWidth(rung.maxWidth, measured, measuredMaxWidth, scales)
       : rung.maxWidth;
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
+    if (cost && deadline !== undefined && last && rung !== last) {
+      const next = predictRungMs(cost, {
+        width,
+        halve: rung.halve,
+        rebuild: rung.maxWidth !== frameMaxWidth,
+      });
+      const lastWidth = measured
+        ? rungOutputWidth(last.maxWidth, measured, measuredMaxWidth, scales)
+        : last.maxWidth;
+      const end = predictRungMs(cost, { width: lastWidth, halve: last.halve, rebuild: true });
+      if (now() + timeSafety * (next + end) > deadline) continue;
+    }
+    let buildMs: number | undefined;
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
+      const started = now();
       frames = await renderRung(input, op, rung.maxWidth, budget, signal);
+      buildMs = now() - started;
       frameMaxWidth = rung.maxWidth;
       // A narrow source can land on the width it already encoded at. Skip the rung unless
       // it halves the frames.
@@ -341,8 +396,19 @@ export async function renderImage(
     // post, a turned frame) is sampled down here, evenly.
     const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight, budget));
     if (budget === fullBudget) budget = { frames: current.pages };
-    const gif = await encodeGif(current, rung.tuning);
+    const started = now();
+    const gif = await encodeGif(
+      current,
+      rung.tuning,
+      deadline === undefined ? undefined : deadline - started,
+    );
     signal?.throwIfAborted();
+    // A rung that reused the frames keeps the build time measured with them.
+    cost = {
+      buildMs: buildMs ?? cost?.buildMs ?? 0,
+      encodeMs: now() - started,
+      width: current.width,
+    };
     encodedWidth = current.width;
     if (gif.length <= maxBytes) {
       return { gif, width: current.width, pages: current.pages, step };

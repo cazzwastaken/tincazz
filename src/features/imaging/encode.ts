@@ -23,11 +23,21 @@ const gifEffort = 4;
  */
 export const maxGifDelayMs = 65_535;
 
+/** libvips's timeout for `ms`: whole seconds, from 1 (0 would mean none) to an hour. */
+export function timeoutSeconds(ms: number): number {
+  return Math.min(3600, Math.max(1, Math.ceil(ms / 1000)));
+}
+
 /**
  * Encode the strip as a GIF, keeping delays and loop. A single static frame carries no delay. A
- * frame over the GIF format's 16 bit sides is reported as too many pixels.
+ * frame over the GIF format's 16 bit sides is reported as too many pixels. libvips stops after
+ * `timeoutMs` (the job's time left, so a job that timed out frees its core soon after).
  */
-export async function encodeGif(frames: Frames, tuning: GifTuning = {}): Promise<Buffer> {
+export async function encodeGif(
+  frames: Frames,
+  tuning: GifTuning = {},
+  timeoutMs: number = limits.jobTimeoutMs,
+): Promise<Buffer> {
   try {
     return await toSharp(frames)
       .gif({
@@ -36,7 +46,7 @@ export async function encodeGif(frames: Frames, tuning: GifTuning = {}): Promise
         effort: gifEffort,
         ...tuning,
       })
-      .timeout({ seconds: limits.jobTimeoutMs / 1000 })
+      .timeout({ seconds: timeoutSeconds(timeoutMs) })
       .toBuffer();
   } catch (error) {
     if (error instanceof Error && error.message.includes('too large for the GIF format')) {

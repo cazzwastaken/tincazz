@@ -141,7 +141,7 @@ export {
   resolveEffectName,
 } from './effect-registry.js';
 export { captionBarHeight } from './effects.js';
-export { encodeGif, type GifTuning, maxGifDelayMs } from './encode.js';
+export { encodeGif, type GifTuning, maxGifDelayMs, timeoutSeconds } from './encode.js';
 export { fewFramesMessage, ImagingError, messages } from './errors.js';
 export {
   downloadBytes,
@@ -292,8 +292,10 @@ export {
   applyOperation,
   frameWise,
   type ImageOperation,
+  type MeasuredCost,
   type MeasuredEncode,
   predictRungBytes,
+  predictRungMs,
   type RenderResult,
   renderImage,
   renderRung,
