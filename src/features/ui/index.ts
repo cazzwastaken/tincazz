@@ -85,5 +85,6 @@ export {
   markdownName,
   type NameOptions,
   nameGraphemes,
+  serverName,
   type UserLike,
 } from './names.js';

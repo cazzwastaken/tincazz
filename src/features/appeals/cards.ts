@@ -13,7 +13,7 @@ import {
 } from 'discord.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import { staffText } from '../moderation/staff-text.js';
-import { accents, card, cardReply } from '../ui/index.js';
+import { accents, card, cardReply, serverName } from '../ui/index.js';
 import { appealLimits } from './config.js';
 import { type AppealBanId, appealTextInputId, encodeAppealId } from './custom-ids.js';
 import type { Appeal } from './store.js';
@@ -214,7 +214,7 @@ export function appealCard(
 
 /** The DM that tells the user the decision. */
 export function decisionDm(server: string, appeal: Appeal): MessageCreateOptions {
-  const name = `**${staffText(server)}**`;
+  const name = `**${serverName(server)}**`;
   const lines =
     appeal.status === 'accepted'
       ? [`Your appeal was accepted for the referenced ban from ${name}.`]

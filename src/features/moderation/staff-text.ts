@@ -1,9 +1,11 @@
 import { escapeMarkdown } from 'discord.js';
 
 /**
- * Staff-written text (a case reason, a note, an AutoMod rule name, a server name) made safe to show
- * inside a message: Markdown and masked links are escaped and `<` is replaced, so no mention,
- * channel, emoji or timestamp markup renders. Mentions never ping anyway (`allowedMentions`).
+ * Staff-written text (a case reason, a note, an AutoMod rule name, a server name on a staff card)
+ * made safe to show inside a message: Markdown and masked links are escaped and `<` is replaced,
+ * so no mention, channel, emoji or timestamp markup renders. Mentions never ping anyway
+ * (`allowedMentions`). Bare links and invites still work: a server name in a DM to a member goes
+ * through `serverName` (`ui/names.ts`) instead.
  */
 export function staffText(text: string): string {
   return escapeMarkdown(text.replaceAll('<', '‹'), { maskedLink: true });

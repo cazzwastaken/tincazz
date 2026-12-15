@@ -133,7 +133,7 @@ describe('name properties', () => {
   it('markdown names never carry a link, mention or unescaped markdown', () => {
     fc.assert(
       fc.property(fc.oneof(messyText, linkyText), (raw) => {
-        // The social default, and the honeypot DM's server name (longer, another fallback).
+        // The social default, and a DM's server name (`serverName`: longer, another fallback).
         for (const options of [undefined, { maxGraphemes: 100, fallback: 'the server' }]) {
           const name = markdownName(raw, options);
           expect(name).not.toContain('<');

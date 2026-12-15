@@ -27,6 +27,9 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   in `writeCheckedMember` only when Discord applied the write or might have, regardless of whether
   the case outcome saved.
 - The owner and this bot are never counted (including automatic actions).
+- The owner's DMs (`nukeOwnerCard`, `protectionOwnerCard`) name the server through `serverName`
+  and roles through `roleNameText` or `namedRoles` (`markdownName`, `ui/names.ts`), never bare
+  `escapeMarkdown`: the actor may just have renamed them.
 - Trusted users and bots still count and alert, but their current trust or ownership is checked
   before quarantine and between role removals.
 - The default 5 actions in 60 seconds can quarantine a non-owner admin responding to a raid.

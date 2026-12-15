@@ -45,6 +45,9 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   the mod log channel View Channel; `test/moderation-audience.test.ts` checks it against
   discord.js' permission math).
 - Audit log events need View Audit Log; AutoMod events need Manage Server.
+- The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper.ts`) name the server
+  through `serverName` (`ui/names.ts`), so a server name never renders as a link, invite or
+  markup; reasons go through `staffText`.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
 - Automatic actions (timed ban expiry `expire:<case>`, warning escalation
   `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic

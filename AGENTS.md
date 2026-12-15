@@ -171,7 +171,8 @@ src/
                   slap, bonk...: animated two-avatar GIFs from declarative scenes, counted per
                   server in `social_actions`, `/act stats`); details: social/AGENTS.md
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
-    ui/           shared Components V2 card helpers, `card-sync.ts`; details: ui/AGENTS.md
+    ui/           shared Components V2 card helpers, `card-sync.ts`, `names.ts` (`markdownName`,
+                  `serverName` for a server name in a DM); details: ui/AGENTS.md
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
   interaction-handlers/  component and modal handlers; details: interaction-handlers/AGENTS.md
   listeners/      Discord and Sapphire event listeners; details: listeners/AGENTS.md

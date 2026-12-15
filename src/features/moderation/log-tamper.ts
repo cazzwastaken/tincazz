@@ -10,9 +10,9 @@ import {
 } from 'discord.js';
 import { type LogKind, logKinds } from '../logs/config.js';
 import { logChannelId } from '../settings/store.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, serverName } from '../ui/index.js';
 import { type MessageSnapshot, messageSnapshot } from './message-snapshots.js';
-import { plainText, staffText } from './staff-text.js';
+import { plainText } from './staff-text.js';
 
 export const logTamperLimits = {
   /** How long to wait for Discord's audit log to catch up with the delete event. */
@@ -501,7 +501,7 @@ function header(facts: AlertFacts, title: string): string[] {
     .join(', ');
   return [
     `### ${title}`,
-    `**Server:** ${staffText(facts.guildName)}`,
+    `**Server:** ${serverName(facts.guildName)}`,
     `**Log route:** ${kinds} — <#${facts.channelId}>`,
     `**Deleted by:** ${deleterText(facts.deleter)}`,
     `**Deleted at:** <t:${Math.floor(facts.deletedAt / 1000)}:F>`,

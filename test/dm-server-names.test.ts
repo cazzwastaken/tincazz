@@ -1,0 +1,257 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  type NukeReport,
+  namedRoles,
+  nukeOwnerCard,
+  protectionOwnerCard,
+  type QuarantineOutcome,
+  type RoleRef,
+  roleNameText,
+} from '../src/features/antinuke/index.js';
+import { decisionDm } from '../src/features/appeals/cards.js';
+import type { Appeal } from '../src/features/appeals/store.js';
+import { gateKickDm } from '../src/features/gate/cards.js';
+import { honeypotDm, honeypotExemptDm } from '../src/features/honeypot/index.js';
+import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper.js';
+import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
+import { markdownName, serverName } from '../src/features/ui/index.js';
+import { cardText } from './support/card.js';
+
+const appeal = (status: 'accepted' | 'denied'): Appeal =>
+  ({
+    caseId: 4,
+    channelId: '30',
+    createdAt: 1,
+    decidedAt: 2,
+    decidedBy: '50',
+    decisionReason: status === 'denied' ? 'No.' : null,
+    guildId: '10',
+    messageId: '40',
+    publishToken: null,
+    text: 'Please let me back in.',
+    unbanCaseId: 5,
+    userId: '20',
+    userNotified: null,
+    status,
+  }) as Appeal;
+
+const notice = (action: DmNotice['action'], server: string): DmNotice => ({
+  action,
+  server,
+  caseId: 7,
+  reason: 'Spam',
+  includeReason: true,
+});
+
+const nukeReport: NukeReport = {
+  actorId: '60',
+  summary: { counts: { ban: 5 }, total: 5, firstAt: 1, lastAt: 2 },
+  threshold: 5,
+  windowSeconds: 60,
+  everyone: [],
+  alertReason: 'alert-mode',
+};
+
+const tamperFacts = (guildName: string) => ({
+  guildId: '10',
+  guildName,
+  destinations: [{ kind: 'mod' as const, channelId: '30' }],
+  channelId: '30',
+  authorId: '20',
+  deleter: { executorId: '50', reason: 'known' as const },
+  deletedAt: 1_700_000_000_000,
+});
+
+const shown = (container: unknown) => cardText({ components: [container] });
+
+/** Every DM that names a server, to a member or to its owner and admins, as the text it shows. */
+const builders: Record<string, (server: string) => string> = {
+  'honeypot softban': (server) => cardText({ components: [honeypotDm(server)] }),
+  'honeypot exempt': (server) => cardText({ components: [honeypotExemptDm(server)] }),
+  'gate kick': (server) => cardText(gateKickDm(server, 7, 1_700_000_000_000, 3)),
+  'moderation warn': (server) => cardText(noticeMessage(notice('warn', server))),
+  'moderation timeout': (server) => cardText(noticeMessage(notice('timeout', server))),
+  'moderation kick': (server) => cardText(noticeMessage(notice('kick', server))),
+  'moderation ban': (server) => cardText(noticeMessage(notice('ban', server))),
+  'appeal accepted': (server) => cardText(decisionDm(server, appeal('accepted'))),
+  'appeal denied': (server) => cardText(decisionDm(server, appeal('denied'))),
+  'anti-nuke owner alert': (server) => shown(nukeOwnerCard(nukeReport, server)),
+  'anti-nuke protection owner alert': (server) =>
+    shown(protectionOwnerCard({ id: '10', name: server }, 'Anti-nuke paused', ['Line.'])),
+  'log tamper alert': (server) =>
+    shown(singleAlertCard(tamperFacts(server), { available: true, text: 'gone' })),
+  'log tamper bulk alert': (server) => shown(bulkAlertCard(tamperFacts(server), 1, [])),
+};
+
+describe('server names in DMs', () => {
+  for (const [label, build] of Object.entries(builders)) {
+    describe(label, () => {
+      it('names a plain server as it is', () => {
+        expect(build('Test Server')).toContain('Test Server');
+      });
+
+      it('never renders an invite or a link from the name', () => {
+        for (const name of ['discord.gg/abc', 'https://evil.example/x']) {
+          const text = build(name);
+          expect(text).not.toContain(name);
+          expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|evil\.example\//);
+          expect(text).toContain(serverName(name));
+        }
+      });
+
+      it('never renders a masked link from the name', () => {
+        const text = build('[x](https://e.example)');
+        expect(text).not.toContain('](https://e.example');
+        expect(text).not.toContain('://e.example');
+        expect(text).toContain('\\[x\\]');
+      });
+
+      it('never renders mention markup from the name', () => {
+        const text = build('<@&1>');
+        expect(text).not.toContain('<@&1>');
+        expect(text).toContain('‹@&1>');
+      });
+
+      it('shows markdown in the name as text', () => {
+        const text = build('**bold**');
+        expect(text).toContain('\\*\\*bold\\*\\*');
+        expect(text).not.toMatch(/(^|[^\\])\*\*bold/);
+      });
+
+      it('says "the server" for a name with nothing visible', () => {
+        const text = build('​ㅤ ');
+        expect(text).toContain('the server');
+        expect(text).not.toContain('ㅤ');
+        expect(text).not.toContain('****');
+      });
+    });
+  }
+});
+
+describe('serverName', () => {
+  const linky = fc
+    .array(
+      fc.oneof(
+        fc.constantFrom(
+          'discord.gg/',
+          'https://',
+          '](',
+          '[',
+          ']',
+          '<@&',
+          '<#',
+          '>',
+          '**',
+          '__',
+          '||',
+          '`',
+          '\\',
+          '.com/',
+          '​',
+          'ㅤ',
+          ' ',
+        ),
+        fc.string({ maxLength: 4 }),
+      ),
+      { maxLength: 16 },
+    )
+    .map((parts) => parts.join(''));
+  const name = fc.oneof(linky, fc.string({ unit: 'grapheme', maxLength: 120 }));
+
+  it('is markdownName with a 100-grapheme limit and "the server" fallback', () => {
+    fc.assert(
+      fc.property(name, (raw) => {
+        expect(serverName(raw)).toBe(
+          markdownName(raw, { maxGraphemes: 100, fallback: 'the server' }),
+        );
+      }),
+    );
+  });
+
+  it('never carries a link, an invite or mention markup into any member DM', () => {
+    fc.assert(
+      fc.property(name, (raw) => {
+        const safe = serverName(raw);
+        expect(safe.length).toBeGreaterThan(0);
+        for (const needle of ['<', '](', '://', '.gg/', '.com/']) {
+          expect(safe).not.toContain(needle);
+        }
+        for (const build of Object.values(builders)) {
+          expect(build(raw)).toContain(safe);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe('role names in the anti-nuke owner DMs', () => {
+  const hostile = [
+    'discord.gg/abc',
+    'https://evil.example/x',
+    '[x](https://e.example)',
+    '<@&1>',
+    '**bold**',
+  ];
+  const quarantined = (roles: RoleRef[]): NukeReport => {
+    const quarantine: QuarantineOutcome = {
+      member: 'found',
+      saved: true,
+      removed: roles,
+      refused: [],
+      uncertain: [],
+      managed: [],
+      above: [],
+      noManageRoles: [],
+      skipped: [],
+    };
+    return { ...nukeReport, alertReason: undefined, quarantine } as NukeReport;
+  };
+  /** Each owner DM that lists roles by name, as the text it shows. */
+  const lists: Record<string, (roles: RoleRef[]) => string> = {
+    'quarantine report': (roles) => shown(nukeOwnerCard(quarantined(roles), 'Test Server')),
+    'protection alert': (roles) =>
+      shown(
+        protectionOwnerCard({ id: '10', name: 'Test Server' }, 'Anti-nuke', [
+          `**Roles:** ${namedRoles(roles)}.`,
+        ]),
+      ),
+  };
+
+  for (const [label, build] of Object.entries(lists)) {
+    describe(label, () => {
+      it('never renders a link, an invite, mention markup or formatting from a role name', () => {
+        const text = build(hostile.map((name, i) => ({ id: String(100 + i), name })));
+        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|\]\(https|<@&1>/);
+        expect(text).not.toMatch(/(^|[^\\])\*\*bold/);
+        expect(text).toContain('\\*\\*bold\\*\\*');
+        expect(text).toContain('\\[x\\]');
+        expect(text).toContain('‹@&1>');
+        for (const name of hostile)
+          expect(text).toContain(markdownName(name, { maxGraphemes: 100 }));
+      });
+
+      it('names a role with nothing visible by its ID', () => {
+        const text = build([{ id: '123', name: '\u200b\u3164 ' }]);
+        expect(text).toContain('123');
+        expect(text).not.toContain('\u3164');
+        expect(text).not.toContain('****');
+      });
+    });
+  }
+
+  it('keeps role names safe for any name', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'grapheme', maxLength: 120 }), (name) => {
+        const role = { id: '7', name };
+        for (const text of [roleNameText(role), namedRoles([role])]) {
+          for (const needle of ['<', '](', '://', '.gg/']) expect(text).not.toContain(needle);
+        }
+        expect(lists['quarantine report']?.([role])).toContain(roleNameText(role));
+        expect(lists['protection alert']?.([role])).toContain(namedRoles([role]));
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
