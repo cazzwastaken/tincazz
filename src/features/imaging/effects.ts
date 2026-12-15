@@ -22,7 +22,7 @@ import {
   pickPages,
   samplePlan,
 } from './frames.js';
-import { rawInput, renderPages, yieldToLoop } from './raster.js';
+import { forRowSlices, rawInput, renderPages, yieldToLoop } from './raster.js';
 
 // The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
 // where it processes page by page) and returns new frames.
@@ -240,21 +240,29 @@ export async function circle(frames: Frames, signal?: AbortSignal): Promise<Fram
   }
   const out = { width: side, pageHeight: side };
   const data = Buffer.alloc(frameBytes(out) * frames.pages);
+  const src = frames.data;
   for (let page = 0; page < frames.pages; page++) {
-    await yieldToLoop();
-    signal?.throwIfAborted();
     const srcBase = page * frameBytes(frames);
     const dstBase = page * frameBytes(out);
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const m = mask[y * side + x] ?? 0;
-        if (m === 0) continue;
-        const s = srcBase + ((y + top) * frames.width + x + left) * 4;
-        const d = dstBase + (y * side + x) * 4;
-        frames.data.copy(data, d, s, s + 3);
-        data[d + 3] = Math.round(((frames.data[s + 3] ?? 0) * m) / 255);
-      }
-    }
+    await forRowSlices(
+      side,
+      side,
+      (start, end) => {
+        for (let y = start; y < end; y++) {
+          for (let x = 0; x < side; x++) {
+            const m = mask[y * side + x] ?? 0;
+            if (m === 0) continue;
+            const s = srcBase + ((y + top) * frames.width + x + left) * 4;
+            const d = dstBase + (y * side + x) * 4;
+            data[d] = src[s] ?? 0;
+            data[d + 1] = src[s + 1] ?? 0;
+            data[d + 2] = src[s + 2] ?? 0;
+            data[d + 3] = Math.round(((src[s + 3] ?? 0) * m) / 255);
+          }
+        }
+      },
+      { signal },
+    );
   }
   return { ...frames, ...out, data, delay: [...frames.delay] };
 }

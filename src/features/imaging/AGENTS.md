@@ -141,12 +141,12 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   `forRowSlices` (`raster.ts`) runs a page's rows `slicePixels` (128k) at a time, and its turns
   come from `takeTurn`, which gives work running at once (pages drawn together, two jobs) one pass
   of the loop each, so their slices never run back to back. `mapBytes`, `mapPagePixels`, rainbow,
-  jail's pages and the templates' textures use it, and `fractalNoise` takes a turn per octave;
-  `renderPages` and `animate` take one per page, `framePhoto` every four frames, the mirrors,
-  `circle` and the meme and poster loops per page, and the warp engine per slice of rows. A slice
-  of rainbow's loop takes about 8 ms (twice that the first time, before the JIT), so the longest
-  holds on a 512 x 2048 page are about 20 ms (rainbow's first slice 37 ms) where a whole page held
-  the loop for 50-120 ms. Keep a loop you add under ~15 ms between turns.
+  `circle`, jail's pages and the templates' textures use it, and `fractalNoise` takes a turn per
+  octave; `renderPages` and `animate` take one per page, `framePhoto` every four frames, the
+  mirrors, the flips and the meme and poster loops per page, and the warp engine per slice of
+  rows. A slice of rainbow's loop takes about 8 ms (twice that the first time, before the JIT), so
+  the longest holds on a 512 x 2048 page are about 20 ms (rainbow's first slice 37 ms) where a
+  whole page held the loop for 50-120 ms. Keep a loop you add under ~15 ms between turns.
   `test/imaging-event-loop.test.ts` checks the turns and that the output is unchanged.
 
 ## Quotes

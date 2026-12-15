@@ -264,14 +264,14 @@ const registry = {
     description: 'Flip it left to right.',
     family: 'mirror',
     frameWise: true,
-    apply: hflip,
+    apply: (frames, { signal }) => hflip(frames, signal),
   }),
   vflip: defineEffect({
     label: 'Flip vertically',
     description: 'Flip it upside down.',
     family: 'mirror',
     frameWise: true,
-    apply: vflip,
+    apply: (frames, { signal }) => vflip(frames, signal),
   }),
 
   // colour

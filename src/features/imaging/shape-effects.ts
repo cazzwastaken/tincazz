@@ -2,31 +2,39 @@ import sharp from 'sharp';
 import { limits } from './config.js';
 import { cropCentre, transparent } from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
-import { rawInput, renderPages } from './raster.js';
+import { rawInput, renderPages, takeTurn } from './raster.js';
 
 // Effects that change an image's shape or layout: flips, turns, stretching and tiling. Each output
 // frame is at most as wide as the size ladder's rung (only `rotate` grows past its source's width,
 // in proportion to the rung) and the strip stays within the decode limits, so the ladder's width
 // predictions still hold.
 
-/** Each frame mirrored left to right. */
-export function hflip(frames: Frames): Frames {
+/** Each frame mirrored left to right, a page between turns of the event loop. */
+export async function hflip(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   const data = Buffer.alloc(frames.data.length);
   frames.data.copy(data);
   // A fresh allocation starts at offset 0 of its own memory, so it can be read as whole pixels.
   const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
-  const { width } = frames;
-  const rows = frames.pageHeight * frames.pages;
-  for (let y = 0; y < rows; y++) pixels.subarray(y * width, (y + 1) * width).reverse();
+  const { width, pageHeight } = frames;
+  for (let page = 0; page < frames.pages; page++) {
+    await takeTurn();
+    signal?.throwIfAborted();
+    const end = (page + 1) * pageHeight;
+    for (let y = page * pageHeight; y < end; y++) {
+      pixels.subarray(y * width, (y + 1) * width).reverse();
+    }
+  }
   return { ...frames, data, delay: [...frames.delay] };
 }
 
-/** Each frame upside down. */
-export function vflip(frames: Frames): Frames {
+/** Each frame upside down, a page between turns of the event loop. */
+export async function vflip(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   const data = Buffer.alloc(frames.data.length);
   const rowBytes = frames.width * 4;
   const h = frames.pageHeight;
   for (let page = 0; page < frames.pages; page++) {
+    await takeTurn();
+    signal?.throwIfAborted();
     const base = page * rowBytes * h;
     for (let y = 0; y < h; y++) {
       const from = base + (h - 1 - y) * rowBytes;

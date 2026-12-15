@@ -153,6 +153,8 @@ describe('per-pixel effects', () => {
     haah: '614c43b2ba25d404393d0fd20de12f877bde47c7a18ae98f07d92e71da40cc54',
     waaw: 'de532ef20959037e5367732d782a35691edb2c1dae3cfb988e211c61553ef0e8',
     shake: '70ee3042a29fe22c5e275963c33af8ce60ed04b992f0d3235106a79eedc50a30',
+    hflip: '36dde94ffe8c461e8147234a27dfe2ca8346962678cbae0e01ba2238da5a81fa',
+    vflip: 'b640f7b3340a42745270a5874c20d32b353e8051841c20701ece179d8f5f508f',
   };
 
   for (const [effect, hash] of Object.entries(golden)) {
