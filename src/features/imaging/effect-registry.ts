@@ -59,8 +59,8 @@ export interface EffectSpec<P extends EffectParam | undefined> {
   /**
    * Every output frame comes from its own source frame alone, at one size for all, with the delays
    * and loop kept (no motion, retiming, reordering or reading one frame for all), so dropping
-   * frames before it gives the same bytes as after: the encode budget's stride then runs first
-   * (`frameWise` in `render.ts`) and it only works on the frames kept. Default false; the
+   * frames before it gives the same bytes as after: the decode keeps only the frames the budget
+   * allows (`decodeCap` in `render.ts`) and it only works on those. Default false; the
    * frame-wise test in `test/imaging-render.test.ts` checks every effect that sets it.
    */
   frameWise?: boolean;

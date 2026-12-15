@@ -36,8 +36,10 @@ per-user bounty `defaultBounty` and `ripYears`), so rendering looks nothing up. 
 template to its decode options and its renderer. Scenes are sized from the rung, never the source,
 so outputs follow the rung for `rungOutputWidth`; a photo in a box of a clamped shape decodes at
 twice the box's width, capped at the rung (`photoDecode`), so a wide source is cropped and scaled
-down rather than up. `maxFrames` (from `frameCap` of the scene) trims the frames decode keeps, so
-the strip holds only what the op draws; every page is still read. Only `firstMs` skips reading:
+down rather than up. Each template's decode asks for exactly the frames its animated page can
+encode (`budgetFrames` of the scene it draws for that source: the wanted name and the painting's
+placard are measured), so the strip holds only what the op draws and the template draws every frame
+it is given; every page is still read. Only `firstMs` skips reading:
 triggered plays only an animation's first two seconds, so a GIF whose first frame lasts that long
 becomes one frame and shakes like a still. `framePhoto` yields to the event loop every four
 frames. Lines in Barlow Condensed (`displayFont`) or DM Serif Display (names, rewards, the TV
@@ -54,8 +56,8 @@ dropped). `||Spoilers||` are left out. Text left empty is refused (`undrawableTe
 text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`
 pointing at a config whose only `<dir>` is `assets/fonts`. Never add logos, brand art or template pictures: the watermarks are text-only
 parodies. A still source gives a still GIF (triggered always moves); an animation keeps its frames
-up to `frameCap`, which holds width x height x frames under `encodePixelBudget` so busy GIFs encode
-within the job timeout (animated posters and scenes are drawn at three quarters of the rung or less).
+up to the frame budget (see "Performance"; animated posters and scenes are drawn at three quarters
+of the rung or less, so more frames fit).
 
 ## Where to change things
 
@@ -77,41 +79,68 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
   files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.
   The retry rungs (`squeezed`) also drop dithering.
-- The encode budget (`renderImage`): one encode takes at most `limits.encodePixels` (width x
-  page height x frames, 8 million). Over it, the first rung keeps one frame in `encodeStride`
-  (`keepEvery`: an even stride, so a loop shows no hitch; each kept frame takes its group's
-  delays, so it plays as long, and an animation that stops still ends on its last frame), and
-  the later rungs keep that stride, so each encodes fewer pixels and the predictions by width
-  hold. The stride is a whole number, so the cut comes in steps: 100 frames of 512 x 512 keep
-  25, and a spin of a still just taller than 512 x 780 keeps 10 of its 20. Most GIFs are under
-  it (498 x 280 up to 57 frames).
-- Frame-wise ops (`frameWise`: gif, bubble, caption, meme, motivate and the effects marked
-  `frameWise` in the registry) get the stride before they run, learnt from their first two
-  frames, so they only work on the frames kept; the bytes are the same as dropping frames at encode
-  (`test/imaging-render.test.ts` checks every one). Ops that move, retime or draw frames of their
-  own drop frames at encode, after running on all of them.
-- Measured on the worst sources (100 noisy 512 px frames, deepfried or spun): the encode takes
-  0.5-0.9 µs a pixel (3.4 s) and the whole job about 5 s of CPU. Pinned to one core, one job
-  took 5 s and two at once 10 s each; on two cores, 8 s each. Noisy sources encode to up to
-  about 1 byte a pixel, so 8 MB at the budget, under the 10 MB limit, and the first rung fits.
-  A forced retry (an artificially low byte limit, which skips to the 384 px rung) took 8.3 s on
-  one core. On cores half as fast, one worst-case job (10 s, or 17 s with a retry) or two on
-  two cores (16 s) fits the 20 s timeout, but two at once on one core (20 s) does not.
+- Delays are written by `gifDelays`: whole centiseconds of at least 20 ms (browsers and Discord
+  play one of 10 ms or less at 100 ms), each rounding carried into the next frame.
+- The frame budget (`FrameBudget`, `budgetFrames` in `frames.ts`): an output keeps at most the
+  frames that fit `limits.encodePixels` (width x page height x frames, 8 million: 30 frames of 512
+  x 512, 15 of 512 x 1024, 7 of 512 x 2048), never more than the ladder's first rung encoded. Most
+  GIFs are under it (498 x 280 up to 57 frames). Frames over it are sampled evenly
+  (`sampleGroups`, `samplePlan`, `sampleFrames`): each kept frame shows its group's first page and
+  lasts the whole group, so the animation plays as long, and one that stops still ends on its last
+  page (`keptPage`).
+- Sampled once, at decode: `decodeCap` (`render.ts`) asks how many frames the op can encode for
+  the decoded page size, before any pixel is decoded (`DecodeOptions.maxFrames`), and the strip
+  keeps only those. A frame-wise op's page size is learnt by running it on a blank two-frame strip
+  (skipped when the whole strip would fit the budget even four times bigger); an effect keeps its
+  page size, and declares in `sampling` when it takes more or fewer source frames than it outputs
+  (boomerang, `boomerangSourceFrames`) or must be sampled as an animation that stops (freeze,
+  reverse, boomerang); a template asks with the exact scene it draws (`photoDecode` and the
+  templates' decode options: the wanted name and the painting's placard are measured). Ops that make frames of
+  their own make no more than the budget (`motionFrames`, `stillPose`, `poseWarp`, `boomerangPlan`,
+  `reverse`, `jumble`, triggered's `tickTimeline`), so the encode keeps every frame drawn and a
+  frame is never computed to be dropped. `renderImage` still samples anything over the budget
+  before encoding (greentext's post grows with its frames).
+- The size ladder (`renderImage`): 512, 512 squeezed, 384, 256, then 256 with every other frame
+  merged. The first rung that encodes sets the frame count: later rungs keep at most as many
+  (`budget.frames`), so a narrower rung never encodes more pixels than the first and the byte
+  prediction by width squared holds (`predictRungBytes`; a rung is skipped when 0.9 of its
+  prediction is still over). `test/imaging-render.test.ts` and `test/imaging-templates.test.ts`
+  check pages x width x height never rises down the ladder for the moving effects, warps,
+  frame-wise ops, boomerang, reverse, jumble and every template.
+- Only noisy sources miss the byte limit at the budget: pure noise encodes to 1.37 bytes a pixel
+  (10.96 MB for 8 frames of 512 x 1950), and squeezing saves 0% on it and 4-6% on noisy photos.
+  So the ladder plans against the job's deadline (`ImageJobs` hands each task its deadline): it
+  measures the last rung's build (decode and op) and encode, predicts the next (`predictRungMs`, by
+  width squared, a build only for a new width) and tries a retry rung between the first and the
+  last only if it ends, 1.5 times slower than predicted, within the first half of the time the
+  render had and leaves the last rung its time (`rungOutOfTime`). The first and last rungs are
+  always tried, and each encode stops at the time left (`timeoutSeconds`).
+- Measured pinned to one core of a 16-thread desktop (`renderImage`, encode included): 100 noisy
+  512 x 512 frames (30 kept) take 2.8 s as a plain GIF and 3-6 s through an effect or template
+  (deepfry 5.8 s, magik 5.7 s, polaroid 5.1 s); a 512 x 2048 still 0.3-4.2 s. The encode is 0.5-0.9
+  µs a pixel. Pure noise (8 frames of 512 x 1950) misses the byte limit at the first rung: wave,
+  magik and rainbow then go to 256 px in 7.5-8.7 s (walking every rung to 384 px took 17-42 s).
+  On cores half as fast a worst first try takes about 12 s and the ladder then goes straight to
+  the last rung; two such jobs on one slow core can still come close to the timeout.
 - `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
   their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
   conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and
   the chain's 600 characters and 16 lines kept every case tried under it) x 28 frames for five
   messages, about 12.9 million (flat cards: about 1 s), an action 360 x 220 x 24 at most (scale 1)
-  and the ship card one 512 x 320 frame. The templates cap their frames at decode, below the
-  budget (`encodePixelBudget`).
+  and the ship card one 512 x 320 frame. The templates use the frame budget like every other op.
 - The ladder decodes and runs the op again for each width it tries, so an op must stay linear in
   pixels.
-- Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
-  yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors, the
-  meme and poster loops, the templates; the effects' `mapPagePixels` and `animate`; the warp engine
-  per slice of rows). A 100-frame
-  strip is 26 million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
-  `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
+- Per-pixel JavaScript runs in slices with a turn of the event loop between them:
+  `forRowSlices` (`raster.ts`) runs a page's rows `slicePixels` (128k) at a time, and its turns
+  come from `takeTurn`, which gives work running at once (pages drawn together, two jobs) one pass
+  of the loop each, so their slices never run back to back. `mapBytes`, `mapPagePixels`, rainbow,
+  jail's pages and the templates' textures use it, and `fractalNoise` takes a turn per octave;
+  `renderPages` and `animate` take one per page, `framePhoto` every four frames, the mirrors,
+  `circle` and the meme and poster loops per page, and the warp engine per slice of rows. A slice
+  of rainbow's loop takes about 8 ms (twice that the first time, before the JIT), so the longest
+  holds on a 512 x 2048 page are about 20 ms (rainbow's first slice 37 ms) where a whole page held
+  the loop for 50-120 ms. Keep a loop you add under ~15 ms between turns.
+  `test/imaging-event-loop.test.ts` checks the turns and that the output is unchanged.
 
 ## Quotes
 
@@ -126,7 +155,9 @@ passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 `effect-registry.ts` is the one list of effects: each `defineEffect` entry declares its label,
 description, `family`, `needsAnimation` (still images refused), `minFrames` (shorter animations
 refused with `fewFramesMessage`: `boomerang` 3, `jumble` 4), `frameWise` (frames can be dropped
-before it, default false), `upscales` (default true), an optional `param` and `apply`.
+before it, default false), `upscales` (default true), `sampling` (how the ladder samples a long
+animation for it, see "Performance": `frames` when it takes more or fewer source frames than it
+outputs, `stops` to sample it as an animation that stops), an optional `param` and `apply`.
 `effectNames`, `effectInfo`, the prefix aliases, the help aliases and the `/help effects` list,
 `/effect` autocomplete and the usage text all derive from it. Player-facing descriptions live in
 `docs/effects.md` (one table per family): add a row there too.
@@ -138,8 +169,11 @@ To add an effect:
    `mapPagePixels`, `animate`, `motionFrames`, ...). Never import the registry from it.
 2. Add one entry to `registry` under its family's comment (a new family also goes in
    `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`. The context
-   is `{ value, signal, maxWidth }`: `maxWidth` is the size ladder rung's width (`applyEffect`
-   without one: the source's), for an effect that changes the shape (`rotate`).
+   is `{ value, signal, maxWidth, budget }`: `maxWidth` is the size ladder rung's width
+   (`applyEffect` without one: the source's), for an effect that changes the shape (`rotate`);
+   `budget` is the frame budget (`budgetFrames(width * pageHeight, budget)` frames at most), for an
+   effect that makes or picks frames of its own (pass it to `animate`, `motionFrames`,
+   `poseWarp`, `motionWarp`).
 3. For a value, set `param`: `{ kind: 'colour', default: 'red' }` or `{ kind: 'integer', name:
    'count', min: 2, max: 8, default: 3, suggestions?: [...] }`. `apply` then gets it typed (`Rgb`
    or `number`), the default when none was given: `apply: (frames, { value }) => tile(frames,
@@ -147,7 +181,8 @@ To add an effect:
 4. If every output frame comes from its own source frame alone, at one size whatever the frame
    count (no motion, retiming or reading one frame for all), set `frameWise: true`, so frames
    over the encode budget are dropped before it runs; the frame-wise test in
-   `test/imaging-render.test.ts` then checks its bytes.
+   `test/imaging-render.test.ts` then checks its bytes. A frame-wise effect never needs an
+   animation, several frames or a `sampling` of its own (`test/imaging-effects.test.ts`).
 5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts` (output; the
    registry and render checks run over every effect already) and, for a new value kind,
    `effect-params.ts` with its tests.
@@ -157,23 +192,29 @@ Effects run on the bot's event loop, so:
 - Prefer a sharp operation per page (`mapPages`; it runs in libvips's threads). Restore alpha with
   `copyAlpha` after one that changes it (`convolve`). `modulate` is slow: a hue turn in JavaScript
   is faster.
-- Per-pixel JavaScript runs one page at a time with a turn of the event loop between pages:
-  `mapBytes` for a per-pixel colour map, `mapPagePixels` for any other same-size page work (it also
-  checks `signal`), `animate` for a moving effect (frames from `motionFrames`, the loop from
-  `motionLoop`). Avoid allocating per pixel (no arrays or destructuring in the inner loop).
-- A moving effect on a still gets at most `limits.encodePixels` (frames x width x height):
-  `motionFrames` gives a tall still fewer, longer frames over the same loop, so the encode budget
-  never drops frames it rendered (rainbow keeps its 24 up to 512 x 651; 512 x 2048 gets 7). Its
-  cycles over an animation come from `loopCycles(totalMs, msPerCycle, frames)` (about one per
-  `msPerCycle`, at most one per 6 frames, so a slideshow does not alias). Something that changes at
-  its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch 100 ms.
+- Per-pixel JavaScript runs a slice of rows at a time with a turn of the event loop between slices
+  (`forRowSlices`): `mapBytes` for a per-pixel colour map, `mapPagePixels` for any other same-size
+  page work (`run` gets the rows `start` to `end`; `align` keeps blocks of rows together), and
+  `animate` for a moving effect (frames from `motionFrames`, the loop from `motionLoop`; a heavy
+  `draw` slices its page with `forRowSlices`, like `rainbow`). Each checks `signal`. Avoid
+  allocating per pixel (no arrays or destructuring in the inner loop).
+- A moving effect makes at most the frames the budget allows (`motionFrames`): a tall still gets
+  fewer, longer frames over the same loop (rainbow keeps its 24 up to 512 x 651; 512 x 2048 gets
+  7); a long animation is sampled down evenly to what fits, and a short one is played over again
+  only as far as the budget allows, so the encode keeps every frame drawn (a two-frame GIF never
+  loses its second frame). Its cycles over an animation come from `loopCycles(totalMs,
+  msPerCycle, frames)` over the frames kept (about one per `msPerCycle`, at most one per 6
+  frames, so a slideshow does not alias and spin turns at most 60 degrees a frame). Something
+  that changes at its own pace reads `MotionFrame.start` (ms), like `glitch` holding each glitch
+  100 ms.
 - Anything random comes from `seededRandom` and is drawn before the pages are rendered (several
   render at once), so the output is the same every time.
 - Keep the output within the decode limits: no wider than the source, or than the context's
   `maxWidth` for an effect that changes the shape (the size ladder predicts a rung's width in
   proportion, `rungOutputWidth`; check a new one with a `renderImage` test that steps down, as for
-  `rotate` in `test/imaging-render.test.ts`), at most `limits.maxFrames` frames and
-  `limits.maxStripPixels` in all (see `boomerangPlan`, `rotatedSize`), and sizes derived from the
+  `rotate` in `test/imaging-render.test.ts`), at most the budget's frames (see `boomerangPlan`:
+  work out the pages shown first and copy only those) and `limits.maxStripPixels` in all
+  (`rotatedSize`), and sizes derived from the
   width so a smaller ladder rung looks the same (pixel-scale detail is the exception: `sharpen`'s
   3x3 kernel, and `dither`'s 2 px dots, which would break a photo up if they grew).
 - A still turned into motion loops forever (`motionLoop`); an animation keeps its loop count.
@@ -215,11 +256,11 @@ the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in
   they made those fields up to five times slower.
 - `poseWarp(frames, fieldAt(amount))`: a still eases in, holds and eases back out (`stillPose`:
   `poseTimeline`'s 12 frames, or fewer and longer ones where 12 would pass the encode budget, like
-  `motionFrames`); a GIF gets the full warp on every frame through one map, so swirl, bulge,
-  implode and explode are `frameWise`. `motionWarp(frames, still, fieldAt(phase))`: a still loops
-  12 frames of 80 ms (`motionFrames`); a GIF gets `loopCycles` whole cycles over its frames, so a
-  slideshow still moves. Magik (its seams come from several frames), wave and ripple are not
-  frame-wise.
+  `motionFrames`); a GIF gets the full warp on the frames the budget keeps through one map, so
+  swirl, bulge, implode and explode are `frameWise`. `motionWarp(frames, still, fieldAt(phase))`: a
+  still loops 12 frames of 80 ms and a GIF gets `loopCycles` whole cycles over the frames kept
+  (`motionFrames`), so a slideshow still moves. Magik (its seams come from several frames), wave
+  and ripple are not frame-wise.
 - Explode is shards, not a lens profile: 11 seeded wedges round the centre, each pushed out (over a
   lens through the corners, at most 4 times in the middle, never an infinite blow-up) and twisted
   a little differently, so their edges break apart; its light darkens the cracks and flashes the
@@ -232,14 +273,12 @@ family with `param: strength` (and `frameWise: true` for a pose warp), the field
 text, a transparent sticker, a GIF and a slideshow GIF at strengths 1, 5 and 10 and look at the
 frames before settling its numbers: strength 1 should already show.
 
-Measured on a quiet 16-thread desktop (`renderImage`, encode included): a 512 x 512 photo still
-takes 1.4-1.8 s (`spin` 2.1 s) and a 512 x 1024 still 2.8-3.5 s (`spin` 2.7 s), holding the event
-loop 11 ms at most; a worst-case GIF of 100 noisy 512 x 512 frames takes 3.3-5.1 s (plain `/gif`
-2.4 s, `spin` 3.0 s), holding it 17 ms at most. The warp step alone: 0.08-0.4 s for a 512 px still and
-0.7-1.8 s for 100 frames of 512 x 512, but 4.4 s for swirl at 10, whose middle is supersampled
-almost everywhere; on a GIF over the encode budget the frame-wise pose warps only warp the frames
-kept (25 of 100 at 512 px), so swirl's full job is 4.0 s. Magik, wave and ripple warp every frame
-first, and are the slowest on long GIFs (4.8-5.1 s).
+Measured on a quiet 16-thread desktop (`renderImage`, encode included): a 512 x 2048 still takes
+2.0-4.2 s (`spin` 2.0 s, `wave` 4.2 s) in its 6 or 7 frames; a worst-case GIF of 100 noisy 512 x
+512 frames, 30 of them kept, takes 4.1-5.6 s (plain `/gif` 2.7 s, `spin` 4.1 s, `magik` 5.6 s).
+The event loop is held 20 ms at most. Every warp, magik, wave and ripple included, warps only the
+frames kept: on that GIF the decode and warp take 0.7 s (`wave`) to 1.3 s (`swirl`), the rest is
+the encode.
 
 ### Magik
 
@@ -260,5 +299,5 @@ Seam carving every frame at full size in JavaScript is far too slow, and a carve
 Strength is the share of each side carved (`magikFraction`): 19% at 1, about half at 5, 75% at 10.
 On the largest grid a carve takes 27-64 ms (strength 1-10), in slices of `magikGrid.sliceCells`
 (about one seam); carving each of 100 frames would put 2.7-6.4 s on the event loop. A 100-frame
-512 x 512 magik takes about 1.7 s before encoding, a still 0.3 s. `test/imaging-magik.test.ts`
-bounds the carve by the cells its seam searches visit, not by time.
+512 x 512 magik (30 frames kept) takes about 1.2 s before encoding, a still 0.3 s.
+`test/imaging-magik.test.ts` bounds the carve by the cells its seam searches visit, not by time.

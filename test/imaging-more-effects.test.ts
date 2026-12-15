@@ -539,7 +539,7 @@ describe('motion', () => {
           const count = out.source.length;
           expect(count).toBeLessThanOrEqual(frames);
           expect(count).toBeGreaterThanOrEqual(Math.min(frames, 7));
-          // The encode never drops a frame it was given (stride 1).
+          // The encode never drops a frame it was given.
           expect(count * width * pageHeight).toBeLessThanOrEqual(limits.encodePixels);
           expect(budgetFrames(width * pageHeight)).toBeGreaterThanOrEqual(count);
           expect(out.delay.reduce((a, b) => a + b, 0)).toBe(frames * delay);
@@ -755,7 +755,7 @@ describe('boomerang and jumble', () => {
           const delay = Array.from({ length: pages }, (_, i) => 20 + i);
           const budget = { frames };
           const plan = boomerangPlan({ width, pageHeight, pages, delay }, budget);
-          // every frame of it is encoded (no stride after it)
+          // every frame of it is encoded
           expect(plan.pages.length).toBeLessThanOrEqual(budgetFrames(width * pageHeight, budget));
           expect(plan.pages[0]).toBe(0);
           expect(plan.delay).toHaveLength(plan.pages.length);

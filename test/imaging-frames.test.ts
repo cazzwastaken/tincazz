@@ -113,7 +113,7 @@ describe('encodeGif', () => {
   });
 
   it('holds a frame longer than the format allows for the longest delay instead of failing', async () => {
-    // a stride or halving can merge delays past sharp's 65535 ms
+    // sampling or halving can merge delays past the longest delay sharp takes
     const frames = strip(16, 8, [70_000, maxGifDelayMs + 1, 40]);
     const gif = await encodeGif(frames);
     const back = await decodeFrames(gif, { maxWidth: 512 });
