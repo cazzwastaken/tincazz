@@ -470,10 +470,30 @@ function deleterText(fact: DeleterFact): string {
   }
 }
 
-/** The deleted text, bounded without escaping away the formatting staff need to read. */
-function excerpt(text: string, limit: number): string {
+const fenceOpen = '```\n';
+const fenceClose = '\n```';
+
+/**
+ * The deleted text as a code block: shown as typed, so nothing in it renders (a forged heading,
+ * `**Deleted by:**` line, mention or masked link would otherwise read as the bot's own words in a
+ * DM to every admin). A zero-width space follows every backtick, so no run of them can close the
+ * fence. Cut to `limit` code points, and short enough that the whole block takes at most `room`
+ * UTF-16 units, so the text is cut rather than the card's closing fence and link.
+ */
+function excerpt(text: string, limit: number, room = Number.POSITIVE_INFINITY): string {
   const points = Array.from(plainText(text, limit + 1));
-  return points.length > limit ? `${points.slice(0, limit).join('')}…` : points.join('');
+  const space = room - fenceOpen.length - fenceClose.length - 1;
+  let body = '';
+  let cut = points.length > limit;
+  for (const [index, point] of points.entries()) {
+    const shown = point === '`' ? '`\u200B' : point;
+    if (index >= limit || body.length + shown.length > space) {
+      cut = true;
+      break;
+    }
+    body += shown;
+  }
+  return `${fenceOpen}${body}${cut ? '…' : ''}${fenceClose}`;
 }
 
 function clip(text: string): string {
@@ -518,14 +538,17 @@ export function singleAlertCard(facts: AlertFacts, content: DeletedText): Contai
     `**Original author:** ${facts.authorId ? who(facts.authorId) : 'Unknown (the message was not cached)'}`,
     '**Deleted content:**',
   ];
+  const link = channelLink(facts);
   if (!content.available) {
     lines.push('Not available (the deleted message was not cached).');
   } else if (!content.text) {
     lines.push('(no text)');
   } else {
-    lines.push(excerpt(content.text, logTamperLimits.singleDetailLength));
+    // what the rest of the card leaves, with the line breaks around the excerpt
+    const room = logTamperLimits.maxCardLength - lines.join('\n').length - link.length - 2;
+    lines.push(excerpt(content.text, logTamperLimits.singleDetailLength, room));
   }
-  lines.push(channelLink(facts));
+  lines.push(link);
   return card(accents.error, clip(lines.join('\n')));
 }
 

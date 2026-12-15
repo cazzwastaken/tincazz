@@ -47,7 +47,10 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
 - Audit log events need View Audit Log; AutoMod events need Manage Server.
 - The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper.ts`) name the server
   through `serverName` (`ui/names.ts`), so a server name never renders as a link, invite or
-  markup; reasons go through `staffText`.
+  markup; reasons go through `staffText`. The deleted text in a log tamper DM is anyone's words
+  (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
+  space after every backtick, so it cannot close the fence) and is cut to the room the card
+  leaves, never the card itself: the closing fence and the real channel link always survive.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
 - Automatic actions (timed ban expiry `expire:<case>`, warning escalation
   `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic

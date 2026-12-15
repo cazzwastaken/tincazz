@@ -577,8 +577,10 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
 Separately, deleting one or more messages from any configured log channel sends a DM to every
 current human administrator and the server owner, even when message logging is off. The alert
 shows the server, the log route and channel, the deletion time, the deleted content and original
-author when cached, and the deleter when a matching Discord audit entry identifies them. It ends
-with an **Open log channel** link and shows no message ID. Audit entries do not contain a message
+author when cached, and the deleter when a matching Discord audit entry identifies them. The
+deleted content is shown as typed in a code block, so its formatting, mentions and links never
+render as part of the alert; a long text is cut, never the rest of the card. It ends with an
+**Open log channel** link and shows no message ID. Audit entries do not contain a message
 ID, so Tincazz matches conservatively by action, channel, author and time (a bulk deletion also by
 its message count); ambiguous or unavailable evidence is reported as **Unknown**, never guessed.
 Bulk deletions produce one alert per recipient, listing the count and the first five messages. The
