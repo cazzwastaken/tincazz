@@ -8,8 +8,6 @@ import { configureImageWork } from './features/imaging/index.js';
 import { createShutdown } from './shutdown.js';
 
 const env = parseEnv(process.env);
-// Before anything else: until this run connects, the healthcheck must not see the last run's file.
-clearHeartbeat(env.DATABASE_PATH);
 const client = createClient(env);
 let db: Db | undefined;
 
@@ -36,6 +34,9 @@ process.on('uncaughtException', (error) => {
 });
 
 try {
+  // First: until this run connects, the healthcheck must not see the last run's file. A failure
+  // here is logged as fatal like any other startup error.
+  clearHeartbeat(env.DATABASE_PATH);
   db = openDatabase(env.DATABASE_PATH);
   container.db = db;
   container.aiChat = createAiChatRuntime(env);
