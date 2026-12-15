@@ -453,7 +453,8 @@ export async function renderImage(
   let measuredMaxWidth = 0;
   let cost: MeasuredCost | undefined;
   let budget = fullBudget;
-  // The source frames the first rung decoded, a pipe's most on the later ones (`buildRung`).
+  // The source frames the first rung that encodes decoded, a pipe's most on the later ones
+  // (`buildRung`).
   let sources: number | undefined;
   let decoded = 0;
   // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
@@ -498,10 +499,11 @@ export async function renderImage(
     // The ops keep to the budget; an op whose pages grow past what it decoded for (greentext's
     // post, a turned frame) is sampled down here, evenly.
     const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight, budget));
-    if (budget === fullBudget) {
-      budget = { frames: current.pages };
-      sources = decoded;
-    }
+    // Each rung that encodes caps the frames of the ones after it, not only the first: a pipe's
+    // early steps can fit more frames on a narrower page than the last rung kept
+    // (`bounce > circle > bounce` on a tall still: 21, 13, then 16 frames).
+    sources ??= decoded;
+    if (budget === fullBudget || current.pages < budget.frames) budget = { frames: current.pages };
     const started = now();
     const gif = await encodeGif(
       current,

@@ -125,12 +125,14 @@ core, and grows with the pixels encoded.
   and encode 81, rotate 45 draw 55 and encode 30). `renderImage` still samples anything over the
   budget before encoding, as a backstop.
 - The size ladder (`renderImage`): 512, 512 squeezed, 384, 256, then 256 with every other frame
-  merged. The first rung that encodes sets the frame count: later rungs keep at most as many
-  (`budget.frames`), so a narrower rung never encodes more pixels than the first and the byte
-  prediction by width squared holds (`predictRungBytes`; a rung is skipped when 0.9 of its
-  prediction is still over). `test/imaging-render.test.ts` and `test/imaging-templates.test.ts`
-  check pages x width x height never rises down the ladder for the moving effects, warps,
-  frame-wise ops, boomerang, reverse, jumble, pipes and every template.
+  merged. Each rung that encodes caps the frame count of the ones after it: they keep at most as
+  many (`budget.frames`), so a narrower rung never encodes more frames or pixels than the one
+  before (a pipe's early steps can fit more frames on a narrower page: `bounce > circle > bounce`
+  on a 512 x 2048 still made 21, 13, then 16) and the byte prediction by width squared holds
+  (`predictRungBytes`; a rung is skipped when 0.9 of its prediction is still over).
+  `test/imaging-render.test.ts` and `test/imaging-templates.test.ts` check pages x width x height
+  never rises down the ladder for the moving effects, warps, frame-wise ops, boomerang, reverse,
+  jumble, pipes and every template.
 - Only noisy sources miss the byte limit at the budget: pure noise encodes to 1.37 bytes a pixel
   (10.96 MB for 8 frames of 512 x 1950), and squeezing saves 0% on it and 4-6% on noisy photos.
   So the ladder plans against the job's deadline (`ImageJobs` hands each task its deadline): it

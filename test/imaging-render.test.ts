@@ -656,10 +656,8 @@ describe('size ladder', () => {
       expect(frames.pages, `${maxWidth}`).toBeLessThanOrEqual(
         budgetFrames(frames.width * frames.pageHeight, budget),
       );
-      if (budget === fullBudget) {
-        budget = { frames: frames.pages };
-        sources = decoded;
-      }
+      sources ??= decoded;
+      if (budget === fullBudget || frames.pages < budget.frames) budget = { frames: frames.pages };
       out.push({
         width: frames.width,
         pages: frames.pages,
@@ -738,6 +736,26 @@ describe('size ladder', () => {
     async (text) => {
       expectNeverRises(await rungs(await still1400(), pipe(text)), `${text} still`);
       expectNeverRises(await rungs(await gif1600(), pipe(text)), `${text} gif`);
+    },
+    60_000,
+  );
+
+  // A step that makes frames for a tall page, then one that makes the page small (`circle`), then
+  // one that makes frames again: a narrower rung fits more of the first step's frames (at 512 px
+  // 7 fit the tall page, at 256 px 30), which the last step plays on. Kept to the frames of the
+  // rung before (21, then 13), not only the first's (21), they never rise.
+  let still2048: Promise<Buffer> | undefined;
+  it.each([
+    'bounce > circle > bounce',
+    'bounce > circle > wave',
+    'bounce > hflip > circle > wave 1 > bounce',
+  ])(
+    'the pipe %s on a tall still moves in no more frames on a narrower rung',
+    async (text) => {
+      still2048 ??= makePng({ width: 512, height: 2048 });
+      const steps = await rungs(await still2048, pipe(text));
+      expectNeverRises(steps, text);
+      expect(steps[0]?.pages).toBeGreaterThan(steps[1]?.pages ?? 0);
     },
     60_000,
   );
