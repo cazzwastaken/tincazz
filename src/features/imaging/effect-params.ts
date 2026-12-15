@@ -195,7 +195,8 @@ export interface ValueChoice {
 /**
  * Autocomplete suggestions for a parameter, given what was typed so far: a valid typed value
  * first (a hex code, or a number in range), then the names or suggested numbers that start with
- * the text, then those that contain it. At most 25.
+ * the text, then those that contain it. The start of a hex code (`#`, `#ff`) offers the named
+ * colours' codes that begin with it. At most 25.
  */
 export function paramSuggestions(param: EffectParam, typed: string): ValueChoice[] {
   const text = typed.trim().toLowerCase();
@@ -208,6 +209,13 @@ export function paramSuggestions(param: EffectParam, typed: string): ValueChoice
     const rgb = parseColour(text);
     if (rgb && !Object.hasOwn(colourTable, text)) {
       choices.push({ name: hexOf(rgb), value: hexOf(rgb) });
+    }
+    if (/^#[0-9a-f]{0,5}$/.test(text)) {
+      for (const name of colourNames) {
+        const code = colourTable[name];
+        if (code.startsWith(text))
+          choices.push({ name: `${code}${choiceSeparator}${name}`, value: code });
+      }
     }
     choices.push(...rankByText(named, (choice) => choice.value, text));
   } else {

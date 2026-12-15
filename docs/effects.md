@@ -150,8 +150,9 @@ same places as for `/effect`: an attachment, a link, a user's avatar or a reply.
   error names its step: "Step 1 (`reverse`): That effect needs an animated GIF. Put a moving
   effect like `spin` before it, or use a GIF."
 - `/pipe` completes the last effect as you type and keeps the ones before it: type
-  `deepfry > sw` and pick `deepfry > swirl 5`. A space after a finished effect and the start of the
-  next one works too: `deepfry s` offers `deepfry > swirl`.
+  `deepfry > sw` and pick `deepfry > swirl`, then its value (`deepfry > swirl 5`). A space after a
+  finished effect and the start of the next one works too: `deepfry sw` offers `deepfry > swirl`.
+  Labels and the start of a colour code complete as well (`hue s`, `tint #ff`).
 - The pipe is one image: the source is read once, and every step shares the time and frame limits
   of one effect. With one or two effects, a long animation keeps as many frames as it would with a
   single effect (fewer when a step makes its frames larger); three keep about five sixths of them,

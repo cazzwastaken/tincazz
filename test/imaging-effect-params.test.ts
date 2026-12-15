@@ -154,6 +154,10 @@ describe('value suggestions', () => {
 
   it('puts a typed hex code first, written in full', () => {
     expect(paramSuggestions(colour, '#F80')[0]).toEqual({ name: '#ff8800', value: '#ff8800' });
+    // The start of a code offers the named colours' codes that begin with it.
+    expect(paramSuggestions(colour, '#').map((c) => c.value)).toHaveLength(colourNames.length);
+    expect(paramSuggestions(colour, '#FF')).toEqual([{ name: '#ff6f91 · rose', value: '#ff6f91' }]);
+    expect(paramSuggestions(colour, '#ff0')).toEqual([{ name: '#ffff00', value: '#ffff00' }]);
   });
 
   it('suggests numbers in range, a typed one first', () => {

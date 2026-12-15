@@ -361,6 +361,13 @@ describe('/pipe autocomplete', () => {
     // The separator is put in for a step typed after a whole one.
     expect(values('deepfry > swirl 5 bou')).toEqual(['deepfry > swirl 5 > bounce']);
     expect(values('deepfry spi')).toEqual(['deepfry > spin']);
+    // The start of a hex code offers the named colours' codes that begin with it.
+    expect(values('tint #')).toHaveLength(colourNames.length);
+    expect(values('spin > tint #ff')).toEqual(['spin > tint #ff6f91']);
+    // The start of a label of several words names its effect, with its values.
+    expect(values('hue s').slice(0, 3)).toEqual(['hue', 'hue -90', 'hue -30']);
+    expect(values('speed u')[0]).toBe('speed');
+    expect(values('deepfry > flip v')).toEqual(['deepfry > vflip']);
   });
 
   it('offers nothing after a step that does not parse, or past the cap', () => {
