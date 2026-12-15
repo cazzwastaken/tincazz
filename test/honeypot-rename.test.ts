@@ -193,6 +193,38 @@ describe('rotateHoneypotName', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  it('starts the streak over after a rate limit, a refusal or a blocked run', async () => {
+    const silent = channel('70');
+    silent.setName.mockRejectedValue(new Error('socket hang up'));
+    const answered = (error: Error) => {
+      const c = channel('70');
+      c.setName.mockRejectedValue(error);
+      return c;
+    };
+    const blocked = channel('70', PermissionFlagsBits.ViewChannel);
+    const limit = honeypotConfig.unconfirmedRenamesBeforeAlert;
+    let now = 1_000_000;
+    const next = () => {
+      now += honeypotConfig.renameCooldownMs;
+      return deps(now);
+    };
+    for (const [breaker, outcome] of [
+      [answered(new ModerationDispatchRefused('limited')), 'rate-limited'],
+      [answered(apiError(403)), 'refused'],
+      [blocked, 'blocked'],
+    ] as const) {
+      for (let i = 1; i < limit; i++) {
+        expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+      }
+      expect(await rotateHoneypotName('2', breaker, me, next())).toBe(outcome);
+    }
+    for (let i = 1; i < limit; i++) {
+      expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    }
+    const reasons = log.mock.calls.map(([, event]) => ('reason' in event ? event.reason : ''));
+    expect(reasons.some((reason) => reason.includes('scheduled renames'))).toBe(false);
+  });
+
   it('counts unconfirmed renames per server', async () => {
     setHoneypot(container.db, '3', '71', 'card-2', 1);
     setHoneypotRotation(container.db, '3', 'daily', 1);

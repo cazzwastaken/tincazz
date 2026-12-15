@@ -101,8 +101,9 @@ function alertRotationBlocked(
 }
 
 /**
- * Unconfirmed scheduled renames in a row, per server. In memory: a restart starts the count over,
- * which only delays the alert by a few hours (the rotation runs at most hourly).
+ * Unconfirmed scheduled renames in a row, per server: any answer from Discord (a rename, a rate
+ * limit, a refusal) or a run blocked before asking ends the run. In memory: a restart starts the
+ * count over, which only delays the alert by a few hours (the rotation runs at most hourly).
  */
 const unconfirmedRenames = new Map<string, number>();
 
@@ -130,6 +131,7 @@ export async function rotateHoneypotName(
   const alert = (reason: string) => alertRotationBlocked(guildId, channel.id, reason, deps);
   const problem = honeypotRenameProblem(channel, me);
   if (problem !== undefined) {
+    unconfirmedRenames.delete(guildId);
     alert(problem);
     return 'blocked';
   }
@@ -140,10 +142,9 @@ export async function rotateHoneypotName(
     pickHoneypotName(channel.name, deps.random),
     honeypotConfig.rotationReason,
   );
-  if (outcome === 'renamed') {
-    unconfirmedRenames.delete(guildId);
-    setHoneypotRotationBlocked(db, guildId, false, now);
-  }
+  // Discord answered, so the renames are no longer going unanswered in a row.
+  if (outcome !== 'unknown') unconfirmedRenames.delete(guildId);
+  if (outcome === 'renamed') setHoneypotRotationBlocked(db, guildId, false, now);
   // Nothing changed (or, unconfirmed, maybe nothing), so the next hourly run tries again rather
   // than a day or a week later: the claim is also the rotation's clock. An unconfirmed rename that
   // did go through is renamed once more an hour later, well past the cooldown, which is harmless.

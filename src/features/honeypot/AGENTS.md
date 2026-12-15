@@ -44,7 +44,8 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   Scheduled renames are routine and stay quiet; a refused one, a honeypot channel missing
   from a cached server (`honeypotRotationChannelMissing`), or `unconfirmedRenamesBeforeAlert` (3)
   unconfirmed ones in a row (`honeypotRenamesUnconfirmed`; the count is in memory, per server,
-  reset by a rename that works, and a restart starts it over, which only delays the alert by a
+  reset by any answer from Discord, even a rate limit or a refusal, or a run blocked before
+  asking, and a restart starts it over, which only delays the alert by a
   few hours) posts one
   `honeypot_rotation_blocked` config card per episode (`honeypot_rotation_blocked` column, shown
   in `/settings show`, cleared by a working rename or a rotation change). The job pauses only
