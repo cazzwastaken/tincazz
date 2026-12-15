@@ -200,6 +200,19 @@ export async function handleHoneypotMessage(
     }
 
     const { user: author, viaApp } = honeypotCulprit(message, deps.botUserId);
+    const automated = {
+      isBot: author.bot,
+      // An app's reply to an interaction is sent through its webhook.
+      isWebhook: viaApp === undefined && message.webhookId !== null,
+      isSystem: message.system,
+      isSelf: author.id === deps.botUserId || message.author.id === deps.botUserId,
+    };
+    // Webhooks, system messages and bots (an app's reply that does not count against its
+    // installer included) are ignored whoever they are: decided before any member lookup, which
+    // for a webhook would be a 404 on every message.
+    if (classifyAuthor({ ...automated, isStaff: false, isOwner: false }) === 'ignore') {
+      return 'ignored';
+    }
     // On an app's message, `message.member` is the app's, not the culprit's.
     const fetched =
       (viaApp === undefined ? message.member : null) ?? (await fetchCulprit(guild, author.id));
@@ -208,11 +221,7 @@ export async function handleHoneypotMessage(
     const member = fetched ?? null;
 
     const decision = classifyAuthor({
-      isBot: author.bot,
-      // An app's reply to an interaction is sent through its webhook.
-      isWebhook: viaApp === undefined && message.webhookId !== null,
-      isSystem: message.system,
-      isSelf: author.id === deps.botUserId || message.author.id === deps.botUserId,
+      ...automated,
       isStaff: member?.permissions.has(honeypotConfig.staffPermission) ?? false,
       isOwner: guild.ownerId === author.id,
     });

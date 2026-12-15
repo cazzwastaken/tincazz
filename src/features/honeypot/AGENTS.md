@@ -16,8 +16,8 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   is the authorizing user's ID, while `user` is whoever triggered the interaction (a button on
   someone else's app message has a different presser, who must never be softbanned). A
   server-installed bot's replies, and an app's reply to anyone but its installer, are ignored like
-  any bot. Then the
-  member is fetched when uncached or behind an app (the message's `member` is the app's),
+  any bot. Webhooks, system messages and bots are ignored before any member lookup (a webhook's
+  would be a 404 on every message). Then the member is fetched when uncached or behind an app (the message's `member` is the app's),
   `fetchCulprit`: Unknown Member means they left, any other fetch error fails closed
   (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
