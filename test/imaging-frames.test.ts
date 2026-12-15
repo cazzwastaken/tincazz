@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -5,15 +6,17 @@ import {
   encodeGif,
   type Frames,
   fromSharp,
+  gifDelays,
   halveFrames,
   ImagingError,
   maxGifDelayMs,
   messages,
+  minGifDelayMs,
   sampleGroups,
   sniffImage,
   toSharp,
 } from '../src/features/imaging/index.js';
-import { frameColor, pixelAt, toCentis } from './support/images.js';
+import { frameColor, pixelAt } from './support/images.js';
 
 /** A raw strip whose frame `i` is filled with `frameColor(i)`. */
 function strip(width: number, pageHeight: number, delay: number[], loop = 0): Frames {
@@ -97,7 +100,7 @@ describe('encodeGif', () => {
     expect(sniffImage(gif)).toBe('gif');
     const back = await decodeFrames(gif, { maxWidth: 512 });
     expect(back.pages).toBe(4);
-    expect(back.delay).toEqual(frames.delay.map(toCentis));
+    expect(back.delay).toEqual([40, 70, 120, 20]);
     expect(back.loop).toBe(3);
     for (let page = 0; page < 4; page++) expect(pixelAt(back, page)).toEqual(frameColor(page));
   });
@@ -115,7 +118,29 @@ describe('encodeGif', () => {
     const gif = await encodeGif(frames);
     const back = await decodeFrames(gif, { maxWidth: 512 });
     expect(back.pages).toBe(3);
-    expect(back.delay).toEqual([maxGifDelayMs, maxGifDelayMs, 40].map(toCentis));
+    expect(back.delay).toEqual([maxGifDelayMs, maxGifDelayMs, 40]);
+  });
+
+  it('writes delays in whole centiseconds a browser plays, keeping the length', async () => {
+    // 12 ms rounds to one centisecond, which browsers play at 100 ms
+    expect(gifDelays([12, 12, 12])).toEqual([20, 20, 20]);
+    expect(gifDelays([0, 5, 10])).toEqual([20, 20, 20]);
+    // each rounding is carried into the next frame
+    expect(gifDelays([25, 25, 25, 25])).toEqual([30, 20, 30, 20]);
+    expect(gifDelays([33, 33, 34])).toEqual([30, 40, 30]);
+    const back = await decodeFrames(await encodeGif(strip(16, 8, [12, 12, 33, 33, 34])), {
+      maxWidth: 512,
+    });
+    expect(back.delay).toEqual([20, 20, 40, 30, 30]);
+    fc.assert(
+      fc.property(fc.array(fc.integer({ min: 20, max: 60_000 }), { maxLength: 50 }), (delays) => {
+        const out = gifDelays(delays);
+        expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
+        // the whole loop is off by less than half a centisecond
+        const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+        expect(Math.abs(sum(out) - sum(delays))).toBeLessThanOrEqual(5);
+      }),
+    );
   });
 
   it('accepts encoder tuning', async () => {
