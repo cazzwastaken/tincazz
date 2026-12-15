@@ -15,6 +15,8 @@ import {
   resolveEffectName,
 } from './effect-registry.js';
 import { parseMessageLink } from './links.js';
+import { maxPipeSteps, type PipeStep } from './pipe.js';
+import { parsePipeChain, pipeSegments, pipeSeparator } from './pipe-args.js';
 import { isQuoteThemeName, type QuoteThemeName, quoteThemeNames } from './quote-themes.js';
 
 export type BubbleStyle = 'transparent' | 'white';
@@ -220,6 +222,47 @@ export function parseEffectOptions(
   return 'error' in parsed ? parsed : { effect: name, value: parsed.value };
 }
 
+export interface PipeArgs {
+  steps: PipeStep[];
+  url?: string;
+  userId?: string;
+}
+
+/**
+ * Parses the words after `?pipe`: the pipe (`deepfry > swirl 5 > speed`, see `parsePipeChain`)
+ * with an optional link or user anywhere around it (a mention's or wrapped link's `>` is not a
+ * separator: whole words that are a source are taken out first). No effect at all, or a repeated
+ * source, is a usage error; a step that does not parse is a `step` error with its sentence.
+ */
+export function parsePipeArgs(
+  rest: string,
+): PipeArgs | { error: 'usage' } | { error: 'step'; message: string } {
+  const words: string[] = [];
+  let url: string | undefined;
+  let userId: string | undefined;
+  for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
+    const urlMatch = urlToken.exec(token);
+    const userMatch = userToken.exec(token);
+    if (urlMatch?.[1]) {
+      if (url) return { error: 'usage' };
+      url = urlMatch[1];
+    } else if (userMatch) {
+      if (userId) return { error: 'usage' };
+      userId = userMatch[1] ?? userMatch[2];
+    } else {
+      words.push(token);
+    }
+  }
+  const text = words.join(' ');
+  if (pipeSegments(text).every((segment) => segment.length === 0)) return { error: 'usage' };
+  const parsed = parsePipeChain(text);
+  if ('error' in parsed) return { error: 'step', message: parsed.error };
+  const args: PipeArgs = { steps: parsed.steps };
+  if (url) args.url = url;
+  if (userId) args.userId = userId;
+  return args;
+}
+
 /** A `||spoiler||` span, matched as `sanitizeCaption` matches it. */
 const spoilerSpan = /\|\|[\s\S]+?\|\|/g;
 /** A lone `|`: not part of a `||` marker. */
@@ -312,6 +355,17 @@ export function effectUsage(prefix: string): string {
   });
   const values = valued.length > 0 ? ` Some take a value first: ${valued.join(', ')}.` : '';
   return `Usage: \`${prefix}effect <effect> [value] [link | @user]\`, or the effect as the command (like \`${prefix}deepfry\` or \`${prefix}tint blue\`), with an image attached or as a reply to one. Effects: ${effectNames.join(', ')}.${values} Or use \`/effect\`.`;
+}
+
+export function pipeUsage(prefix: string): string {
+  const sep = ` ${pipeSeparator} `;
+  return `Usage: \`${prefix}pipe <effect> [value]${sep}<effect> [value]${sep}... [link | @user]\` chains up to ${maxPipeSteps} effects, each changing what the one before made, like \`${prefix}pipe deepfry${sep}swirl 5${sep}speed\`, with an image attached or as a reply to one. The effects and their values are \`${prefix}effect\`'s (\`${prefix}help effects\`). Or use \`/pipe\`.`;
+}
+
+/** A bad step of `?pipe`: its error, then an example. */
+export function pipeStepUsage(prefix: string, message: string): string {
+  const sep = ` ${pipeSeparator} `;
+  return `${message} Like \`${prefix}pipe deepfry${sep}swirl 5${sep}speed\`.`;
 }
 
 /** A bad value for `effect`'s parameter: the parse error, then an example with a good one. */

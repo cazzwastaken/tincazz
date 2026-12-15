@@ -19,6 +19,8 @@ fewer, longer frames over the same loop. The [GIF timing](#gif-timing) effects o
 Large images may be resized, and a long animation keeps only as many frames as fit (about 30 at
 512 x 512, fewer for taller ones), picked evenly so it still plays for as long.
 
+Several effects at once: see [Pipe](#pipe).
+
 ## Filter
 
 | Effect     | What it does                                                      | Value                                       |
@@ -123,3 +125,34 @@ These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jum
 | `freeze`    | Plays it once, then stops.                                                    |
 | `boomerang` | Plays it forwards, then backwards (a long GIF keeps just some of its frames). |
 | `jumble`    | Shuffles its frames (the same shuffle every time).                            |
+
+## Pipe
+
+`/pipe` or `?pipe <effect> [value] > <effect> [value] > ... [link | @user]` (also `?chain`) chains
+up to 5 effects in one image, each changing what the one before it made. The image comes from the
+same places as for `/effect`: an attachment, a link, a user's avatar or a reply.
+
+| Pipe                               | What you get                                             |
+| ---------------------------------- | -------------------------------------------------------- |
+| `?pipe deepfry > swirl 5`          | A deep-fried picture twisting into a whirlpool and back. |
+| `?pipe spin > rainbow`             | A spinning image cycling through the rainbow.            |
+| `?pipe magik > jpeg > speed`       | A melted, crushed GIF played twice as fast.              |
+| `?pipe zoom > glitch > tint blue`  | A still zoomed into, glitching, all in blue.             |
+| `?pipe bulge 8 > spin > boomerang` | A swelling, spinning photo that plays forwards and back. |
+| `?pipe reverse > speed > speed`    | A GIF played backwards, faster still.                    |
+
+- Each step is an effect with its value, written as for `/effect` (`swirl 5`, `tint #ff8800`,
+  `hue -30`); leave the value out for the default. Its label works too (`Hue shift 90`).
+- Steps are separated by `>`; `|` and `,` work too. The same effect can come more than once.
+- A moving effect turns a still image into a GIF for the steps after it, so `?pipe spin > reverse`
+  works on a photo, but `?pipe reverse > spin` does not: `reverse` comes first and needs a GIF. An
+  error names its step: "Step 1 (`reverse`): That effect needs an animated GIF. Put a moving
+  effect like `spin` before it, or use a GIF."
+- `/pipe` completes the last effect as you type and keeps the ones before it: type
+  `deepfry > sw` and pick `deepfry > swirl 5`. A space after a finished effect and the start of the
+  next one works too: `deepfry s` offers `deepfry > swirl`.
+- The pipe is one image: the source is read once, and every step shares the time and frame limits
+  of one effect. Up to three effects, a long animation keeps as many frames as it would with a
+  single effect (fewer when a step makes its frames larger); four keep about five sixths of them
+  and five about three quarters (22 instead of 30 at 512 x 512), so a long pipe still finishes in
+  time. A still set moving early keeps its frames through the steps after it.

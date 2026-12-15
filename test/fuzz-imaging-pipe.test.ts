@@ -11,10 +11,13 @@ import {
   type PipeStep,
   paramSuggestions,
   parseEffectValue,
+  parsePipeArgs,
   parsePipeChain,
   parsePipeStep,
+  pipeChoices,
   pipeSegments,
   pipeText,
+  popularEffects,
 } from '../src/features/imaging/index.js';
 
 /** A step as a player may write it, and the step it parses to. */
@@ -86,6 +89,9 @@ const chain = (min: number, max: number) =>
           .join(''),
     }));
 
+const userId = fc.stringMatching(/^[0-9]{17,20}$/);
+const url = fc.stringMatching(/^[a-z0-9_-]{1,30}$/).map((p) => `https://media.tenor.com/${p}.gif`);
+
 describe('pipe text', () => {
   it('no effect name, label or value has a separator in it', () => {
     for (const name of effectNames) {
@@ -102,11 +108,15 @@ describe('pipe text', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (text) => {
         parsePipeChain(text);
+        parsePipeArgs(text);
+        pipeChoices(text);
       }),
     );
     fc.assert(
       fc.property(fc.stringMatching(/^[a-z0-9 >|,#+-]{0,60}$/), (text) => {
         parsePipeChain(text);
+        parsePipeArgs(text);
+        pipeChoices(text);
       }),
     );
   });
@@ -138,6 +148,7 @@ describe('pipe text', () => {
         expect(parsePipeChain(seps.join(''))).toEqual({
           error: expect.stringContaining('Name at least one effect'),
         });
+        expect(parsePipeArgs(seps.join(''))).toEqual({ error: 'usage' });
       }),
     );
   });
@@ -193,3 +204,116 @@ describe('pipe text', () => {
 function isStep(word: string): boolean {
   return !('error' in parsePipeStep(word, 0));
 }
+
+describe('?pipe words', () => {
+  it('takes a link and a user from anywhere around the pipe, their > not a separator', () => {
+    fc.assert(
+      fc.property(
+        chain(1, maxPipeSteps),
+        fc.option(url, { nil: undefined }),
+        fc.option(
+          fc.tuple(userId, fc.constantFrom('<@', '<@!', '')).map(([id, open]) => ({
+            id,
+            token: open ? `${open}${id}>` : id,
+          })),
+          { nil: undefined },
+        ),
+        fc.boolean(),
+        fc.nat(),
+        fc.nat(),
+        ({ steps, text }, link, user, wrap, at, userAt) => {
+          // Sources go between the words (never inside one), so a step stays whole.
+          const words = text.split(/\s+/).filter((w) => w.length > 0);
+          if (link) words.splice(at % (words.length + 1), 0, wrap ? `<${link}>` : link);
+          if (user) words.splice(userAt % (words.length + 1), 0, user.token);
+          const expected: Record<string, unknown> = { steps: steps.map((s) => s.step) };
+          if (link) expected.url = link;
+          if (user) expected.userId = user.id;
+          expect(parsePipeArgs(words.join(' '))).toEqual(expected);
+        },
+      ),
+    );
+  });
+
+  it('refuses a second link or user', () => {
+    expect(parsePipeArgs('deepfry <@123456789012345678> <@123456789012345679>')).toEqual({
+      error: 'usage',
+    });
+    expect(
+      parsePipeArgs('https://media.tenor.com/a.gif deepfry > spin https://media.tenor.com/b.gif'),
+    ).toEqual({ error: 'usage' });
+    expect(parsePipeArgs('<@123456789012345678>')).toEqual({ error: 'usage' });
+  });
+});
+
+describe('/pipe autocomplete', () => {
+  const values = (typed: string) => pipeChoices(typed).map((choice) => choice.value);
+
+  it('completes the last step and keeps the ones before, as the pipe text writes them', () => {
+    expect(values('')).toEqual([...popularEffects]);
+    expect(values('deepfry > sw')).toEqual(['deepfry > swirl']);
+    expect(values('Deep fry | swirl')).toEqual([
+      'deepfry > swirl',
+      'deepfry > swirl -5',
+      'deepfry > swirl 1',
+      'deepfry > swirl 5',
+      'deepfry > swirl 10',
+    ]);
+    expect(values('spin, tint bl')).toEqual(['spin > tint blue', 'spin > tint blurple']);
+    expect(values('deepfry > Hue shift 9')).toEqual(['deepfry > hue 9', 'deepfry > hue 90']);
+    expect(values('deepfry > ')).toEqual(popularEffects.map((name) => `deepfry > ${name}`));
+    // The separator is put in for a step typed after a whole one.
+    expect(values('deepfry > swirl 5 bou')).toEqual(['deepfry > swirl 5 > bounce']);
+    expect(values('deepfry spi')).toEqual(['deepfry > spin']);
+  });
+
+  it('offers nothing after a step that does not parse, or past the cap', () => {
+    expect(values('sparkle > sw')).toEqual([]);
+    const full = pipeText(Array.from({ length: maxPipeSteps }, () => 'jpeg'));
+    expect(values(`${full} > s`)).toEqual([]);
+    expect(values(`${full} >`)).toEqual([full]);
+    // A whole step and the start of another would make one step too many.
+    expect(values(`${full.slice(0, -' > jpeg'.length)} > jpeg s`)).toEqual([]);
+  });
+
+  it('offers choices whose name is their value, within Discord limits, that parse as typed', () => {
+    fc.assert(
+      fc.property(
+        chain(0, maxPipeSteps - 1),
+        fc.oneof(
+          fc.constant(''),
+          fc.stringMatching(/^[a-z]{1,4}$/),
+          written.map((w) => w.text),
+          written.map((w) => w.text.slice(0, -1)),
+        ),
+        separator,
+        ({ steps, text }, last, sep) => {
+          const typed = steps.length > 0 ? `${text}${sep}${last}` : last;
+          const choices = pipeChoices(typed);
+          expect(choices.length).toBeLessThanOrEqual(25);
+          for (const choice of choices) {
+            expect(choice.name).toBe(choice.value);
+            expect(choice.value.length).toBeLessThanOrEqual(100);
+            const parsed = parsePipeChain(choice.value);
+            if ('error' in parsed) throw new Error(`${typed} -> ${choice.value}: ${parsed.error}`);
+            // The steps typed before the last are kept as they were.
+            expect(parsed.steps.slice(0, steps.length)).toEqual(steps.map((s) => s.step));
+            expect(parsed.steps.length).toBeLessThanOrEqual(maxPipeSteps);
+          }
+        },
+      ),
+    );
+  });
+
+  it('offers the typed step itself when it is whole', () => {
+    fc.assert(
+      fc.property(chain(1, maxPipeSteps), ({ text }) => {
+        // A pipe that ends with a separator is offered its next step instead.
+        fc.pre(pipeSegments(text).at(-1) !== '');
+        const parsed = parsePipeChain(text);
+        if ('error' in parsed) throw new Error(parsed.error);
+        expect(values(text)).toContain(parsed.text);
+      }),
+    );
+  });
+});

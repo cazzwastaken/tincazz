@@ -20,6 +20,9 @@ import {
   isEffectName,
   messages,
   parseEffectArgs,
+  parsePipeArgs,
+  pipeStepUsage,
+  pipeUsage,
 } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
@@ -309,6 +312,118 @@ describe('/effect', () => {
       .raw()
       .toBuffer({ resolveWithObject: true });
     expect((data[2] ?? 0) > (data[0] ?? 0)).toBe(true);
+  });
+});
+
+describe('pipe command', () => {
+  function slash(effects: string, userId: string, extra: Record<string, unknown> = {}) {
+    const base = interaction('pipe', userId);
+    const options: Record<string, unknown> = { effects, url: attachment.url, ...extra };
+    return Object.assign(base, {
+      options: {
+        ...base.options,
+        getString: (name: string) => (options[name] as string | undefined) ?? null,
+      },
+    });
+  }
+
+  function autocomplete(typed: string) {
+    const respond = vi.fn(async (_choices: unknown) => undefined);
+    // A DM through the user app: no guild at all.
+    client.emit(Events.InteractionCreate, {
+      isAutocomplete: () => true,
+      isChatInputCommand: () => false,
+      isContextMenuCommand: () => false,
+      isMessageComponent: () => false,
+      isModalSubmit: () => false,
+      commandName: 'pipe',
+      commandId: '1',
+      client,
+      guildId: null,
+      guild: null,
+      channel: null,
+      user: { id: 'pa' },
+      options: {
+        getFocused: (full?: boolean) => (full ? { name: 'effects', value: typed } : typed),
+        getString: () => null,
+      },
+      respond,
+    } as never);
+    return respond;
+  }
+
+  it('?pipe and ?chain run the effects in turn on one image', async () => {
+    for (const [content, pages] of [
+      ['?pipe spin > speed', 20],
+      // The test image is one colour, so a swirl would encode as one frame: spin moves it.
+      ['?chain DEEPFRY | tint blue, spin', 20],
+    ] as const) {
+      stubFetch();
+      const reply = await replyOf(prefixMessage(content, `pipe-${content}`));
+      expect((await sentGif(reply, 'pipe.gif')).pages, content).toBe(pages);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a bad step names itself, and an empty pipe shows the usage, without fetching', async () => {
+    const fetchMock = stubFetch();
+    const bad = await replyOf(prefixMessage('?pipe deepfry > swirl 11', 'pipe-bad'));
+    const parsed = parsePipeArgs('deepfry > swirl 11');
+    if (!('error' in parsed) || parsed.error !== 'step') throw new Error('expected a step error');
+    expect(cardText(bad as never)).toBe(pipeStepUsage('?', parsed.message));
+    expect(cardText(bad as never)).toMatch(/^Step 2 \(`swirl`\): /);
+    const empty = await replyOf(prefixMessage('?pipe >', 'pipe-empty'));
+    expect(cardText(empty as never)).toBe(pipeUsage('?'));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a step that needs a GIF before anything moves says which, and how to fix it', async () => {
+    stubFetch();
+    const reply = await replyOf(prefixMessage('?pipe speed > spin', 'pipe-still'));
+    expect(cardText(reply as never)).toContain(`Step 1 (\`speed\`): ${messages.notAnimated}`);
+    expect(cardText(reply as never)).toContain('`spin`');
+  });
+
+  it('registers effects as a required autocomplete text option', async () => {
+    const command = client.stores.get('commands').get('pipe');
+    let json:
+      | { options: { name: string; autocomplete?: boolean; max_length?: number }[] }
+      | undefined;
+    command?.registerApplicationCommands?.({
+      registerChatInputCommand: (build: (b: SlashCommandBuilder) => SlashCommandBuilder) => {
+        json = build(new SlashCommandBuilder()).toJSON() as never;
+      },
+    } as never);
+    expect(json?.options.map((o) => o.name)).toEqual(['effects', 'image', 'url', 'user']);
+    expect(json?.options[0]).toMatchObject({ autocomplete: true, required: true, max_length: 200 });
+  });
+
+  it('/pipe applies the pipe as typed, labels and all', async () => {
+    stubFetch();
+    const run = slash('Spin > SPEED UP', 'pipe-slash');
+    client.emit(Events.InteractionCreate, run as never);
+    await vi.waitFor(() => expect(run.editReply).toHaveBeenCalled(), { timeout: 5000 });
+    const meta = await sentGif(run.editReply.mock.calls[0]?.[0], 'pipe.gif');
+    expect(meta.pages).toBe(20);
+  });
+
+  it('/pipe refuses a bad step privately, before doing any work', async () => {
+    const fetchMock = stubFetch();
+    const run = slash('deepfry > sparkle', 'pipe-slash-bad');
+    client.emit(Events.InteractionCreate, run as never);
+    await vi.waitFor(() => expect(run.reply).toHaveBeenCalled(), { timeout: 3000 });
+    const reply = (run.reply.mock.calls as unknown[][])[0]?.[0] as { flags: number };
+    expect(cardText(reply as never)).toContain('Step 2: there is no effect called `sparkle`');
+    expect(reply.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    expect(run.deferReply).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('autocompletes the last step anywhere, keeping the steps before it', async () => {
+    const respond = autocomplete('deepfry > swi');
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    const choices = respond.mock.calls[0]?.[0] as { name: string; value: string }[];
+    expect(choices[0]).toEqual({ name: 'deepfry > swirl', value: 'deepfry > swirl' });
   });
 });
 

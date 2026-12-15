@@ -1,4 +1,4 @@
-# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif, /avatar, /effect, /motivate, /meme, /petpet and the avatar templates
+# imaging: logic behind /bubble, /caption, /quote, /greentext, /gif, /avatar, /effect, /pipe, /motivate, /meme, /petpet and the avatar templates
 
 The URL allowlist (`urls.ts`), the capped downloader with redirect checks, source picking
 (attachment, link, reply, message link, avatar, sticker), message-link parsing, decode, bubble and
@@ -13,7 +13,8 @@ GIF encoding with a size ladder, effects (the registry in `effect-registry.ts`, 
 `effects.ts`, `tint.ts`, `colour-effects.ts`, `filter-effects.ts`, `shape-effects.ts`,
 `motion-effects.ts`, `timing-effects.ts` and `warps.ts` (engine in `warp.ts`, `magik.ts`), shared
 helpers in `effect-kit.ts`, parameters in `effect-params.ts`, `/effect` autocomplete in
-`effect-choices.ts`; see below), the `effect`, `motivate`, `meme`, `petpet` and `template`
+`effect-choices.ts`; see below), effect pipes (`pipe.ts`, `pipe-args.ts`; see "Pipes"), the
+`effect`, `pipe`, `motivate`, `meme`, `petpet` and `template`
 operations in `render.ts` (`motivate` decodes its photo at `motivateDecodeBudget` of the page
 height and strip limits, since the poster around it is up to 2.5 times its pixels, and the ladder
 predicts a rung's width in proportion for ops that follow the rung, `rungOutputWidth`), the job
@@ -129,7 +130,7 @@ core, and grows with the pixels encoded.
   prediction by width squared holds (`predictRungBytes`; a rung is skipped when 0.9 of its
   prediction is still over). `test/imaging-render.test.ts` and `test/imaging-templates.test.ts`
   check pages x width x height never rises down the ladder for the moving effects, warps,
-  frame-wise ops, boomerang, reverse, jumble and every template.
+  frame-wise ops, boomerang, reverse, jumble, pipes and every template.
 - Only noisy sources miss the byte limit at the budget: pure noise encodes to 1.37 bytes a pixel
   (10.96 MB for 8 frames of 512 x 1950), and squeezing saves 0% on it and 4-6% on noisy photos.
   So the ladder plans against the job's deadline (`ImageJobs` hands each task its deadline): it
@@ -275,6 +276,55 @@ word after the effect name that is not a link or user (`?tint red <link>`, `?tin
 17-20 digit number is a user ID, never a value); `/effect` has a `value` option, checked in
 `chatInputRun`, which also accepts a label or a suggestion's name as shown. A colour is a name,
 `#rgb`, `#rrggbb`, or a bare six-digit code with a digit in it (`decade` is not a colour).
+
+## Pipes
+
+A pipe (`/pipe`, `?pipe deepfry > swirl 5 > speed`) is the `pipe` op: up to `maxPipeSteps` (5)
+effects of the registry, the same one any number of times, each applied to what the one before
+made. Nothing else can be a step: a step is a registry effect with its typed value, so a new
+effect is a step with no change here.
+
+- Parsing (`pipe-args.ts`): steps split on `>`, `|` or `,` (no effect name, label or value has
+  one); each is a name or label (`resolveEffectName`, any case) and, after its last space, a value
+  (`parseEffectValue`). A step that does not parse names itself ("Step 2 (`swirl`): ..."), and
+  two effects with no separator between them are told apart from an effect with a bad value.
+  `pipeText` writes steps back canonically (`hue -30 > tint #ff8800`), which autocomplete keeps for
+  the steps before the one it completes. The prefix form takes its sources out by whole words
+  first (`parsePipeArgs`): a mention or a wrapped link has a `>` of its own.
+- One job (`applyPipe`): one download, one decode, one deadline, one frame budget and one encode.
+  The steps get the job's `signal`, the rung's `maxWidth` and `budget`, and the event loop gets a
+  turn between steps (the timing effects copy whole pages without one). A step that makes frames
+  hands them on, so `spin > speed` works on a still and `speed > spin` is refused at step 1. After
+  each step the strip is sampled to what its pages may encode (`pipeBudgetFrames`, as the encode
+  would), so no step hands on more pixels than the budget (`rotate` after `spin` grows its pages).
+- The op derives what the ladder asks of an effect: it is `frameWise` only when every step is
+  (then the frame-wise byte test in `test/imaging-render.test.ts` covers it), `upscales` when any
+  step does, and samples (`pipeSampling`) for its first step that is not frame-wise (`boomerang`
+  after `deepfry` takes about half the frames), as an animation that stops when any step stops.
+  `decodeCap` runs the frame-wise steps before that one on the blank strip (`pipeFrameCap`) and
+  keeps the fewest frames any of their pages allows, then what fits the pages that step makes of
+  theirs (`effectOutputPage`: `squish > spin` decodes for squish's narrower pages, `rotate 45` for
+  its bigger turned ones). A pipe of one step decodes and draws exactly what the effect alone does
+  (`test/imaging-pipe.test.ts` checks every effect).
+- A narrower rung decodes no more source frames than the ladder's first (`buildRung`'s
+  `sources`): a step that makes frames from few (spin plays a short strip twice) would otherwise
+  make more from the more frames a narrower page fits, and the pixels would rise down the ladder.
+- Five steps are up to five effects' work before one encode, so past three steps a page counts
+  for more of the frame budget (`pipePageWeight`: 0.18 more a step, `pipeBudgetFrames`): four
+  steps keep 25 frames of 512 x 512 and five keep 22, where one effect keeps 30. Up to three steps
+  keep the whole budget, so a pipe of one step is the effect. The decode cap, the budget each step
+  gets and the sampling after it all use the weighed pages.
+- Measured pinned to one core (`taskset -c 0`, a 16-thread desktop, `configureImageWork` giving
+  one job and one libvips thread, `renderImage`, encode included) on 100 noisy 512 x 512 frames:
+  five `swirl 10` took 12.6 s at 30 frames and 16.5 s when the first try missed the byte limit
+  (forced with a 4 MB limit; no chain missed the real one on that GIF), and timed out at 20 s on a
+  core slowed by load on its sibling. With the weighed budget the slowest first tries take
+  10.1-10.9 s (five, four and three `swirl 10` at 22, 25 and 30 frames), against 7.3 s for
+  `deepfry` and 6.4 s for `swirl 10` alone; a forced miss ends at 384 or 256 px in 12.8-14.2 s
+  (`deepfry` alone 9.8 s). A 512 x 2048 still takes 5.2-6.3 s. A step adds no hold of its own:
+  per phase, the decode held the loop 17-49 ms, the steps 10-58 ms (the most in `deepfry`, alone
+  or chained) and the encode 6-12 ms pinned; whole jobs 37-83 ms pinned (single effects 30-69
+  ms), 15-23 ms unpinned.
 
 ## Warps
 
