@@ -25,7 +25,7 @@ import { type FrameBudget, type Frames, fullBudget } from './frames.js';
 import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
-import { boomerang, jumble } from './timing-effects.js';
+import { boomerang, boomerangSourceFrames, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
 import { bulge, explode, implode, ripple, swirl, warpStrength, wave } from './warps.js';
 
@@ -71,8 +71,10 @@ export interface EffectSpec<P extends EffectParam | undefined> {
   upscales?: boolean;
   /**
    * How the size ladder samples an animation for it when the encode budget keeps fewer frames than
-   * the source has (`decodeCap` in `render.ts`): `stops` samples it as an animation that stops,
-   * ending on its last frame (`freeze` makes it stop).
+   * the source has (`decodeCap` in `render.ts`): `frames` maps the output frames that fit to the
+   * source frames it takes (default the same; `boomerang` shows most of them twice), and `stops`
+   * samples it as an animation that stops, ending on its last frame (`freeze` makes it stop,
+   * `boomerang` turns on it).
    */
   sampling?: EffectSampling;
   /** an optional value the player can give, such as a colour; missing, the default is used */
@@ -83,6 +85,7 @@ export interface EffectSpec<P extends EffectParam | undefined> {
 
 /** See `EffectSpec.sampling`. */
 export interface EffectSampling {
+  frames?: (fit: number) => number;
   stops?: boolean;
 }
 
@@ -478,7 +481,9 @@ const registry = {
     family: 'timing',
     needsAnimation: true,
     upscales: false,
-    apply: reverse,
+    // Sampled to start backwards on the very last frame.
+    sampling: { stops: true },
+    apply: (frames, { budget }) => reverse(frames, budget),
   }),
   speed: defineEffect({
     label: 'Speed up',
@@ -513,7 +518,8 @@ const registry = {
     // Two frames played forwards then backwards are the same two frames.
     minFrames: 3,
     upscales: false,
-    apply: boomerang,
+    sampling: { frames: boomerangSourceFrames, stops: true },
+    apply: (frames, { budget }) => boomerang(frames, budget),
   }),
   jumble: defineEffect({
     label: 'Jumble',
@@ -523,7 +529,7 @@ const registry = {
     // Any order of three frames loops as the original or as it reversed.
     minFrames: 4,
     upscales: false,
-    apply: jumble,
+    apply: (frames, { budget }) => jumble(frames, budget),
   }),
 } satisfies Record<string, EffectDefinition>;
 

@@ -197,8 +197,8 @@ function blankFrames(width: number, pageHeight: number, pages: number): Frames {
  * as its output can encode (`budgetFrames`), so the source is sampled once, at decode, and the ops
  * only work on frames the GIF keeps. A frame-wise op's page size is learnt by running it on a
  * blank strip of the decoded size (unless every page fits even four times bigger); an effect keeps
- * its pages' size (or makes them smaller); a template caps its own frames at decode. Every op
- * keeps at most `budget.frames`.
+ * its pages' size (or makes them smaller) and may take more or fewer than it outputs (its
+ * `sampling`); a template caps its own frames at decode. Every op keeps at most `budget.frames`.
  */
 function decodeCap(
   op: ImageOperation,
@@ -215,7 +215,13 @@ function decodeCap(
       return budgetFrames(probe.width * probe.pageHeight, budget);
     };
   }
-  if (op.kind === 'effect') return (width, pageHeight) => budgetFrames(width * pageHeight, budget);
+  if (op.kind === 'effect') {
+    const { frames } = effectSampling(op.effect);
+    return (width, pageHeight) => {
+      const fit = budgetFrames(width * pageHeight, budget);
+      return frames ? frames(fit) : fit;
+    };
+  }
   return () => budget.frames;
 }
 

@@ -744,36 +744,60 @@ describe('boomerang and jumble', () => {
     expect((await applyEffect(gradient(4, 4, 4), 'jumble')).pages).toBe(4);
   });
 
-  it('boomerang samples a long animation down to stay within the limits', () => {
+  it('boomerang samples a long animation down to what the encode keeps, turning on its end', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 2, max: limits.maxFrames }),
         fc.integer({ min: 16, max: 512 }),
         fc.integer({ min: 16, max: 2048 }),
-        (pages, width, pageHeight) => {
-          const cap = Math.floor(limits.maxStripPixels / (width * pageHeight));
-          fc.pre(cap >= pages);
+        fc.integer({ min: 4, max: limits.maxFrames }),
+        (pages, width, pageHeight, frames) => {
           const delay = Array.from({ length: pages }, (_, i) => 20 + i);
-          const plan = boomerangPlan({ width, pageHeight, pages, delay });
-          expect(plan.pages.length).toBeLessThanOrEqual(
-            Math.max(2, Math.min(limits.maxFrames, cap)),
-          );
+          const budget = { frames };
+          const plan = boomerangPlan({ width, pageHeight, pages, delay }, budget);
+          // every frame of it is encoded (no stride after it)
+          expect(plan.pages.length).toBeLessThanOrEqual(budgetFrames(width * pageHeight, budget));
           expect(plan.pages[0]).toBe(0);
           expect(plan.delay).toHaveLength(plan.pages.length);
-          // Forwards it shows the whole animation at its own speed.
-          const forwards = plan.delay.slice(0, Math.floor(plan.pages.length / 2) + 1);
+          // Forwards it shows the whole animation at its own speed and turns on its last frame.
+          const turn = Math.floor(plan.pages.length / 2);
+          expect(plan.pages[turn]).toBe(pages - 1);
+          const forwards = plan.delay.slice(0, turn + 1);
           expect(forwards.reduce((a, b) => a + b, 0)).toBe(delay.reduce((a, b) => a + b, 0));
+          // each frame once, then back without either end
+          expect(new Set(plan.pages.slice(0, turn + 1)).size).toBe(turn + 1);
+          expect(plan.pages.slice(turn + 1)).toEqual(plan.pages.slice(1, turn).reverse());
         },
       ),
     );
+    // 100 frames of 512 px: 30 fit, so 16 are kept and played both ways.
     const plan = boomerangPlan({
       width: 512,
       pageHeight: 512,
       pages: 100,
       delay: Array.from({ length: 100 }, () => 40),
     });
-    expect(plan.pages).toHaveLength(100);
-    expect(plan.pages[50]).toBe(98);
+    expect(plan.pages).toHaveLength(30);
+    expect(plan.pages[15]).toBe(99);
+  });
+
+  it('reverse and jumble keep and copy only the frames the encode budget keeps', async () => {
+    const src = gradient(512, 512, 100, 40);
+    src.loop = 1;
+    const backwards = await applyEffect(src, 'reverse');
+    expect(backwards.pages).toBe(30);
+    expect(backwards.data.length).toBe(30 * 512 * 512 * 4);
+    expect(backwards.delay.reduce((a, b) => a + b, 0)).toBe(4000);
+    // the last frame first; one that stops ends on the first
+    expect(pixelAt(backwards, 0)).toEqual(pixelAt(src, 99));
+    expect(pixelAt(backwards, 29)).toEqual(pixelAt(src, 0));
+    const jumbled = await applyEffect(src, 'jumble');
+    expect(jumbled.pages).toBe(30);
+    expect(jumbled.data.length).toBe(30 * 512 * 512 * 4);
+    expect(jumbled.delay.reduce((a, b) => a + b, 0)).toBe(4000);
+    const boomed = await applyEffect(src, 'boomerang');
+    expect(boomed.pages).toBe(30);
+    expect(pixelAt(boomed, 15)).toEqual(pixelAt(src, 99));
   });
 
   it('jumble shuffles every frame once, never looping as the original, the same every time', async () => {

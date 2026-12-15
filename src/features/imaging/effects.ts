@@ -12,7 +12,15 @@ import {
   transparent,
 } from './effect-kit.js';
 import { ImagingError, messages } from './errors.js';
-import { type FrameBudget, type Frames, pageOf } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  pickPages,
+  samplePlan,
+} from './frames.js';
 import { rawInput, renderPages, yieldToLoop } from './raster.js';
 
 // The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
@@ -282,14 +290,22 @@ export async function shake(
   return { ...frames, data, pages: source.length, delay, loop: motionLoop(frames) };
 }
 
-export function reverse(frames: Frames): Frames {
-  const bytes = frameBytes(frames);
-  const data = Buffer.alloc(frames.data.length);
-  for (let page = 0; page < frames.pages; page++) {
-    const from = frames.pages - 1 - page;
-    frames.data.copy(data, page * bytes, from * bytes, (from + 1) * bytes);
-  }
-  return { ...frames, data, delay: [...frames.delay].reverse() };
+/**
+ * Plays the animation backwards: the frames the budget keeps, sampled evenly along the reversed
+ * timeline (one that stops still ends on its first frame), copied once.
+ */
+export function reverse(frames: Frames, budget: FrameBudget = fullBudget): Frames {
+  const backwards = {
+    pages: frames.pages,
+    delay: [...frames.delay].reverse(),
+    loop: frames.loop,
+  };
+  const kept = samplePlan(backwards, budgetFrames(frames.width * frames.pageHeight, budget));
+  return pickPages(
+    frames,
+    kept.source.map((i) => frames.pages - 1 - i),
+    kept.delay,
+  );
 }
 
 /**

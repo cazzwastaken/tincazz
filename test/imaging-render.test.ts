@@ -305,6 +305,17 @@ describe('encode budget', () => {
     expect((meta.delay ?? []).reduce((sum, d) => sum + d, 0)).toBe(100 * 40);
   }, 60_000);
 
+  it('plays a long boomerang both ways in the frames the encode keeps, turning on the end', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
+    const result = await renderImage(input, { kind: 'effect', effect: 'boomerang' });
+    expect(result.pages).toBe(budgetFrames(512 * 512));
+    const back = await decodeFrames(result.gif, { maxWidth: 512 });
+    expect(pixelAt(back, 0)).toEqual(frameColor(0));
+    expect(pixelAt(back, 15)).toEqual(frameColor(99));
+    expect(pixelAt(back, 16)).toEqual(pixelAt(back, 14));
+    expect(back.delay.slice(0, 16).reduce((a, b) => a + b, 0)).toBe(100 * 40);
+  }, 60_000);
+
   it('keeps the first rung frame count down the ladder', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const first = await renderImage(input, { kind: 'gif' });
@@ -522,6 +533,7 @@ describe('size ladder', () => {
     ['deepfry', { kind: 'effect', effect: 'deepfry' }],
     ['reverse', { kind: 'effect', effect: 'reverse' }],
     ['jumble', { kind: 'effect', effect: 'jumble' }],
+    ['boomerang', { kind: 'effect', effect: 'boomerang' }],
   ])(
     '%s keeps a tall animation to the first rung frames',
     async (name, op) => {
