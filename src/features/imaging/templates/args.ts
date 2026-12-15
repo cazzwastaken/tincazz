@@ -18,7 +18,13 @@ export type TemplateField = keyof typeof templateText;
 export const undrawableText =
   "I can't draw those characters. Use Latin, Cyrillic or Greek letters, numbers or emoji.";
 
-/** A spoiler span, `||text||`, which may cross lines like Discord's. */
+/**
+ * A spoiler span, `||text||`, which may cross lines like Discord's. Known gap, kept on purpose:
+ * escaped pipes (`\||x||`) and pipes in inline code (`` `||x||` ``) also match, though Discord
+ * shows that text, so a template leaves out a little more than Discord hides. Telling them apart
+ * needs Discord's markdown parser (`\\||x||` is an escaped backslash and a real spoiler), and a
+ * regex that misreads one draws a real spoiler, so hiding too much is the safe side.
+ */
 const spoilerSpan = /\|\|[\s\S]+?\|\|/g;
 
 /**
