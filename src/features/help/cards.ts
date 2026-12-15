@@ -87,7 +87,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'flipdice':
       return 'Flip against the bot or a member, or call the roll of two dice';
     case 'giveaways':
-      return 'Find current prize draws in this server';
+      return 'Enter, host and find current giveaways in this server';
     case 'halloffame':
       return 'A message enough people react to is kept in the Hall of Fame channel';
     case 'reminders':

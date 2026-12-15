@@ -72,7 +72,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   giveaways: {
     emoji: '🎁',
     label: 'Giveaways',
-    description: 'Enter, host, and find current giveaways',
+    description: 'Enter, host and find current giveaways',
   },
   halloffame: {
     emoji: '🏛️',
