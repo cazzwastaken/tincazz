@@ -21,6 +21,14 @@
   suggestion's name as shown also works (`resolveEffectName`, `valueTextOf`). With no source
   `/effect` shows the usage; an explicit `user` uses that user's avatar. A new effect needs no
   change here (see `features/imaging/AGENTS.md`).
+- `?pipe` / `?chain` / `/pipe` chains up to `maxPipeSteps` (5) of those effects as one image job
+  (`features/imaging/pipe.ts`): `?pipe deepfry > swirl 5 > speed [link | @user]`, sources as
+  `?effect`. The prefix form takes the sources out before splitting the pipe, glued to a separator
+  or not (a mention's or wrapped link's `>` is not a separator, `parsePipeArgs`). `/pipe` has one `effects`
+  text option; its autocomplete (`pipeChoices`) completes the last step and keeps the earlier ones
+  as `pipeText` writes them, and a choice's name is its value, since Discord leaves the name in the
+  box when one is picked. `chatInputRun` parses the option again (`parsePipeChain`); every error
+  names its step. A new effect needs no change here either.
 - `?motivate` / `/motivate` (demotivational poster) and `?meme` / `/meme` (top and bottom text) take
   `<top> | <bottom>`.
 - `?petpet` / `?pet` / `?pat` / `/petpet` (also the "Pet" user context menu) pets an avatar or

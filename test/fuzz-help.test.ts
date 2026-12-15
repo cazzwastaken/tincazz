@@ -16,6 +16,8 @@ const known: [string, HelpPage][] = [
   ...actionNames.map((name): [string, HelpPage] => [name, 'social']),
   ['effects', 'effects'],
   ['effect', 'effects'],
+  ['pipe', 'effects'],
+  ['chain', 'effects'],
   ['home', 'home'],
   ['games', 'games'],
   ['game', 'games'],

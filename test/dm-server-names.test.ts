@@ -130,36 +130,39 @@ describe('server names in DMs', () => {
   }
 });
 
-describe('serverName', () => {
-  const linky = fc
-    .array(
-      fc.oneof(
-        fc.constantFrom(
-          'discord.gg/',
-          'https://',
-          '](',
-          '[',
-          ']',
-          '<@&',
-          '<#',
-          '>',
-          '**',
-          '__',
-          '||',
-          '`',
-          '\\',
-          '.com/',
-          '​',
-          'ㅤ',
-          ' ',
-        ),
-        fc.string({ maxLength: 4 }),
+/** Text built from the pieces of links, invites, mentions and formatting, and anything else. */
+const linky = fc
+  .array(
+    fc.oneof(
+      fc.constantFrom(
+        'discord.gg/',
+        'https://',
+        '](',
+        '[',
+        ']',
+        '<@&',
+        '<#',
+        '>',
+        '**',
+        '__',
+        '||',
+        '`',
+        '\\',
+        '.com/',
+        '​',
+        'ㅤ',
+        ' ',
       ),
-      { maxLength: 16 },
-    )
-    .map((parts) => parts.join(''));
-  const name = fc.oneof(linky, fc.string({ unit: 'grapheme', maxLength: 120 }));
+      fc.string({ maxLength: 4 }),
+    ),
+    { maxLength: 16 },
+  )
+  .map((parts) => parts.join(''));
 
+/** A server or role name: such text, or any graphemes. */
+const name = fc.oneof(linky, fc.string({ unit: 'grapheme', maxLength: 120 }));
+
+describe('serverName', () => {
   it('is markdownName with a 100-grapheme limit and "the server" fallback', () => {
     fc.assert(
       fc.property(name, (raw) => {
@@ -247,10 +250,12 @@ describe('role names in the anti-nuke owner DMs', () => {
 
   it('keeps role names safe for any name', () => {
     fc.assert(
-      fc.property(fc.string({ unit: 'grapheme', maxLength: 120 }), (name) => {
-        const role = { id: '7', name };
+      fc.property(name, (raw) => {
+        const role = { id: '7', name: raw };
         for (const text of [roleNameText(role), namedRoles([role])]) {
-          for (const needle of ['<', '](', '://', '.gg/']) expect(text).not.toContain(needle);
+          for (const needle of ['](', '://', '.gg/']) expect(text).not.toContain(needle);
+          // `<` is escaped as `\<` (it shows as typed): none may be left live
+          expect(liveMarkup(text)).not.toContain('<');
         }
         expect(lists['quarantine report']?.([role])).toContain(roleNameText(role));
         expect(lists['protection alert']?.([role])).toContain(namedRoles([role]));

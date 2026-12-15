@@ -118,9 +118,9 @@ src/
                   private `/remind list`; the "Remind me" message context menu) and `/explain`
                   (AI chat, slash only)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
-                  an alias), motivate, meme, petpet, ship, act, and the avatar templates triggered,
-                  wanted, jail, rip, watermark (each style an alias) and frame; details:
-                  image/AGENTS.md
+                  an alias), pipe (effects chained), motivate, meme, petpet, ship, act, and the
+                  avatar templates triggered, wanted, jail, rip, watermark (each style an alias)
+                  and frame; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
     stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
   features/       plain feature logic, one folder per feature (not auto-loaded)

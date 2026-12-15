@@ -9,6 +9,7 @@ export const utilityCommands: readonly string[] = [
   'bubble',
   'caption',
   'effect',
+  'pipe',
   'gif',
   'greentext',
   'meme',

@@ -46,7 +46,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   effects: {
     emoji: '✨',
     label: 'Effects',
-    description: 'Every image effect by family, and the values some take',
+    description: 'Every image effect by family, the values some take, and chaining them',
   },
   social: {
     emoji: '💞',
@@ -117,6 +117,8 @@ const aliases: Record<string, HelpPage> = {
   av: 'images',
   effect: 'effects',
   effects: 'effects',
+  pipe: 'effects',
+  chain: 'effects',
   motivate: 'images',
   meme: 'images',
   petpet: 'images',

@@ -5,6 +5,7 @@ import {
   applyCaption,
   applyOperation,
   budgetFrames,
+  buildRung,
   decodeFrames,
   type EffectName,
   effectNames,
@@ -17,6 +18,8 @@ import {
   ImagingError,
   limits,
   messages,
+  parsePipeChain,
+  pipeBudgetFrames,
   predictRungBytes,
   predictRungMs,
   renderImage,
@@ -33,6 +36,20 @@ import { frameColor, makeGif, makePng, pixelAt } from './support/images.js';
 
 const bubble: ImageOperation = { kind: 'bubble', style: 'white', tail: 'left' };
 const caption: ImageOperation = { kind: 'caption', text: 'hello there' };
+
+/** A pipe of effects written as a player would (`deepfry > swirl 5`). */
+function pipe(text: string): ImageOperation {
+  const parsed = parsePipeChain(text);
+  if ('error' in parsed) throw new Error(parsed.error);
+  return { kind: 'pipe', steps: parsed.steps };
+}
+
+/** An op's name in a test title: the effect, the pipe as written, or the kind. */
+function opName(op: ImageOperation): string {
+  if (op.kind === 'effect') return op.effect;
+  if (op.kind === 'pipe') return op.steps.map((step) => step.effect).join(' > ');
+  return op.kind;
+}
 
 /** Deterministic noisy GIF: a seeded generator fills every frame with fresh random blocks of a few colours. */
 async function noisyGif(width: number, height: number, frames: number): Promise<Buffer> {
@@ -513,6 +530,12 @@ describe('frame-wise ops', () => {
     ...effectNames
       .filter((effect) => frameWise({ kind: 'effect', effect }))
       .map((effect): ImageOperation => ({ kind: 'effect', effect })),
+    // Pipes of frame-wise effects, one of them changing the page size on the way.
+    pipe('deepfry > swirl 5 > circle'),
+    pipe('tile 4 > hflip > tint blue'),
+    pipe('squish > invert > pixelate 8'),
+    // Five steps: the pipe keeps fewer frames than one effect would (`pipeBudgetFrames`).
+    pipe('deepfry > invert > hflip > tint blue > swirl 5'),
   ];
 
   it('lists the effects that move, retime or read one frame for all as not frame-wise', () => {
@@ -538,14 +561,15 @@ describe('frame-wise ops', () => {
       'uncaption',
     ];
     for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
+    for (const effect of not) expect(frameWise(pipe(`deepfry > ${effect} > invert`))).toBe(false);
+    expect(frameWise(pipe('deepfry > invert'))).toBe(true);
     expect(frameWise({ kind: 'petpet' })).toBe(false);
     expect(frameWise({ kind: 'greentext', text: '>hi' })).toBe(false);
     expect(ops.length).toBeGreaterThan(22);
   });
 
   for (const op of ops) {
-    const name = op.kind === 'effect' ? op.effect : op.kind;
-    it(`${name} gives the same bytes with frames dropped before it as after`, async () => {
+    it(`${opName(op)} gives the same bytes with frames dropped before it as after`, async () => {
       for (const loop of [0, 1]) {
         const frames = strip(7, loop);
         const before = await applyOperation(sampleFrames(frames, 3), op, 512);
@@ -564,11 +588,14 @@ describe('frame-wise ops', () => {
     probed ??= makeGif({ width: 320, height: 320, frames: 60, delay: 40, loop: 0 });
     return probed;
   };
-  it.each(ops.map((op) => [op.kind === 'effect' ? op.effect : op.kind, op] as const))(
+  it.each(ops.map((op) => [opName(op), op] as const))(
     '%s decodes exactly the frames its output fits',
     async (_name, op) => {
       const frames = await renderRung(await probedGif(), op, 512, fullBudget);
-      expect(frames.pages).toBe(Math.min(60, budgetFrames(frames.width * frames.pageHeight)));
+      const page = frames.width * frames.pageHeight;
+      const fit =
+        op.kind === 'pipe' ? pipeBudgetFrames(page, op.steps, fullBudget) : budgetFrames(page);
+      expect(frames.pages).toBe(Math.min(60, fit));
     },
     60_000,
   );
@@ -615,17 +642,22 @@ describe('frame-wise ops', () => {
 });
 
 describe('size ladder', () => {
-  /** Pixels and pages each rung encodes, the later rungs kept to the first rung's frames. */
+  /**
+   * Pixels and pages each rung encodes, the later rungs kept to the first rung's frames (and a
+   * pipe to the source frames it decoded), as `renderImage` keeps them.
+   */
   async function rungs(input: Buffer, op: ImageOperation) {
     const out: { width: number; pages: number; pixels: number }[] = [];
     let budget = fullBudget;
+    let sources: number | undefined;
     for (const maxWidth of [512, 384, 256]) {
-      const frames = await renderRung(input, op, maxWidth, budget);
+      const { frames, decoded } = await buildRung(input, op, maxWidth, budget, undefined, sources);
       // The op kept to the budget itself: the encode's backstop never samples it again.
       expect(frames.pages, `${maxWidth}`).toBeLessThanOrEqual(
         budgetFrames(frames.width * frames.pageHeight, budget),
       );
-      if (budget === fullBudget) budget = { frames: frames.pages };
+      sources ??= decoded;
+      if (budget === fullBudget || frames.pages < budget.frames) budget = { frames: frames.pages };
       out.push({
         width: frames.width,
         pages: frames.pages,
@@ -689,6 +721,46 @@ describe('size ladder', () => {
     60_000,
   );
 
+  it.each([
+    'spin > rainbow',
+    'squish > spin',
+    'deepfry > squish > spin',
+    'squish > spin > invert > hflip > rainbow',
+    'spin > rotate 45',
+    'deepfry > swirl',
+    'magik > jpeg > speed',
+    'zoom > glitch > tint blue',
+    'bulge 8 > spin > boomerang',
+  ])(
+    'the pipe %s encodes no more pixels on a narrower rung',
+    async (text) => {
+      expectNeverRises(await rungs(await still1400(), pipe(text)), `${text} still`);
+      expectNeverRises(await rungs(await gif1600(), pipe(text)), `${text} gif`);
+    },
+    60_000,
+  );
+
+  // A step that makes frames for a tall page, then one that makes the page small (`circle`), then
+  // one that makes frames again: a narrower rung fits more of the first step's frames (a 256 x
+  // 1024 page four times as many as a 512 x 2048 one), which the last step plays on. Kept to the
+  // frames of the rung before (18, then 11), not only the first's (18, which let 256 px make 16),
+  // they never rise.
+  let still2048: Promise<Buffer> | undefined;
+  it.each([
+    'bounce > circle > bounce',
+    'bounce > circle > wave',
+    'bounce > hflip > circle > wave 1 > bounce',
+  ])(
+    'the pipe %s on a tall still moves in no more frames on a narrower rung',
+    async (text) => {
+      still2048 ??= makePng({ width: 512, height: 2048 });
+      const steps = await rungs(await still2048, pipe(text));
+      expectNeverRises(steps, text);
+      expect(steps[0]?.pages).toBeGreaterThan(steps[1]?.pages ?? 0);
+    },
+    60_000,
+  );
+
   it.each<[string, ImageOperation]>([
     ['gif', { kind: 'gif' }],
     ['caption', caption],
@@ -697,6 +769,9 @@ describe('size ladder', () => {
     ['reverse', { kind: 'effect', effect: 'reverse' }],
     ['jumble', { kind: 'effect', effect: 'jumble' }],
     ['boomerang', { kind: 'effect', effect: 'boomerang' }],
+    ['the pipe boomerang > deepfry', pipe('boomerang > deepfry')],
+    ['the pipe reverse > spin > jumble', pipe('reverse > spin > jumble')],
+    ['the pipe speed > speed > freeze', pipe('speed > speed > freeze')],
   ])(
     '%s keeps a tall animation to the first rung frames',
     async (name, op) => {

@@ -26,6 +26,8 @@ import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
 import { paramName } from '../imaging/effect-params.js';
 import { effectFamilies, effectNames, effectRegistry } from '../imaging/effect-registry.js';
+import { maxPipeSteps } from '../imaging/pipe.js';
+import { pipeSeparator } from '../imaging/pipe-args.js';
 import { quoteThemeNames, quoteThemes } from '../imaging/quote-themes.js';
 import { templateText } from '../imaging/templates/args.js';
 import { frameStyles } from '../imaging/templates/frame.js';
@@ -75,7 +77,7 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
     case 'images':
       return 'Add bubbles or captions, make memes, apply effects, pet avatars, quote messages, or convert images to GIF';
     case 'effects':
-      return `${effectNames.length} effects for images and GIFs, e.g. \`${prefix}deepfry\`, \`${prefix}spin\` or \`${prefix}tint blue\``;
+      return `${effectNames.length} effects for images and GIFs, e.g. \`${prefix}deepfry\`, \`${prefix}spin\` or \`${prefix}tint blue\`, or several at once with \`${prefix}pipe\``;
     case 'social':
       return 'Ship two people, or hug, slap, bonk and more as an animated GIF';
     case 'templates':
@@ -158,6 +160,16 @@ function valuedEffects(prefix: string): string[] {
   });
 }
 
+/** `/pipe`: several effects chained, with examples written with the pipe separator. */
+function pipeSection(prefix: string): string {
+  const chain = (...steps: string[]) => `\`${prefix}pipe ${steps.join(` ${pipeSeparator} `)}\``;
+  return [
+    '### 🔗 Pipe',
+    `\`/pipe\` or \`${prefix}pipe <effect> [value] ${pipeSeparator} <effect> [value]...\` chains up to ${maxPipeSteps} effects, each changing what the one before made, e.g. ${chain('deepfry', 'swirl 5', 'speed')}. \`/pipe\` completes the last effect as you type.`,
+    `An effect can come twice (${chain('speed', 'speed')} plays it faster still), and a moving one turns a still image into a GIF for the effects after it: ${chain('spin', 'rainbow')}.`,
+  ].join('\n');
+}
+
 function effectsPage(prefix: string): Page {
   const valued = valuedEffects(prefix);
   const gifOnly = effectNames.filter((name) => effectRegistry[name].needsAnimation);
@@ -174,6 +186,7 @@ function effectsPage(prefix: string): Page {
         `Some take a value after the name (left out, a default is used): ${valued.join(', ')}, e.g. \`${prefix}tint blue\`, \`${prefix}tint #ff8800\`, \`${prefix}swirl 10\` or \`${prefix}rotate -90\`.`,
         `\`uncaption\` cuts off a caption bar${needsGif}. The moving ones and the warps turn a still image into a short looping GIF.`,
       ].join('\n'),
+      pipeSection(prefix),
       '-# Large images may be resized and large animations may lose frames.',
     ],
   };
@@ -213,7 +226,7 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### ✨ Effects',
-        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF with one of ${effectNames.length} effects. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`. \`${prefix}help effects\` lists them all.`,
+        `\`/effect\` or \`${prefix}effect <name> [value] [link | @user]\` (or just \`${prefix}<name>\`) changes an image or GIF with one of ${effectNames.length} effects. E.g. \`${prefix}deepfry\`, or **reply** to an image with \`${prefix}spin\`. \`/pipe\` or \`${prefix}pipe\` chains up to ${maxPipeSteps}: \`${prefix}pipe deepfry ${pipeSeparator} swirl 5\`. \`${prefix}help effects\` lists them all.`,
       ].join('\n'),
       [
         '### 📢 Motivate & meme',
