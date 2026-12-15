@@ -53,9 +53,9 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   when the bot stands in. `pairCounts` reads both ways for `/act stats`. The members reconcile
   purges counts two ways: `purgeMemberActions` next to `purgeWallet` for members with a wallet,
   and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
-  than the grace period, stalest first, each confirmed absent (Unknown Member) first and still
-  stale inside the purge transaction. `purgesPerRun` caps purges, `lookupsPerRun` (larger)
-  caps REST lookups, and `failedLookupsPerRun` failed lookups in all end the run (a failed one
+  than the grace period, stalest first, each confirmed absent (Unknown Member, or Unknown User for
+  a deleted account) first and still stale inside the purge transaction. `purgesPerRun` caps
+  purges, `lookupsPerRun` (larger) caps REST lookups, and `failedLookupsPerRun` failed lookups in all end the run (a failed one
   is skipped, so users whose lookup always fails hold back the rest only when that many sit in
   front). Users behind
   wait only while more than `lookupsPerRun` stale users Discord still has (missing from a partial

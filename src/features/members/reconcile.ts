@@ -151,7 +151,10 @@ export async function reconcileGuild(
   return result;
 }
 
-/** Asks Discord for one member: `absent` only on Unknown Member, `unknown` on any other error. */
+/**
+ * Asks Discord for one member: `absent` only on Unknown Member or Unknown User (a deleted account is
+ * no member either), `unknown` on any other error.
+ */
 async function confirmPresence(
   guild: ReconcileGuild,
   userId: string,
@@ -164,7 +167,8 @@ async function confirmPresence(
       error &&
       typeof error === 'object' &&
       'code' in error &&
-      error.code === RESTJSONErrorCodes.UnknownMember
+      (error.code === RESTJSONErrorCodes.UnknownMember ||
+        error.code === RESTJSONErrorCodes.UnknownUser)
     ) {
       return 'absent';
     }
