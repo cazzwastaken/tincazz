@@ -236,15 +236,35 @@ describe('time-aware ladder', () => {
     expect(predictRungMs(cost, { width: 256, halve: true, rebuild: true })).toBe(500 + 500);
   });
 
-  it('tries a retry rung only within the first half of the time, leaving the last its time', () => {
+  it('tries a retry rung only when it and the last rung fit, a re-encode only in the first half', () => {
     const times = { start: 0, deadline: 20_000, end: 1000 };
-    // a 4 s squeezed retry after a 5 s first try would end at 11 s: past halfway
-    expect(rungOutOfTime({ ...times, now: 5000, next: 4000 })).toBe(true);
-    expect(rungOutOfTime({ ...times, now: 5000, next: 3000 })).toBe(false);
+    // a narrower rung after a 9 s first try: 9 + 1.5 x (5 + 1) = 18 s, it fits
+    expect(rungOutOfTime({ ...times, now: 9000, next: 5000 })).toBe(false);
+    expect(rungOutOfTime({ ...times, now: 9000, next: 7000 })).toBe(true);
+    // the same rung as a squeezed re-encode would end at 16.5 s: past halfway
+    expect(rungOutOfTime({ ...times, now: 9000, next: 5000, reencode: true })).toBe(true);
+    // a 4 s re-encode after a 3 s first try ends at 9 s
+    expect(rungOutOfTime({ ...times, now: 3000, next: 4000, reencode: true })).toBe(false);
     // the halfway point is of the time the render had
-    expect(rungOutOfTime({ ...times, start: 4000, now: 6000, next: 4000 })).toBe(false);
+    expect(rungOutOfTime({ ...times, start: 4000, now: 6000, next: 4000, reencode: true })).toBe(
+      false,
+    );
     // and the last rung must still fit after it
     expect(rungOutOfTime({ now: 0, start: 0, deadline: 6000, next: 2000, end: 3000 })).toBe(true);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 5000 }),
+        fc.boolean(),
+        (now, next, end, reencode) => {
+          const out = rungOutOfTime({ now, start: 0, deadline: 20_000, next, end, reencode });
+          // tried only when it and the last rung end in time, at 1.5 times their prediction
+          if (!out) expect(now + 1.5 * (next + end)).toBeLessThanOrEqual(20_000);
+          if (!reencode) expect(out).toBe(now + 1.5 * (next + end) > 20_000);
+        },
+      ),
+    );
   });
 
   // Every call of the clock moves it a second: the first rung "takes" 1 s to build and 1 s to
@@ -273,11 +293,24 @@ describe('time-aware ladder', () => {
     // ...a near one goes from the first rung straight to the last.
     const near = await renderImage(input, op, { maxBytes, deadline: 6000, now: ticking() });
     expect(near.step).toBe(4);
-    // Time enough for the squeezed retry and the last rung, but not within the first half.
+    // Time enough for the squeezed re-encode, but not within the first half: 384 px instead.
     const half = await renderImage(input, op, { maxBytes, deadline: 12_000, now: ticking() });
-    expect(half.step).toBe(4);
+    expect(half.step).toBe(2);
     const past = await renderImage(input, op, { maxBytes, deadline: 0, now: ticking() });
     expect(past.step).toBe(4);
+  }, 60_000);
+
+  it('counts no second build for the last rung after one of its own width', async () => {
+    const input = await makeGif({ width: 512, height: 512, frames: 8, delay: 100, loop: 0 });
+    const op: ImageOperation = { kind: 'effect', effect: 'deepfry' };
+    const first = await renderImage(input, op);
+    // Only 256 px is predicted to fit: steps 1 and 2 are skipped on bytes alone.
+    const maxBytes = Math.floor(first.gif.length * 0.48);
+    expect((await renderImage(input, op, { maxBytes })).step).toBe(3);
+    // The clock reads 6 s at step 3: its 0.5 s and the last rung's 0.125 s encode (not 0.375 s
+    // with a build) fit by 7.1 s at 1.5 times.
+    const timed = await renderImage(input, op, { maxBytes, deadline: 7100, now: ticking() });
+    expect(timed.step).toBe(3);
   }, 60_000);
 });
 

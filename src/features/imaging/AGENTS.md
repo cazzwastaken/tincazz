@@ -111,18 +111,22 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   (10.96 MB for 8 frames of 512 x 1950), and squeezing saves 0% on it and 4-6% on noisy photos.
   So the ladder plans against the job's deadline (`ImageJobs` hands each task its deadline): it
   measures the last rung's build (decode and op) and encode, predicts the next (`predictRungMs`, by
-  width squared, a build only for a new width) and tries a retry rung between the first and the
-  last only if it ends, 1.5 times slower than predicted, within the first half of the time the
-  render had and leaves the last rung its time (`rungOutOfTime`). The first and last rungs are
-  always tried, and each encode stops at the time left (`timeoutSeconds`).
+  width squared, a build only for a new width, and the last rung's build only when it follows
+  another width) and tries a retry rung between the first and the last only if it and then the
+  last rung end by the deadline, each 1.5 times slower than predicted (`rungOutOfTime`). The
+  squeezed re-encode at the first width, which saves so little, must also end within the first
+  half of the time the render had, so a slow first try goes on to 384 px. The first and last rungs
+  are always tried. Each encode stops at the time left (`timeoutSeconds`); decodes and text
+  renders keep the job's 20 s as their libvips timeout (the job's signal stops them between
+  chunks and pages).
 - Measured pinned to one core of a 16-thread desktop (`renderImage`, encode included): 100 noisy
   512 x 512 frames (30 kept) take 2.8 s as a plain GIF and 3-6 s through an effect or template
   (deepfry 5.8 s, magik 5.7 s, polaroid 5.1 s); a 512 x 2048 still 0.3-4.2 s. The encode is 0.5-0.9
   µs a pixel. Pure noise (8 frames of 512 x 1950) misses the byte limit at the first rung: wave,
-  magik and rainbow then go straight to 256 px in 7.5-8.7 s (also trying 384 px took 15-16 s).
-  On a core half as fast (an estimate, not measured) the worst first try would take about 12 s,
-  after which the ladder goes straight to the last rung; two such jobs sharing one slow core can
-  still come close to the timeout.
+  magik and rainbow then skip the squeezed re-encode and fit at 384 px in 9.8-10.8 s (with the
+  re-encode, 15-16 s). On a core half as fast (an estimate, not measured) the worst first try
+  would take about 12 s, after which 384 px would not leave the last rung its time and the ladder
+  goes to 256 px; two such jobs sharing one slow core can still come close to the timeout.
 - `encodeQuoteFrames` (quotes) and `encodeDrawn` (`/ship`, `/act`) draw fixed canvases and have
   their own ladders without the budget: a quote is 640 x 320 x 37 frames (7.6 million pixels), a
   conversation 640 wide by up to `targetHeight` (720; the text shrinks to stay within it, and

@@ -135,10 +135,11 @@ const timeSafety = 1.5;
 
 /**
  * Whether a retry rung expected to take `next` ms should be skipped at `now`: a rung between the
- * first and the last is tried only if it ends, `timeSafety` times slower than predicted, within the
- * first half of the time the render had (`start` to `deadline`), and leaves the last rung (`end`
- * ms) time to run after it. A slow first try that missed the byte limit then goes on to a cheaper
- * rung: on noisy sources, the only ones that miss it, the same-width squeezed rung saves 0-6%.
+ * first and the last is tried only if it and then the last rung (`end` ms) both finish by
+ * `deadline`, each `timeSafety` times slower than predicted. A squeezed re-encode of the same
+ * frames (`reencode`) saves only 0-6% (0% on pure noise, the source that misses the byte limit
+ * most), so it is also skipped unless it ends within the first half of the render's time (`start`
+ * to `deadline`): a slow first try goes on to a narrower rung instead.
  */
 export function rungOutOfTime(times: {
   now: number;
@@ -146,10 +147,12 @@ export function rungOutOfTime(times: {
   deadline: number;
   next: number;
   end: number;
+  reencode?: boolean;
 }): boolean {
-  const { now, start, deadline, next, end } = times;
+  const { now, start, deadline, next, end, reencode = false } = times;
+  if (now + timeSafety * (next + end) > deadline) return true;
   const halfway = start + (deadline - start) / 2;
-  return now + timeSafety * next > halfway || now + timeSafety * (next + end) > deadline;
+  return reencode && now + timeSafety * next > halfway;
 }
 
 /**
@@ -383,16 +386,19 @@ export async function renderImage(
       : rung.maxWidth;
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
     if (cost && deadline !== undefined && last && rung !== last) {
-      const next = predictRungMs(cost, {
-        width,
-        halve: rung.halve,
-        rebuild: rung.maxWidth !== frameMaxWidth,
-      });
+      const rebuild = rung.maxWidth !== frameMaxWidth;
+      const next = predictRungMs(cost, { width, halve: rung.halve, rebuild });
       const lastWidth = measured
         ? rungOutputWidth(last.maxWidth, measured, measuredMaxWidth, scales)
         : last.maxWidth;
-      const end = predictRungMs(cost, { width: lastWidth, halve: last.halve, rebuild: true });
-      if (rungOutOfTime({ now: now(), start, deadline, next, end })) continue;
+      // The last rung builds its frames again only if this one leaves another width's frames.
+      const end = predictRungMs(cost, {
+        width: lastWidth,
+        halve: last.halve,
+        rebuild: rung.maxWidth !== last.maxWidth,
+      });
+      const reencode = !rebuild && !rung.halve;
+      if (rungOutOfTime({ now: now(), start, deadline, next, end, reencode })) continue;
     }
     let buildMs: number | undefined;
     if (rung.maxWidth !== frameMaxWidth) {
