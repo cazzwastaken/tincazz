@@ -22,10 +22,12 @@ import {
 import { fewFramesMessage, ImagingError, messages } from './errors.js';
 import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import type { Frames } from './frames.js';
+import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
+import { bulge, explode, implode, ripple, swirl, warpStrength, wave } from './warps.js';
 
 /** Effect groups, in the order they are listed; the label is shown next to each effect's name. */
 export const effectFamilies = {
@@ -124,6 +126,9 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
       spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
   };
 }
+
+/** How hard a warp pulls, 1-10 (see `warps.ts` for what each warp does with it). */
+const strength = { kind: 'integer', name: 'strength', ...warpStrength } as const;
 
 // Every `/effect` (also `?effect <name>`, and each name is its own prefix alias and help alias).
 // One entry per effect, grouped by family; the order here is the order of every list. Names are
@@ -354,6 +359,60 @@ const registry = {
   }),
 
   // warp
+  swirl: defineEffect({
+    label: 'Swirl',
+    description: 'Twist it into a whirlpool (a negative strength turns the other way).',
+    family: 'warp',
+    frameWise: true,
+    param: { ...strength, min: -warpStrength.max, suggestions: [-5, 1, 5, 10] },
+    apply: (frames, { value, signal }) => swirl(frames, value, signal),
+  }),
+  bulge: defineEffect({
+    label: 'Bulge',
+    description: 'Blow the middle up like a fisheye lens.',
+    family: 'warp',
+    frameWise: true,
+    param: strength,
+    apply: (frames, { value, signal }) => bulge(frames, value, signal),
+  }),
+  implode: defineEffect({
+    label: 'Implode',
+    description: 'Suck the middle in like a drain.',
+    family: 'warp',
+    frameWise: true,
+    param: strength,
+    apply: (frames, { value, signal }) => implode(frames, value, signal),
+  }),
+  explode: defineEffect({
+    label: 'Explode',
+    description: 'Shatter it into shards that blow out from a flash.',
+    family: 'warp',
+    frameWise: true,
+    param: strength,
+    apply: (frames, { value, signal }) => explode(frames, value, signal),
+  }),
+  magik: defineEffect({
+    label: 'Magik',
+    description: 'Melt it with seam carving, the classic magik.',
+    family: 'warp',
+    // Not frame-wise: its seams come from the detail of up to 8 frames across the animation.
+    param: strength,
+    apply: (frames, { value, signal }) => magik(frames, value, signal),
+  }),
+  wave: defineEffect({
+    label: 'Wave',
+    description: 'Make it wave like water.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => wave(frames, value, signal),
+  }),
+  ripple: defineEffect({
+    label: 'Ripple',
+    description: 'Send ripples across it like a pond.',
+    family: 'warp',
+    param: strength,
+    apply: (frames, { value, signal }) => ripple(frames, value, signal),
+  }),
 
   // motion
   spin: defineEffect({

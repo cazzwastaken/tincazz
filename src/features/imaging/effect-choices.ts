@@ -36,6 +36,8 @@ const popularPicks: readonly EffectName[] = [
   'uncaption',
   'tile',
   'stretch',
+  'magik',
+  'bulge',
   'spin',
   'shake',
   'zoom',

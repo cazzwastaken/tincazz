@@ -94,6 +94,7 @@ export {
   motionLoop,
   seededRandom,
   spreadDelay,
+  stillFrameCount,
 } from './effect-kit.js';
 export {
   acceptedValues,
@@ -166,6 +167,17 @@ export {
 } from './frames.js';
 export { ImageJobs, imageJobs } from './jobs.js';
 export { type MessageLink, messageLinkUrl, parseMessageLink } from './links.js';
+export {
+  type CarvedGrid,
+  carvedField,
+  carveGrid,
+  magik,
+  magikFraction,
+  magikGrid,
+  magikGridSize,
+  makeGrid,
+  removeSeam,
+} from './magik.js';
 export { applyMeme, outlinedText } from './meme.js';
 export {
   attachmentPreview,
@@ -307,3 +319,46 @@ export {
 } from './text.js';
 export { boomerangPlan, jumbleOrder } from './timing-effects.js';
 export { checkUrl, extractUrls, isAllowedHost, removeUrl, type UrlCheck } from './urls.js';
+export {
+  easeInOut,
+  identityField,
+  lightRows,
+  motionWarp,
+  poseTimeline,
+  poseTiming,
+  poseWarp,
+  sampleRows,
+  stillPose,
+  supersample,
+  type WarpField,
+  type WarpLook,
+  type WarpPlan,
+  warpEvery,
+  warpFrames,
+  warpSlicePixels,
+  warpSliceRows,
+} from './warp.js';
+export {
+  bulge,
+  bulgeField,
+  bulgeMagnification,
+  explode,
+  explodeAmount,
+  explodeField,
+  implode,
+  implodeAmount,
+  implodeField,
+  ripple,
+  rippleAmplitude,
+  rippleField,
+  rippleGloss,
+  rippleLength,
+  swirl,
+  swirlAngle,
+  swirlField,
+  warpStrength,
+  wave,
+  waveAmplitude,
+  waveField,
+  waveLength,
+} from './warps.js';

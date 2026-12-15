@@ -305,6 +305,19 @@ describe('moving effects on a tall still', () => {
     const result = await renderImage(input, { kind: 'effect', effect: 'rainbow' });
     expect(result).toMatchObject({ step: 0, width: 500, pages: 16 });
   }, 60_000);
+
+  it('warp a tall still in only the frames the encode budget keeps', async () => {
+    // 512 x 2048: 7 frames fit, so a pose warp's 12 become 6 and wave's 12 become 7.
+    const input = await makePng({ width: 512, height: 2048 });
+    for (const [effect, pages] of [
+      ['bulge', 6],
+      ['magik', 6],
+      ['wave', 7],
+    ] as const) {
+      const result = await renderImage(input, { kind: 'effect', effect });
+      expect(result, effect).toMatchObject({ step: 0, width: 512, pages });
+    }
+  }, 60_000);
 });
 
 describe('frame-wise ops', () => {
@@ -345,6 +358,9 @@ describe('frame-wise ops', () => {
       'fade',
       'glitch',
       'rainbow',
+      'magik',
+      'wave',
+      'ripple',
       'rotate',
       'reverse',
       'speed',

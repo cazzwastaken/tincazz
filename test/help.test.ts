@@ -284,6 +284,9 @@ describe('help pages', () => {
     expect(gifOnly).toEqual(effectNames.filter((name) => effectRegistry[name].needsAnimation));
     expect(text).toContain('Some take a value after the name');
     expect(page('effects', '!')).toContain('`!tint [colour]`');
+    // A family whose every effect takes the same value is one entry.
+    expect(page('effects', '!')).toContain('`!swirl [strength]` and every other warp');
+    expect(text).not.toContain('`?magik [strength]`');
     for (const label of Object.values(effectFamilies)) {
       const used = effectNames.some(
         (name) => effectFamilies[effectRegistry[name].family] === label,

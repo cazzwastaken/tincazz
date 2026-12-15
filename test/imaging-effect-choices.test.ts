@@ -32,7 +32,9 @@ describe('effect autocomplete', () => {
     expect(new Set(popularEffects.map((name) => effectRegistry[name].family))).toEqual(families);
     const order = popularEffects.map((name) => effectNames.indexOf(name));
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(popularEffects).toEqual(expect.arrayContaining(['deepfry', 'tint', 'spin', 'reverse']));
+    expect(popularEffects).toEqual(
+      expect.arrayContaining(['deepfry', 'tint', 'magik', 'bulge', 'spin', 'reverse']),
+    );
   });
 
   it('adds the first effect of a family no favourite covers, and keeps 25 at most', () => {
