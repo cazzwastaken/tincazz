@@ -7,6 +7,7 @@ export {
   helpPages,
   isHelpPage,
   parseTopic,
+  topicAliases,
   topicInfo,
   topicPages,
 } from './topics.js';

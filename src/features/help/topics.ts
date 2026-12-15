@@ -72,7 +72,7 @@ export const topicInfo: Record<Exclude<HelpPage, 'home'>, TopicInfo> = {
   giveaways: {
     emoji: '🎁',
     label: 'Giveaways',
-    description: 'Enter, host, and find current giveaways',
+    description: 'Enter, host and find current giveaways',
   },
   halloffame: {
     emoji: '🏛️',
@@ -193,6 +193,9 @@ const aliases: Record<string, HelpPage> = {
   ask: 'aichat',
   chat: 'aichat',
 };
+
+/** Every word `parseTopic` maps to a page, `home` included (for tests that check their own list). */
+export const topicAliases: readonly string[] = Object.keys(aliases);
 
 /** Whether one word names a help page (or an alias of one), as `parseTopic` would read it. */
 export function isTopicWord(input: string): boolean {

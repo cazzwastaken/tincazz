@@ -1,11 +1,19 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type HelpPage, helpPages, isHelpPage, parseTopic } from '../src/features/help/index.js';
+import {
+  type HelpPage,
+  helpPages,
+  isHelpPage,
+  parseTopic,
+  topicAliases,
+} from '../src/features/help/index.js';
 import { effectNames } from '../src/features/imaging/index.js';
+import { actionNames } from '../src/features/social/index.js';
 
 const known: [string, HelpPage][] = [
-  // Every effect is a help alias, derived from the registry.
+  // Every effect and every action is a help alias, derived from their lists.
   ...effectNames.map((name): [string, HelpPage] => [name, 'effects']),
+  ...actionNames.map((name): [string, HelpPage] => [name, 'social']),
   ['effects', 'effects'],
   ['effect', 'effects'],
   ['home', 'home'],
@@ -64,9 +72,6 @@ const known: [string, HelpPage][] = [
   ['ship', 'social'],
   ['love', 'social'],
   ['act', 'social'],
-  ['hug', 'social'],
-  ['bonk', 'social'],
-  ['highfive', 'social'],
   ['aichat', 'aichat'],
   ['ai', 'aichat'],
   ['ask', 'aichat'],
@@ -109,6 +114,11 @@ const mixedCase = (word: string) =>
     .map((flags) => [...word].map((c, i) => (flags[i] ? c.toUpperCase() : c)).join(''));
 
 describe('parseTopic properties', () => {
+  it('lists every alias topics.ts has, and no other', () => {
+    // A new alias must be added here with its page, so the properties below cover it.
+    expect(new Set(known.map(([alias]) => alias))).toEqual(new Set(topicAliases));
+  });
+
   it('never throws and always returns a valid help page', () => {
     fc.assert(
       fc.property(
