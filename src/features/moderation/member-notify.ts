@@ -1,5 +1,5 @@
 import { type GuildMember, type MessageCreateOptions, MessageFlags } from 'discord.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, serverName } from '../ui/index.js';
 import { staffText } from './staff-text.js';
 
 const dmTimeoutMs = 3_000;
@@ -65,7 +65,7 @@ function escalationLine({ action, warnings, until }: NonNullable<DmNotice['escal
 }
 
 function opening({ action, server, until }: DmNotice): string {
-  const name = `**${staffText(server)}**`;
+  const name = `**${serverName(server)}**`;
   switch (action) {
     case 'warn':
       return `You received a staff warning in ${name}.`;

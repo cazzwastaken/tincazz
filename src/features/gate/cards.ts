@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ContainerBuilder } from 'discord.js';
-import { accents, card, cardReply } from '../ui/index.js';
+import { accents, card, cardReply, serverName } from '../ui/index.js';
 import { encodeGateVerifyId } from './custom-ids.js';
 import type { JoinGate } from './store.js';
 
@@ -36,7 +36,7 @@ export function gateKickDm(server: string, minAgeDays: number, oldEnough: number
       card(
         accents.error,
         [
-          `You are being kicked from **${server}** because your Discord account is newer than ${days(minAgeDays)}.`,
+          `You are being kicked from **${serverName(server)}** because your Discord account is newer than ${days(minAgeDays)}.`,
           `You can join again from <t:${Math.floor(oldEnough / 1000)}:f>.`,
           `-# Tincazz case #${caseId}`,
         ].join('\n'),

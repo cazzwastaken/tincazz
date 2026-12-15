@@ -7,5 +7,8 @@ goes through `syncedCard` rather than a copy of its edit and re-post logic.
 `names.ts` makes names safe to show: `cleanDisplayName` and `markdownName` (no link, invite embed,
 mention markup or formatting in the bot's voice; details in `src/features/social/AGENTS.md`), with
 `NameOptions` for a longer limit or another fallback than a social name's. Every user or server
-name the bot puts into its own text (social lines, the honeypot DM's server name) goes through
-`markdownName`, not `escapeMarkdown` alone, which leaves links and invites working.
+name the bot puts into its own text goes through `markdownName`, not `escapeMarkdown` or
+`staffText` alone, which leave bare links and invites working. A server name in a DM to a member
+(honeypot, join gate kick, moderation notices, appeal decisions) uses `serverName`: Discord's 100
+characters and `the server` for a name with nothing visible. `test/dm-server-names.test.ts` runs
+every such DM builder against link, invite, mention and markdown names; a new one joins its list.
