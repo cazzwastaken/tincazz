@@ -1,5 +1,5 @@
-import { type ContainerBuilder, escapeMarkdown, PermissionsBitField } from 'discord.js';
-import { accents, longCard, serverName } from '../ui/index.js';
+import { type ContainerBuilder, PermissionsBitField } from 'discord.js';
+import { accents, longCard, markdownName, serverName } from '../ui/index.js';
 import { antinukeLimits } from './config.js';
 import type { AntinukeSettings } from './store.js';
 import type { NukeAction, NukeSummary } from './tracker.js';
@@ -7,6 +7,29 @@ import type { NukeAction, NukeSummary } from './tracker.js';
 export interface RoleRef {
   id: string;
   name: string;
+}
+
+/**
+ * A role's name for text shown by name rather than as a mention (the owner's DM, where role
+ * mentions don't resolve): `markdownName`, so a role named like a link, an invite or a mention
+ * never renders as one (whoever trips anti-nuke can rename roles), and `role <id>` for a name with
+ * nothing visible.
+ */
+export function roleNameText({ id, name }: RoleRef): string {
+  return markdownName(name, { maxGraphemes: 100, fallback: `role ${id}` });
+}
+
+/**
+ * Role names in bold with their IDs (just the ID for a name with nothing visible), at most
+ * `rolesShown`, then how many more. Cleaned like `roleNameText`.
+ */
+export function namedRoles(roles: RoleRef[]): string {
+  const names = roles.slice(0, antinukeLimits.rolesShown).map(({ id, name }) => {
+    const text = markdownName(name, { maxGraphemes: 100, fallback: '' });
+    return text ? `**${text}** (\`${id}\`)` : `\`${id}\``;
+  });
+  const more = roles.length - names.length;
+  return names.join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
 /** What a quarantine did to the actor's roles. */
@@ -90,7 +113,7 @@ type Audience = 'log' | 'dm';
 function roleList(roles: RoleRef[], audience: Audience): string {
   const shown = roles.slice(0, antinukeLimits.rolesShown).map(({ id, name }) =>
     // Role mentions don't resolve in a DM, so the owner gets names.
-    audience === 'log' ? `<@&${id}>` : `**${escapeMarkdown(name)}**`,
+    audience === 'log' ? `<@&${id}>` : `**${roleNameText({ id, name })}**`,
   );
   const more = roles.length - shown.length;
   return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');

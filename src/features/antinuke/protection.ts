@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import {
   AuditLogEvent,
   type ContainerBuilder,
-  escapeMarkdown,
   type Guild,
   type GuildAuditLogsEntry,
   type GuildMember,
@@ -13,7 +12,7 @@ import { logMod } from '../logs/send.js';
 import { accents, longCard, serverName } from '../ui/index.js';
 import { antinukeLimits, antinukeRestoreReason } from './config.js';
 import { antinukeHealth } from './health.js';
-import type { RoleRef } from './report.js';
+import { namedRoles, type RoleRef } from './report.js';
 import { antinukeSettings, heldBackRoleIds } from './store.js';
 
 /** Discord can send several role updates for one reorder. Only hierarchy waits for it to settle. */
@@ -53,14 +52,6 @@ declare module '@sapphire/pieces' {
     antinukeProtection?: Map<string, Snapshot>;
     antinukeRegrantsSeen?: Set<string>;
   }
-}
-
-function namedRoles(roles: RoleRef[]): string {
-  const names = roles
-    .slice(0, antinukeLimits.rolesShown)
-    .map(({ id, name }) => (name ? `**${escapeMarkdown(name)}** (\`${id}\`)` : `\`${id}\``));
-  const more = roles.length - names.length;
-  return names.join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
 /**

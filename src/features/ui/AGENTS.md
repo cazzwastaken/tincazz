@@ -12,5 +12,6 @@ name the bot puts into its own text goes through `markdownName`, not `escapeMark
 `serverName`: Discord's 100 characters and `the server` for a name with nothing visible. That is
 every DM naming a server: to a member (honeypot, join gate kick, moderation notices, appeal
 decisions) and to its owner or admins (anti-nuke alerts, log tamper alerts).
+Role names in those DMs (the anti-nuke owner alerts) go through `markdownName` too.
 `test/dm-server-names.test.ts` runs every such DM builder against link, invite, mention and
 markdown names; a new one joins its list.

@@ -2,8 +2,12 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type NukeReport,
+  namedRoles,
   nukeOwnerCard,
   protectionOwnerCard,
+  type QuarantineOutcome,
+  type RoleRef,
+  roleNameText,
 } from '../src/features/antinuke/index.js';
 import { decisionDm } from '../src/features/appeals/cards.js';
 import type { Appeal } from '../src/features/appeals/store.js';
@@ -176,6 +180,76 @@ describe('serverName', () => {
         for (const build of Object.values(builders)) {
           expect(build(raw)).toContain(safe);
         }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe('role names in the anti-nuke owner DMs', () => {
+  const hostile = [
+    'discord.gg/abc',
+    'https://evil.example/x',
+    '[x](https://e.example)',
+    '<@&1>',
+    '**bold**',
+  ];
+  const quarantined = (roles: RoleRef[]): NukeReport => {
+    const quarantine: QuarantineOutcome = {
+      member: 'found',
+      saved: true,
+      removed: roles,
+      refused: [],
+      uncertain: [],
+      managed: [],
+      above: [],
+      noManageRoles: [],
+      skipped: [],
+    };
+    return { ...nukeReport, alertReason: undefined, quarantine } as NukeReport;
+  };
+  /** Each owner DM that lists roles by name, as the text it shows. */
+  const lists: Record<string, (roles: RoleRef[]) => string> = {
+    'quarantine report': (roles) => shown(nukeOwnerCard(quarantined(roles), 'Test Server')),
+    'protection alert': (roles) =>
+      shown(
+        protectionOwnerCard({ id: '10', name: 'Test Server' }, 'Anti-nuke', [
+          `**Roles:** ${namedRoles(roles)}.`,
+        ]),
+      ),
+  };
+
+  for (const [label, build] of Object.entries(lists)) {
+    describe(label, () => {
+      it('never renders a link, an invite, mention markup or formatting from a role name', () => {
+        const text = build(hostile.map((name, i) => ({ id: String(100 + i), name })));
+        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|\]\(https|<@&1>/);
+        expect(text).not.toMatch(/(^|[^\\])\*\*bold/);
+        expect(text).toContain('\\*\\*bold\\*\\*');
+        expect(text).toContain('\\[x\\]');
+        expect(text).toContain('‹@&1>');
+        for (const name of hostile)
+          expect(text).toContain(markdownName(name, { maxGraphemes: 100 }));
+      });
+
+      it('names a role with nothing visible by its ID', () => {
+        const text = build([{ id: '123', name: '\u200b\u3164 ' }]);
+        expect(text).toContain('123');
+        expect(text).not.toContain('\u3164');
+        expect(text).not.toContain('****');
+      });
+    });
+  }
+
+  it('keeps role names safe for any name', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'grapheme', maxLength: 120 }), (name) => {
+        const role = { id: '7', name };
+        for (const text of [roleNameText(role), namedRoles([role])]) {
+          for (const needle of ['<', '](', '://', '.gg/']) expect(text).not.toContain(needle);
+        }
+        expect(lists['quarantine report']?.([role])).toContain(roleNameText(role));
+        expect(lists['protection alert']?.([role])).toContain(namedRoles([role]));
       }),
       { numRuns: 200 },
     );
