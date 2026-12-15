@@ -84,6 +84,18 @@ export function spreadDelay(total: number, count: number): number[] {
 }
 
 /**
+ * How many frames a still of this size can move in, up to `wanted`: as many as fit the encode
+ * budget (`limits.encodePixels`), at least one, so the encode never drops a frame that was drawn.
+ */
+export function stillFrameCount(
+  frames: Pick<Frames, 'width' | 'pageHeight'>,
+  wanted: number,
+): number {
+  const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
+  return Math.min(wanted, fit);
+}
+
+/**
  * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
  * ms, or fewer and longer ones (the same loop length) when that would pass the encode budget
  * (`limits.encodePixels`), so the encode never drops frames it rendered: rainbow keeps all 24 up
@@ -96,8 +108,7 @@ export function motionFrames(
   still: { frames: number; delay: number },
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
-    const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
-    const count = Math.min(still.frames, fit);
+    const count = stillFrameCount(frames, still.frames);
     return {
       source: Array.from({ length: count }, () => 0),
       delay:

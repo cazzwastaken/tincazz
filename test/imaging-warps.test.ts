@@ -197,6 +197,18 @@ describe('warp effects', () => {
     }
   });
 
+  it.each([...pose, 'magik', ...moving] as const)(
+    '%s moves a tall still in only the frames the encode budget keeps',
+    async (e) => {
+      // 512 x 2048 is about a million pixels a frame: 7 fit limits.encodePixels.
+      const tall = { ...pattern(1, 1), width: 512, pageHeight: 2048 };
+      tall.data = Buffer.alloc(512 * 2048 * 4, 200);
+      const out = await applyEffect(tall, e);
+      expect(out.pages * 512 * 2048).toBeLessThanOrEqual(limits.encodePixels);
+      expect(out.pages).toBeGreaterThanOrEqual(6);
+    },
+  );
+
   it('a swirl of 0 gives the image back as it is', async () => {
     const src = pattern(30, 20);
     const out = await applyEffect(src, 'swirl', { value: { kind: 'integer', amount: 0 } });

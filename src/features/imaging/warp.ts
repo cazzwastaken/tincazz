@@ -1,4 +1,10 @@
-import { loopCycles, motionFrames, motionLoop } from './effect-kit.js';
+import {
+  loopCycles,
+  motionFrames,
+  motionLoop,
+  spreadDelay,
+  stillFrameCount,
+} from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
 import { yieldToLoop } from './raster.js';
 
@@ -257,22 +263,44 @@ export const poseTiming = { restMs: 400, ease: 6, stepMs: 60, holdMs: 1400 } as 
 /** Smooth start and stop between 0 and 1. */
 export const easeInOut = (t: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, t)))) / 2;
 
-/** The amount (0 to 1) and delay of each frame of a still's pose loop (see `poseTiming`). */
-export function poseTimeline(): { amount: number; delay: number }[] {
+/**
+ * The amount (0 to 1) and delay of each frame of a still's pose loop (see `poseTiming`), in at
+ * most `frames` frames (`2 * poseTiming.ease`, twelve, by default). Fewer frames take fewer,
+ * longer steps over the same loop; a single frame is the warp at full strength.
+ */
+export function poseTimeline(
+  frames: number = 2 * poseTiming.ease,
+): { amount: number; delay: number }[] {
   const { restMs, ease, stepMs, holdMs } = poseTiming;
-  const steps = Array.from({ length: ease - 1 }, (_, i) => easeInOut((i + 1) / ease));
+  if (frames < 2) return [{ amount: 1, delay: 0 }];
+  const steps = Math.min(ease, Math.floor(frames / 2)) - 1;
+  // Each way, the steps take as long as the full timeline's; with none, the rest and hold do.
+  const easeMs = (ease - 1) * stepMs;
+  const delays = steps > 0 ? spreadDelay(easeMs, steps) : [];
+  const amounts = Array.from({ length: steps }, (_, i) => easeInOut((i + 1) / (steps + 1)));
+  const spare = steps > 0 ? 0 : easeMs;
   return [
-    { amount: 0, delay: restMs },
-    ...steps.map((amount) => ({ amount, delay: stepMs })),
-    { amount: 1, delay: holdMs },
-    ...steps.reverse().map((amount) => ({ amount, delay: stepMs })),
+    { amount: 0, delay: restMs + spare },
+    ...amounts.map((amount, i) => ({ amount, delay: delays[i] ?? 0 })),
+    { amount: 1, delay: holdMs + spare },
+    ...amounts.map((amount, i) => ({ amount, delay: delays[i] ?? 0 })).reverse(),
   ];
 }
 
 /**
+ * The pose loop of a still of this size: `poseTimeline` cut to the frames that fit the encode
+ * budget (`stillFrameCount`), so a tall still never renders frames the encode would drop.
+ */
+export function stillPose(
+  frames: Pick<Frames, 'width' | 'pageHeight'>,
+): { amount: number; delay: number }[] {
+  return poseTimeline(stillFrameCount(frames, 2 * poseTiming.ease));
+}
+
+/**
  * A warp with a strength, `fieldAt(amount)` for an amount from 0 (none) to 1 (full). A still
- * eases into it, holds it and eases back out, looping (`poseTimeline`); an animation keeps its
- * frames and timing and gets the full warp on each.
+ * eases into it, holds it and eases back out, looping (`stillPose`); an animation keeps its
+ * frames and timing and gets the full warp on each, its map computed once.
  */
 export function poseWarp(
   frames: Frames,
@@ -281,7 +309,7 @@ export function poseWarp(
   signal: AbortSignal | undefined,
 ): Promise<Frames> {
   if (frames.pages > 1) return warpEvery(frames, fieldAt(1), look, signal);
-  const timeline = poseTimeline();
+  const timeline = stillPose(frames);
   const fields = new Map<number, WarpField>();
   const fieldOf = (amount: number) => {
     let field = fields.get(amount);

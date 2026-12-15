@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { seededRandom } from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
 import { rawInput, yieldToLoop } from './raster.js';
-import { poseTimeline, poseWarp, type WarpField } from './warp.js';
+import { poseWarp, stillPose, type WarpField } from './warp.js';
 
 // Magik: the "liquid rescale" meme. Seam carving removes the paths of least detail through an
 // image until it is much smaller, then the result is stretched back to full size, so the detail
@@ -335,7 +335,7 @@ export async function magik(
 ): Promise<Frames> {
   const size = magikGridSize(frames.width, frames.pageHeight);
   const luma = await gridLuma(frames, size.width, size.height, signal);
-  const amounts = frames.pages > 1 ? [1] : poseTimeline().map((frame) => frame.amount);
+  const amounts = frames.pages > 1 ? [1] : stillPose(frames).map((frame) => frame.amount);
   const grid = makeGrid(luma, size.width, size.height);
   await yieldToLoop();
   signal?.throwIfAborted();

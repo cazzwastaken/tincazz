@@ -94,6 +94,7 @@ export {
   motionLoop,
   seededRandom,
   spreadDelay,
+  stillFrameCount,
 } from './effect-kit.js';
 export {
   acceptedValues,
@@ -327,6 +328,7 @@ export {
   poseTiming,
   poseWarp,
   sampleRows,
+  stillPose,
   type WarpEdge,
   type WarpField,
   type WarpLook,

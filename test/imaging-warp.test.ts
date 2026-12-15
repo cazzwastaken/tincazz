@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   identityField,
   lightRows,
+  limits,
   motionWarp,
   poseTimeline,
   poseTiming,
   poseWarp,
   sampleRows,
+  stillPose,
   type WarpEdge,
   type WarpField,
   warpEvery,
@@ -116,6 +118,32 @@ describe('warp engine', () => {
       expect(amounts[i] ?? 0).toBeGreaterThan(amounts[i - 1] ?? 0);
     }
     expect(amounts.slice(poseTiming.ease + 1)).toEqual(amounts.slice(1, poseTiming.ease).reverse());
+  });
+
+  it('a still pose fits the encode budget, keeping the rest, the hold and the loop length', () => {
+    const loopMs = (timeline: { delay: number }[]) => timeline.reduce((sum, f) => sum + f.delay, 0);
+    const full = poseTimeline();
+    for (const frames of [2, 3, 4, 7, 11]) {
+      const timeline = poseTimeline(frames);
+      expect(timeline.length, `${frames}`).toBeLessThanOrEqual(frames);
+      expect(timeline.length, `${frames}`).toBeGreaterThanOrEqual(frames - 1);
+      expect(timeline[0]?.amount).toBe(0);
+      expect(timeline.some((frame) => frame.amount === 1)).toBe(true);
+      expect(loopMs(timeline)).toBe(loopMs(full));
+    }
+    expect(poseTimeline(1)).toEqual([{ amount: 1, delay: 0 }]);
+    // 512 x 2048 is about a million pixels: 7 fit the budget, so 6 frames.
+    expect(stillPose({ width: 512, pageHeight: 2048 })).toHaveLength(6);
+    expect(stillPose({ width: 512, pageHeight: 512 })).toEqual(full);
+    for (const [width, pageHeight] of [
+      [512, 1024],
+      [512, 2048],
+      [300, 4000],
+    ] as const) {
+      expect(stillPose({ width, pageHeight }).length * width * pageHeight).toBeLessThanOrEqual(
+        limits.encodePixels,
+      );
+    }
   });
 
   it('a pose warp eases a still and warps each frame of an animation at full strength', async () => {
