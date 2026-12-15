@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatRuntime,
@@ -35,6 +34,7 @@ import {
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import { logMod } from '../src/features/logs/send.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
@@ -50,10 +50,34 @@ const CREATED = 1_700_000_000_000;
 const KEY = 'sk-super-secret-key';
 let client: ReturnType<typeof createClient>;
 
+/** The message create and delete listener runs still going, so a test waits for them, not a clock. */
+const running = new Map<string | symbol, Set<Promise<unknown>>>([
+  [Events.MessageCreate, new Set()],
+  [Events.MessageDelete, new Set()],
+]);
+
 beforeAll(async () => {
   client = createClient(testEnv);
   await client.stores.load();
+  for (const listener of client.stores.get('listeners').values()) {
+    const runs = listener.event === undefined ? undefined : running.get(listener.event);
+    if (!runs) continue;
+    const run = listener.run.bind(listener);
+    listener.run = (...args: unknown[]) => {
+      const done = Promise.resolve(run(...args));
+      const forget = () => runs.delete(done);
+      runs.add(done);
+      done.then(forget, forget);
+      return done;
+    };
+  }
 });
+
+/** Waits until every run of the event's listeners (including any started meanwhile) is over. */
+async function listenersDone(event: string = Events.MessageCreate) {
+  const runs = running.get(event) ?? new Set();
+  while (runs.size > 0) await Promise.allSettled([...runs]);
+}
 
 const completion = (
   content: string,
@@ -90,7 +114,7 @@ function setRuntime(overrides: Partial<AiChatRuntime> = {}) {
 }
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   vi.mocked(logMod).mockClear();
   logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() };
   container.logger = logger as never;
@@ -123,11 +147,16 @@ function makeMessage(content: string, overrides: Record<string, unknown> = {}) {
 
 async function emit(message: ReturnType<typeof makeMessage>) {
   client.emit(Events.MessageCreate, message as never);
-  // The listener is async; give it time to finish its (mocked) work.
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await listenersDone();
 }
 
 const ask = `<@${BOT}> what's a pointer?`;
+
+/**
+ * For a wait on runs that are held open (so `listenersDone` would never return): it polls until
+ * the condition holds, with room for a loaded machine.
+ */
+const held = { timeout: 10_000, interval: 5 };
 
 const textsOf = (messages: ReturnType<typeof makeMessage>[]) =>
   messages.flatMap((m) => m.reply.mock.calls.map((c) => (c[0] as { content: string }).content));
@@ -973,7 +1002,7 @@ describe('AI chat failures', () => {
     );
     const first = direct(makeMessage(ask, { author: { bot: false, id: 'a' } }));
     const second = direct(makeMessage(ask, { author: { bot: false, id: 'b' } }));
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), held);
     fetchMock.mockImplementation(async () => new Response('no', { status: 503 }));
     for (const release of releases) release();
     await Promise.all([first, second]);
@@ -1043,10 +1072,11 @@ describe('AI chat budget', () => {
     );
     for (const message of messages) client.emit(Events.MessageCreate, message as never);
     // The calls are held open, so only the notice has been posted so far.
-    await vi.waitFor(() => expect(textsOf(messages)).toEqual([replies.outOfBudget]));
+    await vi.waitFor(() => expect(textsOf(messages)).toEqual([replies.outOfBudget]), held);
     expect(fetchMock).toHaveBeenCalledTimes(fits);
     release();
-    await vi.waitFor(() => expect(textsOf(messages)).toHaveLength(fits + 1));
+    await listenersDone();
+    expect(textsOf(messages)).toHaveLength(fits + 1);
     const replies_ = textsOf(messages);
     expect(replies_.filter((text) => text === replies.outOfBudget)).toHaveLength(1);
     expect(replies_.filter((text) => text !== replies.outOfBudget)).toHaveLength(fits);
@@ -1069,9 +1099,10 @@ describe('AI chat budget', () => {
       makeMessage(ask, { author: { bot: false, id: `u${i}` } }),
     );
     for (const message of burst) client.emit(Events.MessageCreate, message as never);
-    await vi.waitFor(() => expect(textsOf(burst)).toEqual([replies.outOfBudget]));
+    await vi.waitFor(() => expect(textsOf(burst)).toEqual([replies.outOfBudget]), held);
     release();
-    await vi.waitFor(() => expect(textsOf(burst)).toHaveLength(fits + 1));
+    await listenersDone();
+    expect(textsOf(burst)).toHaveLength(fits + 1);
     expect(fetchMock).toHaveBeenCalledTimes(fits);
 
     const later = makeMessage(ask, { author: { bot: false, id: 'later' } });
@@ -1635,13 +1666,14 @@ describe('a question deleted while it is answered', () => {
       },
     });
     client.emit(Events.MessageCreate, message as never);
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled(), held);
     // The asker deletes the question while the model is still writing.
     // Through the client: the listener's own module copy holds what is being answered.
     client.emit(Events.MessageDelete, { id: 'q1', guildId: '2', channelId: '3' } as never);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await listenersDone(Events.MessageDelete);
     finish(completion('Too late.'));
-    await vi.waitFor(() => expect(deleteMessage).toHaveBeenCalledWith('r1'));
+    await listenersDone();
+    expect(deleteMessage).toHaveBeenCalledWith('r1');
     expect(container.db.select().from(aiChatTurns).all()).toHaveLength(0);
   });
 });
