@@ -80,7 +80,7 @@ Warps bend the picture. Each takes a strength from 1 to 10, 5 when left out.
 | `swirl`   | Twists it into a whirlpool; a minus turns it the other way.         | strength, -10 to 10 (5): `?swirl 10`, `?swirl -5` |
 | `bulge`   | Blows the middle up like a fisheye lens.                            | strength, 1 to 10 (5): `?bulge 8`                 |
 | `implode` | Sucks the middle in like a drain.                                   | strength, 1 to 10 (5): `?implode 10`              |
-| `explode` | Pushes the middle out at you.                                       | strength, 1 to 10 (5): `?explode 3`               |
+| `explode` | Shatters it into shards that blow out from a flash in the middle.   | strength, 1 to 10 (5): `?explode 3`               |
 | `magik`   | Melts it with seam carving, the classic magik: the detail survives. | strength, 1 to 10 (5): `?magik 10`                |
 | `wave`    | Makes it wave like water (moves).                                   | strength, 1 to 10 (5): `?wave 2`                  |
 | `ripple`  | Sends ripples across it like a pond, catching the light (moves).    | strength, 1 to 10 (5): `?ripple 8`                |

@@ -1,3 +1,4 @@
+import { seededRandom } from './effect-kit.js';
 import type { Frames } from './frames.js';
 import { motionWarp, poseWarp, type WarpField, type WarpLook } from './warp.js';
 
@@ -110,12 +111,93 @@ export function implodeField(width: number, height: number, amount: number): War
   return lensField(width, height, (t) => t / Math.sin((Math.PI * t) / 2) ** amount);
 }
 
+/** Explode's shards: how many, and how far each one's push and twist may differ. */
+export const explodeShards = { count: 11, seed: 0x6578, minPush: 0.5, twist: 0.1 } as const;
+
+/** Bins of explode's table from angle to shard. */
+const shardBins = 2048;
+
 /**
- * Explode: the opposite of implode, t · sin(πt/2)^amount: the middle blows up towards the viewer
- * and the rim stays put.
+ * Explode: the picture shatters into shards that blow out from a flash in the middle. Each output
+ * point inside a lens through the corners (like bulge's) shows the point at t (1 - push (1 - t²))
+ * along its ray, `push` = `amount` times its shard's share: the middle is magnified at most
+ * 1 / (1 - amount) times (finite, so it keeps its detail) and the push reaches the corners. Shards
+ * are wedges of the frame around its centre, each pushed and twisted a little differently, so
+ * their edges break apart; the field's light draws the cracks between them dark, shades each
+ * shard a little and flashes the middle white.
  */
 export function explodeField(width: number, height: number, amount: number): WarpField {
-  return lensField(width, height, (t) => t * Math.sin((Math.PI * t) / 2) ** amount);
+  const cx = width / 2;
+  const cy = height / 2;
+  const rx = Math.max(0.5, (width / 2) * Math.SQRT2);
+  const ry = Math.max(0.5, (height / 2) * Math.SQRT2);
+  const { count, seed, minPush, twist } = explodeShards;
+  // Shard edges: evenly spread angles, each moved up to a third of the way to its neighbours.
+  const random = seededRandom(seed);
+  const edges = Array.from(
+    { length: count },
+    (_, k) => ((k + (random() - 0.5) * 0.66) / count) * 2 * Math.PI - Math.PI,
+  );
+  const push = Float64Array.from({ length: count }, () => minPush + (1 - minPush) * random());
+  const turn = Float64Array.from({ length: count }, () => (random() * 2 - 1) * twist);
+  const shade = Float64Array.from({ length: count }, () => random() * 2 - 1);
+  // Shard k runs from edge k to edge k + 1 (the last wraps round).
+  const shard = new Uint8Array(shardBins);
+  for (let bin = 0; bin < shardBins; bin++) {
+    const angle = ((bin + 0.5) / shardBins) * 2 * Math.PI - Math.PI;
+    let k = count - 1;
+    for (let e = 0; e < count; e++) if (angle >= (edges[e] ?? 0)) k = e;
+    shard[bin] = k;
+  }
+  // Cracks widen outwards and with the amount (in output pixels); the flash fills the middle.
+  const crackWidth = (r: number) => amount * (0.6 + 0.02 * r);
+  const flashReach = 0.12 + 0.2 * amount;
+  const flash = Math.min(1, 1.3 * amount);
+  return (xy, from, to, light) => {
+    for (let y = from, m = from * width * 2, i = from * width; y < to; y++) {
+      const py = y + 0.5 - cy;
+      const dy = py / ry;
+      for (let x = 0; x < width; x++, m += 2, i++) {
+        const px = x + 0.5 - cx;
+        const dx = px / rx;
+        const t = Math.sqrt(dx * dx + dy * dy);
+        if (t >= 1 || t === 0 || amount <= 0) {
+          xy[m] = x + 0.5;
+          xy[m + 1] = y + 0.5;
+          if (light) light[i] = t === 0 ? flash : 0;
+          continue;
+        }
+        const angle = Math.atan2(dy, dx);
+        const k =
+          shard[
+            Math.min(shardBins - 1, Math.floor(((angle + Math.PI) / (2 * Math.PI)) * shardBins))
+          ] ?? 0;
+        const reach = 1 - amount * (push[k] ?? 1) * (1 - t * t);
+        // The twist fades out towards the rim, which stays put.
+        const a = (turn[k] ?? 0) * amount * (1 - t);
+        const c = Math.cos(a) * reach;
+        const s = Math.sin(a) * reach;
+        xy[m] = cx + (dx * c - dy * s) * rx;
+        xy[m + 1] = cy + (dx * s + dy * c) * ry;
+        if (!light) continue;
+        // Distance in pixels to the nearer edge of the shard.
+        const lo = edges[k] ?? 0;
+        const hi = k + 1 < count ? (edges[k + 1] ?? 0) : (edges[0] ?? 0) + 2 * Math.PI;
+        let off = Math.min(angle - lo, hi - angle);
+        if (off < 0) off = Math.min(angle + 2 * Math.PI - lo, hi - angle - 2 * Math.PI);
+        const r = Math.sqrt(px * px + py * py);
+        const gap = Math.abs(off) * r;
+        const crack = crackWidth(r);
+        let lit = 0.08 * amount * (shade[k] ?? 0) * (1 - t);
+        if (gap < crack) lit -= 0.75 * (1 - gap / crack) * (1 - t);
+        if (t < flashReach) {
+          const f = 1 - t / flashReach;
+          lit += flash * f * f;
+        }
+        light[i] = Math.max(-1, Math.min(1, lit));
+      }
+    }
+  };
 }
 
 /** Strength 1-10 of the warp effects, the player's value (swirl also takes -10 to -1). */
@@ -134,9 +216,13 @@ export const swirlAngle = (strength: number) =>
 /** How many times a bulge magnifies its middle: 3 at the default, 5 at 10. */
 export const bulgeMagnification = (strength: number) => 1 + 0.4 * strength;
 
-/** Implode's and explode's exponents: strong but never a single point at 10. */
+/** Implode's exponent: strong but never a single point at 10. */
 export const implodeAmount = (strength: number) => 0.08 * strength;
-export const explodeAmount = (strength: number) => 0.15 * strength;
+/**
+ * Explode's push: a third at 1, so the shards already break apart, up to 0.75 at 10 (the middle
+ * magnified 4 times at most).
+ */
+export const explodeAmount = (strength: number) => 0.3 + 0.045 * strength;
 
 /** A swirl; a strength of 0 leaves the image as it is (no loop of identical frames). */
 export async function swirl(
@@ -179,7 +265,7 @@ export function explode(frames: Frames, strength: number, signal?: AbortSignal):
   return poseWarp(
     frames,
     (amount) => explodeField(frames.width, frames.pageHeight, most * amount),
-    plain,
+    { lit: true },
     signal,
   );
 }

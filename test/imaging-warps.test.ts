@@ -23,7 +23,7 @@ const fields = {
   swirl: (w: number, h: number, a: number) => swirlField(w, h, a * 4 * Math.PI),
   bulge: (w: number, h: number, a: number) => bulgeField(w, h, a * 0.8),
   implode: (w: number, h: number, a: number) => implodeField(w, h, a * 0.8),
-  explode: (w: number, h: number, a: number) => explodeField(w, h, a * 1.5),
+  explode: (w: number, h: number, a: number) => explodeField(w, h, a * 0.75),
   wave: (w: number, h: number, a: number) => waveField(w, h, a * 20, 40, 0.3),
   ripple: (w: number, h: number, a: number) => rippleField(w, h, a * 6, 30, 0.6, 0.4),
 } as const satisfies Record<string, (w: number, h: number, a: number) => WarpField>;
@@ -68,10 +68,10 @@ describe('warp fields', () => {
     );
   });
 
-  it('lens warps are symmetric about the centre', () => {
+  it('lens warps are symmetric about the centre (not explode, whose shards are irregular)', () => {
     const w = 24;
     const h = 18;
-    for (const name of ['swirl', 'bulge', 'implode', 'explode'] as const) {
+    for (const name of ['swirl', 'bulge', 'implode'] as const) {
       const map = mapOf(fields[name](w, h, 0.7), w, h);
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
@@ -99,6 +99,38 @@ describe('warp fields', () => {
     expect(at(bulged, w - 1, centre)).toBeLessThan(w - 5);
     // Implode's lens is the inscribed circle: its rim, at the middle of each edge, stays.
     expect(at(imploded, w - 1, centre)).toBeCloseTo(w - 0.5, 1);
+  });
+
+  it('explode magnifies the middle a finite amount, shatters into shards and flashes', () => {
+    const w = 201;
+    const centre = 100;
+    const xy = new Float32Array(w * w * 2);
+    const light = new Float32Array(w * w);
+    explodeField(w, w, 0.75)(xy, 0, w, light);
+    const at = (x: number, y: number) => [xy[(y * w + x) * 2] ?? 0, xy[(y * w + x) * 2 + 1] ?? 0];
+    // Magnified in the middle, but a pixel still moves through the source (no blurred disc).
+    const step = (at(centre + 2, centre)[0] ?? 0) - (at(centre, centre)[0] ?? 0);
+    expect(step).toBeGreaterThan(0.4);
+    expect(step).toBeLessThan(1.2);
+    // The push reaches the corners, which stay, like bulge's; the edges show points further in.
+    expect(at(0, 0)[0]).toBeLessThan(2);
+    expect(at(w - 1, centre)[0]).toBeLessThan(w - 10);
+    // Shards: points at the same distance from the middle are pushed by different amounts.
+    const pulls = new Set<number>();
+    for (let k = 0; k < 24; k++) {
+      const angle = (k / 24) * 2 * Math.PI;
+      const x = Math.round(centre + 60 * Math.cos(angle));
+      const y = Math.round(centre + 60 * Math.sin(angle));
+      const [sx = 0, sy = 0] = at(x, y);
+      pulls.add(Math.round(Math.hypot(sx - centre - 0.5, sy - centre - 0.5)));
+    }
+    expect(pulls.size).toBeGreaterThan(4);
+    // A white flash in the middle, dark cracks between the shards, next to nothing at the rim.
+    expect(light[centre * w + centre]).toBeGreaterThan(0.8);
+    expect(Math.min(...light)).toBeLessThan(-0.3);
+    expect(Math.abs(light[0] ?? 1)).toBeLessThan(0.01);
+    explodeField(w, w, 0)(xy, 0, w, light);
+    expect(light.every((v) => v === 0)).toBe(true);
   });
 
   it('no lens warp folds the image over itself: distance from the centre only grows', () => {

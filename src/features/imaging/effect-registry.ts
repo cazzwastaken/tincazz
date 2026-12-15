@@ -385,7 +385,7 @@ const registry = {
   }),
   explode: defineEffect({
     label: 'Explode',
-    description: 'Push the middle out at you.',
+    description: 'Shatter it into shards that blow out from a flash.',
     family: 'warp',
     frameWise: true,
     param: strength,
