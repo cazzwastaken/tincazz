@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { limits } from './config.js';
 import { animate, copyAlpha, mapPagePixels, mapPages, seededRandom } from './effect-kit.js';
 import type { FrameBudget, Frames } from './frames.js';
-import { rawInput } from './raster.js';
+import { forRowSlices, rawInput } from './raster.js';
 
 // Filters beyond deepfry, jpeg, pixelate and blur: sharpen, vignette, ordered dithering and the
 // (moving) glitch. Each keeps alpha.
@@ -158,26 +158,33 @@ export function glitch(
     frames,
     glitchMotion,
     signal,
-    ({ page, start }) => {
+    async ({ page, start }) => {
       const plan = Math.floor(start / glitchMotion.delay) % plans.length;
       const { split, bands } = plans[plan] ?? { split: 0, bands: [] };
       const shifts = rowShift.slice();
       for (const band of bands) shifts.fill(band.shift, band.top, band.bottom);
       const out = Buffer.alloc(page.length);
       const last = width - 1;
-      for (let y = 0; y < pageHeight; y++) {
-        const row = y * width;
-        const shift = shifts[y] ?? 0;
-        for (let x = 0; x < width; x++) {
-          const sx = (((x - shift) % width) + width) % width;
-          const d = (row + x) * 4;
-          const centre = (row + sx) * 4;
-          out[d] = page[(row + Math.min(last, sx + split)) * 4] ?? 0;
-          out[d + 1] = page[centre + 1] ?? 0;
-          out[d + 2] = page[(row + Math.max(0, sx - split)) * 4 + 2] ?? 0;
-          out[d + 3] = page[centre + 3] ?? 0;
-        }
-      }
+      await forRowSlices(
+        width,
+        pageHeight,
+        (from, to) => {
+          for (let y = from; y < to; y++) {
+            const row = y * width;
+            const shift = shifts[y] ?? 0;
+            for (let x = 0; x < width; x++) {
+              const sx = (((x - shift) % width) + width) % width;
+              const d = (row + x) * 4;
+              const centre = (row + sx) * 4;
+              out[d] = page[(row + Math.min(last, sx + split)) * 4] ?? 0;
+              out[d + 1] = page[centre + 1] ?? 0;
+              out[d + 2] = page[(row + Math.max(0, sx - split)) * 4 + 2] ?? 0;
+              out[d + 3] = page[centre + 3] ?? 0;
+            }
+          }
+        },
+        { signal },
+      );
       return out;
     },
     budget,

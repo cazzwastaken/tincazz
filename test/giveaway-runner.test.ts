@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { container } from '@sapphire/framework';
@@ -27,6 +27,7 @@ import {
   requestGiveawayRefresh,
   updateGiveaway,
 } from '../src/features/giveaways/store.js';
+import { migratedImage, testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { openGiveaway } from './support/giveaways.js';
 
@@ -35,21 +36,33 @@ const path = Routes.channelMessage('20', '30');
 const reactionPath = Routes.channelMessageReaction('20', '30', encodeURIComponent(giveaway.emoji));
 const user = (id: number, bot = false) => ({ id: String(id), bot });
 
-let folder: string;
+let folder: string | undefined;
 let db: Db;
 let file: string;
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), 'tincazz-giveaway-test-'));
-  file = join(folder, 'bot.sqlite');
-  db = openDatabase(file);
+  db = testDatabase();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   closeDatabase(db);
-  rmSync(folder, { recursive: true, force: true });
+  if (folder) rmSync(folder, { recursive: true, force: true });
+  folder = undefined;
 });
+
+/**
+ * Moves the test onto a database file, for a test that restarts by reopening it. Only those use a
+ * file: migrating a file in every test's hook timed the hook out at 10 s on a loaded machine. The
+ * file starts as a copy of a migrated database, so `openDatabase` finds nothing pending.
+ */
+function onDisk() {
+  closeDatabase(db);
+  folder = mkdtempSync(join(tmpdir(), 'tincazz-giveaway-test-'));
+  file = join(folder, 'bot.sqlite');
+  writeFileSync(file, migratedImage());
+  db = openDatabase(file);
+}
 
 function save(endsAt = now + 60_000) {
   return openGiveaway(db, '10', '20', '30', 'Nitro', '2', endsAt, now);
@@ -212,6 +225,7 @@ describe('giveaway lifecycle', () => {
   });
 
   it('settles an overdue giveaway at startup and retries the same result after a failed edit', async () => {
+    onDisk();
     const row = save(now - 500);
     updateGiveaway(db, row, { nextSyncAt: now + 60_000 });
     closeDatabase(db);
@@ -403,6 +417,7 @@ describe('giveaway publication and recovery', () => {
   });
 
   it('reuses a setup post with a lost response after restart, including past the first page', async () => {
+    onDisk();
     const row = queue();
     const api = discord();
     api.post.mockRejectedValueOnce(new Error('Send response lost'));

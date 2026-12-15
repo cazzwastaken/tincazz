@@ -147,8 +147,13 @@ export async function produceQuote(
       'quote.gif',
       context.user.id,
       deps,
-      async (fetch, signal) => {
-        const quote = await renderConversation(snapshots, { fetch, signal, theme: request.theme });
+      async (fetch, signal, deadline) => {
+        const quote = await renderConversation(snapshots, {
+          fetch,
+          signal,
+          deadline,
+          theme: request.theme,
+        });
         return { gif: quote.gif, step: quote.step };
       },
     );

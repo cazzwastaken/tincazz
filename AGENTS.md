@@ -98,8 +98,9 @@ A line ending in "details: <dir>/AGENTS.md" has a nested AGENTS.md in that folde
 
 ```
 src/
-  index.ts        entry point: parse env, create client, log in, handle shutdown and process errors
-                  (an unhandled rejection is logged; an uncaught exception shuts down and exits 1)
+  index.ts        entry point: parse env, create client, size the image work to the CPUs
+                  (`configureImageWork`), log in, handle shutdown and process errors (an unhandled
+                  rejection is logged; an uncaught exception shuts down and exits 1)
   shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
   healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
@@ -146,8 +147,9 @@ src/
     giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
     guilds/       data of departed servers, `purgeGuild`; details: guilds/AGENTS.md
     halloffame/   reaction-triggered Hall of Fame; details: halloffame/AGENTS.md
-    health/       the heartbeat file the container healthcheck reads (touched every 30 s while the
-                  gateway is ready), started from the ready listener
+    health/       the heartbeat file the container healthcheck reads (removed as the process
+                  starts, touched every 30 s while the gateway is ready), started from the ready
+                  listener
     help/         the paged `/help` card and topics; details: help/AGENTS.md
     honeypot/     per-guild honeypot channel softban, its warning card and name rotation;
                   details: honeypot/AGENTS.md
@@ -205,7 +207,10 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   and throws (the bot does not start) when it cannot. Migrations only move forward, and a push to
   `main` deploys them, so keep each one safe to run once. `test/db-backup.test.ts` upgrades a
   database from an old release.
-- Tests use `openDatabase(':memory:')` and assign `container.db`.
+- Tests use `openDatabase(':memory:')` and assign `container.db`. A test that opens many databases
+  (a fuzz run each, or one per test in a large file) uses `testDatabase()` from
+  `test/support/db.ts`, a copy of one migrated per file: migrating each time is what timed tests
+  out on a loaded machine.
 - `better-sqlite3` must stay `true` in `allowBuilds` in `pnpm-workspace.yaml`, or its native binary
   is never built.
 

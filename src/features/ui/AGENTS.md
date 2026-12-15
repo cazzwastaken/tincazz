@@ -8,7 +8,9 @@ goes through `syncedCard` rather than a copy of its edit and re-post logic.
 mention markup or formatting in the bot's voice; details in `src/features/social/AGENTS.md`), with
 `NameOptions` for a longer limit or another fallback than a social name's. Every user or server
 name the bot puts into its own text goes through `markdownName`, not `escapeMarkdown` or
-`staffText` alone, which leave bare links and invites working. A server name in a DM uses
+`staffText` alone, which leave bare links and invites working. Both escape `<` with a backslash
+rather than replacing it, so `<3` reads as typed; `test/markdown-escape.test.ts` checks every
+`<...>` token form against a model of Discord's escape rule (`test/support/markdown.ts`). A server name in a DM uses
 `serverName`: Discord's 100 characters and `the server` for a name with nothing visible. That is
 every DM naming a server: to a member (honeypot, join gate kick, moderation notices, appeal
 decisions) and to its owner or admins (anti-nuke alerts, log tamper alerts).

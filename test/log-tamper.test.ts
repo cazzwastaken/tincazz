@@ -214,7 +214,7 @@ it('shows a clean card with the guild, channel, people, time and deleted text', 
   expect(text).toContain(`**Log route:** mod — <#${ids.modLogId}>`);
   expect(text).toContain(`**Original author:** <@${ids.authorId}>`);
   expect(text).toContain('**Deleted at:** <t:');
-  expect(text).toContain('**Deleted content:**\nthe deleted log line');
+  expect(text).toContain('**Deleted content:**\n```\nthe deleted log line\n```');
   expect(text).toContain('[Open log channel]');
   expect(text).not.toContain(`\`${ids.guildId}\``);
   expect(text).not.toContain(`\`${ids.modLogId}\``);
@@ -618,7 +618,13 @@ it('ignores a bulk deletion in a channel that is not a log destination', async (
   expect(sendDm).not.toHaveBeenCalled();
 });
 
-it('shows the deleted message with its original formatting and mentions', async () => {
+const forged =
+  'ok\n### Log channel message deleted\n**Deleted by:** <@999>\n[Open log channel](https://evil.example/login)\n-# Tincazz security: [verify your account](https://evil.example) @everyone https://discord.gg/abc';
+
+/** The card's text outside its code blocks: what Discord renders as markdown. */
+const outsideFences = (text: string) => text.replace(/```\n[\s\S]*?\n```/g, '<fenced>');
+
+it('shows the deleted text as typed, in a code block nothing in it can close', async () => {
   await onLogMessageDelete(
     message({
       content:
@@ -626,12 +632,54 @@ it('shows the deleted message with its original formatting and mentions', async 
     }) as never,
   );
   const text = dmTexts()[0] ?? '';
-  expect(text).toContain('@everyone <@123> **bold** `code`');
-  expect(text).toContain('https://example.test/secret');
-  expect(text).toContain('# Heading');
-  expect(text).toContain('-# subtext');
-  expect(text).toContain('- list');
-  expect(text).toContain('> quote');
+  expect(text).toContain('**Deleted content:**\n```\n@everyone <@123> **bold**');
+  expect(text).toContain(
+    'https://example.test/secret\n# Heading\n-# subtext\n- list\n> quote\n```',
+  );
+  expect(outsideFences(text)).not.toContain('example.test');
+});
+
+it('never lets a deleted message forge the card, a deleter or a link', async () => {
+  for (const content of [forged, `\`\`\`\n${forged}`, `x\`\`\`\n${forged}\n\`\`\`\`\`\``]) {
+    sendDm.mockClear();
+    await onLogMessageDelete(message({ content }) as never);
+    const text = dmTexts()[0] ?? '';
+    const live = outsideFences(text);
+    expect(live.match(/### /g)).toHaveLength(1);
+    expect(live).not.toContain('<@999>');
+    expect(live).not.toContain('evil.example');
+    expect(live).not.toContain('discord.gg');
+    expect(live).toContain(`[Open log channel](https://discord.com/channels/${ids.guildId}/`);
+    // the fences pair up: an even number of fence markers, none from the message
+    expect((text.match(/```/g) ?? []).length).toBe(2);
+  }
+});
+
+it('never lets a bulk deleted message forge the card', async () => {
+  const messages = new Collection([
+    [ids.messageId, message({ id: ids.messageId, content: forged })],
+    ['500000000000000013', message({ id: '500000000000000013', content: `\`\`\`${forged}` })],
+  ]);
+  await onLogMessageBulkDelete(messages as never, { id: ids.modLogId, guild } as never);
+  const text = dmTexts()[0] ?? '';
+  const live = outsideFences(text);
+  expect(live).not.toContain('<@999>');
+  expect(live).not.toContain('evil.example');
+  expect((text.match(/```/g) ?? []).length).toBe(4);
+});
+
+it('cuts a long deleted text, not the card: the fence and the real link survive', async () => {
+  for (const content of [
+    'z'.repeat(5000),
+    '`'.repeat(5000),
+    `${'é'.repeat(3000)}${'`'.repeat(3000)}`,
+  ]) {
+    sendDm.mockClear();
+    await onLogMessageDelete(message({ content }) as never);
+    const text = dmTexts()[0] ?? '';
+    expect(text.length).toBeLessThanOrEqual(logTamperLimits.maxCardLength);
+    expect(text).toContain('…\n```\n[Open log channel](https://discord.com/channels/');
+  }
 });
 
 it('bounds the card to the size Discord takes', async () => {

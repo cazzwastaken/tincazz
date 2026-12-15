@@ -16,8 +16,8 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   is the authorizing user's ID, while `user` is whoever triggered the interaction (a button on
   someone else's app message has a different presser, who must never be softbanned). A
   server-installed bot's replies, and an app's reply to anyone but its installer, are ignored like
-  any bot. Then the
-  member is fetched when uncached or behind an app (the message's `member` is the app's),
+  any bot. Webhooks, system messages and bots are ignored before any member lookup (a webhook's
+  would be a 404 on every message). Then the member is fetched when uncached or behind an app (the message's `member` is the app's),
   `fetchCulprit`: Unknown Member means they left, any other fetch error fails closed
   (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
@@ -41,8 +41,12 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   Replies and logs use the name Discord saved. Rotation was approved for one channel by staff who could rename it, so a
   move, a clear or a channel delete turns it off in the store (`writeHoneypot`,
   `clearHoneypotChannelEverywhere`). Staff and the bot both need Manage Channels in the channel.
-  Scheduled renames are routine and stay quiet; a refused one, or a honeypot channel missing
-  from a cached server (`honeypotRotationChannelMissing`), posts one
+  Scheduled renames are routine and stay quiet; a refused one, a honeypot channel missing
+  from a cached server (`honeypotRotationChannelMissing`), or `unconfirmedRenamesBeforeAlert` (3)
+  unconfirmed ones in a row (`honeypotRenamesUnconfirmed`; the count is in memory, per server,
+  reset by any answer from Discord, even a rate limit or a refusal, or a run blocked before
+  asking, and a restart starts it over, which only delays the alert by a
+  few hours) posts one
   `honeypot_rotation_blocked` config card per episode (`honeypot_rotation_blocked` column, shown
   in `/settings show`, cleared by a working rename or a rotation change). The job pauses only
   after a server that sent Discord a request, and reads each server's rotation and channel again

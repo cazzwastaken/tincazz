@@ -721,6 +721,8 @@ export function renderAction(
   avatars: readonly [Buffer | null, Buffer | null],
   options: {
     signal?: AbortSignal;
+    /** the job's deadline (`performance.now()` ms): each encode stops there */
+    deadline?: number;
     maxBytes?: number;
     /** name tags under the avatars, already checked against the fonts (`cardName`) */
     names?: readonly [string | null, string | null];

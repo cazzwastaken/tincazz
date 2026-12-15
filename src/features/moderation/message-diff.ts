@@ -1,5 +1,4 @@
-import { escapeMarkdown } from 'discord.js';
-import { staffText } from './staff-text.js';
+import { literalText, staffText } from './staff-text.js';
 
 export const excerptLimit = 240;
 
@@ -31,7 +30,7 @@ export function safeMessageExcerpt(raw: string): string {
  * and masked links, which would otherwise hide where a link really goes.
  */
 export function deletedExcerpt(raw: string): string {
-  return escapeMarkdown(safeMessageExcerpt(raw), {
+  return literalText(safeMessageExcerpt(raw), {
     heading: true,
     bulletedList: true,
     numberedList: true,

@@ -13,9 +13,10 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   graphemes (`Intl.Segmenter`), `shipVerdict` picks a band's line by the pair hash.
 - `ui/names.ts` (shared, see `src/features/ui/AGENTS.md`): `cleanDisplayName` (one line, no
   invisible or control characters, blank fillers as spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
-  name in message text: `<` replaced, `://`, `](` and `domain.tld/` broken by a zero-width
-  space, then every markdown character escaped, so no link, invite embed, mention markup or
-  formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
+  name in message text: `://`, `](` and `domain.tld/` broken by a zero-width space, then every
+  markdown character escaped, `\` and `<` included (Discord's escape rule runs before its mention,
+  emoji, timestamp and `<...>` rules, so `\<@1>` shows as text and `<3` still reads `<3`), so no
+  link, invite embed, mention markup or formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
   name) and
   `displayNameOf` (nickname, raw API member's `nick` without the bot, global name, username).
 - `draw.ts`: SVG rendering, outlined text with the bundled fonts (production has no system fonts:
@@ -53,9 +54,9 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   when the bot stands in. `pairCounts` reads both ways for `/act stats`. The members reconcile
   purges counts two ways: `purgeMemberActions` next to `purgeWallet` for members with a wallet,
   and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
-  than the grace period, stalest first, each confirmed absent (Unknown Member) first and still
-  stale inside the purge transaction. `purgesPerRun` caps purges, `lookupsPerRun` (larger)
-  caps REST lookups, and `failedLookupsPerRun` failed lookups in all end the run (a failed one
+  than the grace period, stalest first, each confirmed absent (Unknown Member, or Unknown User for
+  a deleted account) first and still stale inside the purge transaction. `purgesPerRun` caps
+  purges, `lookupsPerRun` (larger) caps REST lookups, and `failedLookupsPerRun` failed lookups in all end the run (a failed one
   is skipped, so users whose lookup always fails hold back the rest only when that many sit in
   front). Users behind
   wait only while more than `lookupsPerRun` stale users Discord still has (missing from a partial

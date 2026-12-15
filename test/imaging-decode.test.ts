@@ -134,6 +134,23 @@ describe('decodeFrames', () => {
     ).rejects.toBe(refused);
   });
 
+  it("passes on what the op's frame count throws when the job was aborted meanwhile", async () => {
+    const gif = await makeGif({ width: 64, height: 16, frames: 4, delay: 30, loop: 0 });
+    const controller = new AbortController();
+    const reason = new Error('timed out');
+    await expect(
+      decodeFrames(gif, {
+        maxWidth: 512,
+        signal: controller.signal,
+        maxFrames: () => {
+          // the op's probe sees the abort and throws the signal's reason
+          controller.abort(reason);
+          throw reason;
+        },
+      }),
+    ).rejects.toBe(reason);
+  });
+
   it('rejects a source frame over the side limit', async () => {
     const png = await makePng({ width: 5000, height: 10 });
     await expect(decodeFrames(png, { maxWidth: 512 })).rejects.toThrow(

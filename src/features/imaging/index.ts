@@ -32,6 +32,7 @@ export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './b
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
 export { posterizeLevels } from './colour-effects.js';
 export { limits } from './config.js';
+export { configureImageWork, type ImageWork } from './cpus.js';
 export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from './custom-ids.js';
 export {
   type DecodeOptions,

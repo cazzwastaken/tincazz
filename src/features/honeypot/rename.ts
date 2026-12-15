@@ -101,8 +101,25 @@ function alertRotationBlocked(
 }
 
 /**
- * Gives one server's honeypot a new name from the list. A rename the bot can't make posts one
- * config alert until a rename works again or staff change the rotation.
+ * Unconfirmed scheduled renames in a row, per server: any answer from Discord (a rename, a rate
+ * limit, a refusal) or a run blocked before asking ends the run. In memory: a restart starts the
+ * count over, which only delays the alert by a few hours (the rotation runs at most hourly).
+ */
+const unconfirmedRenames = new Map<string, number>();
+
+/** Forgets every server's run of unconfirmed renames (tests). */
+export function forgetUnconfirmedRenames(): void {
+  unconfirmedRenames.clear();
+}
+
+/** Why a rotation whose renames keep going unanswered is reported. */
+export const honeypotRenamesUnconfirmed = (count: number) =>
+  `Discord did not answer the last ${count} scheduled renames, so I can't tell whether they worked. Check the channel's name and that I can still rename it.`;
+
+/**
+ * Gives one server's honeypot a new name from the list. A rename the bot can't make, or
+ * `unconfirmedRenamesBeforeAlert` in a row Discord never answered, posts one config alert until a
+ * rename works again or staff change the rotation.
  */
 export async function rotateHoneypotName(
   guildId: string,
@@ -114,6 +131,7 @@ export async function rotateHoneypotName(
   const alert = (reason: string) => alertRotationBlocked(guildId, channel.id, reason, deps);
   const problem = honeypotRenameProblem(channel, me);
   if (problem !== undefined) {
+    unconfirmedRenames.delete(guildId);
     alert(problem);
     return 'blocked';
   }
@@ -124,12 +142,22 @@ export async function rotateHoneypotName(
     pickHoneypotName(channel.name, deps.random),
     honeypotConfig.rotationReason,
   );
+  // Discord answered, so the renames are no longer going unanswered in a row.
+  if (outcome !== 'unknown') unconfirmedRenames.delete(guildId);
   if (outcome === 'renamed') setHoneypotRotationBlocked(db, guildId, false, now);
   // Nothing changed (or, unconfirmed, maybe nothing), so the next hourly run tries again rather
   // than a day or a week later: the claim is also the rotation's clock. An unconfirmed rename that
   // did go through is renamed once more an hour later, well past the cooldown, which is harmless.
   if (outcome !== 'renamed') releaseHoneypotRename(db, guildId, now, claim.previous);
   if (outcome === 'refused') alert('Discord refused the rename.');
+  if (outcome === 'unknown') {
+    const count = (unconfirmedRenames.get(guildId) ?? 0) + 1;
+    unconfirmedRenames.set(guildId, count);
+    // Once per episode, like the others (`alertRotationBlocked`); later ones stay quiet.
+    if (count >= honeypotConfig.unconfirmedRenamesBeforeAlert) {
+      alert(honeypotRenamesUnconfirmed(count));
+    }
+  }
   return outcome;
 }
 

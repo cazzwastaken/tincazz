@@ -3,7 +3,7 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
 import { ensureFonts, messageFont } from './fonts.js';
-import type { Frames } from './frames.js';
+import { budgetFrames, type FrameBudget, type Frames, fullBudget, sampleFrames } from './frames.js';
 import { escapeMarkup } from './text.js';
 
 const paper = '#ffffee';
@@ -77,13 +77,31 @@ function blendPhoto(data: Buffer, offset: number, stride: number, photo: Frames,
   }
 }
 
-/** Draw one anonymous post, with pre-cleaned text and an aspect-fit thumbnail. */
-export async function applyGreentext(
-  photo: Frames,
+/** Where everything on a post goes, and the text drawn: the page size before any frame is drawn. */
+export interface GreentextLayout {
+  padding: number;
+  title: Raster;
+  file: Raster;
+  post: Raster;
+  divider: number;
+  fileTop: number;
+  postTop: number;
+  postLeft: number;
+  pageHeight: number;
+}
+
+/**
+ * Lays out a post `width` wide around a thumbnail of `photo`'s size: renders its text and works out
+ * the page height, so the frames that fit the encode budget are known before any is drawn (the
+ * size ladder asks at decode, `decodeCap` in `render.ts`). Throws `outputTooBig` when the text
+ * cannot fit `limits.maxPageHeight`.
+ */
+export async function greentextLayout(
   text: string,
   width: number,
+  photo: { width: number; pageHeight: number },
   signal?: AbortSignal,
-): Promise<Frames> {
+): Promise<GreentextLayout> {
   signal?.throwIfAborted();
   await ensureFonts();
   signal?.throwIfAborted();
@@ -104,11 +122,9 @@ export async function applyGreentext(
   const postTop = fileTop + file.height + Math.ceil(padding / 2);
   const postLeft = padding * 2 + photo.width;
   const column = width - postLeft - padding;
-  const maxPageHeight = Math.min(
-    limits.maxPageHeight,
-    Math.floor(limits.maxStripPixels / (width * photo.pages)),
-  );
-  const textHeight = maxPageHeight - postTop - padding;
+  // The frames kept fit the encode budget, far under the strip limit, so only the page height caps
+  // the text.
+  const textHeight = limits.maxPageHeight - postTop - padding;
 
   // The left-to-right mark keeps the literal quote marker at the start even on RTL lines.
   const body = escapeMarkup(text.replace(/^>/gm, '\u200e>'));
@@ -124,6 +140,25 @@ export async function applyGreentext(
   }
 
   const pageHeight = postTop + Math.max(photo.pageHeight, post.height) + padding;
+  return { padding, title, file, post, divider, fileTop, postTop, postLeft, pageHeight };
+}
+
+/**
+ * Draw one anonymous post, with pre-cleaned text and an aspect-fit thumbnail: one page per frame
+ * of `photo` that fits the encode budget (`budget`) at the post's size, sampled evenly before any
+ * is drawn (the size ladder's decode already keeps only those).
+ */
+export async function applyGreentext(
+  photo: Frames,
+  text: string,
+  width: number,
+  signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
+): Promise<Frames> {
+  const layout = await greentextLayout(text, width, photo, signal);
+  const { padding, title, file, post, divider, fileTop, postTop, postLeft, pageHeight } = layout;
+  const kept = sampleFrames(photo, budgetFrames(width * pageHeight, budget));
+
   const template = await sharp({
     create: { width, height: pageHeight, channels: 4, background: paper },
   })
@@ -138,16 +173,16 @@ export async function applyGreentext(
     .toBuffer();
   signal?.throwIfAborted();
 
-  const data = photo.pages === 1 ? template : Buffer.allocUnsafe(template.length * photo.pages);
+  const data = kept.pages === 1 ? template : Buffer.allocUnsafe(template.length * kept.pages);
   const stride = width * 4;
   const photoOffset = postTop * stride + padding * 4;
-  for (let page = 0; page < photo.pages; page++) {
+  for (let page = 0; page < kept.pages; page++) {
     if (signal && page > 0 && page % composeBatchPages === 0) await setImmediate();
     signal?.throwIfAborted();
     const start = page * template.length;
     if (data !== template) template.copy(data, start);
-    blendPhoto(data, start + photoOffset, stride, photo, page);
+    blendPhoto(data, start + photoOffset, stride, kept, page);
   }
 
-  return { ...photo, data, width, pageHeight };
+  return { ...kept, data, width, pageHeight };
 }

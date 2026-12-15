@@ -18,6 +18,7 @@ import {
   shipVerdicts,
 } from '../src/features/social/index.js';
 import { makePng } from './support/images.js';
+import { liveMarkup } from './support/markdown.js';
 
 describe('shipPercent', () => {
   it('keeps the results players already got (golden values)', () => {
@@ -111,9 +112,9 @@ describe('names', () => {
 
   it('makes names safe for message text', () => {
     expect(markdownName('**bold**')).toBe('\\*\\*bold\\*\\*');
-    expect(markdownName('<@123456789012345678>')).not.toContain('<@');
-    expect(markdownName('<#1> <:x:1> <t:1>')).not.toMatch(/<[#:t]/);
-    expect(markdownName('I <3 you')).toBe('I ‹3 you');
+    expect(liveMarkup(markdownName('<@123456789012345678>'))).not.toContain('<@');
+    expect(liveMarkup(markdownName('<#1> <:x:1> <t:1>'))).not.toMatch(/<[#:t]/);
+    expect(markdownName('I <3 you')).toBe('I \\<3 you');
     // Links never come out clickable, masked or bare, and invites never embed.
     expect(markdownName('[free nitro](https://x.co)')).toBe(
       '\\[free nitro\\]\u200b(https:\u200b//x.co)',
@@ -123,7 +124,7 @@ describe('names', () => {
     expect(markdownName('https://__x__')).toBe('https:\u200b//\\_\\_x\\_\\_');
     expect(markdownName('a~b|c`d\\e')).toBe('a\\~b\\|c\\`d\\\\e');
     expect(markdownName('discord.gg/abc')).toBe('discord.gg\u200b/abc');
-    expect(markdownName('<id:customize>')).toBe('‹id:customize>');
+    expect(markdownName('<id:customize>')).toBe('\\<id:customize>');
   });
 
   it('prefers the nickname, then the global name, then the username', () => {
@@ -152,7 +153,7 @@ describe('ship and its text', () => {
       '💞 **Alice** + **Bob** = **Aliob**\n**81%**: Practically married.',
     );
     const sneaky = { ...bob, name: '<@333333333333333333>' };
-    expect(shipText(alice, sneaky)).not.toMatch(/<@\d/);
+    expect(liveMarkup(shipText(alice, sneaky))).not.toMatch(/<@\d/);
   });
 
   it('ships someone with themselves', () => {

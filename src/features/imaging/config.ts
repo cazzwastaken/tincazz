@@ -41,6 +41,10 @@ export const limits = {
   /** the least time between two restyles by one person (each is a fetch, a render and an upload) */
   quoteRestyleCooldownMs: 3_000,
   jobTimeoutMs: 20_000,
+  /**
+   * most image jobs at once: startup lowers it to the usable CPUs (`configureImageWork`), since two
+   * worst-case animated jobs sharing one core can reach the timeout; `IMAGE_CONCURRENCY` overrides
+   */
   concurrency: 2,
   queueSize: 10,
   cooldownMs: 10_000,

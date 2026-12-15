@@ -1,7 +1,14 @@
 import sharp from 'sharp';
 import { limits } from './config.js';
 import { cropCentre, transparent } from './effect-kit.js';
-import { type Frames, pageOf } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  sampleFrames,
+} from './frames.js';
 import { rawInput, renderPages, takeTurn } from './raster.js';
 
 // Effects that change an image's shape or layout: flips, turns, stretching and tiling. Each output
@@ -80,20 +87,45 @@ export function rotatedSize(
   };
 }
 
+const wholeTurn = (degrees: number) => ((degrees % 360) + 360) % 360;
+
+/**
+ * The pixels of a `width` x `height` page turned by `degrees` (`rotate`'s output page) when its
+ * frames fit the encode budget: then the strip limit never shrinks it (budgeted frames hold 8
+ * million pixels, the strip 52), so the size ladder learns the frames that fit before decoding.
+ */
+export function rotatedPagePixels(
+  width: number,
+  height: number,
+  degrees: number,
+  maxWidth: number,
+): number {
+  if (wholeTurn(degrees) === 0) return width * height;
+  const out = rotatedSize(width, height, wholeTurn(degrees), maxWidth, Number.POSITIVE_INFINITY);
+  return out.width * out.height;
+}
+
 /**
  * Each frame turned `degrees` clockwise; the corners stay in view on a transparent canvas, at most
  * `maxWidth` wide. A quarter turn is exact (then resized once if it must shrink); any other angle
- * is turned and scaled in one resample, unless it shrinks below half size.
+ * is turned and scaled in one resample, unless it shrinks below half size. Only the frames that fit
+ * `budget` at the turned size are turned (sampled evenly first; the size ladder's decode already
+ * keeps only those, through `rotatedPagePixels`).
  */
 export async function rotate(
-  frames: Frames,
+  source: Frames,
   degrees: number,
   maxWidth: number,
   signal: AbortSignal | undefined,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  const turn = ((degrees % 360) + 360) % 360;
-  if (turn === 0) return { ...frames, data: Buffer.from(frames.data), delay: [...frames.delay] };
-  const { width, pageHeight } = frames;
+  const turn = wholeTurn(degrees);
+  if (turn === 0) return { ...source, data: Buffer.from(source.data), delay: [...source.delay] };
+  const { width, pageHeight } = source;
+  const frames = sampleFrames(
+    source,
+    budgetFrames(rotatedPagePixels(width, pageHeight, turn, maxWidth), budget),
+  );
   // The turned canvas may grow up to the strip's pixel limit (a still turned 45° keeps its size).
   const maxPixels = Math.floor(limits.maxStripPixels / frames.pages);
   const out = rotatedSize(width, pageHeight, turn, maxWidth, maxPixels);

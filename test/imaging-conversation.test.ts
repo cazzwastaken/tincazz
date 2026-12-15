@@ -11,6 +11,8 @@ import {
   conversationCard,
   conversationHeaderMarkup,
   conversationMarkup,
+  conversationPixels,
+  conversationPlan,
   conversationTimeline,
   firstLineInset,
   layoutConversation,
@@ -107,6 +109,52 @@ describe('conversationTimeline', () => {
   });
 });
 
+describe('conversationPlan', () => {
+  const total = (frames: readonly { delay: number }[]) =>
+    frames.reduce((sum, frame) => sum + frame.delay, 0);
+
+  it('keeps the whole loop on a card up to the target height', () => {
+    for (let count = 1; count <= limits.quoteChainMessages; count++) {
+      expect(conversationPlan(count, conversationCard.targetHeight)).toEqual(
+        conversationTimeline(count),
+      );
+    }
+    expect(conversationPixels).toBe(
+      conversationCard.width *
+        conversationCard.targetHeight *
+        conversationTimeline(limits.quoteChainMessages).length,
+    );
+  });
+
+  it('samples a taller card down to the pixel bound, playing as long and ending finished', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: limits.quoteChainMessages }),
+        fc.integer({ min: conversationCard.minHeight, max: limits.maxPageHeight }),
+        (count, height) => {
+          const plan = conversationPlan(count, height);
+          const full = conversationTimeline(count);
+          expect(plan.length * conversationCard.width * height).toBeLessThanOrEqual(
+            Math.max(conversationPixels, conversationCard.width * height),
+          );
+          expect(total(plan)).toBe(total(full));
+          // it starts and ends on the whole conversation, and never holds a message half faded
+          // through a pause
+          expect(plan[0]?.shown).toEqual(full[0]?.shown);
+          expect(plan.at(-1)?.shown.every((a) => a === 1)).toBe(true);
+          for (const frame of plan) {
+            if (frame.delay >= 400) expect(frame.shown.every((a) => a === 0 || a === 1)).toBe(true);
+          }
+        },
+      ),
+    );
+    const tallest = conversationPlan(limits.quoteChainMessages, limits.maxPageHeight);
+    expect(tallest.length).toBe(
+      Math.floor(conversationPixels / (conversationCard.width * limits.maxPageHeight)),
+    );
+  });
+});
+
 describe('composeConversation', () => {
   it.each(quoteThemeNames)(
     'draws a 3-message conversation in %s',
@@ -140,6 +188,33 @@ describe('composeConversation', () => {
     expect(result.gif.length).toBeLessThanOrEqual(limits.outputBytes);
     const meta = await sharp(result.gif).metadata();
     expect((meta.height ?? 0) / (meta.pages ?? 1)).toBeLessThanOrEqual(limits.maxPageHeight);
+  }, 60_000);
+
+  it('keeps the widest text the chain limits allow within the pixel bound', async () => {
+    // 600 of the widest glyphs on 16 lines: wrapped, the card can pass the target height
+    const lines = [4, 3, 3, 3, 3];
+    const per = limits.quoteChainChars / limits.quoteChainMessages;
+    const texts = lines.map((count) => {
+      const long = Math.floor((per - (count - 1)) / count);
+      return Array.from({ length: count }, (_, i) =>
+        '@'.repeat(i === count - 1 ? per - (count - 1) - long * (count - 1) : long),
+      ).join('\n');
+    });
+    expect(texts.join('').replaceAll('\n', '').length).toBe(
+      limits.quoteChainChars - (limits.quoteChainLines - limits.quoteChainMessages),
+    );
+    const result = await composeConversation(
+      texts.map((text) => entry({ text, name: 'W'.repeat(32), username: 'w'.repeat(32) })),
+    );
+    const meta = await sharp(result.gif).metadata();
+    const pageHeight = meta.pageHeight ?? meta.height ?? 0;
+    // past the target height, so the loop was sampled down before drawing
+    expect(pageHeight).toBeGreaterThan(conversationCard.targetHeight);
+    expect(result.pages).toBe(conversationPlan(limits.quoteChainMessages, pageHeight).length);
+    expect(result.pages).toBeLessThan(conversationTimeline(limits.quoteChainMessages).length);
+    expect(conversationCard.width * pageHeight * result.pages).toBeLessThanOrEqual(
+      conversationPixels,
+    );
   }, 60_000);
 
   it('refuses a chain over its limits, and any message the single quote would refuse', async () => {

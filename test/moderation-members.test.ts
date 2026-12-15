@@ -1068,7 +1068,7 @@ describe('staff records', () => {
     });
     const content = cardText(world.target.send.mock.calls[0]?.[0]);
     expect(content).toContain('staff warning in **Test Server**');
-    expect(content).toContain('**Reason:** Spamming ‹@&1> \\*\\*here\\*\\*');
+    expect(content).toContain('**Reason:** Spamming \\<@&1> \\*\\*here\\*\\*');
     expect(content).toContain('Tincazz case #1');
   });
 

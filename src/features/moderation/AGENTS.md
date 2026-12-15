@@ -45,9 +45,15 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   the mod log channel View Channel; `test/moderation-audience.test.ts` checks it against
   discord.js' permission math).
 - Audit log events need View Audit Log; AutoMod events need Manage Server.
+- Text shown in Markdown goes through `staffText` (staff-written) or `literalText` (both in
+  `staff-text.ts`; a deleted message's excerpt), never bare `escapeMarkdown`: after `<:` or `<a:`
+  it leaves every later `_` live, and one of a run of four `_` or `*`. Names use `markdownName`.
 - The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper.ts`) name the server
   through `serverName` (`ui/names.ts`), so a server name never renders as a link, invite or
-  markup; reasons go through `staffText`.
+  markup; reasons go through `staffText`. The deleted text in a log tamper DM is anyone's words
+  (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
+  space after every backtick, so it cannot close the fence) and is cut to the room the card
+  leaves, never the card itself: the closing fence and the real channel link always survive.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
 - Automatic actions (timed ban expiry `expire:<case>`, warning escalation
   `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic

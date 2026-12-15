@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { flipSides, flips, ledger, pots, rolls, spins, wallets } from '../src/db/schema.js';
 import { settleBotFlip, settleChallenge } from '../src/features/coinflip/index.js';
 import { type DiceCall, settleRoll } from '../src/features/dice/index.js';
@@ -29,6 +29,7 @@ import { maxPotWin, potContribution } from '../src/features/gamba/pot.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import { markDeparted, markPresent, members } from '../src/features/members/index.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const guilds = ['1', '2'] as const;
@@ -483,43 +484,49 @@ describe('economy fuzz', () => {
         fc.integer({ min: 0, max: 2_000_000_000_000 }),
         fc.array(op, { minLength: 1, maxLength: 50 }),
         async (start, steps) => {
-          const db = openDatabase(':memory:');
-          let now = start;
-          const removed: Removed = new Map();
-          for (const step of steps) {
-            if (step.kind === 'wait') {
-              now += step.ms;
-              continue;
-            }
-            if (step.kind === 'purge' || step.kind === 'purgeGuild') {
-              await apply(db, step, now, removed);
-              expectInvariants(db);
-              continue;
-            }
-            const before = snapshot(db);
-            const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
-            try {
-              await apply(db, step, now, removed);
-            } catch (error) {
-              if (!isExpectedFailure(step, error)) throw error;
-              const after = snapshot(db);
-              if (
-                (step.kind === 'wager' || step.kind === 'flipBot' || step.kind === 'diceRoll') &&
-                !existed
-              ) {
-                // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet;
-                // that is all they may leave. settleChallenge is fully atomic.
-                const created = findWallet(db, step.who.guildId, step.who.userId);
-                expect(created?.balance).toBe(startingBalance);
-                after.wallets = after.wallets.filter(
-                  (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
-                );
+          // A copy of a migrated database: migrating for each of the runs made this test slow
+          // enough to time out on a loaded machine.
+          const db = testDatabase();
+          try {
+            let now = start;
+            const removed: Removed = new Map();
+            for (const step of steps) {
+              if (step.kind === 'wait') {
+                now += step.ms;
+                continue;
               }
-              expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
+              if (step.kind === 'purge' || step.kind === 'purgeGuild') {
+                await apply(db, step, now, removed);
+                expectInvariants(db);
+                continue;
+              }
+              const before = snapshot(db);
+              const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
+              try {
+                await apply(db, step, now, removed);
+              } catch (error) {
+                if (!isExpectedFailure(step, error)) throw error;
+                const after = snapshot(db);
+                if (
+                  (step.kind === 'wager' || step.kind === 'flipBot' || step.kind === 'diceRoll') &&
+                  !existed
+                ) {
+                  // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet;
+                  // that is all they may leave. settleChallenge is fully atomic.
+                  const created = findWallet(db, step.who.guildId, step.who.userId);
+                  expect(created?.balance).toBe(startingBalance);
+                  after.wallets = after.wallets.filter(
+                    (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
+                  );
+                }
+                expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
+              }
+              expectInvariants(db);
             }
-            expectInvariants(db);
+            expectCooldownsHeld(db);
+          } finally {
+            closeDatabase(db);
           }
-          expectCooldownsHeld(db);
         },
       ),
       { numRuns: 200 },
@@ -527,7 +534,7 @@ describe('economy fuzz', () => {
   }, 30_000);
 
   it('stores moderator reasons verbatim, whatever SQL they contain', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     const tables = () =>
       db.$client.prepare("select name from sqlite_master where type = 'table' order by name").all();
     const before = tables();
@@ -564,7 +571,7 @@ describe('economy fuzz', () => {
       fc.constantFrom(...sqlPayloads),
       fc.string({ unit: 'grapheme', minLength: 1, maxLength: 40 }),
     );
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     try {
       fc.assert(
         fc.property(hostile, hostile, (guildId, userId) => {

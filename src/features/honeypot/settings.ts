@@ -1,6 +1,5 @@
 import {
   type ChatInputCommandInteraction,
-  escapeMarkdown,
   type GuildMember,
   MessageFlags,
   PermissionFlagsBits,
@@ -8,10 +7,10 @@ import {
 import type { Db } from '../../db/index.js';
 import { type HoneypotRotation, honeypotRotations } from '../../db/schema.js';
 import { logConfig } from '../logs/send.js';
-import { accents, card, cardReply, discordTime, errorReply } from '../ui/index.js';
+import { accents, card, cardReply, discordTime, errorReply, markdownName } from '../ui/index.js';
 import { honeypotNotSet } from './cards.js';
 import { honeypotConfig } from './config.js';
-import { parseChannelName, pickHoneypotName, rotationEveryMs } from './names.js';
+import { channelNameMax, parseChannelName, pickHoneypotName, rotationEveryMs } from './names.js';
 import { honeypotRenameProblem, type RenameableChannel, renameChannel } from './rename.js';
 import {
   claimHoneypotRename,
@@ -38,12 +37,15 @@ export const honeypotChannelGone = (id: string) =>
   `I can't find the honeypot channel <#${id}>. Set it again with \`/settings honeypot set\`.`;
 export const honeypotStaffNeedsManageChannels = (id: string) =>
   `You need the Manage Channels permission in <#${id}> to rename it.`;
+/** A channel name inside bold text: `markdownName`, so no run of `_` turns it italic. */
+const channelText = (name: string) => markdownName(name, { maxGraphemes: channelNameMax });
+
 export const honeypotAlreadyNamed = (name: string) =>
-  `The honeypot is already called **#${escapeMarkdown(name)}**.`;
+  `The honeypot is already called **#${channelText(name)}**.`;
 export const honeypotRenameCooling = (renamedAt: number) =>
   `I last tried to rename the honeypot ${discordTime(renamedAt)}. Discord allows only a couple of renames per channel every 10 minutes, so try again ${discordTime(renamedAt + honeypotConfig.renameCooldownMs)}.`;
 export const honeypotRenamed = (id: string, name: string) =>
-  `Renamed the honeypot <#${id}> to **#${escapeMarkdown(name)}**.`;
+  `Renamed the honeypot <#${id}> to **#${channelText(name)}**.`;
 export const honeypotRenameLimited = (id: string) =>
   `Discord is limiting renames of <#${id}> right now (two per 10 minutes, renames by staff count too). Nothing changed; try again in a few minutes.`;
 export const honeypotRenameRefused = (id: string) =>

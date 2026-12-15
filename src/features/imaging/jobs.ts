@@ -15,7 +15,7 @@ interface Waiting {
  * actually settles: concurrency stays honest and a user cannot stack stuck jobs.
  */
 export class ImageJobs {
-  private readonly concurrency: number;
+  private concurrency: number;
   private readonly queueSize: number;
   private readonly timeoutMs: number;
   private running = 0;
@@ -26,6 +26,30 @@ export class ImageJobs {
     this.concurrency = options.concurrency ?? limits.concurrency;
     this.queueSize = options.queueSize ?? limits.queueSize;
     this.timeoutMs = options.timeoutMs ?? limits.jobTimeoutMs;
+  }
+
+  /**
+   * Changes how many jobs run at once (startup sizes it to the machine, `configureImageWork`).
+   * Raising it starts waiting jobs at once; lowering it lets running jobs finish.
+   */
+  setConcurrency(concurrency: number): void {
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+      throw new RangeError(`image job concurrency must be a whole number of 1 or more`);
+    }
+    this.concurrency = concurrency;
+    this.startWaiting();
+  }
+
+  private startWaiting(): void {
+    while (this.running < this.concurrency) {
+      const next = this.waiting.shift();
+      if (!next) return;
+      next.start();
+    }
+  }
+
+  get concurrent(): number {
+    return this.concurrency;
   }
 
   get active(): number {
@@ -63,7 +87,7 @@ export class ImageJobs {
           clearTimeout(timer);
           this.users.delete(userId);
           this.running--;
-          this.waiting.shift()?.start();
+          this.startWaiting();
         };
         result.then(
           (value) => {

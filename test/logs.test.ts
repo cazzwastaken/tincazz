@@ -126,6 +126,20 @@ it('renders economy, configuration and moderation log details', () => {
       ['<@9> renamed the honeypot <#70> to **#quiet-zone**', 'Previously **#old-name**'],
     ],
     [
+      {
+        type: 'honeypot_renamed',
+        actorId: '9',
+        channelId: '70',
+        from: '____a____',
+        to: 'b__c__',
+      },
+      // every `_` escaped (`escapeMarkdown` alone left one of a run of four); JSON doubles a backslash
+      [
+        'to **#b\\\\_\\\\_c\\\\_\\\\_**',
+        'Previously **#\\\\_\\\\_\\\\_\\\\_a\\\\_\\\\_\\\\_\\\\_**',
+      ],
+    ],
+    [
       { type: 'honeypot_rotation_set', actorId: '9', from: 'off', to: 'daily' },
       ["<@9> set the honeypot's name rotation to **daily**", 'Previously **off**'],
     ],
@@ -520,7 +534,9 @@ it('shows a sanitised reason on a case card but never a note', () => {
   const reason = '<@&1> **bold** [link](https://example.com) @everyone';
   const out = modText({ type: 'case', entry: caseEntry({ reason }) });
   expect(out).toContain('**Reason:**');
-  expect(out).not.toContain('<@&1>');
+  // Escaped (`\<` is `\\<` in the card's JSON), so it shows as text, never as a mention.
+  expect(out).toContain('\\\\<@&1>');
+  expect(out).not.toMatch(/[^\\]<@&1>/);
   // The masked link is escaped, so it shows as text instead of a link.
   expect(out).toContain('\\\\[link](');
   expect(out).not.toContain('**bold**');

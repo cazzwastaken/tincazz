@@ -59,16 +59,21 @@ export function cleanDisplayName(
 const zwsp = '\u200b';
 
 // Every character Discord markdown reads in a one-line name: the backslash itself, emphasis,
-// strikethrough, spoilers, code and the brackets of a masked link. Discord hides a backslash in
-// front of any punctuation, so escaping one that would not have formatted shows nothing.
-const markdownChars = /[\\*_~|`[\]]/g;
+// strikethrough, spoilers, code, the brackets of a masked link, and `<`, which starts every
+// mention, channel, emoji, timestamp, `</command:id>`, `<id:...>` and `<https://...>` token.
+// Discord's escape rule runs before all of those and hides a backslash in front of any
+// punctuation, so `\<3` shows as `<3`, and escaping a character that would not have formatted
+// shows nothing.
+const markdownChars = /[\\*_~|`[\]<]/g;
 
 /**
  * A cleaned name (`cleanDisplayName`, with the same options) made safe for message text, in any
- * text the bot sends in its own voice (a social line, a DM naming a server: see `serverName`): `<` replaced (no mention, channel, emoji, timestamp
- * or `<id:...>` markup renders; mentions are also suppressed when sent), links broken with a
+ * text the bot sends in its own voice (a social line, a DM naming a server: see `serverName`):
+ * links broken with a
  * zero-width space (`://`, `](`, and `domain.tld/` such as an invite), so the bot never posts a
- * link or an invite embed in its own voice, then every markdown character escaped. Links are
+ * link or an invite embed in its own voice, then every markdown character escaped, `<` included
+ * (no mention, channel, emoji, timestamp or `<id:...>` markup renders, while `<3` still shows as
+ * typed; mentions are also suppressed when sent). Links are
  * broken first: `discord.js`'s `escapeMarkdown` leaves `_` inside a URL alone, so `https://_x_`
  * would come out italic once broken.
  *
@@ -77,7 +82,6 @@ const markdownChars = /[\\*_~|`[\]]/g;
  */
 export function markdownName(name: string, options?: NameOptions): string {
   return cleanDisplayName(name, options)
-    .replaceAll('<', '‹')
     .replaceAll('](', `]${zwsp}(`)
     .replaceAll('://', `:${zwsp}//`)
     .replace(/(\.\p{L}{2,})\//gu, `$1${zwsp}/`)

@@ -1,14 +1,51 @@
-import { escapeMarkdown } from 'discord.js';
+import { type EscapeMarkdownOptions, escapeMarkdown } from 'discord.js';
+
+/** Where `<`, and `*` and `_` outside a link, sit while `escapeMarkdown` runs (`literalText`). */
+const angleHole = '\u0000';
+const underscoreHole = '\u0001';
+const asteriskHole = '\u0002';
+/**
+ * An `_` or `*` that is not part of a link (`escapeMarkdown` leaves those, so links keep working).
+ * Discord ends a link at whitespace or `<`, so one after `https://x.example<` is outside it.
+ */
+const underscoreOutsideLink = /(?<!https?:\/\/[^\s<]*)_/gu;
+const asteriskOutsideLink = /(?<!https?:\/\/[^\s<]*)\*/gu;
+
+/**
+ * `text` shown as typed in a message: `escapeMarkdown` with `options`, plus every `<` (no mention,
+ * channel, emoji, timestamp, command or `<id:...>` markup renders, but `<3` still reads `<3`).
+ * Bare links keep working. Use `staffText` for staff-written text, `markdownName` (`ui/names.ts`)
+ * for a name in the bot's voice.
+ */
+export function literalText(text: string, options: EscapeMarkdownOptions): string {
+  // `<`, and `*` and `_` outside links, are held out of `escapeMarkdown`'s sight and escaped here:
+  // after `<:` or `<a:` (an emoji's name) it leaves every later `_` unescaped, so `<:x __forged__`
+  // would underline, and it leaves one of a run of four `_` or `*` (`____a____` would turn italic).
+  // The holes are control characters Discord never shows, so any in the text become U+FFFD first.
+  const held = text
+    .replaceAll(angleHole, '\uFFFD')
+    .replaceAll(underscoreHole, '\uFFFD')
+    .replaceAll(asteriskHole, '\uFFFD')
+    .replace(asteriskOutsideLink, asteriskHole)
+    .replace(underscoreOutsideLink, underscoreHole)
+    .replaceAll('<', angleHole);
+  return escapeMarkdown(held, options)
+    .replaceAll(angleHole, '\\<')
+    .replaceAll(asteriskHole, '\\*')
+    .replaceAll(underscoreHole, '\\_');
+}
 
 /**
  * Staff-written text (a case reason, a note, an AutoMod rule name, a server name on a staff card)
- * made safe to show inside a message: Markdown and masked links are escaped and `<` is replaced,
- * so no mention, channel, emoji or timestamp markup renders. Mentions never ping anyway
- * (`allowedMentions`). Bare links and invites still work: a server name in a DM to a member goes
- * through `serverName` (`ui/names.ts`) instead.
+ * made safe to show inside a message, and shown as typed: Markdown and masked links are escaped,
+ * the backslash itself (by `escapeMarkdown`, so a typed `\<@1>` cannot turn the escape off) and `<`
+ * (no mention, channel, emoji, timestamp, command or `<id:...>` markup renders, but `<3` still
+ * reads `<3`). Mentions never ping anyway (`allowedMentions`). Bare links
+ * and invites still work: a server name in a DM to a member goes through `serverName`
+ * (`ui/names.ts`) instead.
  */
 export function staffText(text: string): string {
-  return escapeMarkdown(text.replaceAll('<', '‹'), { maskedLink: true });
+  return literalText(text, { maskedLink: true });
 }
 
 // Control characters except line breaks and tabs, plus format characters that can hide or

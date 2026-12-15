@@ -501,8 +501,8 @@ export async function produceQuoteImage(
     if (error instanceof ImagingError) return { error: error.message };
     throw error;
   }
-  return queuedJob('quote', 'quote.gif', userId, deps, async (fetch, signal) => {
-    const quote = await renderQuote(snapshot, { fetch, signal, ...options });
+  return queuedJob('quote', 'quote.gif', userId, deps, async (fetch, signal, deadline) => {
+    const quote = await renderQuote(snapshot, { fetch, signal, deadline, ...options });
     return { gif: quote.gif, step: quote.step };
   });
 }
@@ -722,26 +722,33 @@ export async function producePairImage(
   render: (
     avatars: [Buffer | null, Buffer | null],
     signal: AbortSignal,
+    deadline: number,
   ) => Promise<Pick<DrawnResult, 'gif' | 'step'>>,
   options: { kind: string; fileName: string; userId: string },
   deps: ProduceDeps = {},
 ): Promise<Produced> {
-  return queuedJob(options.kind, options.fileName, options.userId, deps, async (fetch, signal) => {
-    const download = async (url: string): Promise<Buffer | null> => {
-      const pick = pickSource({ avatarUrl: url });
-      if (!pick.ok) return null;
-      return downloadImage(pick.check, { fetch, signal }).catch((error: unknown) => {
-        if (signal.aborted) throw error;
-        return null;
-      });
-    };
-    const [first, second] = urls;
-    const a = download(first);
-    const b = second === first ? a : download(second);
-    // Both at once: awaiting one by one would leave the second rejection unhandled on abort.
-    const avatars: [Buffer | null, Buffer | null] = await Promise.all([a, b]);
-    signal.throwIfAborted();
-    const result = await render(avatars, signal);
-    return { gif: result.gif, step: result.step };
-  });
+  return queuedJob(
+    options.kind,
+    options.fileName,
+    options.userId,
+    deps,
+    async (fetch, signal, deadline) => {
+      const download = async (url: string): Promise<Buffer | null> => {
+        const pick = pickSource({ avatarUrl: url });
+        if (!pick.ok) return null;
+        return downloadImage(pick.check, { fetch, signal }).catch((error: unknown) => {
+          if (signal.aborted) throw error;
+          return null;
+        });
+      };
+      const [first, second] = urls;
+      const a = download(first);
+      const b = second === first ? a : download(second);
+      // Both at once: awaiting one by one would leave the second rejection unhandled on abort.
+      const avatars: [Buffer | null, Buffer | null] = await Promise.all([a, b]);
+      signal.throwIfAborted();
+      const result = await render(avatars, signal, deadline);
+      return { gif: result.gif, step: result.step };
+    },
+  );
 }

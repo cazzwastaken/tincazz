@@ -549,6 +549,34 @@ describe('handleHoneypotMessage', () => {
     expect(honeypot(container.db, '2').kicks).toBe(0);
   });
 
+  it.each<[string, MessageOverrides]>([
+    ['a webhook', { webhookId: 'hook', author: { ...author, id: 'hook', bot: true } }],
+    [
+      'a webhook with a person-like author',
+      { webhookId: 'hook', author: { ...author, id: 'hook' } },
+    ],
+    ['a system message', { system: true }],
+    ['a bot', { author: { ...author, id: 'other', bot: true } }],
+    ['the bot itself', { author: { ...author, id: 'bot', bot: true } }],
+    [
+      "a server-installed bot's reply",
+      {
+        author: { ...author, id: 'app', bot: true },
+        webhookId: 'app',
+        interactionMetadata: {
+          user: { ...author, send: vi.fn() },
+          authorizingIntegrationOwners: { [ApplicationIntegrationType.GuildInstall]: '2' },
+        },
+      },
+    ],
+  ])('ignores %s without looking up a member', async (_name, overrides) => {
+    const m = makeMessage({ member: null, ...overrides });
+    expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+    expect(m.guild.members.fetch).not.toHaveBeenCalled();
+    expect(m.delete).not.toHaveBeenCalled();
+    expect(m.react).not.toHaveBeenCalled();
+  });
+
   it('still ignores webhooks and bots without a member when the fetch fails', async () => {
     const hook = makeMessage({
       member: null,

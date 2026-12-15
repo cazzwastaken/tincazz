@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { limits } from './config.js';
-import { encodeGif, type GifTuning } from './encode.js';
+import { encodeGif, type GifTuning, timeLeft } from './encode.js';
 import { ImagingError, messages } from './errors.js';
 import { downloadImage, type Fetcher } from './fetch.js';
 import { ensureFonts, messageFont, quoteFont, signatureFont } from './fonts.js';
@@ -866,17 +866,19 @@ const steps: readonly EncodeStep[] = [
 
 /**
  * Encodes `frames` with the cheapest step that fits `maxBytes`, or throws `outputTooBig`. Shared by
- * the single quote and the conversation.
+ * the single quote and the conversation. Each encode stops at the job's `deadline`
+ * (`performance.now()` ms).
  */
 export async function encodeQuoteFrames(
   frames: Frames,
   maxBytes: number,
   signal?: AbortSignal,
+  deadline?: number,
 ): Promise<QuoteResult> {
   for (const [step, rung] of steps.entries()) {
     signal?.throwIfAborted();
     const current = rung.halve ? halveFrames(frames) : frames;
-    const gif = await encodeGif(current, rung.tuning);
+    const gif = await encodeGif(current, rung.tuning, timeLeft(deadline));
     if (gif.length <= maxBytes) {
       return { gif, width: current.width, pages: current.pages, step };
     }
@@ -887,6 +889,8 @@ export async function encodeQuoteFrames(
 
 export interface QuoteOptions {
   signal?: AbortSignal;
+  /** the job's deadline (`performance.now()` ms): each encode stops there */
+  deadline?: number;
   maxBytes?: number;
   /** the look of the card, `classic` by default */
   theme?: QuoteThemeName;
@@ -939,7 +943,7 @@ export async function composeQuote(
     theme,
     signal,
   );
-  return encodeQuoteFrames(frames, maxBytes, signal);
+  return encodeQuoteFrames(frames, maxBytes, signal, options.deadline);
 }
 
 /**
@@ -964,7 +968,7 @@ export async function downloadAvatar(
  */
 export async function renderQuote(
   snapshot: MessageSnapshot,
-  options: { fetch: Fetcher; signal?: AbortSignal; theme?: QuoteThemeName },
+  options: { fetch: Fetcher; signal?: AbortSignal; deadline?: number; theme?: QuoteThemeName },
 ): Promise<QuoteResult> {
   quoteText(snapshot.message.content, snapshot.names);
   const avatar = await downloadAvatar(snapshot.author.avatarUrl, options);
@@ -978,6 +982,10 @@ export async function renderQuote(
       names: snapshot.names,
       avatar,
     },
-    { signal: options.signal, ...(options.theme ? { theme: options.theme } : {}) },
+    {
+      signal: options.signal,
+      deadline: options.deadline,
+      ...(options.theme ? { theme: options.theme } : {}),
+    },
   );
 }

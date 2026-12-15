@@ -28,6 +28,7 @@ import { getTempBan } from '../src/features/moderation/temp-bans.js';
 import { cardButtons, cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
+import { liveMarkup } from './support/markdown.js';
 
 const guildId = '100000000000000001';
 const channelId = '100000000000000002';
@@ -357,8 +358,8 @@ describe('/settings import dyno', () => {
     const visible = await history();
     expect(cardText(visible)).toContain('Dyno import');
     expect(cardText(visible)).not.toContain('Native old');
-    expect(cardText(await detail())).toContain('‹@1234>');
-    expect(cardText(await detail())).not.toContain('<@1234>');
+    expect(cardText(await detail())).toContain('\\<@1234>');
+    expect(liveMarkup(cardText(await detail()))).not.toContain('<@1234>');
     w.perms.actor = P.ViewChannel;
     // A refusal is plain text: the first reply of a command, not an edit of a card.
     expect((await detail()).content).toBe(noCase);

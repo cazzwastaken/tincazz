@@ -237,6 +237,22 @@ it('gets past users whose lookup keeps failing at the head of every run', async 
   expect(countUsers()).toEqual(new Set(failing));
 });
 
+it('treats Unknown User (a deleted account) as absent, for wallets and wallet-less counts', async () => {
+  seed('3', 700, now - members.graceMs); // a departed wallet past the grace period
+  const old = now - members.graceMs - 1;
+  poke('7', '4', old); // wallet-less counts of a deleted account
+  const unknownUser = () => Object.assign(new Error('unknown user'), { code: 10013 });
+  const { roster, lookups } = rosterOf(async () => {
+    throw unknownUser();
+  });
+  const result = await reconcileGuild(container.db, roster, now);
+  expect(lookups.sort()).toEqual(['3', '7']);
+  expect(result?.purged).toEqual(['3']);
+  expect(departedAtOf('3')).toBeUndefined();
+  expect(countUsers().size).toBe(0);
+  expect(container.logger.warn).not.toHaveBeenCalled();
+});
+
 it('keeps wallet-less counts made while the lookup was in flight', async () => {
   const old = now - members.graceMs - 1;
   poke('7', '4', old);

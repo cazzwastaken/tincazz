@@ -12,6 +12,7 @@ import { openDatabase } from '../src/db/index.js';
 import {
   claimHoneypotRename,
   createHoneypotRotationJob,
+  forgetUnconfirmedRenames,
   honeypotConfig,
   honeypotNames,
   honeypotNaming,
@@ -44,6 +45,7 @@ beforeEach(() => {
   log = vi.fn<(guildId: string, event: ConfigEvent) => void>();
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   setHoneypotRotation(container.db, '2', 'daily', 1);
+  forgetUnconfirmedRenames();
 });
 
 const apiError = (status: number) =>
@@ -153,6 +155,92 @@ describe('rotateHoneypotName', () => {
     silent.setName.mockRejectedValue(new Error('socket hang up'));
     expect(await rotateHoneypotName('2', silent, me, deps(2_000_000))).toBe('unknown');
     expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('alerts once after enough unconfirmed renames in a row, and starts over after one works', async () => {
+    const silent = channel('70');
+    silent.setName.mockRejectedValue(new Error('socket hang up'));
+    const limit = honeypotConfig.unconfirmedRenamesBeforeAlert;
+    let now = 1_000_000;
+    const next = () => {
+      now += honeypotConfig.renameCooldownMs;
+      return deps(now);
+    };
+    for (let i = 1; i < limit; i++) {
+      expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    }
+    expect(log).not.toHaveBeenCalled();
+    expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith('2', {
+      type: 'honeypot_rotation_blocked',
+      channelId: '70',
+      reason: expect.stringContaining(`last ${limit} scheduled renames`),
+    });
+    expect(honeypotNaming(container.db, '2').blocked).toBe(true);
+    // the same episode: no second card
+    expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    expect(log).toHaveBeenCalledOnce();
+    // a rename that works ends the episode and the streak
+    expect(await rotateHoneypotName('2', channel('70'), me, next())).toBe('renamed');
+    expect(honeypotNaming(container.db, '2').blocked).toBe(false);
+    for (let i = 1; i < limit; i++) {
+      expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    }
+    expect(log).toHaveBeenCalledOnce();
+    expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the streak over after a rate limit, a refusal or a blocked run', async () => {
+    const silent = channel('70');
+    silent.setName.mockRejectedValue(new Error('socket hang up'));
+    const answered = (error: Error) => {
+      const c = channel('70');
+      c.setName.mockRejectedValue(error);
+      return c;
+    };
+    const blocked = channel('70', PermissionFlagsBits.ViewChannel);
+    const limit = honeypotConfig.unconfirmedRenamesBeforeAlert;
+    let now = 1_000_000;
+    const next = () => {
+      now += honeypotConfig.renameCooldownMs;
+      return deps(now);
+    };
+    for (const [breaker, outcome] of [
+      [answered(new ModerationDispatchRefused('limited')), 'rate-limited'],
+      [answered(apiError(403)), 'refused'],
+      [blocked, 'blocked'],
+    ] as const) {
+      for (let i = 1; i < limit; i++) {
+        expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+      }
+      expect(await rotateHoneypotName('2', breaker, me, next())).toBe(outcome);
+    }
+    for (let i = 1; i < limit; i++) {
+      expect(await rotateHoneypotName('2', silent, me, next())).toBe('unknown');
+    }
+    const reasons = log.mock.calls.map(([, event]) => ('reason' in event ? event.reason : ''));
+    expect(reasons.some((reason) => reason.includes('scheduled renames'))).toBe(false);
+  });
+
+  it('counts unconfirmed renames per server', async () => {
+    setHoneypot(container.db, '3', '71', 'card-2', 1);
+    setHoneypotRotation(container.db, '3', 'daily', 1);
+    const limit = honeypotConfig.unconfirmedRenamesBeforeAlert;
+    let now = 1_000_000;
+    for (let i = 1; i < limit; i++) {
+      now += honeypotConfig.renameCooldownMs;
+      for (const [guildId, channelId] of [
+        ['2', '70'],
+        ['3', '71'],
+      ] as const) {
+        const silent = channel(channelId);
+        silent.setName.mockRejectedValue(new Error('socket hang up'));
+        expect(await rotateHoneypotName(guildId, silent, me, deps(now))).toBe('unknown');
+      }
+    }
     expect(log).not.toHaveBeenCalled();
   });
 
