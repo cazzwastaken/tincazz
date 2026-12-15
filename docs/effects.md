@@ -143,7 +143,8 @@ same places as for `/effect`: an attachment, a link, a user's avatar or a reply.
 
 - Each step is an effect with its value, written as for `/effect` (`swirl 5`, `tint #ff8800`,
   `hue -30`); leave the value out for the default. Its label works too (`Hue shift 90`).
-- Steps are separated by `>`; `|` and `,` work too. The same effect can come more than once.
+- Steps are separated by `>`; `->`, `=>`, `→`, `＞`, `|` and `,` work too. The same effect can come
+  more than once. A step takes one value: `swirl 5 5` is refused.
 - A moving effect turns a still image into a GIF for the steps after it, so `?pipe spin > reverse`
   works on a photo, but `?pipe reverse > spin` does not: `reverse` comes first and needs a GIF. An
   error names its step: "Step 1 (`reverse`): That effect needs an animated GIF. Put a moving

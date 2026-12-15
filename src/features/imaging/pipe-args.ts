@@ -2,8 +2,8 @@ import { choiceSeparator, parseEffectValue, shownInput } from './effect-params.j
 import {
   type EffectName,
   effectInfo,
+  effectNames,
   effectParam,
-  isEffectName,
   resolveEffectName,
 } from './effect-registry.js';
 import { maxPipeSteps, type PipeStep } from './pipe.js';
@@ -16,10 +16,11 @@ import { maxPipeSteps, type PipeStep } from './pipe.js';
 export const pipeSeparator = '>';
 
 /**
- * What separates steps: `>`, and `|` or `,` for whoever types those. No effect name, label or
- * value has one of them (`test/fuzz-imaging-pipe.test.ts` checks).
+ * What separates steps: `>`, and for whoever types those an arrow (`->`, `=>`, `→`, fullwidth
+ * `＞`), `|` or `,`. No effect name, label or value has one of them
+ * (`test/fuzz-imaging-pipe.test.ts` checks); a negative value's `-` is one only before a `>`.
  */
-const separators = /[>|,]/;
+export const pipeSeparators = /->|=>|[>|,→＞]/;
 
 /** A step's text as `pipeText` writes it: its name, then its value (`swirl 5`, `tint blue`). */
 export interface ParsedStep {
@@ -29,7 +30,7 @@ export interface ParsedStep {
 
 /** The text of each step, trimmed, empty ones kept (a pipe that ends with `>` ends with one). */
 export function pipeSegments(text: string): string[] {
-  return text.split(separators).map((segment) => segment.trim());
+  return text.split(pipeSeparators).map((segment) => segment.trim());
 }
 
 /** The steps' texts joined by the separator: `deepfry > swirl 5`. */
@@ -45,37 +46,63 @@ function effectNamed(text: string): EffectName | undefined {
   return text.includes(choiceSeparator.trim()) ? undefined : resolveEffectName(text);
 }
 
+/** The most words an effect's name or label has (`Haah (mirror left)`: three). */
+const longestName = Math.max(
+  ...effectNames.flatMap((name) => [name, effectInfo[name].label]).map((t) => t.split(' ').length),
+);
+
+/**
+ * The effect the first of `words` name, read from the most of them that do (`Hue shift 90`: the
+ * first two), and how many that is.
+ */
+function leadingEffect(
+  words: readonly string[],
+): { effect: EffectName; count: number } | undefined {
+  for (let count = Math.min(words.length, longestName); count > 0; count--) {
+    const effect = effectNamed(words.slice(0, count).join(' '));
+    if (effect) return { effect, count };
+  }
+  return undefined;
+}
+
 /**
  * Parses one step (`index` from 0, for the error): an effect's name or label, alone or followed
  * by one value for its parameter (`swirl 5`, `Hue shift 90`). Errors are whole sentences naming
- * the step.
+ * the step: an unknown effect, two effects with no separator between them, a value for an effect
+ * that takes none, more than one value, or a value that does not parse.
  */
 export function parsePipeStep(segment: string, index: number): ParsedStep | { error: string } {
   const where = `Step ${index + 1}`;
   const words = segment.split(/\s+/).filter((word) => word.length > 0);
-  const whole = effectNamed(words.join(' '));
-  if (whole) return { step: { effect: whole }, text: whole };
-  const last = words.at(-1) ?? '';
-  const named = words.length > 1 ? effectNamed(words.slice(0, -1).join(' ')) : undefined;
-  const joined = words.slice(1).some((word) => isEffectName(word.toLowerCase()));
-  if (joined && (named || effectNamed(words[0] ?? ''))) {
+  // A choice name as `/effect` shows it (`Swirl · Warp`) is not read: the words after its
+  // separator would be dropped.
+  const lead = segment.includes(choiceSeparator.trim()) ? undefined : leadingEffect(words);
+  if (!lead) return { error: `${where}: there is no effect called \`${shownInput(segment)}\`.` };
+  const { effect } = lead;
+  const rest = words.slice(lead.count);
+  if (rest.length === 0) return { step: { effect }, text: effect };
+  const typed = rest.join(' ');
+  const param = effectParam(effect);
+  const parsed = param && rest.length === 1 ? parseEffectValue(param, typed) : undefined;
+  if (parsed && !('error' in parsed)) {
+    const value =
+      parsed.value.kind === 'integer' ? String(parsed.value.amount) : typed.toLowerCase();
+    return { step: { effect, value: parsed.value }, text: `${effect} ${value}` };
+  }
+  if (rest.some((_, at) => leadingEffect(rest.slice(at)))) {
     return {
       error: `${where}: \`${shownInput(segment)}\` is more than one effect. Put a \`${pipeSeparator}\` between them.`,
     };
   }
-  if (!named) {
-    return { error: `${where}: there is no effect called \`${shownInput(segment)}\`.` };
-  }
-  const param = effectParam(named);
   if (!param) {
     return {
-      error: `${where}: ${effectInfo[named].label} takes no value, so leave out \`${shownInput(last)}\`.`,
+      error: `${where}: ${effectInfo[effect].label} takes no value, so leave out \`${shownInput(typed)}\`.`,
     };
   }
-  const parsed = parseEffectValue(param, last);
-  if ('error' in parsed) return { error: `${where} (\`${named}\`): ${parsed.error}` };
-  const value = parsed.value.kind === 'integer' ? String(parsed.value.amount) : last.toLowerCase();
-  return { step: { effect: named, value: parsed.value }, text: `${named} ${value}` };
+  if (parsed) return { error: `${where} (\`${effect}\`): ${parsed.error}` };
+  return {
+    error: `${where} (\`${effect}\`): ${effectInfo[effect].label} takes one value, not \`${shownInput(typed)}\`.`,
+  };
 }
 
 /**

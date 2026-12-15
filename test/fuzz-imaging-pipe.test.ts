@@ -62,9 +62,12 @@ const written: fc.Arbitrary<Written> = effect.chain((e) =>
   }),
 );
 
+/** Every way to separate steps. */
+const separators = ['>', '|', ',', '->', '=>', '→', '＞'];
+
 /** A separator with or without spaces around it (no spaces are needed). */
 const separator = fc
-  .tuple(fc.constantFrom('>', '|', ','), fc.constantFrom('', ' ', '  '), fc.constantFrom('', ' '))
+  .tuple(fc.constantFrom(...separators), fc.constantFrom('', ' ', '  '), fc.constantFrom('', ' '))
   .map(([sep, before, after]) => `${before}${sep}${after}`);
 
 /** Steps joined by separators, with stray separators (empty steps) before, between and after. */
@@ -113,7 +116,7 @@ describe('pipe text', () => {
       }),
     );
     fc.assert(
-      fc.property(fc.stringMatching(/^[a-z0-9 >|,#+-]{0,60}$/), (text) => {
+      fc.property(fc.stringMatching(/^[a-z0-9 >|,#+=→＞<@:/.-]{0,60}$/), (text) => {
         parsePipeChain(text);
         parsePipeArgs(text);
         pipeChoices(text);
@@ -164,6 +167,14 @@ describe('pipe text', () => {
           effect.map((e) => `${e} ${effectParam(e) ? 'sparkly' : '5'}`),
           // two effects with no separator
           fc.tuple(effect, effect).map(([a, b]) => `${a} ${b}`),
+          // two values
+          fc
+            .constantFrom(...effectNames.filter((e) => effectParam(e)))
+            .chain((e) =>
+              fc
+                .tuple(valueText(e), valueText(e))
+                .map(([a, b]) => `${e} ${a?.text ?? '5'} ${b?.text ?? 'red'}`),
+            ),
         ),
         (before, bad) => {
           const text = pipeText([...before.map((s) => s.text), bad]);
@@ -196,6 +207,24 @@ describe('pipe text', () => {
     });
     expect(parsePipeChain('Hue shift -30 | Flip horizontally, TINT #FF8800')).toMatchObject({
       text: 'hue -30 > hflip > tint #ff8800',
+    });
+    expect(parsePipeChain('hue -30->swirl 5 => tint blue → spin＞speed')).toMatchObject({
+      text: 'hue -30 > swirl 5 > tint blue > spin > speed',
+    });
+    expect(parsePipeChain('swirl 5 5')).toEqual({
+      error: 'Step 1 (`swirl`): Swirl takes one value, not `5 5`.',
+    });
+    expect(parsePipeChain('deepfry > tint red blue')).toEqual({
+      error: 'Step 2 (`tint`): Tint takes one value, not `red blue`.',
+    });
+    expect(parsePipeChain('Hue shift 9 9')).toEqual({
+      error: 'Step 1 (`hue`): Hue shift takes one value, not `9 9`.',
+    });
+    expect(parsePipeChain('deepfry 5 5')).toEqual({
+      error: 'Step 1: Deep fry takes no value, so leave out `5 5`.',
+    });
+    expect(parsePipeChain('deepfry Flip horizontally')).toEqual({
+      error: expect.stringContaining('is more than one effect'),
     });
   });
 });
