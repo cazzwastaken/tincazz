@@ -25,6 +25,11 @@ export const honeypotConfig = {
   /** Pause between two servers' renames in the hourly rotation. */
   renameStaggerMs: 2_000,
   rotationReason: 'Honeypot: scheduled rename from the name list',
+  /**
+   * Scheduled renames in a row Discord gave no answer to (`unknown`) before staff get the
+   * `honeypot_rotation_blocked` alert: one is an outage, a steady run of them is not.
+   */
+  unconfirmedRenamesBeforeAlert: 3,
 } as const;
 
 export const honeypotCopy = {
