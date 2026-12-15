@@ -2,13 +2,15 @@ import { escapeMarkdown } from 'discord.js';
 
 /**
  * Staff-written text (a case reason, a note, an AutoMod rule name, a server name on a staff card)
- * made safe to show inside a message: Markdown and masked links are escaped and `<` is replaced,
- * so no mention, channel, emoji or timestamp markup renders. Mentions never ping anyway
- * (`allowedMentions`). Bare links and invites still work: a server name in a DM to a member goes
- * through `serverName` (`ui/names.ts`) instead.
+ * made safe to show inside a message, and shown as typed: Markdown and masked links are escaped,
+ * the backslash itself (by `escapeMarkdown`, so a typed `\<@1>` cannot turn the escape off) and `<`
+ * (no mention, channel, emoji, timestamp, command or `<id:...>` markup renders, but `<3` still
+ * reads `<3`). Mentions never ping anyway (`allowedMentions`). Bare links
+ * and invites still work: a server name in a DM to a member goes through `serverName`
+ * (`ui/names.ts`) instead.
  */
 export function staffText(text: string): string {
-  return escapeMarkdown(text.replaceAll('<', '‹'), { maskedLink: true });
+  return escapeMarkdown(text, { maskedLink: true }).replaceAll('<', '\\<');
 }
 
 // Control characters except line breaks and tabs, plus format characters that can hide or

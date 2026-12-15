@@ -117,7 +117,7 @@ describe('name properties', () => {
    * escapes the one character after it (a backslash included), any other markdown character is live.
    */
   function allEscaped(text: string): boolean {
-    const markdown = new Set(['\\', '*', '_', '~', '|', '`', '[', ']']);
+    const markdown = new Set(['\\', '*', '_', '~', '|', '`', '[', ']', '<']);
     const chars = Array.from(text);
     for (let i = 0; i < chars.length; i++) {
       if (chars[i] === '\\') {
@@ -136,7 +136,6 @@ describe('name properties', () => {
         // The social default, and a DM's server name (`serverName`: longer, another fallback).
         for (const options of [undefined, { maxGraphemes: 100, fallback: 'the server' }]) {
           const name = markdownName(raw, options);
-          expect(name).not.toContain('<');
           expect(name).not.toContain('](');
           expect(name).not.toContain('://');
           for (const tld of ['.gg/', '.com/', '.co/']) expect(name).not.toContain(tld);

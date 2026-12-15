@@ -396,7 +396,7 @@ describe('the appeal form', () => {
     expect(card).toContain('Ban appeal · case #1');
     expect(card).toContain('Please let me back in');
     // The ban reason is staff text: no mention or Markdown renders.
-    expect(card).toContain('‹@1>');
+    expect(card).toContain('\\<@1>');
     expect(card).toContain('\\\\*\\\\*bold\\\\*\\\\*');
     expect(card).toContain('"allowedMentions":{"parse":[]}');
     const publishToken = getAppeal(container.db, guildId, caseId)?.publishToken ?? undefined;

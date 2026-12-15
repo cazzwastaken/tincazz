@@ -13,9 +13,10 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   graphemes (`Intl.Segmenter`), `shipVerdict` picks a band's line by the pair hash.
 - `ui/names.ts` (shared, see `src/features/ui/AGENTS.md`): `cleanDisplayName` (one line, no
   invisible or control characters, blank fillers as spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
-  name in message text: `<` replaced, `://`, `](` and `domain.tld/` broken by a zero-width
-  space, then every markdown character escaped, so no link, invite embed, mention markup or
-  formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
+  name in message text: `://`, `](` and `domain.tld/` broken by a zero-width space, then every
+  markdown character escaped, `\` and `<` included (Discord's escape rule runs before its mention,
+  emoji, timestamp and `<...>` rules, so `\<@1>` shows as text and `<3` still reads `<3`), so no
+  link, invite embed, mention markup or formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
   name) and
   `displayNameOf` (nickname, raw API member's `nick` without the bot, global name, username).
 - `draw.ts`: SVG rendering, outlined text with the bundled fonts (production has no system fonts:

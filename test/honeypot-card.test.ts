@@ -28,6 +28,7 @@ import {
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { serverName } from '../src/features/ui/index.js';
 import { testEnv } from './support/env.js';
+import { liveMarkup } from './support/markdown.js';
 
 describe('honeypot copy', () => {
   it('pins the spec values', () => {
@@ -83,7 +84,8 @@ describe('honeypot copy', () => {
           .components.map((component) => (component as { content: string }).content)
           .join('\n');
         expect(text).not.toContain(name);
-        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|<@&/);
+        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil/);
+        expect(liveMarkup(text)).not.toContain('<@&');
         expect(text).toContain(serverName(name));
       }
     }

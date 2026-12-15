@@ -520,7 +520,9 @@ it('shows a sanitised reason on a case card but never a note', () => {
   const reason = '<@&1> **bold** [link](https://example.com) @everyone';
   const out = modText({ type: 'case', entry: caseEntry({ reason }) });
   expect(out).toContain('**Reason:**');
-  expect(out).not.toContain('<@&1>');
+  // Escaped (`\<` is `\\<` in the card's JSON), so it shows as text, never as a mention.
+  expect(out).toContain('\\\\<@&1>');
+  expect(out).not.toMatch(/[^\\]<@&1>/);
   // The masked link is escaped, so it shows as text instead of a link.
   expect(out).toContain('\\\\[link](');
   expect(out).not.toContain('**bold**');

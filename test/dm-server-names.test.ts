@@ -17,6 +17,7 @@ import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-t
 import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
 import { markdownName, serverName } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
+import { liveMarkup } from './support/markdown.js';
 
 const appeal = (status: 'accepted' | 'denied'): Appeal =>
   ({
@@ -109,8 +110,8 @@ describe('server names in DMs', () => {
 
       it('never renders mention markup from the name', () => {
         const text = build('<@&1>');
-        expect(text).not.toContain('<@&1>');
-        expect(text).toContain('‹@&1>');
+        expect(liveMarkup(text)).not.toContain('<@&1>');
+        expect(text).toContain('\\<@&1>');
       });
 
       it('shows markdown in the name as text', () => {
@@ -174,9 +175,11 @@ describe('serverName', () => {
       fc.property(name, (raw) => {
         const safe = serverName(raw);
         expect(safe.length).toBeGreaterThan(0);
-        for (const needle of ['<', '](', '://', '.gg/', '.com/']) {
+        for (const needle of ['](', '://', '.gg/', '.com/']) {
           expect(safe).not.toContain(needle);
         }
+        // every `<` escaped: after an odd run of backslashes
+        expect(safe).not.toMatch(/(^|[^\\])(\\\\)*</);
         for (const build of Object.values(builders)) {
           expect(build(raw)).toContain(safe);
         }
@@ -223,11 +226,12 @@ describe('role names in the anti-nuke owner DMs', () => {
     describe(label, () => {
       it('never renders a link, an invite, mention markup or formatting from a role name', () => {
         const text = build(hostile.map((name, i) => ({ id: String(100 + i), name })));
-        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|\]\(https|<@&1>/);
+        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|\]\(https/);
+        expect(liveMarkup(text)).not.toContain('<@&1>');
         expect(text).not.toMatch(/(^|[^\\])\*\*bold/);
         expect(text).toContain('\\*\\*bold\\*\\*');
         expect(text).toContain('\\[x\\]');
-        expect(text).toContain('‹@&1>');
+        expect(text).toContain('\\<@&1>');
         for (const name of hostile)
           expect(text).toContain(markdownName(name, { maxGraphemes: 100 }));
       });

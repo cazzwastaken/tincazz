@@ -56,7 +56,7 @@ it('bounds excerpts before diffing and keeps untrusted formatting inert', () => 
   expect(result.before).toContain('~~old~~');
   expect(result.after).toContain('__new__');
   expect(result.before).toContain('＠everyone');
-  expect(result.before).toContain('‹＠123›');
+  expect(result.before).toContain('\\<＠123›');
   expect(result.before).toContain('ˋfakeˋ');
   expect(result.before).toContain('[link]');
   expect(result.before).toContain('https://evil.test');

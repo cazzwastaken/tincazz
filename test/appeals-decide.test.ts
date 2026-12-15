@@ -618,7 +618,7 @@ describe('Deny', () => {
     });
     const dm = json(userSend.mock.calls[0]);
     expect(dm).toContain('was denied');
-    expect(dm).toContain('Not convincing ‹@&1>');
+    expect(dm).toContain('Not convincing \\\\<@&1>');
     expect(json(cardEdit.mock.calls.at(-1))).toContain('Denied by <@');
     expect(world.unban).not.toHaveBeenCalled();
     expect(modEvents()).toEqual([
