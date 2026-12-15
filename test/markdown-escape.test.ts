@@ -72,10 +72,30 @@ function liveFormatting(text: string): string[] {
   return live;
 }
 
-/** Text with emoji-like `<:` and `<a:` starts among formatting, and no link (whose `_`s stay). */
+/**
+ * Text with emoji-like `<:` and `<a:` starts among formatting. Its one link ends at once at a `<`,
+ * so no `_` or `*` is ever inside a link (where they stay as typed).
+ */
 const formattingAfterEmoji = fc
   .array(
-    fc.constantFrom('<:', '<a:', '<', ':', 'x', '1', ' ', '_', '__', '___', '*', '**', '~~', '||'),
+    fc.constantFrom(
+      '<:',
+      '<a:',
+      '<',
+      ':',
+      'x',
+      '1',
+      ' ',
+      '_',
+      '__',
+      '___',
+      '*',
+      '**',
+      '~~',
+      '||',
+      '>',
+      'https://x.example/a<',
+    ),
     { maxLength: 30 },
   )
   .map((parts) => parts.join(''));
@@ -93,6 +113,10 @@ describe('escaping `<` for Discord markdown', () => {
       expect(liveFormatting(staffText(run))).toEqual([]);
     // a link keeps its underscores, so it still works
     expect(staffText('see https://x.example/a_b*c* now')).toBe('see https://x.example/a_b*c* now');
+    // and ends at a `<`, as Discord's own link does
+    for (const raw of ['https://x.example/a<__x__', 'https://x.example/a<:e:1>__x__ **y**']) {
+      expect(liveFormatting(staffText(raw)), raw).toEqual([]);
+    }
     fc.assert(
       fc.property(formattingAfterEmoji, (raw) => {
         for (const safe of [markdownName, serverName, staffText]) {

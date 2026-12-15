@@ -4,9 +4,12 @@ import { escapeMarkdown } from 'discord.js';
 const angleHole = '\u0000';
 const underscoreHole = '\u0001';
 const asteriskHole = '\u0002';
-/** An `_` or `*` that is not part of a link (`escapeMarkdown` leaves those, so links keep working). */
-const underscoreOutsideLink = /(?<!https?:\/\/\S*)_/gu;
-const asteriskOutsideLink = /(?<!https?:\/\/\S*)\*/gu;
+/**
+ * An `_` or `*` that is not part of a link (`escapeMarkdown` leaves those, so links keep working).
+ * Discord ends a link at whitespace or `<`, so one after `https://x.example<` is outside it.
+ */
+const underscoreOutsideLink = /(?<!https?:\/\/[^\s<]*)_/gu;
+const asteriskOutsideLink = /(?<!https?:\/\/[^\s<]*)\*/gu;
 
 /**
  * Staff-written text (a case reason, a note, an AutoMod rule name, a server name on a staff card)
@@ -26,9 +29,9 @@ export function staffText(text: string): string {
     .replaceAll(angleHole, '\uFFFD')
     .replaceAll(underscoreHole, '\uFFFD')
     .replaceAll(asteriskHole, '\uFFFD')
-    .replaceAll('<', angleHole)
     .replace(asteriskOutsideLink, asteriskHole)
-    .replace(underscoreOutsideLink, underscoreHole);
+    .replace(underscoreOutsideLink, underscoreHole)
+    .replaceAll('<', angleHole);
   return escapeMarkdown(held, { maskedLink: true })
     .replaceAll(angleHole, '\\<')
     .replaceAll(asteriskHole, '\\*')
