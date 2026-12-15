@@ -6,7 +6,7 @@ import {
   fullBudget,
   sampleFrames,
 } from '../frames.js';
-import { blendOver, type Raster } from '../raster.js';
+import { blendOver, forRowSlices, type Raster } from '../raster.js';
 import {
   clamp,
   ensureTemplateFonts,
@@ -220,16 +220,18 @@ async function scene(
   const background = (await svgRaster(svg)).data;
   const page = { width, height };
   // Gilt shimmer: a fine grain over the frame only.
-  const grain = fractalNoise(width, height, Math.max(2, 1.5 * u), 2, 0x9117);
-  for (let y = Math.max(0, outer.top); y < Math.min(height, outer.bottom); y++) {
-    for (let x = Math.max(0, outer.left); x < Math.min(width, outer.right); x++) {
-      if (x >= left && x < left + box.width && y >= top && y < top + box.height) continue;
-      const i = (y * width + x) * 4;
-      const m = 0.88 + 0.24 * (grain[y * width + x] ?? 0.5);
-      for (let c = 0; c < 3; c++)
-        background[i + c] = clamp(Math.round((background[i + c] ?? 0) * m), 0, 255);
+  const grain = await fractalNoise(width, height, Math.max(2, 1.5 * u), 2, 0x9117);
+  await forRowSlices(width, height, (start, end) => {
+    for (let y = Math.max(start, outer.top); y < Math.min(end, outer.bottom); y++) {
+      for (let x = Math.max(0, outer.left); x < Math.min(width, outer.right); x++) {
+        if (x >= left && x < left + box.width && y >= top && y < top + box.height) continue;
+        const i = (y * width + x) * 4;
+        const m = 0.88 + 0.24 * (grain[y * width + x] ?? 0.5);
+        for (let c = 0; c < 3; c++)
+          background[i + c] = clamp(Math.round((background[i + c] ?? 0) * m), 0, 255);
+      }
     }
-  }
+  });
   const centre = (r: Raster) => placardLeft + Math.round((placard.width - r.width) / 2);
   blendOver(background, page, text.title, centre(text.title), placardTop + text.padY);
   blendOver(background, page, text.medium, centre(text.medium), placardTop + text.mediumTop);

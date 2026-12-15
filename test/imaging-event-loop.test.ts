@@ -5,12 +5,18 @@ import {
   applyEffect,
   applyMeme,
   applyMotivate,
+  applyTemplate,
   type EffectName,
   type Frames,
   mapBytes,
   renderPages,
 } from '../src/features/imaging/index.js';
-import { yieldToLoop } from '../src/features/imaging/raster.js';
+import {
+  forRowSlices,
+  slicePixels,
+  takeTurn,
+  yieldToLoop,
+} from '../src/features/imaging/raster.js';
 
 // Counts the turns the modules take through the shared helper; it still yields as before.
 vi.mock('../src/features/imaging/raster.js', async (importOriginal) => {
@@ -191,4 +197,85 @@ describe('meme and poster pages', () => {
       }
     });
   }
+});
+
+describe('row slices', () => {
+  it('covers every row once, in slices of whole blocks of about slicePixels', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 4096 }),
+        fc.integer({ min: 1, max: 600 }),
+        fc.integer({ min: 1, max: 40 }),
+        async (width, height, align) => {
+          const slices: [number, number][] = [];
+          await forRowSlices(width, height, (start, end) => slices.push([start, end]), { align });
+          expect(slices[0]?.[0]).toBe(0);
+          expect(slices.at(-1)?.[1]).toBe(height);
+          slices.forEach(([start, end], k) => {
+            expect(end).toBeGreaterThan(start);
+            if (k > 0) expect(start).toBe(slices[k - 1]?.[1]);
+            expect(start % align).toBe(0);
+            // over the size only when one block of rows is bigger
+            if (end - start > align) expect((end - start) * width).toBeLessThanOrEqual(slicePixels);
+          });
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('runs slices of work done at once in passes of the event loop of their own', async () => {
+    let pass = 0;
+    let running = true;
+    const tick = () => {
+      pass++;
+      if (running) setImmediate(tick);
+    };
+    setImmediate(tick);
+    const seen: number[] = [];
+    // Three tall pages at once, as `renderPages` and two jobs do.
+    await Promise.all(
+      [0, 1, 2].map(() =>
+        forRowSlices(512, 1024, () => {
+          seen.push(pass);
+        }),
+      ),
+    );
+    await takeTurn();
+    running = false;
+    expect(seen).toHaveLength(3 * Math.ceil((512 * 1024) / slicePixels));
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+});
+
+describe('per-pixel effects on tall pages', () => {
+  // Pages of 512 x 300, over \`slicePixels\`, so each is done in two slices. The hashes are the
+  // output of the page-at-a-time loops the slices replaced: slicing changed no byte.
+  const golden: Record<string, string> = {
+    hue: '926cf73d79419572f95dd2d8686ef202e688617c62a4010182df1061a0371bfd',
+    posterize: 'a2cf8b3fd7e19a38b9a0b14ecec02b6b9e65ae2239de76b1a0927abe16be6bfa',
+    vignette: 'd85994fd464c6129094328bae76f448baf9509dd27020cbf623cf59598b01e0b',
+    dither: '575419eaacc354fb41e1c8298f2846e6dde2afc4a3877af0221f23e614b9505b',
+    pixelate: '42ebf387bee38f56168469d14992880b73afa9387ee05b8d4a9b77dde0793cf6',
+    rainbow: 'ef18f7789d682f230a3f6143901e94990dcf8b670a742ee27c21413e3cc6a8a2',
+    invert: '3351b39db3195d89b48c6a64d9eda17ac056e6c54cd5a8805e0ea8f98d701fc7',
+  };
+
+  for (const [effect, hash] of Object.entries(golden)) {
+    it(`${effect} gives the event loop a turn per slice of a page and keeps its output`, async () => {
+      const frames = strip(512, 300, 2);
+      const turns = countTurns();
+      const out = await applyEffect(frames, effect as EffectName);
+      expect(turns.stop()).toBeGreaterThanOrEqual(2 * frames.pages);
+      expect(createHash('sha256').update(out.data).digest('hex')).toBe(hash);
+    });
+  }
+
+  it('jail draws a tall page in slices', async () => {
+    const frames = strip(512, 1024, 2);
+    const turns = countTurns();
+    await applyTemplate(frames, { kind: 'jail' }, 512);
+    // the wall's four octaves, then each page in slices
+    expect(turns.stop()).toBeGreaterThanOrEqual(4 + frames.pages * ((512 * 1024) / slicePixels));
+  });
 });

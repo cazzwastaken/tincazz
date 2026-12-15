@@ -6,7 +6,7 @@ import {
   fullBudget,
   sampleFrames,
 } from '../frames.js';
-import { blendOver, type Raster, renderPages, renderTextRaster } from '../raster.js';
+import { blendOver, forRowSlices, type Raster, renderPages, renderTextRaster } from '../raster.js';
 import {
   clamp,
   coverPage,
@@ -120,33 +120,35 @@ function cabinetSvg(width: number, height: number, layout: ReturnType<typeof tvL
 }
 
 /** The cabinet's wood grain: streaks along the body, applied where the body is drawn. */
-function woodGrain(
+async function woodGrain(
   page: Buffer,
   width: number,
   height: number,
   body: { left: number; top: number; width: number; height: number },
-) {
+): Promise<void> {
   const warp = valueNoise(width, height, Math.max(4, width / 14), 0x700d);
-  for (
-    let y = Math.max(0, Math.floor(body.top));
-    y < Math.min(height, body.top + body.height);
-    y++
-  ) {
+  await forRowSlices(width, height, (start, end) => {
     for (
-      let x = Math.max(0, Math.floor(body.left));
-      x < Math.min(width, body.left + body.width);
-      x++
+      let y = Math.max(start, Math.floor(body.top));
+      y < Math.min(end, body.top + body.height);
+      y++
     ) {
-      const i = (y * width + x) * 4;
-      const r = page[i] ?? 0;
-      const g = page[i + 1] ?? 0;
-      // Only the wood: brown pixels, not the bezel, knobs or grille.
-      if (!(r > g + 25 && r > 70)) continue;
-      const w = warp[y * width + x] ?? 0.5;
-      const m = 0.94 + 0.07 * Math.sin((y + w * 12) * 0.7 + Math.sin(x * 0.012) * 0.8);
-      for (let c = 0; c < 3; c++) page[i + c] = clamp(Math.round((page[i + c] ?? 0) * m), 0, 255);
+      for (
+        let x = Math.max(0, Math.floor(body.left));
+        x < Math.min(width, body.left + body.width);
+        x++
+      ) {
+        const i = (y * width + x) * 4;
+        const r = page[i] ?? 0;
+        const g = page[i + 1] ?? 0;
+        // Only the wood: brown pixels, not the bezel, knobs or grille.
+        if (!(r > g + 25 && r > 70)) continue;
+        const w = warp[y * width + x] ?? 0.5;
+        const m = 0.94 + 0.07 * Math.sin((y + w * 12) * 0.7 + Math.sin(x * 0.012) * 0.8);
+        for (let c = 0; c < 3; c++) page[i + c] = clamp(Math.round((page[i + c] ?? 0) * m), 0, 255);
+      }
     }
-  }
+  });
 }
 
 /** On-screen display: a green "PLAY" and channel, and the caption as a yellow subtitle. */
@@ -210,7 +212,7 @@ export async function applyTv(
   const canvas = { width, height };
   const { screen, u } = layout;
   const background = (await svgRaster(cabinetSvg(width, height, layout))).data;
-  woodGrain(background, width, height, layout.body);
+  await woodGrain(background, width, height, layout.body);
   const overlay = await osd(width, height, layout, caption);
   const barrel = tvBarrel(screen.width, screen.height);
   // Rounded screen corners.

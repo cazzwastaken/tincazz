@@ -7,7 +7,7 @@ import {
   fullBudget,
   sampleFrames,
 } from '../frames.js';
-import { blendOver, type Raster } from '../raster.js';
+import { blendOver, forRowSlices, type Raster, yieldToLoop } from '../raster.js';
 import {
   clamp,
   contrast,
@@ -177,9 +177,10 @@ function star(cx: number, cy: number, r: number): string {
 }
 
 /** The aged paper: blotches, grain, a fold, burnt edges and a torn outline (transparent outside). */
-function parchment(width: number, height: number): Buffer {
+async function parchment(width: number, height: number): Promise<Buffer> {
   const out = Buffer.alloc(width * height * 4);
-  const blotch = fractalNoise(width, height, Math.max(8, width / 4), 4, 0x9a9e);
+  const blotch = await fractalNoise(width, height, Math.max(8, width / 4), 4, 0x9a9e);
+  await yieldToLoop();
   const grain = valueNoise(width, height, 1.5, 0x6a1);
   const depth = Math.max(3, Math.round(width * 0.022));
   const top = tornEdge(width, depth, 11);
@@ -189,33 +190,35 @@ function parchment(width: number, height: number): Buffer {
   const burn = Math.max(6, width * 0.1);
   const foldX = Math.round(width * 0.5);
   const foldY = Math.round(height * 0.47);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const d = Math.min(
-        x - (left[y] ?? 0),
-        width - 1 - x - (right[y] ?? 0),
-        y - (top[x] ?? 0),
-        height - 1 - y - (bottom[x] ?? 0),
-      );
-      if (d < 0) continue;
-      const i = (y * width + x) * 4;
-      const b = blotch[y * width + x] ?? 0.5;
-      const g = grain[y * width + x] ?? 0.5;
-      // Darker, browner towards the burnt edge; mottled all over.
-      const edge = clamp(d / burn, 0, 1);
-      let shade = (0.8 + 0.3 * b) * (0.52 + 0.48 * Math.sqrt(edge)) + (g - 0.5) * 0.07;
-      // A fold: a dark line with a lighter ridge beside it, and a soft shadow on one side.
-      if (x === foldX || y === foldY) shade *= 0.86;
-      else if (x === foldX + 1 || y === foldY + 1) shade *= 1.06;
-      else if (x > foldX && x < foldX + width * 0.04) shade *= 0.97;
-      const warm = 1 - edge;
-      out[i] = clamp(Math.round(paper[0] * shade), 0, 255);
-      out[i + 1] = clamp(Math.round(paper[1] * shade * (1 - 0.1 * warm)), 0, 255);
-      out[i + 2] = clamp(Math.round(paper[2] * shade * (1 - 0.3 * warm)), 0, 255);
-      // One pixel of soft edge, then fully opaque.
-      out[i + 3] = d < 1 ? 160 : 255;
+  await forRowSlices(width, height, (start, end) => {
+    for (let y = start; y < end; y++) {
+      for (let x = 0; x < width; x++) {
+        const d = Math.min(
+          x - (left[y] ?? 0),
+          width - 1 - x - (right[y] ?? 0),
+          y - (top[x] ?? 0),
+          height - 1 - y - (bottom[x] ?? 0),
+        );
+        if (d < 0) continue;
+        const i = (y * width + x) * 4;
+        const b = blotch[y * width + x] ?? 0.5;
+        const g = grain[y * width + x] ?? 0.5;
+        // Darker, browner towards the burnt edge; mottled all over.
+        const edge = clamp(d / burn, 0, 1);
+        let shade = (0.8 + 0.3 * b) * (0.52 + 0.48 * Math.sqrt(edge)) + (g - 0.5) * 0.07;
+        // A fold: a dark line with a lighter ridge beside it, and a soft shadow on one side.
+        if (x === foldX || y === foldY) shade *= 0.86;
+        else if (x === foldX + 1 || y === foldY + 1) shade *= 1.06;
+        else if (x > foldX && x < foldX + width * 0.04) shade *= 0.97;
+        const warm = 1 - edge;
+        out[i] = clamp(Math.round(paper[0] * shade), 0, 255);
+        out[i + 1] = clamp(Math.round(paper[1] * shade * (1 - 0.1 * warm)), 0, 255);
+        out[i + 2] = clamp(Math.round(paper[2] * shade * (1 - 0.3 * warm)), 0, 255);
+        // One pixel of soft edge, then fully opaque.
+        out[i + 3] = d < 1 ? 160 : 255;
+      }
     }
-  }
+  });
   return out;
 }
 
@@ -241,8 +244,8 @@ export async function applyWanted(
   const height = layout.height;
   const canvas = { width, height };
   const u = width / 100;
-  const background = parchment(width, height);
-  const wear = fractalNoise(width, height, Math.max(2, u * 1.2), 2, 0x1a4);
+  const background = await parchment(width, height);
+  const wear = await fractalNoise(width, height, Math.max(2, u * 1.2), 2, 0x1a4);
   const draw = (raster: Raster, left: number, top: number, strength = 0.22) =>
     blendOver(background, canvas, wearInk(raster, wear, width, left, top, strength), left, top);
   signal?.throwIfAborted();
@@ -335,7 +338,7 @@ export async function applyWanted(
   signal?.throwIfAborted();
 
   // The photo picks up the paper's mottling, so it looks printed on it.
-  const shade = fractalNoise(box.width, box.height, Math.max(6, box.width / 3), 3, 0x51a);
+  const shade = await fractalNoise(box.width, box.height, Math.max(6, box.width / 3), 3, 0x51a);
   const photoTop = layout.photo.top;
   return framePhoto(sampleFrames(frames, budgetFrames(width * height, budget)), canvas, {
     background,

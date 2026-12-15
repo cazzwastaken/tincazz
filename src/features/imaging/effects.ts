@@ -164,34 +164,40 @@ export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
 
 /**
  * `blocks` blocks across (each at least 2 px; the default 32 is a 32nd of the width), each filled
- * with its average colour. The event loop gets a turn between pages.
+ * with its average colour. The event loop gets a turn between slices of whole blocks.
  */
 export function pixelate(frames: Frames, blocks: number, signal?: AbortSignal): Promise<Frames> {
-  const { width, pageHeight } = frames;
+  const { width } = frames;
   const block = Math.max(2, Math.round(width / blocks));
-  return mapPagePixels(frames, signal, (src, data) => {
-    for (let by = 0; by < pageHeight; by += block) {
-      const yEnd = Math.min(pageHeight, by + block);
-      for (let bx = 0; bx < width; bx += block) {
-        const xEnd = Math.min(width, bx + block);
-        const sum = [0, 0, 0, 0];
-        for (let y = by; y < yEnd; y++) {
-          for (let x = bx; x < xEnd; x++) {
-            const i = (y * width + x) * 4;
-            for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (src[i + c] ?? 0);
+  // Slices of whole blocks of rows, so each block is averaged at once.
+  return mapPagePixels(
+    frames,
+    signal,
+    (src, data, _index, start, end) => {
+      for (let by = start; by < end; by += block) {
+        const yEnd = Math.min(end, by + block);
+        for (let bx = 0; bx < width; bx += block) {
+          const xEnd = Math.min(width, bx + block);
+          const sum = [0, 0, 0, 0];
+          for (let y = by; y < yEnd; y++) {
+            for (let x = bx; x < xEnd; x++) {
+              const i = (y * width + x) * 4;
+              for (let c = 0; c < 4; c++) sum[c] = (sum[c] ?? 0) + (src[i + c] ?? 0);
+            }
           }
-        }
-        const n = (yEnd - by) * (xEnd - bx);
-        const avg = sum.map((s) => Math.round(s / n));
-        for (let y = by; y < yEnd; y++) {
-          for (let x = bx; x < xEnd; x++) {
-            const i = (y * width + x) * 4;
-            for (let c = 0; c < 4; c++) data[i + c] = avg[c] ?? 0;
+          const n = (yEnd - by) * (xEnd - bx);
+          const avg = sum.map((s) => Math.round(s / n));
+          for (let y = by; y < yEnd; y++) {
+            for (let x = bx; x < xEnd; x++) {
+              const i = (y * width + x) * 4;
+              for (let c = 0; c < 4; c++) data[i + c] = avg[c] ?? 0;
+            }
           }
         }
       }
-    }
-  });
+    },
+    block,
+  );
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */

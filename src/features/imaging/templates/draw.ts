@@ -218,18 +218,22 @@ export function valueNoise(
   return out;
 }
 
-/** Several octaves of {@link valueNoise}, from `cell` px down by halves, normalised to [0, 1]. */
-export function fractalNoise(
+/**
+ * Several octaves of {@link valueNoise}, from `cell` px down by halves, normalised to [0, 1]. The
+ * event loop gets a turn after each octave (one is up to 10 ms on the largest page).
+ */
+export async function fractalNoise(
   width: number,
   height: number,
   cell: number,
   octaves: number,
   seed: number,
-): Float32Array {
+): Promise<Float32Array> {
   const out = new Float32Array(width * height);
   let amplitude = 1;
   let total = 0;
   for (let o = 0; o < octaves; o++) {
+    await yieldToLoop();
     const layer = valueNoise(width, height, Math.max(1, cell / 2 ** o), seed + o * 7919);
     for (let i = 0; i < out.length; i++) out[i] = (out[i] ?? 0) + (layer[i] ?? 0) * amplitude;
     total += amplitude;

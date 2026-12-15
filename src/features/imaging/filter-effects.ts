@@ -57,8 +57,9 @@ export function vignetteMask(width: number, height: number): Uint16Array {
 /** Darkens the edges and corners, like an old lens. */
 export function vignette(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
   const mask = vignetteMask(frames.width, frames.pageHeight);
-  return mapPagePixels(frames, signal, (src, dst) => {
-    for (let p = 0, i = 0; i < src.length; p++, i += 4) {
+  const { width } = frames;
+  return mapPagePixels(frames, signal, (src, dst, _index, start, end) => {
+    for (let p = start * width, i = p * 4; p < end * width; p++, i += 4) {
       const keep = mask[p] ?? 256;
       dst[i] = ((src[i] ?? 0) * keep) >> 8;
       dst[i + 1] = ((src[i + 1] ?? 0) * keep) >> 8;
@@ -95,8 +96,8 @@ export function dither(frames: Frames, levels: number, signal: AbortSignal | und
   const dot = Math.max(2, Math.round(width / 256));
   const steps = levels - 1;
   const step = 255 / steps;
-  return mapPagePixels(frames, signal, (src, dst) => {
-    for (let i = 0, p = 0; i < src.length; i += 4, p++) {
+  return mapPagePixels(frames, signal, (src, dst, _index, start, end) => {
+    for (let p = start * width, i = p * 4; p < end * width; i += 4, p++) {
       const x = Math.floor((p % width) / dot) & 7;
       const y = Math.floor(Math.floor(p / width) / dot) & 7;
       const threshold = bayer8[y * 8 + x] ?? 0.5;

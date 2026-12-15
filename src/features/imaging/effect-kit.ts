@@ -6,7 +6,7 @@ import {
   pageOf,
   samplePlan,
 } from './frames.js';
-import { renderPages, yieldToLoop } from './raster.js';
+import { forRowSlices, renderPages, takeTurn } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
 // registry, so any effect file (`effects.ts`, `tint.ts`, the warp engine in `warp.ts`) can use it.
@@ -31,42 +31,58 @@ export async function mapPages(
 
 /**
  * Per-pixel colour change; alpha is kept. `i` is the pixel's byte offset in the whole strip. The
- * event loop gets a turn before each page: a whole strip is tens of millions of pixels.
+ * event loop gets a turn (and `signal` a check) before each page and every `slicePixels` of a
+ * page: a whole strip is tens of millions of pixels.
  */
 export async function mapBytes(
   frames: Frames,
   map: (src: Buffer, dst: Buffer, i: number) => void,
+  signal?: AbortSignal,
 ): Promise<Frames> {
   const data = Buffer.alloc(frames.data.length);
   const src = frames.data;
   const bytes = frameBytes(frames);
-  for (let start = 0; start < src.length; start += bytes) {
-    await yieldToLoop();
-    // Writes the channels in place: no per-pixel allocation.
-    for (let i = start; i < start + bytes; i += 4) {
-      map(src, data, i);
-      data[i + 3] = src[i + 3] ?? 0;
-    }
+  for (let page = 0; page < src.length; page += bytes) {
+    await forRowSlices(
+      frames.width,
+      frames.pageHeight,
+      (start, end) => {
+        // Writes the channels in place: no per-pixel allocation.
+        const last = page + end * frames.width * 4;
+        for (let i = page + start * frames.width * 4; i < last; i += 4) {
+          map(src, data, i);
+          data[i + 3] = src[i + 3] ?? 0;
+        }
+      },
+      { signal },
+    );
   }
   return { ...frames, data, delay: [...frames.delay] };
 }
 
 /**
- * Per-pixel JavaScript, one page at a time: `run` fills `dst` (zeroed, the page's size) from the
- * page `src`, with the page's index. The event loop gets a turn between pages, so the work cannot
- * stall the bot for a whole animation, and `signal` is checked between pages.
+ * Per-pixel JavaScript, one page at a time and a slice of its rows at a time (`forRowSlices`):
+ * `run` fills the rows `start` to `end` of `dst` (zeroed, the page's size) from the page `src`, with
+ * the page's index; `align` keeps whole blocks of rows together. The event loop gets a turn and
+ * `signal` a check between slices, so the work cannot stall the bot even on a tall page.
  */
 export async function mapPagePixels(
   frames: Frames,
   signal: AbortSignal | undefined,
-  run: (src: Buffer, dst: Buffer, index: number) => void,
+  run: (src: Buffer, dst: Buffer, index: number, start: number, end: number) => void,
+  align = 1,
 ): Promise<Frames> {
   const bytes = frameBytes(frames);
   const data = Buffer.alloc(bytes * frames.pages);
   for (let index = 0; index < frames.pages; index++) {
-    await yieldToLoop();
-    signal?.throwIfAborted();
-    run(pageOf(frames, index), data.subarray(index * bytes, (index + 1) * bytes), index);
+    const src = pageOf(frames, index);
+    const dst = data.subarray(index * bytes, (index + 1) * bytes);
+    await forRowSlices(
+      frames.width,
+      frames.pageHeight,
+      (start, end) => run(src, dst, index, start, end),
+      { signal, align },
+    );
   }
   return { ...frames, data, delay: [...frames.delay] };
 }
@@ -180,13 +196,10 @@ export async function animate(
     starts.push(total);
     total += d;
   }
-  // Turns are chained, so each frame's JavaScript gets its own pass of the event loop even though
-  // `renderPages` starts several at once (sharp work in a frame still overlaps).
-  let turns = Promise.resolve();
+  // Turns are taken in order (`takeTurn`), so each frame's JavaScript gets its own pass of the event
+  // loop even though `renderPages` starts several at once (sharp work in a frame still overlaps).
   const data = await renderPages(frames, source.length, signal, async (index) => {
-    const turn = turns.then(yieldToLoop);
-    turns = turn;
-    await turn;
+    await takeTurn();
     signal?.throwIfAborted();
     const page = pageOf(frames, source[index] ?? 0);
     return draw({ page, index, count: source.length, start: starts[index] ?? 0, total });
