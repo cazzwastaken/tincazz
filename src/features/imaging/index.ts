@@ -306,6 +306,7 @@ export {
   type RenderResult,
   renderImage,
   renderRung,
+  rungOutOfTime,
   rungOutputWidth,
   rungPredictedOver,
 } from './render.js';

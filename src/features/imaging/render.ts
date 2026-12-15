@@ -130,12 +130,27 @@ export function predictRungMs(
   return (rung.rebuild ? cost.buildMs * scale : 0) + cost.encodeMs * scale * (rung.halve ? 0.5 : 1);
 }
 
-/**
- * How much longer than predicted a rung may run before the job times out (a busy host, a slower
- * second encode). A rung is skipped unless it and the last rung both fit the time left this much
- * slower than predicted.
- */
+/** How much longer than predicted a rung may run (a busy host, a slower second encode). */
 const timeSafety = 1.5;
+
+/**
+ * Whether a retry rung expected to take `next` ms should be skipped at `now`: a rung between the
+ * first and the last is tried only if it ends, `timeSafety` times slower than predicted, within the
+ * first half of the time the render had (`start` to `deadline`), and leaves the last rung (`end`
+ * ms) time to run after it. A slow first try that missed the byte limit then goes on to a cheaper
+ * rung: on noisy sources, the only ones that miss it, the same-width squeezed rung saves 0-6%.
+ */
+export function rungOutOfTime(times: {
+  now: number;
+  start: number;
+  deadline: number;
+  next: number;
+  end: number;
+}): boolean {
+  const { now, start, deadline, next, end } = times;
+  const halfway = start + (deadline - start) / 2;
+  return now + timeSafety * next > halfway || now + timeSafety * (next + end) > deadline;
+}
 
 /**
  * From best quality to smallest output; the first step that fits the byte limit wins. After an
@@ -331,10 +346,10 @@ export async function renderRung(
  *
  * The first rung that encodes sets the frame count (`FrameBudget`): every later rung keeps at most
  * as many frames, so it encodes fewer pixels (pages of a narrower rung are smaller) and the byte
- * prediction by width holds. With a `deadline` (`now()` ms, the job's), a rung is also skipped when
- * its predicted time and the last rung's (`predictRungMs`, `timeSafety`) would not both fit before
- * it, so a slow first try goes straight to the smallest rung instead of timing out; the last rung
- * is always tried. Each encode stops at the deadline.
+ * prediction by width holds. With a `deadline` (`now()` ms, the job's), a retry rung is also
+ * skipped when its predicted time would not fit (`predictRungMs`, `rungOutOfTime`), so a slow first
+ * try goes on to a cheaper rung instead of timing out; the first and last rungs are always tried.
+ * Each encode stops at the deadline.
  */
 export async function renderImage(
   input: Buffer,
@@ -348,6 +363,7 @@ export async function renderImage(
 ): Promise<RenderResult> {
   const { signal, deadline } = options;
   const now = options.now ?? (() => performance.now());
+  const start = now();
   const maxBytes = options.maxBytes ?? limits.outputBytes;
   let frames: Frames | undefined;
   let frameMaxWidth = 0;
@@ -376,7 +392,7 @@ export async function renderImage(
         ? rungOutputWidth(last.maxWidth, measured, measuredMaxWidth, scales)
         : last.maxWidth;
       const end = predictRungMs(cost, { width: lastWidth, halve: last.halve, rebuild: true });
-      if (now() + timeSafety * (next + end) > deadline) continue;
+      if (rungOutOfTime({ now: now(), start, deadline, next, end })) continue;
     }
     let buildMs: number | undefined;
     if (rung.maxWidth !== frameMaxWidth) {

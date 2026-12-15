@@ -21,6 +21,7 @@ import {
   predictRungMs,
   renderImage,
   renderRung,
+  rungOutOfTime,
   rungOutputWidth,
   rungPredictedOver,
   sampleFrames,
@@ -235,6 +236,17 @@ describe('time-aware ladder', () => {
     expect(predictRungMs(cost, { width: 256, halve: true, rebuild: true })).toBe(500 + 500);
   });
 
+  it('tries a retry rung only within the first half of the time, leaving the last its time', () => {
+    const times = { start: 0, deadline: 20_000, end: 1000 };
+    // a 4 s squeezed retry after a 5 s first try would end at 11 s: past halfway
+    expect(rungOutOfTime({ ...times, now: 5000, next: 4000 })).toBe(true);
+    expect(rungOutOfTime({ ...times, now: 5000, next: 3000 })).toBe(false);
+    // the halfway point is of the time the render had
+    expect(rungOutOfTime({ ...times, start: 4000, now: 6000, next: 4000 })).toBe(false);
+    // and the last rung must still fit after it
+    expect(rungOutOfTime({ now: 0, start: 0, deadline: 6000, next: 2000, end: 3000 })).toBe(true);
+  });
+
   // Every call of the clock moves it a second: the first rung "takes" 1 s to build and 1 s to
   // encode, and the ladder then sees the time of its later calls.
   const ticking = () => {
@@ -261,6 +273,9 @@ describe('time-aware ladder', () => {
     // ...a near one goes from the first rung straight to the last.
     const near = await renderImage(input, op, { maxBytes, deadline: 6000, now: ticking() });
     expect(near.step).toBe(4);
+    // Time enough for the squeezed retry and the last rung, but not within the first half.
+    const half = await renderImage(input, op, { maxBytes, deadline: 12_000, now: ticking() });
+    expect(half.step).toBe(4);
     const past = await renderImage(input, op, { maxBytes, deadline: 0, now: ticking() });
     expect(past.step).toBe(4);
   }, 60_000);
