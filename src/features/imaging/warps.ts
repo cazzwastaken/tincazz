@@ -216,8 +216,8 @@ export const swirlAngle = (strength: number) =>
 /** How many times a bulge magnifies its middle: 3 at the default, 5 at 10. */
 export const bulgeMagnification = (strength: number) => 1 + 0.4 * strength;
 
-/** Implode's exponent: strong but never a single point at 10. */
-export const implodeAmount = (strength: number) => 0.08 * strength;
+/** Implode's exponent: already visible at 1, strong but never a single point at 10. */
+export const implodeAmount = (strength: number) => 0.25 + 0.055 * strength;
 /**
  * Explode's push: a third at 1, so the shards already break apart, up to 0.75 at 10 (the middle
  * magnified 4 times at most).
@@ -318,7 +318,8 @@ const rippleSteps = 4;
  * Ripple: rings travelling out from the centre, like a pond after a stone. The surface's slope,
  * cos(2π (r / wavelength - phase)), fading in over the first wavelength so the middle holds still,
  * pushes each point along its radius by up to `amplitude` (refraction) and lights it from the top
- * left by up to `gloss`, so the rings catch the light. Zoomed in by the amplitude so no edge shows.
+ * left, a narrow glint up to `gloss` on the slopes facing the light and a softer shade on the
+ * others, so the rings catch the light. Zoomed in by the amplitude so no edge shows.
  * The slope is tabulated by distance once per frame (`rippleSteps` points per pixel).
  */
 export function rippleField(
@@ -359,7 +360,14 @@ export function rippleField(
         const along = r > 0 ? sloped / r : 0;
         xy[m] = cx + dx * kx + dx * a * along;
         xy[m + 1] = cy + dy * ky + dy * a * along;
-        if (light) light[i] = gloss * along * (dx * lx + dy * ly);
+        if (light) {
+          // How squarely the slope faces the light (-1 to 1). Glints are a narrow specular
+          // highlight (fourth power) and the far sides a softer shade (squared, half as deep), so
+          // a photo keeps its colours between the rings instead of under grey bands.
+          const facing = along * (dx * lx + dy * ly);
+          const f2 = facing * facing;
+          light[i] = facing > 0 ? gloss * f2 * f2 : -0.5 * gloss * f2;
+        }
       }
     }
   };
@@ -377,8 +385,8 @@ export const waveLength = (short: number) => short / 2;
 export const rippleLength = (short: number) => short / 5;
 export const rippleAmplitude = (short: number, strength: number) =>
   rippleLength(short) * (0.05 + 0.01 * strength);
-/** How strongly the ripples catch the light: a quarter of the way to white at the default. */
-export const rippleGloss = (strength: number) => 0.1 + 0.03 * strength;
+/** How bright the ripples' glints get: about a third of the way to white at most. */
+export const rippleGloss = (strength: number) => 0.25 + 0.012 * strength;
 
 export function wave(frames: Frames, strength: number, signal?: AbortSignal): Promise<Frames> {
   const short = Math.min(frames.width, frames.pageHeight);

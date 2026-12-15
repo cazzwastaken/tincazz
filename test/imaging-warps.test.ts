@@ -4,8 +4,10 @@ import {
   applyEffect,
   bulgeField,
   effectParam,
+  explodeAmount,
   explodeField,
   identityField,
+  implodeAmount,
   implodeField,
   limits,
   poseTimeline,
@@ -157,8 +159,31 @@ describe('warp fields', () => {
     expect(Math.max(...light)).toBeGreaterThan(0.1);
     expect(Math.min(...light)).toBeLessThan(-0.1);
     for (const v of light) expect(Math.abs(v)).toBeLessThanOrEqual(0.3 + 1e-6);
+    // Narrow glints, not broad bands: most of the picture stays near its own colour.
+    const bright = light.filter((v) => v > 0.15).length;
+    expect(bright).toBeGreaterThan(0);
+    expect(bright / light.length).toBeLessThan(0.1);
     rippleField(w, h, 4, 12, 0.25, 0)(new Float32Array(w * h * 2), 0, h, light);
     expect(light.every((v) => v === 0)).toBe(true);
+  });
+
+  it('implode and explode already move the picture visibly at strength 1', () => {
+    const w = 200;
+    const furthest = (field: WarpField) => {
+      const map = mapOf(field, w, w);
+      let most = 0;
+      for (let i = 0; i < map.length; i += 2) {
+        const x = (i / 2) % w;
+        const y = Math.floor(i / 2 / w);
+        most = Math.max(most, Math.hypot((map[i] ?? 0) - x - 0.5, (map[i + 1] ?? 0) - y - 0.5));
+      }
+      return most;
+    };
+    // At least 3% of the side somewhere (strength 1 of implode once moved 1%).
+    expect(furthest(implodeField(w, w, implodeAmount(1)))).toBeGreaterThan(0.03 * w);
+    expect(furthest(explodeField(w, w, explodeAmount(1)))).toBeGreaterThan(0.03 * w);
+    expect(implodeAmount(10)).toBeLessThan(1);
+    expect(explodeAmount(10)).toBeLessThan(1);
   });
 
   it('swirl turns either way, the same amount', () => {
