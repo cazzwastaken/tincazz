@@ -31,6 +31,15 @@ export function openDatabase(path: string): Db {
     mkdirSync(dirname(path), { recursive: true });
   }
   const client = new Database(path);
+  configureConnection(client);
+  if (path !== ':memory:') snapshotBeforeMigrating(client, path);
+  const db = drizzle({ client, schema });
+  migrate(db, { migrationsFolder });
+  return db;
+}
+
+/** The settings every connection runs with: `openDatabase` sets them before migrating. */
+export function configureConnection(client: Database.Database): void {
   client.pragma('journal_mode = WAL');
   client.pragma('foreign_keys = ON');
   client.pragma('busy_timeout = 5000');
@@ -38,10 +47,6 @@ export function openDatabase(path: string): Db {
   client.pragma('secure_delete = ON');
   // With WAL, NORMAL cannot corrupt the database; a power cut can only lose the last commits.
   client.pragma('synchronous = NORMAL');
-  if (path !== ':memory:') snapshotBeforeMigrating(client, path);
-  const db = drizzle({ client, schema });
-  migrate(db, { migrationsFolder });
-  return db;
 }
 
 function snapshotBeforeMigrating(client: Database.Database, path: string): void {

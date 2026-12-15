@@ -27,6 +27,7 @@ import {
   wallets,
 } from '../src/db/schema.js';
 import { logChannelId, messageLogsMode, setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 
 describe('database', () => {
   let dir: string;
@@ -194,6 +195,24 @@ describe('database', () => {
     expect(db.$client.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
     closeDatabase(db);
+  });
+
+  it("gives tests a copy of a migrated database that matches openDatabase's", () => {
+    const opened = openDatabase(':memory:');
+    const copy = testDatabase();
+    const shape = (db: typeof opened) => ({
+      schema: db.$client.prepare('select type, name, sql from sqlite_master order by name').all(),
+      migrations: db.$client.prepare('select hash, created_at from __drizzle_migrations').all(),
+      pragmas: ['journal_mode', 'foreign_keys', 'busy_timeout', 'secure_delete', 'synchronous'].map(
+        (name) => db.$client.pragma(name, { simple: true }),
+      ),
+    });
+    expect(shape(copy)).toEqual(shape(opened));
+    // Each copy is its own database.
+    copy.insert(wallets).values({ guildId: 'g', userId: 'u', balance: 1, createdAt: 1 }).run();
+    expect(testDatabase().select().from(wallets).all()).toEqual([]);
+    closeDatabase(copy);
+    closeDatabase(opened);
   });
 
   it('creates missing parent directories', () => {

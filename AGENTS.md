@@ -206,7 +206,10 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   and throws (the bot does not start) when it cannot. Migrations only move forward, and a push to
   `main` deploys them, so keep each one safe to run once. `test/db-backup.test.ts` upgrades a
   database from an old release.
-- Tests use `openDatabase(':memory:')` and assign `container.db`.
+- Tests use `openDatabase(':memory:')` and assign `container.db`. A test that opens many databases
+  (a fuzz run each, or one per test in a large file) uses `testDatabase()` from
+  `test/support/db.ts`, a copy of one migrated per file: migrating each time is what timed tests
+  out on a loaded machine.
 - `better-sqlite3` must stay `true` in `allowBuilds` in `pnpm-workspace.yaml`, or its native binary
   is never built.
 
