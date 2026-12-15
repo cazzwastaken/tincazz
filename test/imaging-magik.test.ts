@@ -4,7 +4,6 @@ import {
   applyEffect,
   carveGrid,
   type Frames,
-  limits,
   magikFraction,
   magikGrid,
   magikGridSize,
@@ -183,9 +182,22 @@ describe('magik', () => {
     }
   });
 
-  it('a full-strength magik of a large still stays far inside the job timeout', async () => {
-    const started = performance.now();
-    await applyEffect(pattern(512, 512), 'magik', { value: { kind: 'integer', amount: 10 } });
-    expect(performance.now() - started).toBeLessThan(limits.jobTimeoutMs / 4);
+  it('bounds the work of a full-strength carve: one seam search over the grid per seam', () => {
+    // The largest grid carved at 10 by hand, counting the cells every seam search visits: the
+    // carve is the only work that grows faster than the pixels, so this bounds magik's cost
+    // whatever the machine (about 30-65 ms of JavaScript, in slices).
+    const { width, height } = magikGridSize(4096, 4096);
+    const luma = Float32Array.from({ length: width * height }, (_, i) => (i * 7919) % 256);
+    const grid = makeGrid(luma, width, height);
+    const fraction = magikFraction(10);
+    const seams = Math.round(width * fraction) + Math.round(height * fraction);
+    let visited = 0;
+    for (let seam = 0; seam < seams; seam++) {
+      visited += removeSeam(grid, seam % 2 === 0, buffers(width, height));
+    }
+    expect(seams).toBeLessThanOrEqual(2 * 0.75 * magikGrid.side);
+    expect(visited).toBeLessThanOrEqual(seams * magikGrid.side * magikGrid.side);
+    // Seams shrink the grid, so the later ones visit fewer cells.
+    expect(visited).toBeLessThan(0.8 * seams * width * height);
   });
 });
