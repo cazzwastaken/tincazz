@@ -9,7 +9,6 @@ import {
   poseWarp,
   sampleRows,
   stillPose,
-  type WarpEdge,
   type WarpField,
   warpEvery,
   warpSliceRows,
@@ -17,16 +16,10 @@ import {
 import { mapOf, pattern, turnsDuring } from './support/warp.js';
 
 /** Samples one page through a field. */
-function sampled(
-  src: Buffer,
-  width: number,
-  height: number,
-  field: WarpField,
-  edge: WarpEdge = 'clamp',
-): Buffer {
+function sampled(src: Buffer, width: number, height: number, field: WarpField): Buffer {
   const dst = Buffer.alloc(width * height * 4);
   const view = new Uint8ClampedArray(dst.buffer, dst.byteOffset, dst.length);
-  sampleRows(src, view, width, height, mapOf(field, width, height), edge, 0, height);
+  sampleRows(src, view, width, height, mapOf(field, width, height), 0, height);
   return dst;
 }
 
@@ -68,20 +61,12 @@ describe('warp sampling', () => {
     expect([...out.subarray(0, 4)]).toEqual([255, 0, 0, 128]);
   });
 
-  it('reads outside the source as its edge or as transparent', () => {
+  it('reads outside the source as its nearest edge pixel', () => {
     const src = Buffer.from([10, 20, 30, 255, 40, 50, 60, 255]);
     const outside: WarpField = (xy) => {
       xy.set([-5, 0.5, 9, 0.5]);
     };
-    expect([...sampled(src, 2, 1, outside, 'clamp')]).toEqual([10, 20, 30, 255, 40, 50, 60, 255]);
-    expect([...sampled(src, 2, 1, outside, 'transparent')]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
-    // Half a pixel past the edge fades to half coverage, keeping the colour.
-    const edge: WarpField = (xy) => {
-      xy.set([0, 0.5, 2, 0.5]);
-    };
-    expect([...sampled(src, 2, 1, edge, 'transparent')]).toEqual([
-      10, 20, 30, 128, 40, 50, 60, 128,
-    ]);
+    expect([...sampled(src, 2, 1, outside)]).toEqual([10, 20, 30, 255, 40, 50, 60, 255]);
   });
 
   it('a point that is not a number reads as transparent instead of failing', () => {
@@ -102,7 +87,7 @@ describe('warp sampling', () => {
 describe('warp engine', () => {
   it('maps every frame of an animation, keeping size and timing', async () => {
     const src = pattern(20, 14, 3, 90);
-    const out = await warpEvery(src, identityField(20), { edge: 'clamp' }, undefined);
+    const out = await warpEvery(src, identityField(20), {}, undefined);
     expect(out.data.equals(src.data)).toBe(true);
     expect([out.width, out.pageHeight, out.pages, out.delay]).toEqual([20, 14, 3, [90, 90, 90]]);
   });
@@ -148,18 +133,18 @@ describe('warp engine', () => {
 
   it('a pose warp eases a still and warps each frame of an animation at full strength', async () => {
     const field = shiftField(12, 3, 0);
-    const still = await poseWarp(pattern(12, 9), field, { edge: 'clamp' }, undefined);
+    const still = await poseWarp(pattern(12, 9), field, {}, undefined);
     expect(still.pages).toBe(2 * poseTiming.ease);
     expect(still.delay).toEqual(poseTimeline().map((frame) => frame.delay));
     const bytes = 12 * 9 * 4;
     const page = (frames: { data: Buffer }, index: number) =>
       frames.data.subarray(index * bytes, (index + 1) * bytes);
     expect(page(still, 0).equals(pattern(12, 9).data)).toBe(true);
-    const full = await warpEvery(pattern(12, 9), field(1), { edge: 'clamp' }, undefined);
+    const full = await warpEvery(pattern(12, 9), field(1), {}, undefined);
     expect(page(still, poseTiming.ease).equals(full.data)).toBe(true);
 
     const animation = { ...pattern(12, 9, 3, 80), loop: 4 };
-    const out = await poseWarp(animation, field, { edge: 'clamp' }, undefined);
+    const out = await poseWarp(animation, field, {}, undefined);
     expect([out.pages, out.delay, out.loop]).toEqual([3, [80, 80, 80], 4]);
   });
 
@@ -170,12 +155,12 @@ describe('warp engine', () => {
       return identityField(8);
     };
     const still = { frames: 10, delay: 50, periodMs: 500 };
-    const one = await motionWarp(pattern(8, 6), still, fieldAt, { edge: 'clamp' }, undefined);
+    const one = await motionWarp(pattern(8, 6), still, fieldAt, {}, undefined);
     expect([one.pages, one.loop]).toEqual([10, 0]);
     expect(phases).toEqual(Array.from({ length: 10 }, (_, i) => i / 10));
     phases.length = 0;
     // 40 frames of 50 ms are 2 s: 4 cycles of 500 ms.
-    await motionWarp(pattern(8, 6, 40, 50), still, fieldAt, { edge: 'clamp' }, undefined);
+    await motionWarp(pattern(8, 6, 40, 50), still, fieldAt, {}, undefined);
     expect(phases[10]).toBeCloseTo(0);
     expect(phases[5]).toBeCloseTo(0.5);
   });
@@ -190,7 +175,7 @@ describe('warp engine', () => {
     // whole seconds would put most frames on the same phase.
     const slideshow = { ...pattern(8, 6, 3), delay: [1000, 2000, 500] };
     const still = { frames: 12, delay: 80, periodMs: 1000 };
-    const out = await motionWarp(slideshow, still, fieldAt, { edge: 'clamp' }, undefined);
+    const out = await motionWarp(slideshow, still, fieldAt, {}, undefined);
     expect(out.pages).toBe(12);
     expect(phases).toHaveLength(12);
     for (let i = 1; i < phases.length; i++) {
@@ -205,11 +190,11 @@ describe('warp engine', () => {
     const height = warpSliceRows(width) * 3;
     const src = pattern(width, height, 4);
     const field = shiftField(width, 0.5, 0.25)(1);
-    const turns = await turnsDuring(() => warpEvery(src, field, { edge: 'clamp' }, undefined));
+    const turns = await turnsDuring(() => warpEvery(src, field, {}, undefined));
     expect(turns).toBeGreaterThanOrEqual(4 * 3 - 1);
 
     const controller = new AbortController();
-    const warping = warpEvery(src, field, { edge: 'clamp' }, controller.signal);
+    const warping = warpEvery(src, field, {}, controller.signal);
     controller.abort();
     await expect(warping).rejects.toThrow();
   });

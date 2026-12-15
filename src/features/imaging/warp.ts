@@ -16,15 +16,12 @@ import { yieldToLoop } from './raster.js';
 // with a turn of the event loop between them: warps are plain JavaScript, so without those turns a
 // long animation would block the gateway heartbeat and every other command until it finished.
 
-/** What a sample outside the source reads: its nearest edge pixel, or transparency. */
-export type WarpEdge = 'clamp' | 'transparent';
-
 /**
- * How a warp's output is drawn: `edge` for samples outside the source; `lit` when its fields
- * also write light (a rippled surface catching the light), which brightens or darkens each pixel.
+ * How a warp's output is drawn: `lit` when its fields also write light (a rippled surface catching
+ * the light), which brightens or darkens each pixel. A sample outside the source reads its nearest
+ * edge pixel.
  */
 export interface WarpLook {
-  edge: WarpEdge;
   lit?: boolean;
 }
 
@@ -65,7 +62,7 @@ export function identityField(width: number): WarpField {
  * Samples `src` (straight-alpha RGBA, `width` x `height`) at the points in `xy` for rows `from` to
  * `to` of `dst`. Bilinear on premultiplied alpha: each tap's colour is weighted by its coverage
  * and the sum divided by the total, so a half-transparent edge keeps its colour. A point on a
- * pixel's centre gives that pixel exactly.
+ * pixel's centre gives that pixel exactly; a point outside the source reads its nearest edge pixel.
  */
 export function sampleRows(
   src: Uint8Array,
@@ -73,13 +70,11 @@ export function sampleRows(
   width: number,
   height: number,
   xy: Float32Array,
-  edge: WarpEdge,
   from: number,
   to: number,
 ): void {
   const maxX = width - 1;
   const maxY = height - 1;
-  const clamp = edge === 'clamp';
   for (let y = from, m = from * width * 2, o = from * width * 4; y < to; y++) {
     for (let x = 0; x < width; x++, m += 2, o += 4) {
       const u = (xy[m] ?? 0) - 0.5;
@@ -90,30 +85,7 @@ export function sampleRows(
       const fy = v - y0;
       let x1 = x0 + 1;
       let y1 = y0 + 1;
-      let w00 = (1 - fx) * (1 - fy);
-      let w10 = fx * (1 - fy);
-      let w01 = (1 - fx) * fy;
-      let w11 = fx * fy;
       if (x0 < 0 || y0 < 0 || x1 > maxX || y1 > maxY) {
-        if (!clamp) {
-          // A tap outside the source is transparent: drop its weight.
-          if (x0 < 0 || x0 > maxX) {
-            w00 = 0;
-            w01 = 0;
-          }
-          if (x1 < 0 || x1 > maxX) {
-            w10 = 0;
-            w11 = 0;
-          }
-          if (y0 < 0 || y0 > maxY) {
-            w00 = 0;
-            w10 = 0;
-          }
-          if (y1 < 0 || y1 > maxY) {
-            w01 = 0;
-            w11 = 0;
-          }
-        }
         x0 = Math.min(maxX, Math.max(0, x0));
         x1 = Math.min(maxX, Math.max(0, x1));
         y0 = Math.min(maxY, Math.max(0, y0));
@@ -124,10 +96,10 @@ export function sampleRows(
       const i01 = (y1 * width + x0) * 4;
       const i11 = (y1 * width + x1) * 4;
       // Premultiply: each tap counts by its weight times its alpha.
-      const a00 = w00 * (src[i00 + 3] ?? 0);
-      const a10 = w10 * (src[i10 + 3] ?? 0);
-      const a01 = w01 * (src[i01 + 3] ?? 0);
-      const a11 = w11 * (src[i11 + 3] ?? 0);
+      const a00 = (1 - fx) * (1 - fy) * (src[i00 + 3] ?? 0);
+      const a10 = fx * (1 - fy) * (src[i10 + 3] ?? 0);
+      const a01 = (1 - fx) * fy * (src[i01 + 3] ?? 0);
+      const a11 = fx * fy * (src[i11 + 3] ?? 0);
       const alpha = a00 + a10 + a01 + a11;
       if (!(alpha > 0)) {
         dst[o] = 0;
@@ -223,7 +195,7 @@ export async function warpFrames(
     for (let from = 0; from < pageHeight; from += rows) {
       const to = Math.min(pageHeight, from + rows);
       if (fresh) field(xy, from, to, light);
-      sampleRows(src, dst, width, pageHeight, xy, plan.look.edge, from, to);
+      sampleRows(src, dst, width, pageHeight, xy, from, to);
       if (light) lightRows(dst, light, width, from, to);
       await yieldToLoop();
       signal?.throwIfAborted();

@@ -354,7 +354,7 @@ export async function magik(
       if (!carved) throw new Error(`no carve for ${amount}`);
       return carvedField(carved, frames.width, frames.pageHeight, scaleX, scaleY);
     },
-    { edge: 'clamp' },
+    {},
     signal,
   );
 }

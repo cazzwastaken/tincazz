@@ -1,8 +1,8 @@
 import type { Frames } from './frames.js';
 import { motionWarp, poseWarp, type WarpField, type WarpLook } from './warp.js';
 
-/** Warps sample inside the frame; a sample rounded just past its edge reads the edge pixel. */
-const inside: WarpLook = { edge: 'clamp' };
+/** The look of the warps that only move pixels (ripple also lights them). */
+const plain: WarpLook = {};
 
 // The classic per-pixel warps, as inverse maps for the warp engine (`warp.ts`). Each field is a
 // pure function of the frame size and its amount (and phase, for the moving ones), so a pose warp
@@ -149,7 +149,7 @@ export async function swirl(
   return poseWarp(
     frames,
     (amount) => swirlField(frames.width, frames.pageHeight, angle * amount),
-    inside,
+    plain,
     signal,
   );
 }
@@ -159,7 +159,7 @@ export function bulge(frames: Frames, strength: number, signal?: AbortSignal): P
   return poseWarp(
     frames,
     (amount) => bulgeField(frames.width, frames.pageHeight, most * amount),
-    inside,
+    plain,
     signal,
   );
 }
@@ -169,7 +169,7 @@ export function implode(frames: Frames, strength: number, signal?: AbortSignal):
   return poseWarp(
     frames,
     (amount) => implodeField(frames.width, frames.pageHeight, most * amount),
-    inside,
+    plain,
     signal,
   );
 }
@@ -179,7 +179,7 @@ export function explode(frames: Frames, strength: number, signal?: AbortSignal):
   return poseWarp(
     frames,
     (amount) => explodeField(frames.width, frames.pageHeight, most * amount),
-    inside,
+    plain,
     signal,
   );
 }
@@ -301,7 +301,7 @@ export function wave(frames: Frames, strength: number, signal?: AbortSignal): Pr
     frames,
     motion,
     (phase) => waveField(frames.width, frames.pageHeight, amplitude, waveLength(short), phase),
-    inside,
+    plain,
     signal,
   );
 }
@@ -315,7 +315,7 @@ export function ripple(frames: Frames, strength: number, signal?: AbortSignal): 
     motion,
     (phase) =>
       rippleField(frames.width, frames.pageHeight, amplitude, rippleLength(short), phase, gloss),
-    { edge: 'clamp', lit: true },
+    { lit: true },
     signal,
   );
 }

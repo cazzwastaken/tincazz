@@ -199,8 +199,8 @@ the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in
   (`test/imaging-warps.test.ts` checks each field for all three). A lit field also writes a light
   per pixel from -1 (black) to 1 (white), like ripple's glints.
 - `warpFrames` samples bilinearly on premultiplied alpha (no dark fringe at transparent edges),
-  reads outside the source as the edge pixel (`clamp`) or as transparency (`transparent`), and
-  computes a map once for consecutive frames that share a field (every frame of a GIF).
+  reads outside the source as its nearest edge pixel, and computes a map once for consecutive
+  frames that share a field (every frame of a GIF under a pose warp).
 - It works `warpSlicePixels` (64k) pixels at a time with a turn of the event loop between slices
   (`yieldToLoop` from `raster.ts`, then a check of the job's `signal`), because the gateway heartbeat shares the loop.
   A slice takes about 1.5-2.5 ms; keep any loop you add under ~10 ms between turns (50 ms is the
