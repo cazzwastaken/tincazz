@@ -11,7 +11,7 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   salt or the mapping: players remember their results (`test/social-ship.test.ts` pins golden
   values). `blendNames` joins the first half of one name and the second half of the other by
   graphemes (`Intl.Segmenter`), `shipVerdict` picks a band's line by the pair hash.
-- `names.ts`: `cleanDisplayName` (one line, no invisible or control characters, blank fillers as
+- `ui/names.ts` (shared, see `src/features/ui/AGENTS.md`): `cleanDisplayName` (one line, no invisible or control characters, blank fillers as
   spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
   name in message text: `<` replaced, `://`, `](` and `domain.tld/` broken by a zero-width
   space, then every markdown character escaped, so no link, invite embed, mention markup or

@@ -1,4 +1,13 @@
 export {
+  cleanDisplayName,
+  displayNameOf,
+  graphemes,
+  type MemberLike,
+  markdownName,
+  nameGraphemes,
+  type UserLike,
+} from '../ui/names.js';
+export {
   type ActionCast,
   type ActionInfo,
   type ActionName,
@@ -65,15 +74,6 @@ export {
   svgDocument,
   svgRaster,
 } from './draw.js';
-export {
-  cleanDisplayName,
-  displayNameOf,
-  graphemes,
-  type MemberLike,
-  markdownName,
-  nameGraphemes,
-  type UserLike,
-} from './names.js';
 export { actionLadder, actionScenes, renderAction } from './scenes.js';
 export {
   blendNames,
