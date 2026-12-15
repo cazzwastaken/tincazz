@@ -49,6 +49,7 @@ export async function paintingPixels(
   caption: string,
   source: Pick<Frames, 'width' | 'pageHeight'>,
 ): Promise<number> {
+  await ensureTemplateFonts();
   const width = Math.round(maxWidth * paintingAnimatedScale);
   const placard = await placardText(width, caption);
   return width * paintingLayout(width, paintingBox(width, source).height, placard.height).height;
