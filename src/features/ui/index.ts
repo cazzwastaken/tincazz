@@ -76,3 +76,14 @@ export function coins(amount: number): string {
 export function discordTime(ms: number): string {
   return `<t:${Math.floor(ms / 1000)}:R>`;
 }
+
+export {
+  cleanDisplayName,
+  displayNameOf,
+  graphemes,
+  type MemberLike,
+  markdownName,
+  type NameOptions,
+  nameGraphemes,
+  type UserLike,
+} from './names.js';

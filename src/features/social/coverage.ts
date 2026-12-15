@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { captionFontFile, emojiFontFile, messageFontFiles } from '../imaging/fonts.js';
-import { graphemes } from './names.js';
+import { graphemes } from '../ui/names.js';
 
 /**
  * Which names the cards can draw. Production has only the bundled fonts (Barlow Condensed, Noto

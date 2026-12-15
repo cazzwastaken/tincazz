@@ -169,6 +169,27 @@ describe('/settings honeypot rename', () => {
     expect((await run('rename', {}, guild)).text).toContain("The honeypot isn't set.");
   });
 
+  it('gives the claim back when the reply cannot be deferred, renaming nothing', async () => {
+    const { channel, guild } = setup();
+    const interaction = makeChatInput(client, {
+      commandName: 'settings',
+      userId: '9',
+      subcommandGroup: 'honeypot',
+      subcommand: 'rename',
+      options: {},
+      guild,
+      permissions: PermissionFlagsBits.ManageGuild,
+    });
+    interaction.deferReply.mockRejectedValue(new Error('Unknown interaction'));
+    client.emit(Events.InteractionCreate, interaction as never);
+    await wait(100);
+    expect(interaction.deferReply).toHaveBeenCalled();
+    expect(channel.setName).not.toHaveBeenCalled();
+    expect(honeypotNaming(container.db, '2').renamedAt).toBeUndefined();
+    // The next try is not held back by the cooldown.
+    expect((await run('rename', {}, guild)).text).toContain('Renamed the honeypot <#70>');
+  });
+
   it('gives the claim back when Discord rate limits the rename', async () => {
     const { channel, guild } = setup();
     channel.setName.mockRejectedValue(new ModerationDispatchRefused('limited'));

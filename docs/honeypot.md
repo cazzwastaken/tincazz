@@ -42,17 +42,18 @@ so the account can rejoin once its owner has secured it. Staff set it up with
   fails, the card says the member is still banned.
 - **User-installed apps**: an app a member added to their own account can post for a hijacked
   account in any server. Discord marks its reply to a command or button with the member who used
-  it and where the app was installed. When it was installed only on the member's account, Tincazz
-  counts the reply against that member. The ban wipe only removes the member's own messages, so
-  Tincazz also deletes the app's message; the card names the app. Replies from bots added to the
-  server (including when the app is installed both ways, and this bot's own) are ignored like any
-  bot message.
+  it and who installed the app. When the member who used it installed it, only on their own
+  account, Tincazz counts the reply against that member. The ban wipe only removes the member's
+  own messages, so Tincazz also deletes the app's message; the card names the app. Replies from
+  bots added to the server (including when the app is installed both ways, and this bot's own) are
+  ignored like any bot message, and so is an app's reply to someone pressing a button on another
+  user's app message (the one who pressed it did not add the app).
 - **Bursts**: a burst of messages from one account is handled once. For a minute afterwards
   further messages from it are only deleted.
 - **When it can't softban** (no Ban Members, the member's highest role is at or above the bot's,
-  a staff action on that member is running, or Discord didn't return the member behind a
-  user-installed app's reply, so it can't tell whether they're staff), it deletes the message and
-  posts a **Honeypot failed** card saying why.
+  a staff action on that member is running, or Discord didn't return the member, uncached or
+  behind a user-installed app's reply, so it can't tell whether they're staff), it deletes the
+  message and posts a **Honeypot failed** card saying why.
 
 ## The warning card
 
@@ -83,10 +84,12 @@ Discord allows two renames of a channel every 10 minutes, renames by staff in Di
 Tincazz renames a channel at most once per 10 minutes, and never waits out Discord's limit: if
 Discord refuses for now, nothing changes and the reply says so (a scheduled rename tries again the
 next hour). A rename Discord rate limited or rejected (a missing permission, say) doesn't count
-towards those 10 minutes; one Discord didn't confirm does, since it may have gone through.
+towards those 10 minutes; one from `rename` that Discord didn't confirm does, since it may have
+gone through. A scheduled one Discord didn't confirm is tried again the next hour.
 
 Renaming needs **Manage Channels** in the honeypot, for the bot and for the staff member using
-`rename` or turning `rotate` on. If a scheduled rename can't happen, Tincazz posts one
+`rename` or turning `rotate` on. If a scheduled rename can't happen (a missing permission, a
+refusal, or a channel Tincazz can't find), Tincazz posts one
 **Honeypot rename failed** card to the config log and lists the problem in `/settings show` until
 a rename works or the rotation is changed; it alerts again only after one of those. A rejected
 scheduled rename is retried each hour, quietly. Scheduled renames are

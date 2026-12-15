@@ -1,8 +1,8 @@
 import sharp from 'sharp';
 import { avatarDisc, type Frames, type Raster, rawInput, renderPages } from '../imaging/index.js';
+import { graphemes } from '../ui/names.js';
 import { frameTime } from './anim.js';
 import { blendAt, fittedLabel, label, scaled, svgDocument, svgRaster } from './draw.js';
-import { graphemes } from './names.js';
 
 /**
  * The stage the actions play on: two avatars (the actor on the left, the target on the right) as

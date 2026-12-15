@@ -1,5 +1,13 @@
-/** Longest name, in graphemes, a social card or line uses; longer names are cut. */
+/** Longest name, in graphemes, a social card or line uses by default; longer names are cut. */
 export const nameGraphemes = 32;
+
+/** How a name is cleaned: its longest length in graphemes, and what stands in for a blank one. */
+export interface NameOptions {
+  /** Defaults to `nameGraphemes`. */
+  maxGraphemes?: number;
+  /** Defaults to `someone`. */
+  fallback?: string;
+}
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
@@ -31,17 +39,21 @@ function visible(text: string): boolean {
 /**
  * A display name as one clean line: control characters and invisible format characters (bidi
  * overrides and the like) removed, blank characters and whitespace collapsed, cut to
- * `nameGraphemes`. `someone` when nothing visible is left, so never empty.
+ * `maxGraphemes` (`nameGraphemes`). The fallback (`someone`) when nothing visible is left, so
+ * never empty.
  */
-export function cleanDisplayName(name: string): string {
+export function cleanDisplayName(
+  name: string,
+  { maxGraphemes = nameGraphemes, fallback = 'someone' }: NameOptions = {},
+): string {
   const flat = name
     .replace(/\p{Cc}|\p{Cf}/gu, (char) => (joins(char) ? char : ' '))
     .replace(blanks, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const parts = graphemes(flat);
-  const cut = parts.length > nameGraphemes ? parts.slice(0, nameGraphemes).join('').trim() : flat;
-  return visible(cut) ? cut : 'someone';
+  const cut = parts.length > maxGraphemes ? parts.slice(0, maxGraphemes).join('').trim() : flat;
+  return visible(cut) ? cut : fallback;
 }
 
 const zwsp = '\u200b';
@@ -52,7 +64,8 @@ const zwsp = '\u200b';
 const markdownChars = /[\\*_~|`[\]]/g;
 
 /**
- * A cleaned name made safe for message text: `<` replaced (no mention, channel, emoji, timestamp
+ * A cleaned name (`cleanDisplayName`, with the same options) made safe for message text, in any
+ * text the bot sends in its own voice (a social line, a DM naming a server): `<` replaced (no mention, channel, emoji, timestamp
  * or `<id:...>` markup renders; mentions are also suppressed when sent), links broken with a
  * zero-width space (`://`, `](`, and `domain.tld/` such as an invite), so the bot never posts a
  * link or an invite embed in its own voice, then every markdown character escaped. Links are
@@ -62,8 +75,8 @@ const markdownChars = /[\\*_~|`[\]]/g;
  * The result is safe inside a line, not at its start (`# `, `> `, `-# ` and list markers pass
  * through): message templates never start a line with a name.
  */
-export function markdownName(name: string): string {
-  return cleanDisplayName(name)
+export function markdownName(name: string, options?: NameOptions): string {
+  return cleanDisplayName(name, options)
     .replaceAll('<', '‹')
     .replaceAll('](', `]${zwsp}(`)
     .replaceAll('://', `:${zwsp}//`)

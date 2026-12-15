@@ -13,6 +13,7 @@ import {
   type Produced,
   producePairImage,
 } from '../imaging/index.js';
+import { cleanDisplayName, displayNameOf, markdownName } from '../ui/names.js';
 import {
   type ActionCast,
   type ActionName,
@@ -23,7 +24,6 @@ import {
 } from './actions.js';
 import { type PairCounts, recordAction } from './counts.js';
 import { cardName } from './coverage.js';
-import { cleanDisplayName, displayNameOf, markdownName } from './names.js';
 import { renderAction } from './scenes.js';
 import { ship } from './ship.js';
 import { renderShipCard } from './ship-card.js';

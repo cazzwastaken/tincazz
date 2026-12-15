@@ -8,7 +8,7 @@ import {
   drawsGrapheme,
   shipVerdicts,
 } from '../src/features/social/index.js';
-import { graphemes } from '../src/features/social/names.js';
+import { graphemes } from '../src/features/ui/names.js';
 
 // A toy font: ASCII letters, space, the grinning face and the red heart.
 const toy = (code: number) =>

@@ -97,6 +97,17 @@ function makeMessage(overrides: MessageOverrides = {}) {
   };
 }
 
+/** Discord's answer for a user who is not (or no longer) in the server. */
+const unknownMember = () =>
+  new DiscordAPIError(
+    { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
+    RESTJSONErrorCodes.UnknownMember,
+    404,
+    'GET',
+    '/guilds/2/members/5',
+    {},
+  );
+
 /** The text of the honeypot DM card the member was sent. */
 function dmText(message: { author: { send: { mock: { calls: unknown[][] } } } }): string {
   const [payload] = message.author.send.mock.calls[0] as [{ components: { toJSON(): unknown }[] }];
@@ -297,20 +308,25 @@ describe('handleHoneypotMessage', () => {
         Reflect.construct(AuthorizingIntegrationOwners, [{}, data]) as Partial<
           Record<ApplicationIntegrationType, string>
         >;
-      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }))).toBe(
-        true,
-      );
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }), '5'),
+      ).toBe(true);
+      // Installed by someone else: a member pressing a button on another user's app message.
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.UserInstall]: '5' }), '6'),
+      ).toBe(false);
       expect(
         userInstalledOnly(
           owners({
             [ApplicationIntegrationType.GuildInstall]: '2',
             [ApplicationIntegrationType.UserInstall]: '5',
           }),
+          '5',
         ),
       ).toBe(false);
-      expect(userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }))).toBe(
-        false,
-      );
+      expect(
+        userInstalledOnly(owners({ [ApplicationIntegrationType.GuildInstall]: '2' }), '5'),
+      ).toBe(false);
     });
 
     it.each([
@@ -329,6 +345,30 @@ describe('handleHoneypotMessage', () => {
       expect(m.guild.bans.create).not.toHaveBeenCalled();
       expect(m.delete).not.toHaveBeenCalled();
       expect(invoker.send).not.toHaveBeenCalled();
+    });
+
+    it("ignores a member pressing a button on another user's app message", async () => {
+      // The app is installed on 5's account and posted for 5; 6 pressed its button, so the reply
+      // names 6 as the user but 5 as the authorizing owner. 6 chose nothing that posted here.
+      const presser = { ...author, id: '6' };
+      const { m, invoker } = appReply(presser, { [ApplicationIntegrationType.UserInstall]: '5' });
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.guild.members.fetch).not.toHaveBeenCalled();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(invoker.send).not.toHaveBeenCalled();
+      expect(deps.log).not.toHaveBeenCalled();
+      expect(honeypot(container.db, '2').kicks).toBe(0);
+    });
+
+    it('softbans a member using their own installed app, whatever their ID', async () => {
+      const user = { ...author, id: '6' };
+      const { m, invoker } = appReply(user, { [ApplicationIntegrationType.UserInstall]: '6' });
+      expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
+      expect(m.guild.members.fetch).toHaveBeenCalledWith('6');
+      expect(m.guild.bans.create).toHaveBeenCalledWith('6', expect.anything());
+      expect(invoker.send).toHaveBeenCalledOnce();
+      expect(m.delete).toHaveBeenCalledOnce();
     });
 
     it('softbans the member who used the app and deletes the app message', async () => {
@@ -387,16 +427,7 @@ describe('handleHoneypotMessage', () => {
 
     it('softbans an app user who already left (Unknown Member)', async () => {
       const { m } = appReply(author);
-      m.guild.members.fetch.mockRejectedValue(
-        new DiscordAPIError(
-          { code: RESTJSONErrorCodes.UnknownMember, message: 'Unknown Member' },
-          RESTJSONErrorCodes.UnknownMember,
-          404,
-          'GET',
-          '/guilds/2/members/5',
-          {},
-        ),
-      );
+      m.guild.members.fetch.mockRejectedValue(unknownMember());
       expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
       expect(m.guild.bans.create).toHaveBeenCalledWith('5', expect.anything());
     });
@@ -491,7 +522,7 @@ describe('handleHoneypotMessage', () => {
 
   it('softbans a member who already left by user ID', async () => {
     const m = makeMessage({ member: null });
-    m.guild.members.fetch.mockRejectedValue(new Error('Unknown Member'));
+    m.guild.members.fetch.mockRejectedValue(unknownMember());
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(m.guild.bans.create).toHaveBeenCalledWith('5', {
       deleteMessageSeconds: 3600,
@@ -499,6 +530,39 @@ describe('handleHoneypotMessage', () => {
     });
     const event = deps.log.mock.calls[0]?.[1] as { joinedAt?: number };
     expect(event.joinedAt).toBeUndefined();
+  });
+
+  it('fails closed when an uncached member cannot be fetched, so a moderator is never softbanned', async () => {
+    const m = makeMessage({ member: null });
+    m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.author.send).not.toHaveBeenCalled();
+    expect(m.delete).toHaveBeenCalledOnce();
+    expect(deps.log).toHaveBeenCalledWith('2', {
+      type: 'honeypot_failed',
+      userId: '5',
+      channelId: '70',
+      reason: memberUnchecked,
+      messageDeleted: true,
+    });
+    expect(honeypot(container.db, '2').kicks).toBe(0);
+  });
+
+  it('still ignores webhooks and bots without a member when the fetch fails', async () => {
+    const hook = makeMessage({
+      member: null,
+      webhookId: 'hook',
+      author: { ...author, id: 'hook' },
+    });
+    const bot = makeMessage({ member: null, author: { ...author, id: 'other', bot: true } });
+    for (const m of [hook, bot]) {
+      m.guild.members.fetch.mockRejectedValue(new Error('503 Service Unavailable'));
+      expect(await handleHoneypotMessage(m, deps)).toBe('ignored');
+      expect(m.delete).not.toHaveBeenCalled();
+      expect(m.guild.bans.create).not.toHaveBeenCalled();
+    }
+    expect(deps.log).not.toHaveBeenCalled();
   });
 
   it('deletes the message and logs when the member is above the bot', async () => {

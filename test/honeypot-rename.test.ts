@@ -22,6 +22,7 @@ import {
 } from '../src/features/honeypot/index.js';
 import type { ConfigEvent } from '../src/features/logs/index.js';
 import { ModerationDispatchRefused, moderationRequest } from '../src/features/moderation/rest.js';
+import { setLogChannel } from '../src/features/settings/index.js';
 
 const renameBits = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ManageChannels;
 
@@ -140,16 +141,19 @@ describe('rotateHoneypotName', () => {
     );
   });
 
-  it('gives back the claim after a rate limit or a refusal, keeps it after an unconfirmed rename', async () => {
+  it('gives back the claim after a rate limit, a refusal or an unconfirmed rename', async () => {
     claimHoneypotRename(container.db, '2', 10, 0);
     const limited = channel('70');
     limited.setName.mockRejectedValue(new ModerationDispatchRefused('limited'));
     expect(await rotateHoneypotName('2', limited, me, deps(1_000_000))).toBe('rate-limited');
     expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    // The claim is also the rotation's clock: kept, one timeout would put the next try a day (or
+    // a week) away.
     const silent = channel('70');
     silent.setName.mockRejectedValue(new Error('socket hang up'));
     expect(await rotateHoneypotName('2', silent, me, deps(2_000_000))).toBe('unknown');
-    expect(honeypotNaming(container.db, '2').renamedAt).toBe(2_000_000);
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(10);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('never renames twice within the cooldown', async () => {
@@ -255,6 +259,48 @@ describe('the rotation job', () => {
     // Server 2 sent nothing, so the only pause is between servers 3 and 4.
     expect(timeout.mock.calls.filter(([, ms]) => ms === 1)).toHaveLength(1);
     timeout.mockRestore();
+  });
+
+  it('tries an unconfirmed weekly rename again the next hour, not a week later', async () => {
+    setHoneypotRotation(container.db, '2', 'weekly', 1);
+    const now = 30 * 86_400_000;
+    const c2 = channel('70');
+    c2.setName.mockRejectedValueOnce(new Error('socket hang up'));
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => now });
+    await job.run(client({ '2': c2 }), now);
+    expect(c2.setName).toHaveBeenCalledOnce();
+    const later = createHoneypotRotationJob({ staggerMs: 1, clock: () => now + 3_600_000 });
+    await later.run(client({ '2': c2 }), now + 3_600_000);
+    expect(c2.setName).toHaveBeenCalledTimes(2);
+    expect(honeypotNaming(container.db, '2').renamedAt).toBe(now + 3_600_000);
+  });
+
+  it('alerts once when a rotating honeypot channel is missing from a cached server', async () => {
+    const sent: unknown[] = [];
+    const logChannel = {
+      id: '60',
+      isSendable: () => true,
+      send: vi.fn(async (m: unknown) => sent.push(m)),
+    };
+    container.client = { channels: { cache: new Map([['60', logChannel]]) } } as never;
+    setLogChannel(container.db, '2', 'config', '60', 1);
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => 10 * 86_400_000 });
+    // Server 2 is cached without its honeypot channel (deleted while the bot was offline).
+    expect(await job.run(client({ '2': undefined }), 0)).toBe(true);
+    expect(await job.run(client({ '2': undefined }), 0)).toBe(true);
+    expect(honeypotNaming(container.db, '2').blocked).toBe(true);
+    await vi.waitFor(() => expect(logChannel.send).toHaveBeenCalledOnce());
+    expect(JSON.stringify(sent)).toContain("I can't find <#70>");
+    // A server the bot isn't in (not cached), or one in an outage, is not alerted.
+    setHoneypot(container.db, '3', '71', 'card-2', 1);
+    setHoneypotRotation(container.db, '3', 'daily', 1);
+    setHoneypot(container.db, '4', '72', 'card-3', 1);
+    setHoneypotRotation(container.db, '4', 'daily', 1);
+    const outage = client({ '4': undefined }) as { guilds: { cache: Map<string, object> } };
+    Object.assign(outage.guilds.cache.get('4') as object, { available: false });
+    await job.run(outage as never, 0);
+    expect(honeypotNaming(container.db, '3').blocked).toBe(false);
+    expect(honeypotNaming(container.db, '4').blocked).toBe(false);
   });
 
   it('keeps going when one server throws', async () => {

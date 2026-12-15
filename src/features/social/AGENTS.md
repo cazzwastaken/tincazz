@@ -11,8 +11,8 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   salt or the mapping: players remember their results (`test/social-ship.test.ts` pins golden
   values). `blendNames` joins the first half of one name and the second half of the other by
   graphemes (`Intl.Segmenter`), `shipVerdict` picks a band's line by the pair hash.
-- `names.ts`: `cleanDisplayName` (one line, no invisible or control characters, blank fillers as
-  spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
+- `ui/names.ts` (shared, see `src/features/ui/AGENTS.md`): `cleanDisplayName` (one line, no
+  invisible or control characters, blank fillers as spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
   name in message text: `<` replaced, `://`, `](` and `domain.tld/` broken by a zero-width
   space, then every markdown character escaped, so no link, invite embed, mention markup or
   formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
@@ -55,7 +55,9 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   and `staleActionUsers` for wallet-less users missing from the roster whose newest count is older
   than the grace period, stalest first, each confirmed absent (Unknown Member) first and still
   stale inside the purge transaction. `purgesPerRun` caps purges, `lookupsPerRun` (larger)
-  caps REST lookups, and `failedChecksPerRun` failed lookups in a row end the run. Users behind
+  caps REST lookups, and `failedLookupsPerRun` failed lookups in all end the run (a failed one
+  is skipped, so users whose lookup always fails hold back the rest only when that many sit in
+  front). Users behind
   wait only while more than `lookupsPerRun` stale users Discord still has (missing from a partial
   roster) sit in front of them, which is accepted. A wallet-less member who comes back after that starts from zero.
 - `discord.ts`: parties (id, name, avatar) from users and members, `produceShip` and

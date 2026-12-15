@@ -207,30 +207,33 @@ it('caps wallet-less count purges per run, and the next run takes the rest', asy
   expect(countUsers().size).toBe(0);
 });
 
-it('keeps wallet-less counts when the lookup fails with another error, and stops after a few', async () => {
+it('keeps wallet-less counts when the lookup fails with another error, and stops after a cap', async () => {
   const old = now - members.graceMs - 1;
-  for (const userId of ['11', '12', '13', '14', '15']) poke(userId, '4', old);
+  const failing = Array.from({ length: socialLimits.failedLookupsPerRun + 2 }, (_, i) => `1${i}`);
+  for (const userId of failing) poke(userId, '4', old);
   const { roster, lookups } = rosterOf(async () => {
     throw Object.assign(new Error('missing access'), { code: 50001 });
   });
   await reconcileGuild(container.db, roster, now);
-  expect(lookups).toHaveLength(socialLimits.failedChecksPerRun);
-  expect(countUsers().size).toBe(5);
+  expect(lookups).toHaveLength(socialLimits.failedLookupsPerRun);
+  expect(countUsers().size).toBe(failing.length);
 });
 
-it('gets past users whose lookup keeps failing when the next ones answer', async () => {
+it('gets past users whose lookup keeps failing at the head of every run', async () => {
   const old = now - members.graceMs - 1;
-  const failing = Array.from({ length: socialLimits.failedChecksPerRun + 2 }, (_, i) => `1${i}`);
-  // failing users interleaved with absent ones, all stalest first
+  // Stalest first, so these come first in every run: they used to end it (three in a row).
+  const failing = Array.from({ length: socialLimits.failedLookupsPerRun - 1 }, (_, i) => `1${i}`);
   failing.forEach((userId, i) => {
-    poke(userId, '4', old - 100 + 2 * i);
-    poke(`2${i}`, '4', old - 99 + 2 * i);
+    poke(userId, '4', old - 1000 + i);
   });
-  const { roster } = rosterOf(async (userId) => {
+  const gone = ['21', '22', '23'];
+  for (const userId of gone) poke(userId, '4', old);
+  const { roster, lookups } = rosterOf(async (userId) => {
     if (userId.startsWith('1')) throw Object.assign(new Error('timeout'), { code: 50001 });
     throw unknownMember();
   });
   await reconcileGuild(container.db, roster, now);
+  expect(lookups).toEqual([...failing, ...gone]);
   expect(countUsers()).toEqual(new Set(failing));
 });
 
@@ -339,7 +342,39 @@ it('retries only the failed guild until the succeeded one is due again', async (
   expect(markers()).toEqual({ 'member-reconcile:8': now + day });
 });
 
-it('never fetches a guild with no wallets', async () => {
+it('reconciles a guild with social action counts and no wallets, once', async () => {
+  const old = now - members.graceMs - 1;
+  // Counts in guild 6 from a user who left long ago, and in guild 7 next to a wallet.
+  recordAction(container.db, {
+    guildId: '6',
+    action: 'hug',
+    fromUserId: '3',
+    toUserId: '1',
+    now: old,
+  });
+  recordAction(container.db, {
+    guildId: '7',
+    action: 'hug',
+    fromUserId: '3',
+    toUserId: '1',
+    now: old,
+  });
+  wallet('7');
+  const gone = async (options?: { user: string; force: true }) => {
+    if (options) throw Object.assign(new Error('unknown member'), { code: 10007 });
+    return new Map([['1', {}]]);
+  };
+  const six = { id: '6', memberCount: 1, members: { fetch: vi.fn(gone) } };
+  const seven = { id: '7', memberCount: 1, members: { fetch: vi.fn(gone) } };
+  expect(await createMemberReconcileJob().run(clientOf(six, seven), now)).toBe(true);
+  // Each guild's roster is fetched once, though guild 7 has both a wallet and counts.
+  expect(six.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
+  expect(seven.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
+  expect(markers()).toEqual({ 'member-reconcile:6': now, 'member-reconcile:7': now });
+  expect(container.db.select().from(socialActions).all()).toEqual([]);
+});
+
+it('never fetches a guild with no wallets or counts', async () => {
   const empty = spied('9');
   expect(await createMemberReconcileJob().run(clientOf(empty), now)).toBe(true);
   expect(empty.members.fetch).not.toHaveBeenCalled();

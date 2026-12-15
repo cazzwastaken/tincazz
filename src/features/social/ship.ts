@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cleanDisplayName, graphemes, nameGraphemes } from './names.js';
+import { cleanDisplayName, graphemes, nameGraphemes } from '../ui/names.js';
 
 /**
  * Changing the salt reshuffles every pair's result, which players notice: keep it. The golden

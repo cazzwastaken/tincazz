@@ -124,7 +124,13 @@ export async function honeypotRenameCommand(
   if (!claim.claimed) {
     return interaction.reply(errorReply(honeypotRenameCooling(claim.renamedAt)));
   }
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  } catch (error) {
+    // No request went to Discord: a claim kept here would hold renames back for nothing.
+    releaseHoneypotRename(db, guildId, at, claim.previous);
+    throw error;
+  }
   const result = await renameChannel(
     channel,
     name,

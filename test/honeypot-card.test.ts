@@ -12,6 +12,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
   deleteCard,
+  dmServerName,
   ensureAllCards,
   ensureCard,
   honeypot,
@@ -57,7 +58,8 @@ describe('honeypot copy', () => {
   });
   it('escapes markdown in the server name on every line of both DMs', () => {
     const name = '*VIP* __Lounge__ ||x||';
-    const escaped = escapeMarkdown(name);
+    const escaped = dmServerName(name);
+    expect(escaped).toBe(escapeMarkdown(name));
     for (const dm of [honeypotDm(name), honeypotExemptDm(name)]) {
       const texts = dm
         .toJSON()
@@ -66,6 +68,30 @@ describe('honeypot copy', () => {
       expect(texts.at(-1)).toContain(`on behalf of ${escaped}.`);
       expect(texts.at(1)).toContain(`**${escaped}**`);
     }
+  });
+  it('never renders a link, an invite or mention markup from the server name in a DM', () => {
+    const names = [
+      'discord.gg/free-nitro',
+      'https://evil.example/login',
+      '[Claim](https://evil.example)',
+      'Join <@&123> now',
+    ];
+    for (const name of names) {
+      for (const dm of [honeypotDm(name), honeypotExemptDm(name)]) {
+        const text = dm
+          .toJSON()
+          .components.map((component) => (component as { content: string }).content)
+          .join('\n');
+        expect(text).not.toContain(name);
+        expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|<@&/);
+        expect(text).toContain(dmServerName(name));
+      }
+    }
+    // The DM's own recovery link is the only masked link it has.
+    expect(dmServerName('[Claim](https://evil.example)')).not.toContain('](');
+    // A name with nothing visible still reads as a sentence; a long one keeps Discord's 100.
+    expect(dmServerName('\u200b')).toBe('the server');
+    expect(dmServerName('a'.repeat(100))).toBe('a'.repeat(100));
   });
   it('sends the DM as a card', () => {
     const card = honeypotDm('Cazz');

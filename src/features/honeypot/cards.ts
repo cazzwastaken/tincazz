@@ -1,5 +1,5 @@
-import { type ContainerBuilder, escapeMarkdown } from 'discord.js';
-import { accents, card, discordTime } from '../ui/index.js';
+import type { ContainerBuilder } from 'discord.js';
+import { accents, card, discordTime, markdownName } from '../ui/index.js';
 import { honeypotConfig, honeypotCopy } from './config.js';
 
 const { emoji } = honeypotConfig;
@@ -19,27 +19,35 @@ export function honeypotWarningCard(kicks: number, lastCaughtAt?: number): Conta
   );
 }
 
+/**
+ * A server name for a DM in the bot's voice: no link, invite, mention markup or formatting (a
+ * server can be named `discord.gg/...`), at most Discord's 100 characters.
+ */
+export function dmServerName(guildName: string): string {
+  return markdownName(guildName, { maxGraphemes: 100, fallback: 'the server' });
+}
+
 /** The DM that tells the member what happened, as a card. */
 function honeypotDmCard(guildName: string, description: string): ContainerBuilder {
   return card(
     accents.gold,
     `## ${emoji} Honeypot triggered`,
     description,
-    `-# Automated message sent on behalf of ${escapeMarkdown(guildName)}. Replies are not monitored.`,
+    `-# Automated message sent on behalf of ${dmServerName(guildName)}. Replies are not monitored.`,
   );
 }
 
 export function honeypotExemptDm(guildName: string): ContainerBuilder {
   return honeypotDmCard(
     guildName,
-    `You posted in the honeypot channel in **${escapeMarkdown(guildName)}**, but you **weren't kicked** because of your server permissions.`,
+    `You posted in the honeypot channel in **${dmServerName(guildName)}**, but you **weren't kicked** because of your server permissions.`,
   );
 }
 
 export function honeypotDm(guildName: string): ContainerBuilder {
   return honeypotDmCard(
     guildName,
-    `You were **softbanned** from **${escapeMarkdown(guildName)}** for sending a message in the honeypot channel.\n\nYour account may be compromised. [Recover your account](https://support.discord.com/hc/en-us/articles/218410947-My-Discord-Account-was-Hacked-or-Compromised), change your password, enable two-factor authentication, and scan your device for malware. You may rejoin the server afterwards.`,
+    `You were **softbanned** from **${dmServerName(guildName)}** for sending a message in the honeypot channel.\n\nYour account may be compromised. [Recover your account](https://support.discord.com/hc/en-us/articles/218410947-My-Discord-Account-was-Hacked-or-Compromised), change your password, enable two-factor authentication, and scan your device for malware. You may rejoin the server afterwards.`,
   );
 }
 
