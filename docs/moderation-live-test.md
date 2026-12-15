@@ -47,7 +47,8 @@ register in the test server. Do not run destructive drills against production me
       check the DM, the softban (their last hour of messages gone, then unbanned) and the
       **Honeypot kick** card. Have a member run a command of an app installed only on their
       account in the channel: the member is softbanned, the app's message is deleted and the card
-      names the app. Repeat with a server-installed bot and with an app installed both ways: both
+      names the app. Have another member press a button on someone else's user-installed app message
+      in the honeypot: the press is ignored (no softban, no card). Repeat with a server-installed bot and with an app installed both ways: both
       replies are ignored. Rename the channel twice in Discord, then run `/settings honeypot
       rename` within 10 minutes: the reply ("Discord is limiting renames") comes at once, with no
       hang. After 10 minutes, rename it with emoji, accents and capitals in `name:` and compare the
