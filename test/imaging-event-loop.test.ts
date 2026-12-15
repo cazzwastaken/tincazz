@@ -261,12 +261,19 @@ describe('per-pixel effects on tall pages', () => {
     invert: '3351b39db3195d89b48c6a64d9eda17ac056e6c54cd5a8805e0ea8f98d701fc7',
   };
 
+  // Rows a slice of a 512 px page holds, and the slices each 512 x 300 page takes.
+  const slicesPerPage = Math.ceil(300 / Math.floor(slicePixels / 512));
+
   for (const [effect, hash] of Object.entries(golden)) {
     it(`${effect} gives the event loop a turn per slice of a page and keeps its output`, async () => {
       const frames = strip(512, 300, 2);
       const turns = countTurns();
       const out = await applyEffect(frames, effect as EffectName);
-      expect(turns.stop()).toBeGreaterThanOrEqual(2 * frames.pages);
+      // A turn per slice of every page drawn (rainbow draws more pages than it is given, with a
+      // turn of its own per page as well), which a page at a time would not reach.
+      const perPage = effect === 'rainbow' ? slicesPerPage + 1 : slicesPerPage;
+      expect(slicesPerPage).toBeGreaterThan(1);
+      expect(turns.stop()).toBeGreaterThanOrEqual(perPage * out.pages);
       expect(createHash('sha256').update(out.data).digest('hex')).toBe(hash);
     });
   }
