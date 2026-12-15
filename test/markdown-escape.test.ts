@@ -51,7 +51,58 @@ const textish = fc
   )
   .map((parts) => parts.join(''));
 
+/**
+ * Formatting a Discord message would still apply: an unescaped `_` or `*` (italic, bold, underline),
+ * or an unescaped pair of `~` (strikethrough) or `|` (spoiler), or a backtick, once the escapes are
+ * read.
+ */
+function liveFormatting(text: string): string[] {
+  const live: string[] = [];
+  const points = Array.from(text);
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i] ?? '';
+    const next = points[i + 1];
+    if (point === '\\' && next !== undefined && !/[0-9A-Za-z\s]/u.test(next)) {
+      i++;
+      continue;
+    }
+    if (point === '_' || point === '*' || point === '`') live.push(point);
+    if ((point === '~' || point === '|') && next === point) live.push(point + next);
+  }
+  return live;
+}
+
+/** Text with emoji-like `<:` and `<a:` starts among formatting, and no link (whose `_`s stay). */
+const formattingAfterEmoji = fc
+  .array(
+    fc.constantFrom('<:', '<a:', '<', ':', 'x', '1', ' ', '_', '__', '___', '*', '**', '~~', '||'),
+    { maxLength: 30 },
+  )
+  .map((parts) => parts.join(''));
+
 describe('escaping `<` for Discord markdown', () => {
+  it("leaves no live formatting after an emoji's `<:` or `<a:`", () => {
+    const forged = '<:x _italic_ __under__ ___both___ *b* ~~s~~ ||p||';
+    for (const safe of [markdownName, serverName, staffText]) {
+      expect(liveFormatting(safe(forged)), safe.name).toEqual([]);
+      expect(liveFormatting(safe(`<a:y:1> ${forged}`)), safe.name).toEqual([]);
+    }
+    expect(staffText('<:x __added__')).toBe('\\<:x \\_\\_added\\_\\_');
+    // runs of four, which `escapeMarkdown` alone leaves one of
+    for (const run of ['____a____', '****a****'])
+      expect(liveFormatting(staffText(run))).toEqual([]);
+    // a link keeps its underscores, so it still works
+    expect(staffText('see https://x.example/a_b*c* now')).toBe('see https://x.example/a_b*c* now');
+    fc.assert(
+      fc.property(formattingAfterEmoji, (raw) => {
+        for (const safe of [markdownName, serverName, staffText]) {
+          expect(liveFormatting(safe(raw))).toEqual([]);
+        }
+        expect(discordEscapes(staffText(raw)).shown).toBe(raw);
+      }),
+    );
+  });
+
   it('shows every token form as text, never as markup', () => {
     for (const token of tokens) {
       for (const safe of [markdownName, serverName, staffText]) {

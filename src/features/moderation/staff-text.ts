@@ -1,5 +1,13 @@
 import { escapeMarkdown } from 'discord.js';
 
+/** Where `<`, and `*` and `_` outside a link, sit while `escapeMarkdown` runs (see `staffText`). */
+const angleHole = '\u0000';
+const underscoreHole = '\u0001';
+const asteriskHole = '\u0002';
+/** An `_` or `*` that is not part of a link (`escapeMarkdown` leaves those, so links keep working). */
+const underscoreOutsideLink = /(?<!https?:\/\/\S*)_/gu;
+const asteriskOutsideLink = /(?<!https?:\/\/\S*)\*/gu;
+
 /**
  * Staff-written text (a case reason, a note, an AutoMod rule name, a server name on a staff card)
  * made safe to show inside a message, and shown as typed: Markdown and masked links are escaped,
@@ -10,7 +18,21 @@ import { escapeMarkdown } from 'discord.js';
  * (`ui/names.ts`) instead.
  */
 export function staffText(text: string): string {
-  return escapeMarkdown(text, { maskedLink: true }).replaceAll('<', '\\<');
+  // `<`, and `*` and `_` outside links, are held out of `escapeMarkdown`'s sight and escaped here:
+  // after `<:` or `<a:` (an emoji's name) it leaves every later `_` unescaped, so `<:x __forged__`
+  // would underline, and it leaves one of a run of four `_` or `*` (`____a____` would turn italic).
+  // The holes are control characters Discord never shows, so any in the text become U+FFFD first.
+  const held = text
+    .replaceAll(angleHole, '\uFFFD')
+    .replaceAll(underscoreHole, '\uFFFD')
+    .replaceAll(asteriskHole, '\uFFFD')
+    .replaceAll('<', angleHole)
+    .replace(asteriskOutsideLink, asteriskHole)
+    .replace(underscoreOutsideLink, underscoreHole);
+  return escapeMarkdown(held, { maskedLink: true })
+    .replaceAll(angleHole, '\\<')
+    .replaceAll(asteriskHole, '\\*')
+    .replaceAll(underscoreHole, '\\_');
 }
 
 // Control characters except line breaks and tabs, plus format characters that can hide or
