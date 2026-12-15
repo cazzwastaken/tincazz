@@ -514,6 +514,21 @@ describe('frame-wise ops', () => {
     });
   }
 
+  // 60 pages of 320 x 320, decoded at 512: past the size where the decode probes the op's output.
+  let probed: Promise<Buffer> | undefined;
+  const probedGif = () => {
+    probed ??= makeGif({ width: 320, height: 320, frames: 60, delay: 40, loop: 0 });
+    return probed;
+  };
+  it.each(ops.map((op) => [op.kind === 'effect' ? op.effect : op.kind, op] as const))(
+    '%s decodes exactly the frames its output fits',
+    async (_name, op) => {
+      const frames = await renderRung(await probedGif(), op, 512, fullBudget);
+      expect(frames.pages).toBe(Math.min(60, budgetFrames(frames.width * frames.pageHeight)));
+    },
+    60_000,
+  );
+
   it('renders a caption over the budget as sampling it after would', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const result = await renderImage(input, caption);
@@ -549,6 +564,18 @@ describe('size ladder', () => {
     return out;
   }
 
+  // Built once: every case below reads the same tall still and the same 60-page tall GIF.
+  let tallStill: Promise<Buffer> | undefined;
+  let tallGif: Promise<Buffer> | undefined;
+  const still1400 = () => {
+    tallStill ??= makePng({ width: 512, height: 1400 });
+    return tallStill;
+  };
+  const gif1600 = () => {
+    tallGif ??= makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
+    return tallGif;
+  };
+
   const expectNeverRises = (steps: { pages: number; pixels: number }[], name: string) => {
     for (let i = 1; i < steps.length; i++) {
       expect(steps[i]?.pages, name).toBeLessThanOrEqual(steps[i - 1]?.pages ?? 0);
@@ -582,10 +609,11 @@ describe('size ladder', () => {
   ] as const)(
     '%s encodes no more pixels on a narrower rung',
     async (effect) => {
-      const still = await makePng({ width: 512, height: 1400 });
-      expectNeverRises(await rungs(still, { kind: 'effect', effect }), `${effect} still`);
-      const gif = await makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
-      expectNeverRises(await rungs(gif, { kind: 'effect', effect }), `${effect} gif`);
+      expectNeverRises(
+        await rungs(await still1400(), { kind: 'effect', effect }),
+        `${effect} still`,
+      );
+      expectNeverRises(await rungs(await gif1600(), { kind: 'effect', effect }), `${effect} gif`);
     },
     60_000,
   );
@@ -602,8 +630,7 @@ describe('size ladder', () => {
     '%s keeps a tall animation to the first rung frames',
     async (name, op) => {
       // More than 50 pages of 512 x 1600: a narrower rung's strip could hold more of them.
-      const gif = await makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
-      expectNeverRises(await rungs(gif, op), name);
+      expectNeverRises(await rungs(await gif1600(), op), name);
     },
     60_000,
   );
