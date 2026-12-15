@@ -339,7 +339,39 @@ it('retries only the failed guild until the succeeded one is due again', async (
   expect(markers()).toEqual({ 'member-reconcile:8': now + day });
 });
 
-it('never fetches a guild with no wallets', async () => {
+it('reconciles a guild with social action counts and no wallets, once', async () => {
+  const old = now - members.graceMs - 1;
+  // Counts in guild 6 from a user who left long ago, and in guild 7 next to a wallet.
+  recordAction(container.db, {
+    guildId: '6',
+    action: 'hug',
+    fromUserId: '3',
+    toUserId: '1',
+    now: old,
+  });
+  recordAction(container.db, {
+    guildId: '7',
+    action: 'hug',
+    fromUserId: '3',
+    toUserId: '1',
+    now: old,
+  });
+  wallet('7');
+  const gone = async (options?: { user: string; force: true }) => {
+    if (options) throw Object.assign(new Error('unknown member'), { code: 10007 });
+    return new Map([['1', {}]]);
+  };
+  const six = { id: '6', memberCount: 1, members: { fetch: vi.fn(gone) } };
+  const seven = { id: '7', memberCount: 1, members: { fetch: vi.fn(gone) } };
+  expect(await createMemberReconcileJob().run(clientOf(six, seven), now)).toBe(true);
+  // Each guild's roster is fetched once, though guild 7 has both a wallet and counts.
+  expect(six.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
+  expect(seven.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
+  expect(markers()).toEqual({ 'member-reconcile:6': now, 'member-reconcile:7': now });
+  expect(container.db.select().from(socialActions).all()).toEqual([]);
+});
+
+it('never fetches a guild with no wallets or counts', async () => {
   const empty = spied('9');
   expect(await createMemberReconcileJob().run(clientOf(empty), now)).toBe(true);
   expect(empty.members.fetch).not.toHaveBeenCalled();

@@ -1,19 +1,26 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { eq } from 'drizzle-orm';
-import { jobRuns, wallets } from '../../db/schema.js';
+import { jobRuns, socialActions, wallets } from '../../db/schema.js';
 import type { Job } from '../scheduler/runner.js';
 import { reconcileGuild } from './reconcile.js';
 
 const reconcileEveryMs = 86_400_000;
 
-/** Runs every tick; each guild with wallets has its own daily marker, so only due guilds are fetched. */
+/**
+ * Runs every tick; each guild with wallets or social action counts (a server may have counts and
+ * no wallets) has its own daily marker, so only due guilds are fetched.
+ */
 export function createMemberReconcileJob(): Job {
   return {
     name: 'member-reconcile',
     everyMs: 0,
     async run(client: Client<true>, now: number): Promise<boolean> {
-      const rows = container.db.selectDistinct({ id: wallets.guildId }).from(wallets).all();
+      const rows = container.db
+        .selectDistinct({ id: wallets.guildId })
+        .from(wallets)
+        .union(container.db.selectDistinct({ id: socialActions.guildId }).from(socialActions))
+        .all();
       let ok = true;
       for (const { id } of rows) {
         const guild = client.guilds.cache.get(id);
