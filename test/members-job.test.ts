@@ -207,30 +207,33 @@ it('caps wallet-less count purges per run, and the next run takes the rest', asy
   expect(countUsers().size).toBe(0);
 });
 
-it('keeps wallet-less counts when the lookup fails with another error, and stops after a few', async () => {
+it('keeps wallet-less counts when the lookup fails with another error, and stops after a cap', async () => {
   const old = now - members.graceMs - 1;
-  for (const userId of ['11', '12', '13', '14', '15']) poke(userId, '4', old);
+  const failing = Array.from({ length: socialLimits.failedLookupsPerRun + 2 }, (_, i) => `1${i}`);
+  for (const userId of failing) poke(userId, '4', old);
   const { roster, lookups } = rosterOf(async () => {
     throw Object.assign(new Error('missing access'), { code: 50001 });
   });
   await reconcileGuild(container.db, roster, now);
-  expect(lookups).toHaveLength(socialLimits.failedChecksPerRun);
-  expect(countUsers().size).toBe(5);
+  expect(lookups).toHaveLength(socialLimits.failedLookupsPerRun);
+  expect(countUsers().size).toBe(failing.length);
 });
 
-it('gets past users whose lookup keeps failing when the next ones answer', async () => {
+it('gets past users whose lookup keeps failing at the head of every run', async () => {
   const old = now - members.graceMs - 1;
-  const failing = Array.from({ length: socialLimits.failedChecksPerRun + 2 }, (_, i) => `1${i}`);
-  // failing users interleaved with absent ones, all stalest first
+  // Stalest first, so these come first in every run: they used to end it (three in a row).
+  const failing = Array.from({ length: socialLimits.failedLookupsPerRun - 1 }, (_, i) => `1${i}`);
   failing.forEach((userId, i) => {
-    poke(userId, '4', old - 100 + 2 * i);
-    poke(`2${i}`, '4', old - 99 + 2 * i);
+    poke(userId, '4', old - 1000 + i);
   });
-  const { roster } = rosterOf(async (userId) => {
+  const gone = ['21', '22', '23'];
+  for (const userId of gone) poke(userId, '4', old);
+  const { roster, lookups } = rosterOf(async (userId) => {
     if (userId.startsWith('1')) throw Object.assign(new Error('timeout'), { code: 50001 });
     throw unknownMember();
   });
   await reconcileGuild(container.db, roster, now);
+  expect(lookups).toEqual([...failing, ...gone]);
   expect(countUsers()).toEqual(new Set(failing));
 });
 

@@ -119,21 +119,21 @@ export async function reconcileGuild(
   // Social action counts of users who never had a wallet here: nothing marks when they left, so
   // their newest count stands in. One who comes back after the grace period starts from zero.
   // Stalest first, capped on purges and, more loosely, on lookups (REST calls), so users Discord
-  // still has hold back the rest only when more than `lookupsPerRun` of them sit in front; a few
-  // failed lookups in a row end the run early (an outage or a rate limit).
+  // still has hold back the rest only when more than `lookupsPerRun` of them sit in front. A
+  // failed lookup is skipped; `failedLookupsPerRun` of them end the run early (an outage or a rate
+  // limit).
   const before = now - members.graceMs;
   let purgedActions = 0;
   let lookups = 0;
-  let failedChecks = 0;
+  let failedLookups = 0;
   for (const userId of staleActionUsers(db, guild.id, memberIds, before)) {
     if (purgedActions >= socialLimits.purgesPerRun || lookups >= socialLimits.lookupsPerRun) break;
     lookups++;
     const presence = await confirmPresence(guild, userId);
     if (presence === 'unknown') {
-      if (++failedChecks >= socialLimits.failedChecksPerRun) break;
+      if (++failedLookups >= socialLimits.failedLookupsPerRun) break;
       continue;
     }
-    failedChecks = 0;
     if (presence !== 'absent') continue;
     const purged = db.transaction((tx) => {
       if (findWallet(tx, guild.id, userId)) return false;

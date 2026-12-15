@@ -16,11 +16,12 @@ export const socialLimits = {
    */
   purgesPerRun: 50,
   /**
-   * A reconcile run stops looking up wallet-less users after this many lookups in a row fail with
-   * anything but Unknown Member (an outage or a rate limit), rather than trying every one. In a
-   * row, so a few users whose lookup always fails cannot hold back the ones behind them.
+   * A reconcile run stops looking up wallet-less users after this many lookups in all fail with
+   * anything but Unknown Member (an outage or a rate limit), rather than trying every one. A failed
+   * lookup is skipped, not a stop, so a few users whose lookup always fails (stalest, so first in
+   * every run) cannot hold back the ones behind them; only this many of them in front would.
    */
-  failedChecksPerRun: 3,
+  failedLookupsPerRun: 10,
   /**
    * At most this many wallet-less users are looked up (one REST call each) per server and
    * reconcile run, whatever the answers, so a huge server with a partial roster cannot fire
