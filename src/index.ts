@@ -3,10 +3,13 @@ import { createClient } from './client.js';
 import { parseEnv } from './config/env.js';
 import { closeDatabase, type Db, openDatabase } from './db/index.js';
 import { createAiChatRuntime } from './features/ai-chat/index.js';
+import { clearHeartbeat } from './features/health/index.js';
 import { configureImageWork } from './features/imaging/index.js';
 import { createShutdown } from './shutdown.js';
 
 const env = parseEnv(process.env);
+// Before anything else: until this run connects, the healthcheck must not see the last run's file.
+clearHeartbeat(env.DATABASE_PATH);
 const client = createClient(env);
 let db: Db | undefined;
 

@@ -6,6 +6,7 @@ import { type Client, Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  clearHeartbeat,
   heartbeat,
   heartbeatAge,
   heartbeatPath,
@@ -33,6 +34,17 @@ describe('heartbeat', () => {
     expect(isHealthy(undefined, 1000)).toBe(false);
     expect(isHealthy(1000, 1000 + heartbeat.maxAgeMs)).toBe(true);
     expect(isHealthy(1000, 1001 + heartbeat.maxAgeMs)).toBe(false);
+  });
+
+  it("clears the previous run's file as the process starts, before it connects", () => {
+    const file = heartbeatPath(path);
+    writeFileSync(file, '');
+    expect(isHealthy(heartbeatAge(file), Date.now())).toBe(true);
+    clearHeartbeat(path);
+    expect(heartbeatAge(file)).toBeUndefined();
+    // a missing file, and an in-memory database, are fine
+    expect(() => clearHeartbeat(path)).not.toThrow();
+    expect(() => clearHeartbeat(':memory:')).not.toThrow();
   });
 
   it("clears the previous run's file at start", () => {

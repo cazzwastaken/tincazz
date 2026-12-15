@@ -147,8 +147,9 @@ src/
     giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
     guilds/       data of departed servers, `purgeGuild`; details: guilds/AGENTS.md
     halloffame/   reaction-triggered Hall of Fame; details: halloffame/AGENTS.md
-    health/       the heartbeat file the container healthcheck reads (touched every 30 s while the
-                  gateway is ready), started from the ready listener
+    health/       the heartbeat file the container healthcheck reads (removed as the process
+                  starts, touched every 30 s while the gateway is ready), started from the ready
+                  listener
     help/         the paged `/help` card and topics; details: help/AGENTS.md
     honeypot/     per-guild honeypot channel softban, its warning card and name rotation;
                   details: honeypot/AGENTS.md

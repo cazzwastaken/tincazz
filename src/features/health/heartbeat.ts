@@ -15,6 +15,17 @@ export function isHealthy(modifiedAtMs: number | undefined, now: number): boolea
   return modifiedAtMs !== undefined && now - modifiedAtMs <= heartbeat.maxAgeMs;
 }
 
+/**
+ * Removes the last run's heartbeat as the process starts, before it logs in: the file lives on the
+ * data volume, so a fresh one left by the container being replaced would otherwise make the new
+ * one look healthy before it connected (`docker compose up --wait` would then report a deploy that
+ * never logged in as a success). An in-memory database has no file.
+ */
+export function clearHeartbeat(databasePath: string): void {
+  if (databasePath === ':memory:') return;
+  rmSync(heartbeatPath(databasePath), { force: true });
+}
+
 export function heartbeatAge(path: string): number | undefined {
   try {
     return statSync(path).mtimeMs;
