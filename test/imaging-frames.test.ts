@@ -136,7 +136,7 @@ describe('encodeGif', () => {
     const back = await decodeFrames(await encodeGif(strip(16, 8, [12, 12, 33, 33, 34])), {
       maxWidth: 512,
     });
-    expect(back.delay).toEqual([20, 20, 20, 30, 30]);
+    expect(back.delay).toEqual([20, 20, 20, 30, 40]);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     fc.assert(
       fc.property(fc.array(fc.integer({ min: 20, max: 60_000 }), { maxLength: 50 }), (delays) => {
@@ -147,14 +147,30 @@ describe('encodeGif', () => {
       }),
     );
     fc.assert(
-      fc.property(fc.array(fc.integer({ min: 0, max: 60_000 }), { maxLength: 50 }), (short) => {
-        // any frames, short ones included, then one long enough to give back what they gained
-        const delays = [...short, 30 * short.length + 20];
-        const out = gifDelays(delays);
-        expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
-        expect(Math.abs(sum(out) - sum(delays))).toBeLessThanOrEqual(5);
-      }),
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 60_000 }), { maxLength: 50 }),
+        fc.integer({ min: 40, max: 60_000 }),
+        (frames, hold) => {
+          // any frames, short ones included, then a hold: it gives back at most 20 ms of debt
+          const delays = [...frames, hold];
+          const out = gifDelays(delays);
+          expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
+          out.forEach((d, i) => {
+            expect(d).toBeGreaterThanOrEqual(Math.min(maxGifDelayMs, (delays[i] ?? 0) / 2) - 5);
+          });
+          expect(out.at(-1)).toBeGreaterThanOrEqual(hold - 25);
+          expect(out.at(-1)).toBeLessThanOrEqual(Math.min(maxGifDelayMs, hold + 10));
+        },
+      ),
     );
+  });
+
+  it('never lets a run of frames under the minimum eat a later hold', () => {
+    // 29 frames of 16 ms (60 fps) then a one second pause: the pause keeps its second
+    expect(gifDelays([...Array(29).fill(16), 1000]).at(-1)).toBe(990);
+    expect(gifDelays([...Array(50).fill(10), 2000]).at(-1)).toBe(1990);
+    // a frame gives back at most half of its own delay
+    expect(gifDelays([10, 10, 10, 10, 10, 30])).toEqual([20, 20, 20, 20, 20, 20]);
   });
 
   it('accepts encoder tuning', async () => {

@@ -33,13 +33,15 @@ export const minGifDelayMs = 20;
  * Delays as a GIF stores them: whole centiseconds, at least `minGifDelayMs` (an 11-14 ms frame
  * rounded to 10 would play ten times slower) and at most `maxGifDelayMs`. What each frame gains or
  * loses, to the rounding or to the minimum, is carried into the next, so the animation keeps its
- * length as far as later frames can make up for it (frames all under the minimum cannot). Past the
- * maximum a frame is only cut short: the rest is not added to the next.
+ * length as far as later frames can make up for it. A frame gives back at most half its own delay
+ * and the rest of a debt is dropped, so a run of frames under the minimum (which plays slower)
+ * never eats into a later hold: what is carried stays within 20 ms. Past the maximum a frame is
+ * only cut short: the rest is not added to the next.
  */
 export function gifDelays(delays: readonly number[]): number[] {
   let carry = 0;
   return delays.map((ms) => {
-    const wanted = ms + carry;
+    const wanted = Math.max(ms + carry, ms / 2);
     const rounded = Math.round(wanted / 10) * 10;
     const stored = Math.min(maxGifDelayMs, Math.max(minGifDelayMs, rounded));
     carry = Math.min(wanted, maxGifDelayMs) - stored;

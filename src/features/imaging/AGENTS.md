@@ -82,7 +82,9 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
 - Delays are written by `gifDelays`: whole centiseconds of at least 20 ms (browsers and Discord
   play one of 10 ms or less at 100 ms). What a frame gains or loses, to the rounding or to that
   minimum, is carried into the next, so the animation keeps its length where later frames can make
-  up for it; a frame past `maxGifDelayMs` is only cut short.
+  up for it. A frame gives back at most half its own delay and the rest of a debt is dropped, so a
+  run of 10-16 ms frames (played at 20 ms, slower) never eats a later pause: at most 20 ms is
+  carried. A frame past `maxGifDelayMs` is only cut short.
 - The frame budget (`FrameBudget`, `budgetFrames` in `frames.ts`): an output keeps at most the
   frames that fit `limits.encodePixels` (width x page height x frames, 8 million: 30 frames of 512
   x 512, 15 of 512 x 1024, 7 of 512 x 2048), never more than the ladder's first rung encoded. Most
