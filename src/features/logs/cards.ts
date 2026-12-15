@@ -3,7 +3,6 @@ import {
   ButtonBuilder,
   ButtonStyle,
   type ContainerBuilder,
-  escapeMarkdown,
   FileBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
@@ -24,7 +23,7 @@ import {
 } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
 import { staffText } from '../moderation/staff-text.js';
-import { accents, card, coins, discordTime } from '../ui/index.js';
+import { accents, card, coins, discordTime, markdownName } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
   AiChatDetail,
@@ -99,6 +98,8 @@ function aiChatDetailText(detail: AiChatDetail): string {
 const mention = (id: string) => `<@${id}>`;
 /** A user both ways: the mention reads well, the ID survives a departed or uncached user. */
 const who = (id: string) => `<@${id}> · \`${id}\``;
+/** A channel name (Discord's longest: 100) inside bold text, so no run of `_` turns it italic. */
+const channelText = (name: string) => markdownName(name, { maxGraphemes: 100 });
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 const time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
@@ -704,8 +705,8 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         accents.brand,
         'Honeypot renamed',
         [
-          `${mention(event.actorId)} renamed the honeypot <#${event.channelId}> to **#${escapeMarkdown(event.to)}**`,
-          `Previously **#${escapeMarkdown(event.from)}**`,
+          `${mention(event.actorId)} renamed the honeypot <#${event.channelId}> to **#${channelText(event.to)}**`,
+          `Previously **#${channelText(event.from)}**`,
         ],
         now,
       );

@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { honeypotAlreadyNamed, honeypotRenamed } from '../src/features/honeypot/settings.js';
 import { deletedExcerpt } from '../src/features/moderation/message-diff.js';
 import { staffText } from '../src/features/moderation/staff-text.js';
 import { markdownName, serverName } from '../src/features/ui/names.js';
@@ -101,6 +102,13 @@ const formattingAfterEmoji = fc
   )
   .map((parts) => parts.join(''));
 
+/** The channel name a honeypot reply shows in bold (`**#name**`), without the bold markers. */
+function channelName(reply: string): string {
+  const name = /\*\*#(.*)\*\*\.$/su.exec(reply)?.[1];
+  if (name === undefined) throw new Error(`no channel name in ${reply}`);
+  return name;
+}
+
 describe('escaping `<` for Discord markdown', () => {
   it("leaves no live formatting after an emoji's `<:` or `<a:`", () => {
     const forged = '<:x _italic_ __under__ ___both___ *b* ~~s~~ ||p||';
@@ -120,6 +128,7 @@ describe('escaping `<` for Discord markdown', () => {
     }
     expect(liveFormatting(deletedExcerpt(forged))).toEqual([]);
     expect(liveFormatting(deletedExcerpt('____a____ ****b****'))).toEqual([]);
+    expect(liveFormatting(channelName(honeypotRenamed('70', '____a____')))).toEqual([]);
     fc.assert(
       fc.property(formattingAfterEmoji, (raw) => {
         for (const safe of [markdownName, serverName, staffText, deletedExcerpt]) {
@@ -127,6 +136,9 @@ describe('escaping `<` for Discord markdown', () => {
           expect(discordEscapes(safe(raw)).liveAngles).toEqual([]);
         }
         expect(discordEscapes(staffText(raw)).shown).toBe(raw);
+        for (const reply of [honeypotAlreadyNamed(raw), honeypotRenamed('70', raw)]) {
+          expect(liveFormatting(channelName(reply))).toEqual([]);
+        }
       }),
     );
   });

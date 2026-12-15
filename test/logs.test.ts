@@ -126,6 +126,20 @@ it('renders economy, configuration and moderation log details', () => {
       ['<@9> renamed the honeypot <#70> to **#quiet-zone**', 'Previously **#old-name**'],
     ],
     [
+      {
+        type: 'honeypot_renamed',
+        actorId: '9',
+        channelId: '70',
+        from: '____a____',
+        to: 'b__c__',
+      },
+      // every `_` escaped (`escapeMarkdown` alone left one of a run of four); JSON doubles a backslash
+      [
+        'to **#b\\\\_\\\\_c\\\\_\\\\_**',
+        'Previously **#\\\\_\\\\_\\\\_\\\\_a\\\\_\\\\_\\\\_\\\\_**',
+      ],
+    ],
+    [
       { type: 'honeypot_rotation_set', actorId: '9', from: 'off', to: 'daily' },
       ["<@9> set the honeypot's name rotation to **daily**", 'Previously **off**'],
     ],
