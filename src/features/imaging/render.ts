@@ -415,9 +415,17 @@ export async function buildRung(
   signal?: AbortSignal,
   sources?: number,
 ): Promise<{ frames: Frames; decoded: number }> {
-  const decoded = await decodeFrames(input, decodeOptions(op, maxWidth, budget, signal, sources));
-  const frames = await applyOperation(decoded, op, maxWidth, signal, budget);
-  return { frames, decoded: decoded.pages };
+  // The decoded strip is only an argument of a callback that returns at once, never a local held
+  // across an await, so a pipe's later steps can let it go (V8 keeps a suspended function's locals).
+  let decoded = 0;
+  const frames = await decodeFrames(
+    input,
+    decodeOptions(op, maxWidth, budget, signal, sources),
+  ).then((strip) => {
+    decoded = strip.pages;
+    return applyOperation(strip, op, maxWidth, signal, budget);
+  });
+  return { frames, decoded };
 }
 
 /**

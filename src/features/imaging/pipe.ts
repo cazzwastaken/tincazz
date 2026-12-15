@@ -102,41 +102,55 @@ export function pipeStepError(index: number, step: PipeStep, message: string): s
  * as it was thrown. `observe` sees each step's output (the decode probe of a frame-wise pipe).
  * `whole` is the pipe `steps` belong to, for its budget (`pipeFrameCap` runs the first few).
  */
-export async function applyPipe(
+export function applyPipe(
   frames: Frames,
   steps: readonly PipeStep[],
   options: { signal?: AbortSignal; maxWidth: number; budget: FrameBudget },
   observe?: (output: Frames) => void,
   whole: readonly PipeStep[] = steps,
 ): Promise<Frames> {
+  // Not async itself: the strip goes on in a holder, so no argument of a running function keeps
+  // the decoded source alive through the later steps (a strip of 512 x 512 x 30 is 31 MB).
+  return runSteps({ current: frames }, steps, options, observe, whole);
+}
+
+async function runSteps(
+  strip: { current: Frames },
+  steps: readonly PipeStep[],
+  options: { signal?: AbortSignal; maxWidth: number; budget: FrameBudget },
+  observe: ((output: Frames) => void) | undefined,
+  whole: readonly PipeStep[],
+): Promise<Frames> {
   const { signal, maxWidth, budget } = options;
   const weighed = pipePageWeight(whole.length) > 1;
-  let current = frames;
   for (const [index, step] of steps.entries()) {
     if (index > 0) {
       await takeTurn();
       signal?.throwIfAborted();
     }
+    // No local holds a strip across an await: the holder's is the only reference left.
+    const context = {
+      value: step.value,
+      signal,
+      maxWidth,
+      budget: weighed ? stepBudget(strip.current, step, whole, maxWidth, budget) : budget,
+    };
     try {
-      current = await applyEffect(current, step.effect, {
-        value: step.value,
-        signal,
-        maxWidth,
-        budget: weighed ? stepBudget(current, step, whole, maxWidth, budget) : budget,
-      });
+      strip.current = await applyEffect(strip.current, step.effect, context);
     } catch (error) {
       if (error instanceof ImagingError && !signal?.aborted) {
         throw new ImagingError(pipeStepError(index, step, error.message));
       }
       throw error;
     }
-    current = sampleFrames(
-      current,
-      pipeBudgetFrames(current.width * current.pageHeight, whole, budget),
+    const { width, pageHeight } = strip.current;
+    strip.current = sampleFrames(
+      strip.current,
+      pipeBudgetFrames(width * pageHeight, whole, budget),
     );
-    observe?.(current);
+    observe?.(strip.current);
   }
-  return current;
+  return strip.current;
 }
 
 /**
