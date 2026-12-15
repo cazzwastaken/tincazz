@@ -194,6 +194,9 @@ const aliases: Record<string, HelpPage> = {
   chat: 'aichat',
 };
 
+/** Every word `parseTopic` maps to a page, `home` included (for tests that check their own list). */
+export const topicAliases: readonly string[] = Object.keys(aliases);
+
 /** Whether one word names a help page (or an alias of one), as `parseTopic` would read it. */
 export function isTopicWord(input: string): boolean {
   const key = input
