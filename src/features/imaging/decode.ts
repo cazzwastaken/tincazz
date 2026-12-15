@@ -48,8 +48,9 @@ export async function decodeFrames(input: Buffer, options: DecodeOptions): Promi
   try {
     return await decode(input, options);
   } catch (error) {
-    if (options.signal?.aborted) throw error;
+    // the caller's own error first: an op aborted mid-probe throws the signal's reason, not a wrapper
     if (error instanceof CallerError) throw error.cause;
+    if (options.signal?.aborted) throw error;
     if (error instanceof ImagingError) throw error;
     throw new ImagingError(messages.notImage);
   }
