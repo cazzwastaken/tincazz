@@ -321,10 +321,12 @@ effect is a step with no change here.
   core slowed by load on its sibling. With the weighed budget the slowest first tries take
   10.1-10.9 s (five, four and three `swirl 10` at 22, 25 and 30 frames), against 7.3 s for
   `deepfry` and 6.4 s for `swirl 10` alone; a forced miss ends at 384 or 256 px in 12.8-14.2 s
-  (`deepfry` alone 9.8 s). A 512 x 2048 still takes 5.2-6.3 s. A step adds no hold of its own:
-  per phase, the decode held the loop 17-49 ms, the steps 10-58 ms (the most in `deepfry`, alone
-  or chained) and the encode 6-12 ms pinned; whole jobs 37-83 ms pinned (single effects 30-69
-  ms), 15-23 ms unpinned.
+  (`deepfry` alone 9.8 s). A 512 x 2048 still takes 5.2-6.3 s.
+- Event loop holds, pinned to one core: whole pipe jobs 27-90 ms, single effects 27-69 ms in the
+  same runs, over the ~50 ms target on one core and the same in kind. The largest holds are the
+  decode (17-49 ms) and `deepfry` (23-58 ms, alone or chained), where libvips work and the main
+  thread share the core; pipes leave both as they were. The other steps held 10-33 ms, the encode
+  6-12 ms, and no step boundary held the loop. Unpinned, pipes held 15-23 ms.
 
 ## Warps
 
