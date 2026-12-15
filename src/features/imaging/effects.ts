@@ -17,6 +17,7 @@ import {
   type FrameBudget,
   type Frames,
   fullBudget,
+  keptPage,
   pageOf,
   pickPages,
   samplePlan,
@@ -45,23 +46,31 @@ export function jpeg(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   return mapPages(frames, signal, jpegPage);
 }
 
-export function invert(frames: Frames): Promise<Frames> {
-  return mapBytes(frames, (src, dst, i) => {
-    dst[i] = 255 - (src[i] ?? 0);
-    dst[i + 1] = 255 - (src[i + 1] ?? 0);
-    dst[i + 2] = 255 - (src[i + 2] ?? 0);
-  });
+export function invert(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapBytes(
+    frames,
+    (src, dst, i) => {
+      dst[i] = 255 - (src[i] ?? 0);
+      dst[i + 1] = 255 - (src[i + 1] ?? 0);
+      dst[i + 2] = 255 - (src[i + 2] ?? 0);
+    },
+    signal,
+  );
 }
 
-export function greyscale(frames: Frames): Promise<Frames> {
-  return mapBytes(frames, (src, dst, i) => {
-    const y = Math.round(
-      0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
-    );
-    dst[i] = y;
-    dst[i + 1] = y;
-    dst[i + 2] = y;
-  });
+export function greyscale(frames: Frames, signal?: AbortSignal): Promise<Frames> {
+  return mapBytes(
+    frames,
+    (src, dst, i) => {
+      const y = Math.round(
+        0.299 * (src[i] ?? 0) + 0.587 * (src[i + 1] ?? 0) + 0.114 * (src[i + 2] ?? 0),
+      );
+      dst[i] = y;
+      dst[i + 1] = y;
+      dst[i + 2] = y;
+    },
+    signal,
+  );
 }
 
 /**
@@ -124,7 +133,11 @@ async function jpegPage(page: Buffer, width: number, height: number): Promise<Bu
 }
 
 /** haah (`keepLeft`): the left half mirrored onto the right; waaw: the right half onto the left. */
-export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<Frames> {
+export async function mirrorColumns(
+  frames: Frames,
+  keepLeft: boolean,
+  signal?: AbortSignal,
+): Promise<Frames> {
   // A fresh allocation starts at offset 0 of its own memory, so it can be read as whole pixels.
   const data = Buffer.alloc(frames.data.length);
   frames.data.copy(data);
@@ -133,7 +146,10 @@ export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<
   const rows = frames.pageHeight * frames.pages;
   const half = Math.floor(width / 2);
   for (let y = 0; y < rows; y++) {
-    if (y % frames.pageHeight === 0) await yieldToLoop();
+    if (y % frames.pageHeight === 0) {
+      await yieldToLoop();
+      signal?.throwIfAborted();
+    }
     const row = y * width;
     for (let x = 0; x < half; x++) {
       const left = row + x;
@@ -145,12 +161,21 @@ export async function mirrorColumns(frames: Frames, keepLeft: boolean): Promise<
   return { ...frames, data, delay: [...frames.delay] };
 }
 
-/** woow (`keepTop`): the top half mirrored onto the bottom; hooh: the bottom half onto the top. */
-export function mirrorRows(frames: Frames, keepTop: boolean): Frames {
+/**
+ * woow (`keepTop`): the top half mirrored onto the bottom; hooh: the bottom half onto the top. Row
+ * copies, a page at a time with a turn of the event loop before each.
+ */
+export async function mirrorRows(
+  frames: Frames,
+  keepTop: boolean,
+  signal?: AbortSignal,
+): Promise<Frames> {
   const data = Buffer.from(frames.data);
   const rowBytes = frames.width * 4;
   const h = frames.pageHeight;
   for (let page = 0; page < frames.pages; page++) {
+    await yieldToLoop();
+    signal?.throwIfAborted();
     const base = page * frameBytes(frames);
     for (let y = 0; y < Math.floor(h / 2); y++) {
       const top = base + y * rowBytes;
@@ -201,7 +226,7 @@ export function pixelate(frames: Frames, blocks: number, signal?: AbortSignal): 
 }
 
 /** The centred square of each frame inside a circle; outside it is transparent. */
-export async function circle(frames: Frames): Promise<Frames> {
+export async function circle(frames: Frames, signal?: AbortSignal): Promise<Frames> {
   const side = Math.min(frames.width, frames.pageHeight);
   const left = Math.floor((frames.width - side) / 2);
   const top = Math.floor((frames.pageHeight - side) / 2);
@@ -217,6 +242,7 @@ export async function circle(frames: Frames): Promise<Frames> {
   const data = Buffer.alloc(frameBytes(out) * frames.pages);
   for (let page = 0; page < frames.pages; page++) {
     await yieldToLoop();
+    signal?.throwIfAborted();
     const srcBase = page * frameBytes(frames);
     const dstBase = page * frameBytes(out);
     for (let y = 0; y < side; y++) {
@@ -316,20 +342,19 @@ export function reverse(frames: Frames, budget: FrameBudget = fullBudget): Frame
 
 /**
  * Halves each delay in whole centiseconds (GIF's unit), never below `minDelayMs`. When every frame
- * is already that fast, every other frame is dropped instead (an animation of 2 frames is kept).
+ * is already that fast, every other frame is dropped instead (an animation of 2 frames is kept), and
+ * one that stops still ends on its last frame (`keptPage`).
  */
 export function speed(frames: Frames): Frames {
   if (frames.delay.every((d) => d <= minDelayMs)) {
     if (frames.pages <= 2) return { ...frames, delay: [...frames.delay] };
-    const bytes = frameBytes(frames);
     const pages = Math.ceil(frames.pages / 2);
-    const data = Buffer.alloc(bytes * pages);
-    const delay: number[] = [];
-    for (let page = 0; page < pages; page++) {
-      frames.data.copy(data, page * bytes, page * 2 * bytes, (page * 2 + 1) * bytes);
-      delay.push(frames.delay[page * 2] ?? minDelayMs);
-    }
-    return { ...frames, data, pages, delay };
+    const source = Array.from({ length: pages }, (_, page) => keptPage(frames, page * 2, 2));
+    return pickPages(
+      frames,
+      source,
+      source.map((_, page) => frames.delay[page * 2] ?? minDelayMs),
+    );
   }
   return {
     ...frames,

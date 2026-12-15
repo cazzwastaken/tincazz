@@ -28,6 +28,8 @@ import {
   messages,
   motionLoop,
   motivateDecodeBudget,
+  motivateLayout,
+  motivatePhotoWidth,
   noMentionNames,
   parseColour,
   petpetBox,
@@ -95,6 +97,18 @@ describe('effect registry', () => {
     expect(isEffectName('nope')).toBe(false);
     expect(isEffectName('constructor')).toBe(false);
     expect(isEffectName('DEEPFRY')).toBe(false);
+  });
+
+  it('never marks an effect that needs an animation frame-wise', () => {
+    // Frames are dropped before a frame-wise effect runs: one that needs several could be left
+    // with too few, and one that retimes or reorders frames reads them all.
+    for (const name of effectNames) {
+      const { frameWise, needsAnimation, minFrames, sampling } = effectRegistry[name];
+      if (!frameWise) continue;
+      expect(needsAnimation, name).toBe(false);
+      expect(minFrames, name).toBe(1);
+      expect(sampling, name).toEqual({});
+    }
   });
 
   it('lists the effects grouped by family, in family order', () => {
@@ -370,6 +384,13 @@ describe('timing effects', () => {
     const out = await applyEffect(src, 'speed');
     expect(out.pages).toBe(3);
     expect(pixelAt(out, 1)).toEqual(pixelAt(src, 2));
+    // one that stops still ends on its last frame
+    const once = gradient(4, 4, 6, 20);
+    once.loop = 1;
+    const fast = await applyEffect(once, 'speed');
+    expect(fast.pages).toBe(3);
+    expect(pixelAt(fast, 0)).toEqual(pixelAt(once, 0));
+    expect(pixelAt(fast, 2)).toEqual(pixelAt(once, 5));
   });
 
   it('slow doubles delays up to a second, freeze plays once', async () => {
@@ -440,6 +461,17 @@ describe('meme and motivate', () => {
     const out = await applyMotivate(gradient(128, 96), 'Title', 'line');
     expect(out.pageHeight).toBeGreaterThan(96);
     expect(pixelAt(out, 0, 1, 1)).toEqual([0, 0, 0]);
+  });
+
+  it('motivate keeps the poster, margins included, within the rung', async () => {
+    for (const rung of [512, 384, 256, 40, 25]) {
+      const photo = motivatePhotoWidth(rung);
+      expect(photo + 2 * motivateLayout(photo).margin, `${rung}`).toBeLessThanOrEqual(rung);
+    }
+    // 427 px of photo made a 513 px poster at the 512 rung
+    const out = await applyMotivate(gradient(motivatePhotoWidth(512), 300), 'Title', 'line');
+    expect(out.width).toBeLessThanOrEqual(512);
+    expect(out.width).toBeGreaterThanOrEqual(505);
   });
 
   it('sanitizeTopBottom refuses empty text and text over the caption limit', () => {

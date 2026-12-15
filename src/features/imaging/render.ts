@@ -189,9 +189,9 @@ export async function applyOperation(
 ): Promise<Frames> {
   switch (op.kind) {
     case 'bubble':
-      return applyBubble(frames, { style: op.style, tail: op.tail, shape: op.shape });
+      return applyBubble(frames, { style: op.style, tail: op.tail, shape: op.shape }, signal);
     case 'caption':
-      return applyCaption(frames, op.text);
+      return applyCaption(frames, op.text, signal);
     case 'greentext':
       return applyGreentext(frames, op.text, width, signal);
     case 'gif':
