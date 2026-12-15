@@ -8,16 +8,15 @@ family) and then the values the chosen one takes. `/help effects` lists them all
 
 Some effects take a value after the name: `?tint blue`, `?tile 4`, `?swirl 10`, `?rotate -90`.
 Leave it out for the default. The value can also come after the link or user:
-`?tint @someone blue`. `?pixelate` and `?blur` take one too, so a word after them is now read as
-their value: `?blur 8` works, and `?blur please` gets the valid range back instead of a blur.
+`?tint @someone blue`. A word after an effect that takes a value is read as that value, so
+`?blur please` gets the valid range back instead of a blur.
 
 The moving effects (the Motion family, `glitch`, `rainbow`, `wave` and `ripple`) turn a still image
 into a short looping GIF; on a GIF they play over the whole animation (a short one is repeated so
 the motion stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames).
-The other warps also turn a still image into a loop, easing into the warp and back; on a GIF they
-warp every frame. A very tall image gets fewer, longer frames over the same loop. The GIF timing
-effects only work on a GIF. Large images may be resized and long animations may lose frames to stay
-within the limits.
+The other warps also turn a still image into a loop (see [Warp](#warp)). A very tall image gets
+fewer, longer frames over the same loop. The [GIF timing](#gif-timing) effects only work on a GIF.
+Large images may be resized and long animations may lose frames to stay within the limits.
 
 ## Filter
 
@@ -75,7 +74,8 @@ rather than shrinking to its old width.
 
 ## Warp
 
-Warps bend the picture. Each takes a strength from 1 to 10, 5 when left out.
+Warps bend the picture. Each takes a strength up to 10, 5 when left out; `swirl` also takes a
+minus to turn the other way.
 
 | Effect    | What it does                                                        | Value                                             |
 | --------- | ------------------------------------------------------------------- | ------------------------------------------------- |

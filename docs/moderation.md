@@ -1,7 +1,8 @@
 # Moderation
 
 Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
-moderation commands only work in a server that has installed the bot.
+moderation commands only work in a server that has installed the bot. The honeypot channel, which
+softbans compromised accounts, has its own guide: [Honeypot](honeypot.md).
 
 ## Guided server setup
 
@@ -214,6 +215,8 @@ expiry in progress, and the other way round. A [honeypot](honeypot.md) softban (
 the same per-member guard: while a moderation action or an expiry for that member is running, it does
 not softban, deletes the message and posts a **Honeypot failed** card saying why, so its unban can
 never undo a ban staff are placing.
+
+### Cases and outcomes
 
 Replies are private and name the member or channel acted on. Case numbers are scoped to the
 server. `/case` shows the target and the moderator as mentions with their IDs (readable even
@@ -641,7 +644,7 @@ In a raid or nuke, Discord's own audit log is the complete record.
    enabled for spam, mention and keyword rules. Set up [raid alerts and Security Actions](https://support.discord.com/hc/en-us/articles/17439993574167-Activity-Alerts-Security-Actions)
    for emergency invite and DM pauses. Tincazz does not manage or duplicate those rules.
 3. Inventory your Dyno workflows (especially timed bans, appeals, automatic warning escalation and
-   open cases) before disabling Dyno. Tincazz now has [timed bans](#timed-bans): bans Dyno set to
+   open cases) before disabling Dyno. Tincazz has [timed bans](#timed-bans): bans Dyno set to
    expire keep Dyno's timer, so let them run out under Dyno or ban them again here with a
    `duration` (Tincazz then lifts them, and the reply says it took over a permanent ban). It also
    has [warning escalation](#warning-escalation): recreate each Dyno warning punishment with
@@ -662,11 +665,13 @@ In a raid or nuke, Discord's own audit log is the complete record.
    sure `/antinuke status` says protection is effective (View Audit Log, Manage Roles, and the bot's
    role above every staff role). Don't let two bots quarantine the same people: turn the other
    bot's anti-nuke off once you switch to `quarantine`.
-   Tincazz also has a [join gate](#join-gate): a Verify button that gives a role and an account age
+5. Tincazz also has a [join gate](#join-gate): a Verify button that gives a role and an account age
    check that kicks or refuses young accounts. It has no captcha, no per-member verification
    timeout and no raid lockdown, so compare it with what your gate does. Move one server at a time:
    turn the other bot's verification off as you run `/settings gate set`, reuse its verified role
    (or give the new one to everyone with `/role add-all` before closing the channels), and don't
    let two bots kick on account age at once.
-   A manual moderation suite, a honeypot, and native raid controls do not replace server backups.
+6. The [honeypot](honeypot.md) softbans (bans and unbans at once) and never makes a case. If
+   another bot watches a honeypot channel, don't point both at the same channel.
+7. A manual moderation suite, a honeypot, and native raid controls do not replace server backups.
    Test any future handover in alert-only mode before replacing security enforcement.

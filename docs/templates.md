@@ -3,6 +3,7 @@
 Six image commands that put an avatar or picture into a drawn scene. Everything is drawn by the bot
 (shapes, textures and the bundled fonts); no logos or template pictures are used. They work as slash
 commands everywhere, including as a user app, and as `?` commands in servers with the bot.
+`/help templates` sums them up in Discord.
 
 ## Picking the picture
 

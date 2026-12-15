@@ -2,6 +2,8 @@
 
 Fun commands for two people. They are image commands: they work in servers with Tincazz, and the
 slash commands and menus also work as a user app (in DMs, group DMs and servers without the bot).
+`/help social` sums them up in Discord. Where AI chat is on in a server, `@Tincazz hug ...` is a
+question for AI chat; use the `?` prefix or the slash command for the GIF.
 
 ## Ship
 
