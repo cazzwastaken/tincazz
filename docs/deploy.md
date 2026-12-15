@@ -87,7 +87,8 @@ command="cd ~/tincazz && docker compose pull && docker compose up -d && docker i
 Notes:
 
 - The forced command wins: whatever the workflow passes to `ssh` is ignored, so CI cannot run extra
-  steps (such as a health check) over that key. To add one, extend the server-side command.
+  steps (such as a health check) over that key. To add one, extend the server-side command (see
+  "Report a deploy only once the bot is healthy" below).
 - A leaked key can do nothing except redeploy.
 - The job does not update `docker-compose.yml` or `.env` on the server. Changing either is a manual
   step on the VPS.
@@ -95,6 +96,37 @@ Notes:
   the web UI: `gh secret set VPS_SSH_KEY --env production < <path-to-private-key>`.
 - Never `echo` secrets or enable shell tracing in the job. Keep real hosts, users and keys out of
   the repository, docs and logs.
+
+### Report a deploy only once the bot is healthy
+
+With the command above, the deploy job succeeds as soon as the new container starts, even if the
+bot then never logs in. To make it wait for the image's healthcheck, change the forced command on
+the VPS (a manual step: CI never edits `authorized_keys`):
+
+```
+command="cd ~/tincazz && docker compose pull && docker compose up -d --wait --wait-timeout 180 && docker image prune -f",restrict ssh-ed25519 AAAA... tincazz-ci
+```
+
+- `--wait` waits until every service is running and, where it has a
+  healthcheck, healthy, and exits non-zero (failing the deploy job) when one exits, turns
+  `unhealthy` or the timeout passes. Check that the server's Compose has both flags with
+  `docker compose up --help`. Neither `docker-compose.yml` nor the pinned `searxng` image defines a
+  healthcheck for `searxng`, so running is enough for it.
+- The bot's healthcheck (`HEALTHCHECK` in the `Dockerfile`: every 30 s, 90 s start period, 3
+  retries) passes once the bot is connected and has touched `/app/data/heartbeat`. Checks run every
+  30 s from the start, so a bot that connects within a minute is reported healthy at the 30 or 60
+  second check. A failing check counts only after the start period, so `unhealthy` comes at about
+  180 s; 180 s of `--wait-timeout` covers a slow login and ends the job no later than that.
+- The bot removes the previous run's heartbeat as its process starts, before logging in: the file
+  lives on the data volume, and a fresh one left by the old container would otherwise make the new
+  one look healthy before it connected.
+- `docker image prune -f` runs only after a healthy start, so a failed deploy keeps the previous
+  image on the server for [rolling back](#rolling-back).
+- A bot that exits at start (an invalid token, say) fails the wait within seconds: Compose reports
+  the restarting container as unhealthy. Tried locally with Compose 5.8.1, a bad token and a fresh
+  heartbeat left on the volume: `up --wait` exited 1 after 4 s and the old heartbeat was gone.
+- A failed wait leaves the new container running (and restarting, if it crashes). Read
+  `docker compose logs bot`, then fix the cause or roll back.
 
 ### Troubleshooting a failed deploy job
 
