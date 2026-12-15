@@ -264,6 +264,73 @@ describe('?pipe words', () => {
     );
   });
 
+  it('takes a link and a user glued to a separator, or to a step with a space', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(written, separator), { minLength: 1, maxLength: maxPipeSteps }),
+        fc.option(fc.tuple(url, fc.boolean()), { nil: undefined }),
+        fc.option(fc.tuple(userId, fc.constantFrom('<@', '<@!', '')), { nil: undefined }),
+        fc.nat(),
+        fc.nat(),
+        fc.boolean(),
+        (parts, link, user, at, userAt, glue) => {
+          // Steps and separators in turn: a source goes next to a separator, glued to it or not,
+          // and next to a step (or another source) only with a space.
+          const pieces: { text: string; kind: 'step' | 'separator' | 'source' }[] = parts.flatMap(
+            ([step, sep], i) => [
+              { text: step.text, kind: 'step' as const },
+              ...(i < parts.length - 1 ? [{ text: sep, kind: 'separator' as const }] : []),
+            ],
+          );
+          const insert = (text: string, index: number) => {
+            const where = index % (pieces.length + 1);
+            const left = pieces[where - 1];
+            const right = pieces[where];
+            const pad = (side?: { kind: string }) =>
+              glue && side?.kind === 'separator' ? '' : ' ';
+            pieces.splice(where, 0, { text: `${pad(left)}${text}${pad(right)}`, kind: 'source' });
+          };
+          if (link) insert(link[1] ? `<${link[0]}>` : link[0], at);
+          if (user) insert(user[1] ? `${user[1]}${user[0]}>` : user[0], userAt);
+          const text = pieces.map((piece) => piece.text).join('');
+          const expected: Record<string, unknown> = { steps: parts.map(([step]) => step.step) };
+          if (link) expected.url = link[0];
+          if (user) expected.userId = user[0];
+          expect(parsePipeArgs(text), text).toEqual(expected);
+        },
+      ),
+    );
+    const id = '123456789012345678';
+    const link = 'https://cdn.discordapp.com/a.png';
+    expect(parsePipeArgs(`deepfry ><@${id}>`)).toEqual({
+      steps: [{ effect: 'deepfry' }],
+      userId: id,
+    });
+    expect(parsePipeArgs(`deepfry,<@${id}>`)).toEqual({
+      steps: [{ effect: 'deepfry' }],
+      userId: id,
+    });
+    expect(parsePipeArgs(`deepfry>${link}`)).toEqual({ steps: [{ effect: 'deepfry' }], url: link });
+    expect(parsePipeArgs(`deepfry->${link}=>spin`)).toMatchObject({ url: link });
+    expect(parsePipeArgs(`deepfry,${id},spin`)).toMatchObject({ userId: id });
+    // A `,` or `|` that no step, link or user follows stays in a link, as for the other commands.
+    expect(parsePipeArgs(`deepfry > ${link}?ex=1,2 > swirl`)).toMatchObject({
+      steps: [{ effect: 'deepfry' }, { effect: 'swirl' }],
+      url: `${link}?ex=1,2`,
+    });
+    expect(parsePipeArgs(`deepfry ${link}, swirl`)).toMatchObject({
+      steps: [{ effect: 'deepfry' }, { effect: 'swirl' }],
+      url: link,
+    });
+    expect(parsePipeArgs(`${link}|Hue shift 30`)).toMatchObject({
+      steps: [{ effect: 'hue' }],
+      url: link,
+    });
+    // A negative value is not a user, and 21 digits are no ID.
+    expect(parsePipeArgs(`hue -${id}`)).toMatchObject({ error: 'step' });
+    expect(parsePipeArgs(`deepfry > ${id}123`)).toMatchObject({ error: 'step' });
+  });
+
   it('refuses a second link or user', () => {
     expect(parsePipeArgs('deepfry <@123456789012345678> <@123456789012345679>')).toEqual({
       error: 'usage',

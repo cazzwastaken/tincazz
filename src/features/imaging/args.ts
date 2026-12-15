@@ -16,7 +16,7 @@ import {
 } from './effect-registry.js';
 import { parseMessageLink } from './links.js';
 import { maxPipeSteps, type PipeStep } from './pipe.js';
-import { parsePipeChain, pipeSegments, pipeSeparator } from './pipe-args.js';
+import { parsePipeChain, pipeSegments, pipeSeparator, pipeSeparators } from './pipe-args.js';
 import { isQuoteThemeName, type QuoteThemeName, quoteThemeNames } from './quote-themes.js';
 
 export type BubbleStyle = 'transparent' | 'white';
@@ -228,32 +228,80 @@ export interface PipeArgs {
   userId?: string;
 }
 
+/** A wrapped link or a mention in `?pipe`'s text: its `>` is never a separator. */
+const pipeMarkup = /<(https?:\/\/[^\s<>]+)>|<@!?(\d{17,20})>/gi;
+/** A word split on the step separators, which are kept (every other part). */
+const separatedParts = new RegExp(`(${pipeSeparators.source})`);
+const bareLink = /^<?(https?:\/\/[^\s<>]+)$/i;
+const bareUser = /^\d{17,20}$/;
+/** The first word of every effect's name and label (`deepfry`, `deep`, `flip`...), lower case. */
+const stepWords = new Set(
+  effectNames.flatMap((name) => [name, effectInfo[name].label.toLowerCase().split(' ')[0] ?? '']),
+);
+
 /**
- * Parses the words after `?pipe`: the pipe (`deepfry > swirl 5 > speed`, see `parsePipeChain`)
- * with an optional link or user anywhere around it (a mention's or wrapped link's `>` is not a
- * separator: whole words that are a source are taken out first). No effect at all, or a repeated
- * source, is a usage error; a step that does not parse is a `step` error with its sentence.
+ * Whether `part` of a word, after a `,` or `|` that follows a bare link, starts something else: a
+ * step, a link or a user ID. Otherwise the `,` or `|` and `part` belong to the link
+ * (`https://...?ex=1,2`; a proxied link can have them), as for the other commands.
+ */
+function startsOther(part: string): boolean {
+  return stepWords.has(part.toLowerCase()) || bareLink.test(part) || bareUser.test(part);
+}
+
+/**
+ * Parses the text after `?pipe`: the pipe (`deepfry > swirl 5 > speed`, see `parsePipeChain`)
+ * with an optional link or user anywhere in it, glued to a separator or not
+ * (`deepfry><@id>`, `deepfry,https://...`). Wrapped links and mentions are taken out first, so
+ * their `>` is not a separator; then a bare link or a 17-20 digit user ID between spaces or
+ * separators. No effect at all, or a repeated source, is a usage error; a step that does not
+ * parse is a `step` error with its sentence.
  */
 export function parsePipeArgs(
   rest: string,
 ): PipeArgs | { error: 'usage' } | { error: 'step'; message: string } {
-  const words: string[] = [];
   let url: string | undefined;
   let userId: string | undefined;
-  for (const token of rest.split(/\s+/).filter((t) => t.length > 0)) {
-    const urlMatch = urlToken.exec(token);
-    const userMatch = userToken.exec(token);
-    if (urlMatch?.[1]) {
-      if (url) return { error: 'usage' };
-      url = urlMatch[1];
-    } else if (userMatch) {
-      if (userId) return { error: 'usage' };
-      userId = userMatch[1] ?? userMatch[2];
-    } else {
-      words.push(token);
+  let repeated = false;
+  const takeUrl = (link: string) => {
+    repeated ||= url !== undefined;
+    url = link;
+  };
+  const takeUser = (id: string) => {
+    repeated ||= userId !== undefined;
+    userId = id;
+  };
+  const unwrapped = rest.replace(pipeMarkup, (_, link?: string, id?: string) => {
+    if (link) takeUrl(link);
+    else if (id) takeUser(id);
+    return ' ';
+  });
+  const words = unwrapped.split(/\s+/).map((word) => {
+    const parts = word.split(separatedParts);
+    const kept: string[] = [];
+    for (let at = 0; at < parts.length; at += 2) {
+      const part = parts[at] ?? '';
+      let link = bareLink.exec(part)?.[1];
+      if (link) {
+        for (; ; at += 2) {
+          const separator = parts[at + 1];
+          const next = parts[at + 2];
+          if ((separator !== ',' && separator !== '|') || !next || startsOther(next)) break;
+          link += separator + next;
+        }
+        takeUrl(link);
+        kept.push(' ');
+      } else if (bareUser.test(part)) {
+        takeUser(part);
+        kept.push(' ');
+      } else {
+        kept.push(part);
+      }
+      if (at + 1 < parts.length) kept.push(parts[at + 1] ?? '');
     }
-  }
+    return kept.join('');
+  });
   const text = words.join(' ');
+  if (repeated) return { error: 'usage' };
   if (pipeSegments(text).every((segment) => segment.length === 0)) return { error: 'usage' };
   const parsed = parsePipeChain(text);
   if ('error' in parsed) return { error: 'step', message: parsed.error };
