@@ -73,8 +73,22 @@ rules are in the root "Images".
 ## Performance
 
 Image jobs share the bot's event loop and have `limits.jobTimeoutMs` (20 s, download included),
-two at a time. GIF encoding is most of a job, on one core, and grows with the pixels encoded.
+one per usable CPU and two at most (`limits.concurrency`). GIF encoding is most of a job, on one
+core, and grows with the pixels encoded.
 
+- Startup sizes the work to the machine once (`configureImageWork` in `cpus.ts`, called from
+  `src/index.ts`, which logs the result): usable CPUs are `availableParallelism()` (affinity, a
+  `--cpuset-cpus`) cut to the cgroup CPU quota rounded down, at least 1. The quota is read best
+  effort (`cgroupCpuQuota`: the tightest cgroup v2 `cpu.max` from the process's own group up, else
+  a v1 `cpu.cfs_quota_us`), because Node does not reflect it: measured on Node 24.24 (libuv
+  1.52.1), `docker run --cpus=1` on a 16-thread host still reports 16, while `--cpuset-cpus=0`
+  reports 1. `IMAGE_CONCURRENCY` (1-8) overrides the job count. On a 1-vCPU VPS two worst-case
+  animated jobs sharing the core can reach the timeout, so it runs one at a time.
+- libvips threads (`sharp.concurrency`) are lowered to the usable CPUs, never raised: sharp's musl
+  build (the alpine image) starts one per host core, which a quota then throttles (the glibc build
+  starts at one). Measured in `node:24-alpine` under `--cpus=1` on a quiet 16-thread host, a
+  convolve, resize and 30-frame 512 x 512 GIF encode took 3.5-3.8 s with 16 threads and 2.7 s
+  with 1 (two at once: 7.4 s against 5.6 s).
 - `encodeGif` encodes at effort 4 (`gifEffort`). libvips's default, 7, spends 2-5 times the CPU
   on posters, petpet, deepfry, spin and overlays (a 100-frame deepfry took 71 s against 14 s) for
   files 5-14% smaller that look the same. Below 4 saves little more and makes animations bigger.

@@ -21,6 +21,18 @@ const envSchema = z.object({
   REFUSELESS_API_KEY: z.preprocess(emptyAsUnset, z.string().min(1).optional()),
   /** Base URL of a SearXNG instance (JSON format enabled). Unset means AI chat answers without searching the web. */
   SEARXNG_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
+  /**
+   * Image jobs to run at once. Unset means one per usable CPU (cgroup quota included), at most 2.
+   */
+  IMAGE_CONCURRENCY: z.preprocess(
+    emptyAsUnset,
+    z.coerce
+      .number()
+      .int('IMAGE_CONCURRENCY must be a whole number')
+      .min(1, 'IMAGE_CONCURRENCY must be 1 to 8')
+      .max(8, 'IMAGE_CONCURRENCY must be 1 to 8')
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;

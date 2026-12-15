@@ -32,6 +32,37 @@ describe('ImageJobs', () => {
     expect(deadline).toBeLessThanOrEqual(performance.now() + 5000);
   });
 
+  it('starts waiting tasks when the concurrency is raised, and lets running ones finish when lowered', async () => {
+    const jobs = new ImageJobs({ concurrency: 1 });
+    const gates = [deferred(), deferred(), deferred()];
+    const started: number[] = [];
+    const runs = gates.map((gate, i) =>
+      jobs.run(`u${i}`, async () => {
+        started.push(i);
+        await gate.promise;
+      }),
+    );
+    await flush();
+    expect(started).toEqual([0]);
+    jobs.setConcurrency(2);
+    expect(jobs.concurrent).toBe(2);
+    await flush();
+    expect(started).toEqual([0, 1]);
+    jobs.setConcurrency(1);
+    gates[0]?.resolve();
+    await flush();
+    // one still runs, so the third waits for it
+    expect(started).toEqual([0, 1]);
+    gates[1]?.resolve();
+    await flush();
+    expect(started).toEqual([0, 1, 2]);
+    gates[2]?.resolve();
+    await Promise.all(runs);
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      expect(() => jobs.setConcurrency(bad)).toThrow(RangeError);
+    }
+  });
+
   it('runs at most `concurrency` tasks and starts the next in FIFO order', async () => {
     const jobs = new ImageJobs({ concurrency: 2 });
     const gates = [deferred(), deferred(), deferred(), deferred()];

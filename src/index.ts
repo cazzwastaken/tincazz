@@ -3,6 +3,7 @@ import { createClient } from './client.js';
 import { parseEnv } from './config/env.js';
 import { closeDatabase, type Db, openDatabase } from './db/index.js';
 import { createAiChatRuntime } from './features/ai-chat/index.js';
+import { configureImageWork } from './features/imaging/index.js';
 import { createShutdown } from './shutdown.js';
 
 const env = parseEnv(process.env);
@@ -41,6 +42,12 @@ try {
       : 'AI chat is off (no REFUSELESS_API_KEY)',
   );
   client.logger.info(`Database ready at ${env.DATABASE_PATH}`);
+  const imageWork = configureImageWork({ override: env.IMAGE_CONCURRENCY });
+  client.logger.info(
+    `Image jobs: ${imageWork.jobs} at a time${env.IMAGE_CONCURRENCY ? ' (IMAGE_CONCURRENCY)' : ''}, ` +
+      `${imageWork.threads} libvips thread(s), ${imageWork.cpus} usable CPU(s)` +
+      (imageWork.quota === undefined ? '' : ` (cgroup quota ${imageWork.quota.toFixed(2)})`),
+  );
   await client.login(env.DISCORD_TOKEN);
 } catch (error) {
   client.logger.fatal(error);

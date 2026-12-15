@@ -59,6 +59,11 @@ The container restarts automatically after crashes and reboots (`restart: unless
 as a non-root user with a read-only filesystem and no extra capabilities, and its logs are rotated
 (3 files of 10 MB), so it will not fill the disk.
 
+Image commands run one job per CPU the container may use, two at most: the startup log says how
+many (`Image jobs: 1 at a time, ...`). It counts a `cpus:` limit or `docker run --cpus` quota as
+well as the VPS's cores. Set `IMAGE_CONCURRENCY` in `.env` only to override it, for example to run
+more at once on a larger machine; on one core, two worst-case animated jobs at once can time out.
+
 ## Automatic deploys
 
 The `deploy` job in `docker.yml` runs after a successful publish on `main` (not for tags or pull

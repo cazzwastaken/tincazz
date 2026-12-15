@@ -60,6 +60,20 @@ describe('parseEnv', () => {
     }
   });
 
+  it('reads IMAGE_CONCURRENCY as a whole number of 1 to 8, unset when empty', () => {
+    expect(parseEnv({ DISCORD_TOKEN: 'abc' }).IMAGE_CONCURRENCY).toBeUndefined();
+    expect(
+      parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '' }).IMAGE_CONCURRENCY,
+    ).toBeUndefined();
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '1' }).IMAGE_CONCURRENCY).toBe(1);
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: '8' }).IMAGE_CONCURRENCY).toBe(8);
+    for (const value of ['0', '9', '1.5', 'two', '-1']) {
+      expect(() => parseEnv({ DISCORD_TOKEN: 'abc', IMAGE_CONCURRENCY: value })).toThrow(
+        /IMAGE_CONCURRENCY/,
+      );
+    }
+  });
+
   it('rejects a missing token', () => {
     expect(() => parseEnv({})).toThrow(/DISCORD_TOKEN/);
   });

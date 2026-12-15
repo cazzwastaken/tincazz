@@ -98,8 +98,9 @@ A line ending in "details: <dir>/AGENTS.md" has a nested AGENTS.md in that folde
 
 ```
 src/
-  index.ts        entry point: parse env, create client, log in, handle shutdown and process errors
-                  (an unhandled rejection is logged; an uncaught exception shuts down and exits 1)
+  index.ts        entry point: parse env, create client, size the image work to the CPUs
+                  (`configureImageWork`), log in, handle shutdown and process errors (an unhandled
+                  rejection is logged; an uncaught exception shuts down and exits 1)
   shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
   healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
