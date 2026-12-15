@@ -1,5 +1,11 @@
-import { limits } from './config.js';
-import { budgetFrames, type FrameBudget, type Frames, fullBudget, pageOf } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  samplePlan,
+} from './frames.js';
 import { renderPages, yieldToLoop } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
@@ -97,15 +103,17 @@ export function stillFrameCount(
 }
 
 /**
- * Output frames of a moving effect: a still image becomes `still.frames` frames of `still.delay`
- * ms, or fewer and longer ones (the same loop length) when that would pass the encode budget
- * (`limits.encodePixels`), so the encode never drops frames it rendered: rainbow keeps all 24 up
- * to 512 x 651, and the tallest page (512 x 2048) still gets 7. An animation of fewer than `still.frames` frames is
- * repeated until it has at least as many (as far as the frame and pixel limits allow), so the
- * motion stays smooth. Returns the source page and delay of each output frame.
+ * Output frames of a moving effect, all within the encode budget (`budgetFrames`), so the encode
+ * keeps every frame drawn. A still image becomes `still.frames` frames of `still.delay` ms, or fewer
+ * and longer ones over the same loop when more would not fit: rainbow keeps all 24 up to 512 x 651,
+ * and the tallest page (512 x 2048) gets 7. An animation with more frames than fit is sampled down
+ * evenly first (`samplePlan`: each frame lasts its group, so it plays as long); one of fewer than
+ * `still.frames` frames is played over again until it has at least as many, as far as the budget
+ * allows, so the motion stays smooth and every source frame is still shown. Returns the source page
+ * and delay of each output frame.
  */
 export function motionFrames(
-  frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
+  frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'> & Partial<Pick<Frames, 'loop'>>,
   still: { frames: number; delay: number },
   budget: FrameBudget = fullBudget,
 ): { source: number[]; delay: number[] } {
@@ -119,13 +127,11 @@ export function motionFrames(
           : spreadDelay(still.frames * still.delay, count),
     };
   }
-  const cap = Math.min(
-    limits.maxFrames,
-    Math.floor(limits.maxStripPixels / (frames.width * frames.pageHeight)),
-  );
+  const fit = budgetFrames(frames.width * frames.pageHeight, budget);
+  if (frames.pages > fit) return samplePlan({ ...frames, loop: frames.loop ?? 0 }, fit);
   const repeats = Math.max(
     1,
-    Math.min(Math.ceil(still.frames / frames.pages), Math.floor(cap / frames.pages)),
+    Math.min(Math.ceil(still.frames / frames.pages), Math.floor(fit / frames.pages)),
   );
   const source: number[] = [];
   for (let r = 0; r < repeats; r++) for (let p = 0; p < frames.pages; p++) source.push(p);

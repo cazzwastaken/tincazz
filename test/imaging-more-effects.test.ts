@@ -549,6 +549,81 @@ describe('motion', () => {
     );
   });
 
+  it('fits an animation to the encode budget: sampled when long, repeated whole when short', () => {
+    const rainbowStill = { frames: 24, delay: 50 };
+    const anim = (pages: number, width = 512, pageHeight = 1024, loop = 0) => ({
+      width,
+      pageHeight,
+      pages,
+      delay: Array.from({ length: pages }, () => 100),
+      loop,
+    });
+    // 512 x 1024: 15 frames fit. Two frames play 7 times over (not 12 times, whose every other
+    // frame the encode dropped: frame 1 was never shown)...
+    expect(budgetFrames(512 * 1024)).toBe(15);
+    expect(motionFrames(anim(2), rainbowStill).source).toEqual(
+      Array.from({ length: 14 }, (_, i) => i % 2),
+    );
+    // ...three in order (dropping every other of 24 played them backwards)...
+    expect(motionFrames(anim(3), rainbowStill).source).toEqual(
+      Array.from({ length: 15 }, (_, i) => i % 3),
+    );
+    // ...twelve once, all of them (not half)...
+    expect(motionFrames(anim(12), rainbowStill).source).toEqual(
+      Array.from({ length: 12 }, (_, i) => i),
+    );
+    // ...and a long one sampled evenly down to what fits, before the cycles are counted.
+    const long = motionFrames(anim(100, 512, 512), rainbowStill);
+    expect(long.source).toHaveLength(30);
+    expect(long.delay.reduce((a, b) => a + b, 0)).toBe(10_000);
+    expect(new Set(long.delay)).toEqual(new Set([300, 400]));
+    // one that stops ends on its last frame
+    expect(motionFrames(anim(100, 512, 512, 1), rainbowStill).source.at(-1)).toBe(99);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: limits.maxFrames }),
+        fc.integer({ min: 16, max: 512 }),
+        fc.integer({ min: 16, max: limits.maxPageHeight }),
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 1, max: limits.maxFrames }),
+        (pages, width, pageHeight, wanted, frames) => {
+          const delay = Array.from({ length: pages }, (_, i) => 20 + (i % 5) * 10);
+          const budget = { frames };
+          const out = motionFrames(
+            { width, pageHeight, pages, delay, loop: 0 },
+            { frames: wanted, delay: 50 },
+            budget,
+          );
+          const fit = budgetFrames(width * pageHeight, budget);
+          // the encode keeps every frame drawn
+          expect(out.source.length).toBeLessThanOrEqual(fit);
+          expect(out.delay).toHaveLength(out.source.length);
+          const total = delay.reduce((a, b) => a + b, 0);
+          const played = out.delay.reduce((a, b) => a + b, 0);
+          if (pages > fit) {
+            expect(played).toBe(total);
+          } else {
+            // whole plays of the animation, every frame of it in each, in order
+            expect(played % total).toBe(0);
+            out.source.forEach((page, i) => {
+              expect(page).toBe(i % pages);
+            });
+          }
+        },
+      ),
+    );
+  });
+
+  it('turns a long animation by at most a sixth of a turn a frame, as it shows', async () => {
+    // 100 frames of 512 px: 30 kept, and the turns counted over those 30, so a frame never jumps.
+    const frames = { width: 512, pageHeight: 512, pages: 100, delay: Array(100).fill(100) };
+    const { source, delay } = motionFrames(frames, { frames: 20, delay: 60 });
+    const total = delay.reduce((a, b) => a + b, 0);
+    const turns = loopCycles(total, 1200, source.length);
+    expect(source).toHaveLength(30);
+    expect((360 * turns) / source.length).toBeLessThanOrEqual(60);
+  });
+
   it('spreads a loop over whole centiseconds as evenly as it can', () => {
     expect(spreadDelay(1200, 12)).toEqual(Array.from({ length: 12 }, () => 100));
     expect(spreadDelay(1260, 8)).toEqual([160, 160, 150, 160, 160, 160, 150, 160]);

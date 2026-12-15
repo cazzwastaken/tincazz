@@ -337,6 +337,37 @@ describe('moving effects on a tall still', () => {
   }, 60_000);
 });
 
+describe('moving effects on a short animation', () => {
+  it.each(['zoom', 'shake', 'spin'] as const)(
+    '%s shows every frame of a two-frame GIF, in turn',
+    async (effect) => {
+      // Red then blue, 512 x 1024: repeated past the budget, every other frame was dropped and
+      // only red was left.
+      const input = await makeGif({
+        width: 512,
+        height: 1024,
+        frames: 2,
+        delay: 100,
+        loop: 0,
+        colors: [
+          [255, 0, 0],
+          [0, 0, 255],
+        ],
+      });
+      const result = await renderImage(input, { kind: 'effect', effect });
+      const back = await decodeFrames(result.gif, { maxWidth: 512 });
+      // shake wants 12 frames (6 plays), zoom and spin more (7 plays fit the budget)
+      expect(back.pages).toBe(effect === 'shake' ? 12 : 14);
+      const reds = Array.from({ length: back.pages }, (_, page) => {
+        const [r = 0, , b = 0] = pixelAt(back, page, 256, 512);
+        return r > b;
+      });
+      expect(reds).toEqual(reds.map((_, i) => i % 2 === 0));
+    },
+    60_000,
+  );
+});
+
 describe('frame-wise ops', () => {
   /** A strip whose pixels all differ (odd sizes, so block and cell edges fall mid-page). */
   const strip = (pages: number, loop: number): Frames => {
@@ -478,6 +509,8 @@ describe('size ladder', () => {
     async (effect) => {
       const still = await makePng({ width: 512, height: 1400 });
       expectNeverRises(await rungs(still, { kind: 'effect', effect }), `${effect} still`);
+      const gif = await makeGif({ width: 512, height: 1600, frames: 60, delay: 40, loop: 0 });
+      expectNeverRises(await rungs(gif, { kind: 'effect', effect }), `${effect} gif`);
     },
     60_000,
   );

@@ -5,7 +5,14 @@ import {
   spreadDelay,
   stillFrameCount,
 } from './effect-kit.js';
-import { type FrameBudget, type Frames, fullBudget, pageOf } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  pageOf,
+  samplePlan,
+} from './frames.js';
 import { yieldToLoop } from './raster.js';
 
 // The warp engine behind the `warp` effects. A warp is an inverse map: for every output pixel, the
@@ -383,7 +390,8 @@ export function stillPose(
 /**
  * A warp with a strength, `fieldAt(amount)` for an amount from 0 (none) to 1 (full). A still
  * eases into it, holds it and eases back out, looping (`stillPose`); an animation keeps its
- * frames and timing and gets the full warp on each, its map computed once.
+ * timing and gets the full warp on each frame, its map computed once, on only the frames the
+ * budget keeps (sampled evenly, `samplePlan`), so none is warped for the encode to drop.
  */
 export function poseWarp(
   frames: Frames,
@@ -392,7 +400,11 @@ export function poseWarp(
   signal: AbortSignal | undefined,
   budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  if (frames.pages > 1) return warpEvery(frames, fieldAt(1), look, signal);
+  if (frames.pages > 1) {
+    const field = fieldAt(1);
+    const kept = samplePlan(frames, budgetFrames(frames.width * frames.pageHeight, budget));
+    return warpFrames(frames, { ...kept, loop: frames.loop, look, field: () => field }, signal);
+  }
   const timeline = stillPose(frames, budget);
   const fields = new Map<number, WarpField>();
   const fieldOf = (amount: number) => {
