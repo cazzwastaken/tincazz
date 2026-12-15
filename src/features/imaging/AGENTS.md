@@ -110,14 +110,19 @@ core, and grows with the pixels encoded.
   the decoded page size, before any pixel is decoded (`DecodeOptions.maxFrames`), and the strip
   keeps only those. A frame-wise op's page size is learnt by running it on a blank two-frame strip
   (skipped when the whole strip would fit the budget even four times bigger); an effect keeps its
-  page size, and declares in `sampling` when it takes more or fewer source frames than it outputs
-  (boomerang, `boomerangSourceFrames`) or must be sampled as an animation that stops (freeze,
-  reverse, boomerang); a template asks with the exact scene it draws (`photoDecode` and the
-  templates' decode options: the wanted name and the painting's placard are measured). Ops that make frames of
-  their own make no more than the budget (`motionFrames`, `stillPose`, `poseWarp`, `boomerangPlan`,
-  `reverse`, `jumble`, triggered's `tickTimeline`), so the encode keeps every frame drawn and a
-  frame is never computed to be dropped. `renderImage` still samples anything over the budget
-  before encoding (greentext's post grows with its frames).
+  page size unless it declares `outputPage` (rotate: `rotatedPagePixels`, the turned page that
+  fills the rung), and declares in `sampling` when it takes more or fewer source frames than it
+  outputs (boomerang, `boomerangSourceFrames`) or must be sampled as an animation that stops
+  (freeze, reverse, boomerang); greentext lays its post out first (`greentextLayout`: the text
+  only, no frame drawn) for its page height; a template asks with the exact scene it draws
+  (`photoDecode` and the templates' decode options: the wanted name and the painting's placard are
+  measured). Ops that make frames of their own make no more than the budget (`motionFrames`,
+  `stillPose`, `poseWarp`, `boomerangPlan`, `reverse`, `jumble`, triggered's `tickTimeline`), and
+  greentext and rotate sample what they are given to it before drawing (a no-op after the
+  decode), so the encode keeps every frame drawn and a frame is never computed to be dropped
+  (`test/imaging-render.test.ts`: on a 100-frame 512 x 280 GIF greentext used to draw 100 frames
+  and encode 81, rotate 45 draw 55 and encode 30). `renderImage` still samples anything over the
+  budget before encoding, as a backstop.
 - The size ladder (`renderImage`): 512, 512 squeezed, 384, 256, then 256 with every other frame
   merged. The first rung that encodes sets the frame count: later rungs keep at most as many
   (`budget.frames`), so a narrower rung never encodes more pixels than the first and the byte

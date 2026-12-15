@@ -573,6 +573,33 @@ describe('frame-wise ops', () => {
     60_000,
   );
 
+  // Ops whose pages grow past what they decoded for: a greentext post around its thumbnail, a
+  // frame turned to fill the rung. Each draws exactly the frames the GIF encodes.
+  let wideGif: Promise<Buffer> | undefined;
+  const gif512x280 = () => {
+    wideGif ??= makeGif({ width: 512, height: 280, frames: 100, delay: 40, loop: 0 });
+    return wideGif;
+  };
+  it.each([
+    ['greentext', { kind: 'greentext', text: '>be me\n>draw every frame' }],
+    ['a long greentext', { kind: 'greentext', text: '>be me\n'.repeat(40) }],
+    ['rotate 45', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: 45 } }],
+    ['rotate -30', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: -30 } }],
+    ['rotate 90', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: 90 } }],
+  ] satisfies [string, ImageOperation][])(
+    '%s draws only the frames it encodes',
+    async (_name, op) => {
+      const input = await gif512x280();
+      const drawn = await renderRung(input, op, 512, fullBudget);
+      const fit = budgetFrames(drawn.width * drawn.pageHeight);
+      expect(fit).toBeLessThan(100);
+      expect(drawn.pages).toBe(fit);
+      const result = await renderImage(input, op);
+      expect(result.pages).toBe(drawn.pages);
+    },
+    60_000,
+  );
+
   it('renders a caption over the budget as sampling it after would', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const result = await renderImage(input, caption);

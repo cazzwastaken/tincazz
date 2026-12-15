@@ -24,7 +24,7 @@ import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import { type FrameBudget, type Frames, fullBudget } from './frames.js';
 import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
-import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
+import { hflip, rotate, rotatedPagePixels, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, boomerangSourceFrames, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
 import { bulge, explode, implode, ripple, swirl, warpStrength, wave } from './warps.js';
@@ -77,6 +77,16 @@ export interface EffectSpec<P extends EffectParam | undefined> {
    * `boomerang` turns on it).
    */
   sampling?: EffectSampling;
+  /**
+   * The pixels of one output page for a source page of `width` x `pageHeight`, for an effect whose
+   * pages change size with its value (`rotate`), so the size ladder keeps only the frames that fit
+   * the encode budget at that size (`decodeCap` in `render.ts`). Default: the source page's.
+   */
+  outputPage?: (
+    width: number,
+    pageHeight: number,
+    context: { value: ParamValue<P>; maxWidth: number },
+  ) => number;
   /** an optional value the player can give, such as a colour; missing, the default is used */
   param?: P;
   /** The effect itself: the value is the parsed parameter or its default. */
@@ -118,6 +128,12 @@ export interface EffectDefinition {
   readonly frameWise: boolean;
   readonly upscales: boolean;
   readonly sampling: EffectSampling;
+  readonly outputPage: (
+    width: number,
+    pageHeight: number,
+    value: EffectValue | undefined,
+    maxWidth: number,
+  ) => number;
   readonly param: EffectParam | undefined;
   readonly apply: (
     frames: Frames,
@@ -143,6 +159,13 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     frameWise: spec.frameWise ?? false,
     upscales: spec.upscales ?? true,
     sampling: spec.sampling ?? {},
+    outputPage: (width, pageHeight, value, maxWidth) =>
+      spec.outputPage
+        ? spec.outputPage(width, pageHeight, {
+            value: resolveParamValue(param, value),
+            maxWidth: Math.max(width, maxWidth),
+          })
+        : width * pageHeight,
     param,
     apply: async (frames, value, context) =>
       spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
@@ -355,7 +378,10 @@ const registry = {
       default: 90,
       suggestions: [-90, -45, 45, 90, 180],
     },
-    apply: (frames, { value, signal, maxWidth }) => rotate(frames, value, maxWidth, signal),
+    outputPage: (width, pageHeight, { value, maxWidth }) =>
+      rotatedPagePixels(width, pageHeight, value, maxWidth),
+    apply: (frames, { value, signal, maxWidth, budget }) =>
+      rotate(frames, value, maxWidth, signal, budget),
   }),
   stretch: defineEffect({
     label: 'Stretch (wide)',
@@ -589,6 +615,20 @@ export function effectUpscales(effect: EffectName): boolean {
 /** How the size ladder samples an animation for `effect` (see `EffectSpec.sampling`). */
 export function effectSampling(effect: EffectName): EffectSampling {
   return registry[effect].sampling;
+}
+
+/**
+ * The pixels of `effect`'s output page for a source page of `width` x `pageHeight` at a rung of
+ * `maxWidth` (see `EffectSpec.outputPage`).
+ */
+export function effectOutputPage(
+  effect: EffectName,
+  width: number,
+  pageHeight: number,
+  value: EffectValue | undefined,
+  maxWidth: number,
+): number {
+  return registry[effect].outputPage(width, pageHeight, value, maxWidth);
 }
 
 /** The effect's parameter, or undefined when it takes no value. */

@@ -8,6 +8,7 @@ import {
   applyEffect,
   type EffectName,
   effectFrameWise,
+  effectOutputPage,
   effectSampling,
   effectUpscales,
 } from './effect-registry.js';
@@ -21,7 +22,7 @@ import {
   halveFrames,
   sampleFrames,
 } from './frames.js';
-import { applyGreentext, greentextPhotoBounds } from './greentext.js';
+import { applyGreentext, greentextLayout, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
 import { applyPetpet, petpetSize } from './petpet.js';
@@ -211,7 +212,7 @@ export async function applyOperation(
     case 'caption':
       return applyCaption(frames, op.text, signal);
     case 'greentext':
-      return applyGreentext(frames, op.text, width, signal);
+      return applyGreentext(frames, op.text, width, signal, budget);
     case 'gif':
       return frames;
     case 'effect':
@@ -262,10 +263,22 @@ function decodeCap(
       return budgetFrames(probe.width * probe.pageHeight, budget);
     };
   }
+  if (op.kind === 'greentext') {
+    // the post's page height comes from its text: lay it out (text only, no frame drawn) to learn it
+    return async (width, pageHeight, pages) => {
+      // every page fits even at the tallest post: no layout needed
+      if (pages * maxWidth * limits.maxPageHeight <= limits.encodePixels) {
+        return Math.min(pages, budget.frames);
+      }
+      const layout = await greentextLayout(op.text, maxWidth, { width, pageHeight }, signal);
+      return budgetFrames(maxWidth * layout.pageHeight, budget);
+    };
+  }
   if (op.kind === 'effect') {
     const { frames } = effectSampling(op.effect);
     return (width, pageHeight) => {
-      const fit = budgetFrames(width * pageHeight, budget);
+      const page = effectOutputPage(op.effect, width, pageHeight, op.value, maxWidth);
+      const fit = budgetFrames(page, budget);
       return frames ? frames(fit) : fit;
     };
   }
