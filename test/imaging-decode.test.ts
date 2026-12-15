@@ -111,6 +111,29 @@ describe('decodeFrames', () => {
     expect(still.pages).toBe(1);
   });
 
+  it("passes on what the op's frame count throws, not as a broken image", async () => {
+    const gif = await makeGif({ width: 64, height: 16, frames: 4, delay: 30, loop: 0 });
+    const bug = new TypeError('a bug in the op');
+    await expect(
+      decodeFrames(gif, {
+        maxWidth: 512,
+        maxFrames: async () => {
+          throw bug;
+        },
+      }),
+    ).rejects.toBe(bug);
+    // an op refusing the source still answers the player
+    const refused = new ImagingError(messages.tooManyPixels);
+    await expect(
+      decodeFrames(gif, {
+        maxWidth: 512,
+        maxFrames: () => {
+          throw refused;
+        },
+      }),
+    ).rejects.toBe(refused);
+  });
+
   it('rejects a source frame over the side limit', async () => {
     const png = await makePng({ width: 5000, height: 10 });
     await expect(decodeFrames(png, { maxWidth: 512 })).rejects.toThrow(

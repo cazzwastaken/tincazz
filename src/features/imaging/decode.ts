@@ -49,8 +49,32 @@ export async function decodeFrames(input: Buffer, options: DecodeOptions): Promi
     return await decode(input, options);
   } catch (error) {
     if (options.signal?.aborted) throw error;
+    if (error instanceof CallerError) throw error.cause;
     if (error instanceof ImagingError) throw error;
     throw new ImagingError(messages.notImage);
+  }
+}
+
+/**
+ * An error thrown by the caller's `maxFrames` (a frame-wise op's probe runs the op): it is passed
+ * on as it was thrown, so a bug in an op is not reported as a broken image.
+ */
+class CallerError extends Error {
+  constructor(cause: unknown) {
+    super('maxFrames failed', { cause });
+  }
+}
+
+async function askMaxFrames(
+  maxFrames: NonNullable<DecodeOptions['maxFrames']>,
+  width: number,
+  pageHeight: number,
+  pages: number,
+): Promise<number> {
+  try {
+    return await maxFrames(width, pageHeight, pages);
+  } catch (error) {
+    throw new CallerError(error);
   }
 }
 
@@ -149,7 +173,9 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
   if (stripCap < 1) throw new ImagingError(messages.tooManyPixels);
   const total = leadingPages(srcPages, head.delay, options.firstMs);
   const wanted =
-    total > 1 && options.maxFrames ? await options.maxFrames(width, pageHeight, total) : stripCap;
+    total > 1 && options.maxFrames
+      ? await askMaxFrames(options.maxFrames, width, pageHeight, total)
+      : stripCap;
   signal?.throwIfAborted();
   const cap = Math.max(1, Math.min(stripCap, wanted));
 
