@@ -128,16 +128,30 @@ describe('encodeGif', () => {
     // each rounding is carried into the next frame
     expect(gifDelays([25, 25, 25, 25])).toEqual([30, 20, 30, 20]);
     expect(gifDelays([33, 33, 34])).toEqual([30, 40, 30]);
+    // so is what a short frame gains to the minimum: the next frames give it back
+    expect(gifDelays([14, 100])).toEqual([20, 90]);
+    expect(gifDelays([16, 17, 16, 17, 200])).toEqual([20, 20, 20, 20, 190]);
+    // a frame past the longest delay is cut short, not carried into the next
+    expect(gifDelays([70_000, 40])).toEqual([maxGifDelayMs, 40]);
     const back = await decodeFrames(await encodeGif(strip(16, 8, [12, 12, 33, 33, 34])), {
       maxWidth: 512,
     });
-    expect(back.delay).toEqual([20, 20, 40, 30, 30]);
+    expect(back.delay).toEqual([20, 20, 20, 30, 30]);
+    const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     fc.assert(
       fc.property(fc.array(fc.integer({ min: 20, max: 60_000 }), { maxLength: 50 }), (delays) => {
         const out = gifDelays(delays);
         expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
         // the whole loop is off by less than half a centisecond
-        const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+        expect(Math.abs(sum(out) - sum(delays))).toBeLessThanOrEqual(5);
+      }),
+    );
+    fc.assert(
+      fc.property(fc.array(fc.integer({ min: 0, max: 60_000 }), { maxLength: 50 }), (short) => {
+        // any frames, short ones included, then one long enough to give back what they gained
+        const delays = [...short, 30 * short.length + 20];
+        const out = gifDelays(delays);
+        expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
         expect(Math.abs(sum(out) - sum(delays))).toBeLessThanOrEqual(5);
       }),
     );
