@@ -38,7 +38,7 @@ export type WarpField = (xy: Float32Array, from: number, to: number, light?: Flo
  * About this many pixels are warped between two turns of the event loop: a few milliseconds of
  * work, so the gateway heartbeat, timers and other commands are never held up for long.
  */
-export const warpSlicePixels = 1 << 16;
+export const warpSlicePixels = 1 << 15;
 
 /** Rows of a `width`-pixel frame warped between two turns of the event loop. */
 export function warpSliceRows(width: number): number {
@@ -59,10 +59,78 @@ export function identityField(width: number): WarpField {
 }
 
 /**
+ * Where a map shrinks the source (an output pixel spans more than `supersample.from` source pixels,
+ * as in a strong swirl's middle), a pixel averages 2 x 2 points spread over its footprint, or 3 x 3
+ * past `supersample.three`: one point would skip whole lines of line art and text and alias into
+ * moiré. Elsewhere one point is enough, so most of a frame costs no more.
+ */
+export const supersample = { from: 1.5, three: 3 } as const;
+
+/**
+ * Adds the bilinear sample of `src` at `u`, `v` (pixel centres on whole numbers; outside the
+ * source reads its nearest edge pixel) to `sum`, premultiplied: red, green and blue times alpha,
+ * then alpha.
+ */
+function tap(
+  src: Uint8Array,
+  width: number,
+  height: number,
+  u: number,
+  v: number,
+  sum: Float64Array,
+): void {
+  const maxX = width - 1;
+  const maxY = height - 1;
+  let x0 = Math.floor(u);
+  let y0 = Math.floor(v);
+  const fx = u - x0;
+  const fy = v - y0;
+  let x1 = x0 + 1;
+  let y1 = y0 + 1;
+  if (x0 < 0 || y0 < 0 || x1 > maxX || y1 > maxY) {
+    x0 = Math.min(maxX, Math.max(0, x0));
+    x1 = Math.min(maxX, Math.max(0, x1));
+    y0 = Math.min(maxY, Math.max(0, y0));
+    y1 = Math.min(maxY, Math.max(0, y1));
+  }
+  const i00 = (y0 * width + x0) * 4;
+  const i10 = (y0 * width + x1) * 4;
+  const i01 = (y1 * width + x0) * 4;
+  const i11 = (y1 * width + x1) * 4;
+  // Premultiply: each tap counts by its weight times its alpha.
+  const a00 = (1 - fx) * (1 - fy) * (src[i00 + 3] ?? 0);
+  const a10 = fx * (1 - fy) * (src[i10 + 3] ?? 0);
+  const a01 = (1 - fx) * fy * (src[i01 + 3] ?? 0);
+  const a11 = fx * fy * (src[i11 + 3] ?? 0);
+  sum[0] =
+    (sum[0] ?? 0) +
+    (src[i00] ?? 0) * a00 +
+    (src[i10] ?? 0) * a10 +
+    (src[i01] ?? 0) * a01 +
+    (src[i11] ?? 0) * a11;
+  sum[1] =
+    (sum[1] ?? 0) +
+    (src[i00 + 1] ?? 0) * a00 +
+    (src[i10 + 1] ?? 0) * a10 +
+    (src[i01 + 1] ?? 0) * a01 +
+    (src[i11 + 1] ?? 0) * a11;
+  sum[2] =
+    (sum[2] ?? 0) +
+    (src[i00 + 2] ?? 0) * a00 +
+    (src[i10 + 2] ?? 0) * a10 +
+    (src[i01 + 2] ?? 0) * a01 +
+    (src[i11 + 2] ?? 0) * a11;
+  sum[3] = (sum[3] ?? 0) + a00 + a10 + a01 + a11;
+}
+
+/**
  * Samples `src` (straight-alpha RGBA, `width` x `height`) at the points in `xy` for rows `from` to
  * `to` of `dst`. Bilinear on premultiplied alpha: each tap's colour is weighted by its coverage
  * and the sum divided by the total, so a half-transparent edge keeps its colour. A point on a
  * pixel's centre gives that pixel exactly; a point outside the source reads its nearest edge pixel.
+ * Where the map shrinks the source, several points per pixel are averaged (`supersample`); how far
+ * apart they go comes from the map's step to the previous pixel and row (the next one at the first
+ * column or row), so the rows before `to` (and row `from` - 1 or 1) must be in `xy` already.
  */
 export function sampleRows(
   src: Uint8Array,
@@ -73,34 +141,88 @@ export function sampleRows(
   from: number,
   to: number,
 ): void {
-  const maxX = width - 1;
-  const maxY = height - 1;
-  for (let y = from, m = from * width * 2, o = from * width * 4; y < to; y++) {
+  const sum = new Float64Array(4);
+  const row = width * 2;
+  const far = supersample.from * supersample.from;
+  const farther = supersample.three * supersample.three;
+  for (let y = from, m = from * row, o = from * width * 4; y < to; y++) {
+    // The step to the previous row, or to the next from the first (none in a one-row frame).
+    const dy = y > 0 ? -row : height > 1 ? row : 0;
     for (let x = 0; x < width; x++, m += 2, o += 4) {
       const u = (xy[m] ?? 0) - 0.5;
       const v = (xy[m + 1] ?? 0) - 0.5;
-      let x0 = Math.floor(u);
-      let y0 = Math.floor(v);
-      const fx = u - x0;
-      const fy = v - y0;
-      let x1 = x0 + 1;
-      let y1 = y0 + 1;
-      if (x0 < 0 || y0 < 0 || x1 > maxX || y1 > maxY) {
-        x0 = Math.min(maxX, Math.max(0, x0));
-        x1 = Math.min(maxX, Math.max(0, x1));
-        y0 = Math.min(maxY, Math.max(0, y0));
-        y1 = Math.min(maxY, Math.max(0, y1));
+      const dx = x > 0 ? -2 : width > 1 ? 2 : 0;
+      // How far the source moves for one output pixel across and down.
+      const ux = u + 0.5 - (xy[m + dx] ?? 0);
+      const vx = v + 0.5 - (xy[m + dx + 1] ?? 0);
+      const uy = u + 0.5 - (xy[m + dy] ?? 0);
+      const vy = v + 0.5 - (xy[m + dy + 1] ?? 0);
+      const span = Math.max(ux * ux + vx * vx, uy * uy + vy * vy);
+      if (!(span > far)) {
+        // One point, the common case, inline: most pixels of most warps come this way.
+        const maxX = width - 1;
+        const maxY = height - 1;
+        let x0 = Math.floor(u);
+        let y0 = Math.floor(v);
+        const fx = u - x0;
+        const fy = v - y0;
+        let x1 = x0 + 1;
+        let y1 = y0 + 1;
+        if (x0 < 0 || y0 < 0 || x1 > maxX || y1 > maxY) {
+          x0 = Math.min(maxX, Math.max(0, x0));
+          x1 = Math.min(maxX, Math.max(0, x1));
+          y0 = Math.min(maxY, Math.max(0, y0));
+          y1 = Math.min(maxY, Math.max(0, y1));
+        }
+        const i00 = (y0 * width + x0) * 4;
+        const i10 = (y0 * width + x1) * 4;
+        const i01 = (y1 * width + x0) * 4;
+        const i11 = (y1 * width + x1) * 4;
+        const a00 = (1 - fx) * (1 - fy) * (src[i00 + 3] ?? 0);
+        const a10 = fx * (1 - fy) * (src[i10 + 3] ?? 0);
+        const a01 = (1 - fx) * fy * (src[i01 + 3] ?? 0);
+        const a11 = fx * fy * (src[i11 + 3] ?? 0);
+        const alpha = a00 + a10 + a01 + a11;
+        if (!(alpha > 0)) {
+          dst[o] = 0;
+          dst[o + 1] = 0;
+          dst[o + 2] = 0;
+          dst[o + 3] = 0;
+          continue;
+        }
+        const k = 1 / alpha;
+        dst[o] =
+          ((src[i00] ?? 0) * a00 +
+            (src[i10] ?? 0) * a10 +
+            (src[i01] ?? 0) * a01 +
+            (src[i11] ?? 0) * a11) *
+          k;
+        dst[o + 1] =
+          ((src[i00 + 1] ?? 0) * a00 +
+            (src[i10 + 1] ?? 0) * a10 +
+            (src[i01 + 1] ?? 0) * a01 +
+            (src[i11 + 1] ?? 0) * a11) *
+          k;
+        dst[o + 2] =
+          ((src[i00 + 2] ?? 0) * a00 +
+            (src[i10 + 2] ?? 0) * a10 +
+            (src[i01 + 2] ?? 0) * a01 +
+            (src[i11 + 2] ?? 0) * a11) *
+          k;
+        dst[o + 3] = alpha;
+        continue;
       }
-      const i00 = (y0 * width + x0) * 4;
-      const i10 = (y0 * width + x1) * 4;
-      const i01 = (y1 * width + x0) * 4;
-      const i11 = (y1 * width + x1) * 4;
-      // Premultiply: each tap counts by its weight times its alpha.
-      const a00 = (1 - fx) * (1 - fy) * (src[i00 + 3] ?? 0);
-      const a10 = fx * (1 - fy) * (src[i10 + 3] ?? 0);
-      const a01 = (1 - fx) * fy * (src[i01 + 3] ?? 0);
-      const a11 = fx * fy * (src[i11 + 3] ?? 0);
-      const alpha = a00 + a10 + a01 + a11;
+      // The points sit at the middles of an n x n split of the pixel, along the map's steps.
+      const n = span > farther ? 3 : 2;
+      sum.fill(0);
+      for (let j = 0; j < n; j++) {
+        const oy = (j + 0.5) / n - 0.5;
+        for (let i = 0; i < n; i++) {
+          const ox = (i + 0.5) / n - 0.5;
+          tap(src, width, height, u + ox * ux + oy * uy, v + ox * vx + oy * vy, sum);
+        }
+      }
+      const alpha = sum[3] ?? 0;
       if (!(alpha > 0)) {
         dst[o] = 0;
         dst[o + 1] = 0;
@@ -109,25 +231,10 @@ export function sampleRows(
         continue;
       }
       const k = 1 / alpha;
-      dst[o] =
-        ((src[i00] ?? 0) * a00 +
-          (src[i10] ?? 0) * a10 +
-          (src[i01] ?? 0) * a01 +
-          (src[i11] ?? 0) * a11) *
-        k;
-      dst[o + 1] =
-        ((src[i00 + 1] ?? 0) * a00 +
-          (src[i10 + 1] ?? 0) * a10 +
-          (src[i01 + 1] ?? 0) * a01 +
-          (src[i11 + 1] ?? 0) * a11) *
-        k;
-      dst[o + 2] =
-        ((src[i00 + 2] ?? 0) * a00 +
-          (src[i10 + 2] ?? 0) * a10 +
-          (src[i01 + 2] ?? 0) * a01 +
-          (src[i11 + 2] ?? 0) * a11) *
-        k;
-      dst[o + 3] = alpha;
+      dst[o] = (sum[0] ?? 0) * k;
+      dst[o + 1] = (sum[1] ?? 0) * k;
+      dst[o + 2] = (sum[2] ?? 0) * k;
+      dst[o + 3] = alpha / (n * n);
     }
   }
 }

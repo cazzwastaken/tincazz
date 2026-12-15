@@ -9,6 +9,7 @@ import {
   poseWarp,
   sampleRows,
   stillPose,
+  supersample,
   type WarpField,
   warpEvery,
   warpSliceRows,
@@ -67,6 +68,40 @@ describe('warp sampling', () => {
       xy.set([-5, 0.5, 9, 0.5]);
     };
     expect([...sampled(src, 2, 1, outside)]).toEqual([10, 20, 30, 255, 40, 50, 60, 255]);
+  });
+
+  it('averages several points where the map shrinks the source, so fine lines do not alias', () => {
+    // Black and white columns, each output pixel showing every fourth one: one point per pixel
+    // would land on black every time.
+    const width = 32;
+    const src = Buffer.alloc(width * 2 * 4);
+    for (let i = 0; i < width * 2; i++) src.fill(i % 2 ? 255 : 0, i * 4, i * 4 + 3);
+    for (let i = 3; i < src.length; i += 4) src[i] = 255;
+    const squeeze: WarpField = (xy, from, to) => {
+      for (let y = from, m = from * width * 2; y < to; y++) {
+        for (let x = 0; x < width; x++, m += 2) {
+          xy[m] = 4 * x + 0.5;
+          xy[m + 1] = y + 0.5;
+        }
+      }
+    };
+    const out = sampled(src, width, 2, squeeze);
+    for (let x = 1; x < 7; x++) {
+      expect(out[x * 4] ?? 0, `pixel ${x}`).toBeGreaterThan(40);
+      expect(out[x * 4] ?? 0, `pixel ${x}`).toBeLessThan(215);
+      expect(out[x * 4 + 3], `pixel ${x}`).toBe(255);
+    }
+    // A shift, however far, is one point a pixel: the pixels come back exactly.
+    const shifted: WarpField = (xy, from, to) => {
+      for (let y = from, m = from * width * 2; y < to; y++) {
+        for (let x = 0; x < width; x++, m += 2) {
+          xy[m] = Math.min(width - 0.5, x + 2.5);
+          xy[m + 1] = y + 0.5;
+        }
+      }
+    };
+    expect([...sampled(src, width, 2, shifted).subarray(0, 16)]).toEqual([...src.subarray(8, 24)]);
+    expect(supersample.from).toBeGreaterThan(1);
   });
 
   it('a point that is not a number reads as transparent instead of failing', () => {

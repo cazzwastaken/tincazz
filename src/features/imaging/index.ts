@@ -329,6 +329,7 @@ export {
   poseWarp,
   sampleRows,
   stillPose,
+  supersample,
   type WarpField,
   type WarpLook,
   type WarpPlan,
