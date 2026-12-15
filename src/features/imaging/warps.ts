@@ -375,7 +375,7 @@ export function rippleField(
 
 /**
  * A still's moving warps: this many frames, one cycle. Kept short because the GIF encode costs
- * far more than the warp, about 0.4 s a frame for a 512 px photo.
+ * far more than the warp, about 0.1 s a frame of a 512 px photo.
  */
 const motion = { frames: 12, delay: 80, periodMs: 1000 } as const;
 

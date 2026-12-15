@@ -338,7 +338,7 @@ export function warpEvery(
 /**
  * How a still image eases into a warp and back: a moment unwarped, `ease` steps in, a hold at full
  * strength, and the same steps back out, looping. Twelve frames: the GIF encode, not the warp, is
- * most of a job (about 0.4 s a frame for a 512 px photo).
+ * most of a job (about 0.1 s a frame of a 512 px photo, three times the warp's).
  */
 export const poseTiming = { restMs: 400, ease: 6, stepMs: 60, holdMs: 1400 } as const;
 

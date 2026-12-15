@@ -108,7 +108,8 @@ two at a time. GIF encoding is most of a job, on one core, and grows with the pi
   pixels.
 - Per-pixel JavaScript goes through `renderPages` (the event loop gets a turn before each page) or
   yields per page itself with `yieldToLoop` from `raster.ts` (`mapBytes`, `circle`, the mirrors, the
-  meme and poster loops, the templates; the effects' `mapPagePixels` and `animate`). A 100-frame
+  meme and poster loops, the templates; the effects' `mapPagePixels` and `animate`; the warp engine
+  per slice of rows). A 100-frame
   strip is 26 million pixels: one loop over all of it holds the whole bot for 100 ms to 1 s.
   `test/imaging-event-loop.test.ts` checks this and that the output is unchanged.
 
@@ -133,7 +134,7 @@ before it, default false), `upscales` (default true), an optional `param` and `a
 To add an effect:
 
 1. Write `(frames: Frames, ...) => Frames | Promise<Frames>` in any file of this folder
-   (`effects.ts`, or a new one like `warp.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
+   (`effects.ts`, or a new one like `warps.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
    `mapPagePixels`, `animate`, `motionFrames`, ...). Never import the registry from it.
 2. Add one entry to `registry` under its family's comment (a new family also goes in
    `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`. The context
@@ -195,34 +196,50 @@ the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in
 
 - A warp is an inverse map, a `WarpField`: for every output pixel, the source point it shows (a
   pixel's centre at +0.5), written a range of rows at a time. A field is a pure function of the
-  frame size and its amount: the identity at amount 0, every point inside the frame, never NaN
-  (`test/imaging-warps.test.ts` checks each field for all three). A lit field also writes a light
-  per pixel from -1 (black) to 1 (white), like ripple's glints.
+  frame size and its amount (and phase, for wave and ripple): the identity at amount 0, every point
+  inside the frame, never NaN (`test/imaging-warps.test.ts` checks each field for all three). A lit
+  field also writes a light per pixel from -1 (black) to 1 (white): ripple's glints, explode's
+  cracks and flash.
 - `warpFrames` samples bilinearly on premultiplied alpha (no dark fringe at transparent edges),
   reads outside the source as its nearest edge pixel, and computes a map once for consecutive
-  frames that share a field (every frame of a GIF under a pose warp).
-- It works `warpSlicePixels` (64k) pixels at a time with a turn of the event loop between slices
-  (`yieldToLoop` from `raster.ts`, then a check of the job's `signal`), because the gateway heartbeat shares the loop.
-  A slice takes about 1.5-2.5 ms; keep any loop you add under ~10 ms between turns (50 ms is the
-  limit). Tabulate per-pixel `**`, `Math.sin` and the like once per field (`lensField` and
-  `rippleField` do): computed per pixel, they made those fields up to five times slower.
-- `poseWarp(frames, fieldAt(amount))`: a still eases in, holds and eases back out
-  (`poseTimeline`, 12 frames); a GIF gets the full warp on every frame. `motionWarp(frames, still,
-  fieldAt(phase))`: a still loops 12 frames of 80 ms; a GIF gets whole cycles over its length.
+  frames that share a field (every frame of a GIF under a pose warp). Where the map shrinks the
+  source (its step between neighbouring pixels passes `supersample.from`, 1.5 source pixels: a
+  strong swirl, implode's middle, magik's seams), a pixel averages 2 x 2 points over its footprint,
+  3 x 3 past 3; one point there skipped whole lines of line art and text, aliasing into moiré.
+  Elsewhere it stays one inline point, so most warps cost no more.
+- It works `warpSlicePixels` (32k) pixels at a time with a turn of the event loop between slices
+  (`yieldToLoop` from `raster.ts`, then a check of the job's `signal`), because the gateway
+  heartbeat shares the loop. A fully supersampled slice (swirl at 10) takes about 10 ms; keep any
+  loop you add under ~10 ms between turns (50 ms is the limit). Tabulate per-pixel `**`,
+  `Math.sin` and the like once per field (`lensField` and `rippleField` do): computed per pixel,
+  they made those fields up to five times slower.
+- `poseWarp(frames, fieldAt(amount))`: a still eases in, holds and eases back out (`stillPose`:
+  `poseTimeline`'s 12 frames, or fewer and longer ones where 12 would pass the encode budget, like
+  `motionFrames`); a GIF gets the full warp on every frame through one map, so swirl, bulge,
+  implode and explode are `frameWise`. `motionWarp(frames, still, fieldAt(phase))`: a still loops
+  12 frames of 80 ms (`motionFrames`); a GIF gets `loopCycles` whole cycles over its frames, so a
+  slideshow still moves. Magik (its seams come from several frames), wave and ripple are not
+  frame-wise.
+- Explode is shards, not a lens profile: 11 seeded wedges round the centre, each pushed out (over a
+  lens through the corners, at most 4 times in the middle, never an infinite blow-up) and twisted
+  a little differently, so their edges break apart; its light darkens the cracks and flashes the
+  middle. Its shards are not symmetric, unlike the other lens warps.
 
 To add a warp: its field in `warps.ts` (or a new file), a function `(frames, strength, signal)`
 that maps the strength to an amount and calls `poseWarp` or `motionWarp`, an entry in the `warp`
-family with `param: strength`, the field in the tables of `test/imaging-warps.test.ts` and a row in
-`docs/effects.md`. Render it on a photo, a face, a transparent sticker and a GIF at strengths 1, 5
-and 10 and look at the frames before settling its numbers.
+family with `param: strength` (and `frameWise: true` for a pose warp), the field in the tables of
+`test/imaging-warps.test.ts` and a row in `docs/effects.md`. Render it on a photo, line art or
+text, a transparent sticker, a GIF and a slideshow GIF at strengths 1, 5 and 10 and look at the
+frames before settling its numbers: strength 1 should already show.
 
-Measured on a quiet 16-thread desktop: a 512 x 512 still warps in 0.08-0.16 s, 100 frames of
-512 x 512 in 0.6-1.1 s and of 512 x 1024 in 1.3-2.3 s, with the longest block 3-12 ms (a GC pause
-sometimes adds up to ~30 ms). The GIF encode is most of a job, about 0.4 s a frame of a 512 px
-photo, so a still gets 12 frames (`spin` has 20): a warped 512 px photo takes 4.3-5.7 s end to
-end (`spin` 7 s), a 40-frame 320 x 240 GIF 4.1-5.2 s (`spin` 4 s) and 7.4 s for ripple, whose
-light gives the quantiser more colours. A 100-frame photographic GIF can run out of the job time
-like any effect that resamples it, `spin` included.
+Measured on a quiet 16-thread desktop (`renderImage`, encode included): a 512 x 512 photo still
+takes 1.4-1.8 s (`spin` 2.1 s) and a 512 x 1024 still 2.8-3.5 s (`spin` 2.7 s), holding the event
+loop 11 ms at most; a worst-case GIF of 100 noisy 512 x 512 frames takes 3.3-5.1 s (plain `/gif`
+2.4 s, `spin` 3.0 s), holding it 17 ms at most. The warp step alone: 0.08-0.4 s for a 512 px still and
+0.7-1.8 s for 100 frames of 512 x 512, but 4.4 s for swirl at 10, whose middle is supersampled
+almost everywhere; on a GIF over the encode budget the frame-wise pose warps only warp the frames
+kept (25 of 100 at 512 px), so swirl's full job is 4.0 s. Magik, wave and ripple warp every frame
+first, and are the slowest on long GIFs (4.8-5.1 s).
 
 ### Magik
 
@@ -243,4 +260,5 @@ Seam carving every frame at full size in JavaScript is far too slow, and a carve
 Strength is the share of each side carved (`magikFraction`): 19% at 1, about half at 5, 75% at 10.
 On the largest grid a carve takes 27-64 ms (strength 1-10), in slices of `magikGrid.sliceCells`
 (about one seam); carving each of 100 frames would put 2.7-6.4 s on the event loop. A 100-frame
-512 x 512 magik takes about 0.7 s before encoding, a still 0.2 s.
+512 x 512 magik takes about 1.7 s before encoding, a still 0.3 s. `test/imaging-magik.test.ts`
+bounds the carve by the cells its seam searches visit, not by time.

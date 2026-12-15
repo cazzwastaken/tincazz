@@ -6,16 +6,18 @@ paste a Discord, Tenor or Giphy link, name a user to use their avatar, or reply 
 image. `/effect` suggests the effects as you type (with nothing typed, a few favourites from every
 family) and then the values the chosen one takes. `/help effects` lists them all in Discord.
 
-Some effects take a value after the name: `?tint blue`, `?tile 4`, `?swirl 10`, `?rotate -90`. Leave it out for
-the default. The value can also come after the link or user: `?tint @someone blue`. `?pixelate` and
-`?blur` take one too, so a word after them is now read as their value: `?blur 8` works, and
-`?blur please` gets the valid range back instead of a blur.
+Some effects take a value after the name: `?tint blue`, `?tile 4`, `?swirl 10`, `?rotate -90`.
+Leave it out for the default. The value can also come after the link or user:
+`?tint @someone blue`. `?pixelate` and `?blur` take one too, so a word after them is now read as
+their value: `?blur 8` works, and `?blur please` gets the valid range back instead of a blur.
 
-The moving effects (the Motion family, `glitch`, `rainbow`, `wave` and `ripple`) and the other
-warps turn a still image into a short looping GIF; on a GIF they play over the whole animation (a short one is repeated so the motion
-stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames). A very
-tall image gets fewer, longer frames over the same loop. The GIF timing effects only work on a GIF.
-Large images may be resized and long animations may lose frames to stay within the limits.
+The moving effects (the Motion family, `glitch`, `rainbow`, `wave` and `ripple`) turn a still image
+into a short looping GIF; on a GIF they play over the whole animation (a short one is repeated so
+the motion stays smooth, and a slow one, like a slideshow, moves at most once round every 6 frames).
+The other warps also turn a still image into a loop, easing into the warp and back; on a GIF they
+warp every frame. A very tall image gets fewer, longer frames over the same loop. The GIF timing
+effects only work on a GIF. Large images may be resized and long animations may lose frames to stay
+within the limits.
 
 ## Filter
 
@@ -89,7 +91,8 @@ On a still image every warp makes a short looping GIF: `swirl`, `bulge`, `implod
 `magik` ease into the warp, hold it and ease back out, and `wave` and `ripple` move in a one-second
 loop. On a GIF every frame is warped in full and keeps its timing, and `wave` and `ripple` move over
 the whole animation like the other moving effects. `magik` carves the same seams through every
-frame of a GIF, so it melts without flickering. `?swirl 0` leaves the image as it is.
+frame of a GIF, so it melts without flickering. `explode` breaks the picture into the same shards
+every time. `?swirl 0` leaves the image as it is.
 
 `magik` squeezes out the plainest parts of the picture (sky, walls, flat colour) and stretches what
 is left back to full size, so faces and other detail bulge and bend. A higher strength carves more
