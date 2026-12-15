@@ -47,9 +47,13 @@ export function gifDelays(delays: readonly number[]): number[] {
   });
 }
 
-/** libvips's timeout for `ms`: whole seconds, from 1 (0 would mean none) to an hour. */
+/**
+ * libvips's timeout for `ms`: whole seconds, from 1 (0 would mean none) to an hour; a time that is
+ * not a number (a deadline of `NaN` or infinity) gets the job's timeout.
+ */
 export function timeoutSeconds(ms: number): number {
-  return Math.min(3600, Math.max(1, Math.ceil(ms / 1000)));
+  const time = Number.isFinite(ms) ? ms : limits.jobTimeoutMs;
+  return Math.min(3600, Math.max(1, Math.ceil(time / 1000)));
 }
 
 /**

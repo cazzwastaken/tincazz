@@ -227,6 +227,17 @@ describe('time-aware ladder', () => {
     expect(timeoutSeconds(0)).toBe(1);
     expect(timeoutSeconds(-5_000)).toBe(1);
     expect(timeoutSeconds(1e9)).toBe(3600);
+    // a deadline that is not a number gets the job's timeout, never NaN (sharp would throw)
+    const job = limits.jobTimeoutMs / 1000;
+    expect(timeoutSeconds(Number.NaN)).toBe(job);
+    expect(timeoutSeconds(Number.POSITIVE_INFINITY)).toBe(job);
+    expect(timeoutSeconds(Number.NEGATIVE_INFINITY)).toBe(job);
+  });
+
+  it('encodes with a deadline that is not a number', async () => {
+    const input = await makeGif({ width: 64, height: 64, frames: 3, delay: 100, loop: 0 });
+    const result = await renderImage(input, { kind: 'gif' }, { deadline: Number.NaN });
+    expect(result.pages).toBe(3);
   });
 
   it('predicts a rung from the last one: by width squared, a rebuild only for a new width', () => {
