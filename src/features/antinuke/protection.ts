@@ -10,7 +10,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 import { logMod } from '../logs/send.js';
-import { accents, longCard } from '../ui/index.js';
+import { accents, longCard, serverName } from '../ui/index.js';
 import { antinukeLimits, antinukeRestoreReason } from './config.js';
 import { antinukeHealth } from './health.js';
 import type { RoleRef } from './report.js';
@@ -67,10 +67,12 @@ function namedRoles(roles: RoleRef[]): string {
  * The owner's DM as a card: the title with the server, then the alert's lines. Long alerts are
  * split across displays within Discord's 4,000-character card limit.
  */
-function ownerCard(guild: Guild, title: string, lines: string[]): ContainerBuilder {
-  const text = [`### ${title} in ${escapeMarkdown(guild.name)} (\`${guild.id}\`)`, ...lines].join(
-    '\n',
-  );
+export function protectionOwnerCard(
+  guild: Pick<Guild, 'id' | 'name'>,
+  title: string,
+  lines: string[],
+): ContainerBuilder {
+  const text = [`### ${title} in ${serverName(guild.name)} (\`${guild.id}\`)`, ...lines].join('\n');
   return longCard(accents.error, text);
 }
 
@@ -82,7 +84,7 @@ async function dmOwner(guild: Guild, title: string, lines: string[]) {
   try {
     // The guild member cannot be fetched once Discord has removed the bot from the server.
     await container.client.users.send(guild.ownerId, {
-      components: [ownerCard(guild, title, lines)],
+      components: [protectionOwnerCard(guild, title, lines)],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [], repliedUser: false },
     });

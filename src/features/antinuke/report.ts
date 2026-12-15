@@ -1,5 +1,5 @@
 import { type ContainerBuilder, escapeMarkdown, PermissionsBitField } from 'discord.js';
-import { accents, longCard } from '../ui/index.js';
+import { accents, longCard, serverName } from '../ui/index.js';
 import { antinukeLimits } from './config.js';
 import type { AntinukeSettings } from './store.js';
 import type { NukeAction, NukeSummary } from './tracker.js';
@@ -218,8 +218,8 @@ export function nukeReportTitle(report: NukeReport): string {
  */
 export function nukeOwnerCard(report: NukeReport, guildName: string): ContainerBuilder {
   const title = report.quarantine
-    ? `### Anti-nuke quarantined someone in ${escapeMarkdown(guildName)}.`
-    : `### Anti-nuke alert in ${escapeMarkdown(guildName)}.`;
+    ? `### Anti-nuke quarantined someone in ${serverName(guildName)}.`
+    : `### Anti-nuke alert in ${serverName(guildName)}.`;
   const text = [title, ...nukeReportLines(report, 'dm')].join('\n');
   return longCard(accents.error, text);
 }

@@ -1,9 +1,15 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import {
+  type NukeReport,
+  nukeOwnerCard,
+  protectionOwnerCard,
+} from '../src/features/antinuke/index.js';
 import { decisionDm } from '../src/features/appeals/cards.js';
 import type { Appeal } from '../src/features/appeals/store.js';
 import { gateKickDm } from '../src/features/gate/cards.js';
 import { honeypotDm, honeypotExemptDm } from '../src/features/honeypot/index.js';
+import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper.js';
 import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
 import { markdownName, serverName } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
@@ -34,7 +40,28 @@ const notice = (action: DmNotice['action'], server: string): DmNotice => ({
   includeReason: true,
 });
 
-/** Every DM that names a server to a member, as the text it shows. */
+const nukeReport: NukeReport = {
+  actorId: '60',
+  summary: { counts: { ban: 5 }, total: 5, firstAt: 1, lastAt: 2 },
+  threshold: 5,
+  windowSeconds: 60,
+  everyone: [],
+  alertReason: 'alert-mode',
+};
+
+const tamperFacts = (guildName: string) => ({
+  guildId: '10',
+  guildName,
+  destinations: [{ kind: 'mod' as const, channelId: '30' }],
+  channelId: '30',
+  authorId: '20',
+  deleter: { executorId: '50', reason: 'known' as const },
+  deletedAt: 1_700_000_000_000,
+});
+
+const shown = (container: unknown) => cardText({ components: [container] });
+
+/** Every DM that names a server, to a member or to its owner and admins, as the text it shows. */
 const builders: Record<string, (server: string) => string> = {
   'honeypot softban': (server) => cardText({ components: [honeypotDm(server)] }),
   'honeypot exempt': (server) => cardText({ components: [honeypotExemptDm(server)] }),
@@ -45,13 +72,19 @@ const builders: Record<string, (server: string) => string> = {
   'moderation ban': (server) => cardText(noticeMessage(notice('ban', server))),
   'appeal accepted': (server) => cardText(decisionDm(server, appeal('accepted'))),
   'appeal denied': (server) => cardText(decisionDm(server, appeal('denied'))),
+  'anti-nuke owner alert': (server) => shown(nukeOwnerCard(nukeReport, server)),
+  'anti-nuke protection owner alert': (server) =>
+    shown(protectionOwnerCard({ id: '10', name: server }, 'Anti-nuke paused', ['Line.'])),
+  'log tamper alert': (server) =>
+    shown(singleAlertCard(tamperFacts(server), { available: true, text: 'gone' })),
+  'log tamper bulk alert': (server) => shown(bulkAlertCard(tamperFacts(server), 1, [])),
 };
 
-describe('server names in member DMs', () => {
+describe('server names in DMs', () => {
   for (const [label, build] of Object.entries(builders)) {
     describe(label, () => {
-      it('names a plain server in bold', () => {
-        expect(build('Test Server')).toContain('**Test Server**');
+      it('names a plain server as it is', () => {
+        expect(build('Test Server')).toContain('Test Server');
       });
 
       it('never renders an invite or a link from the name', () => {
@@ -59,7 +92,7 @@ describe('server names in member DMs', () => {
           const text = build(name);
           expect(text).not.toContain(name);
           expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|evil\.example\//);
-          expect(text).toContain(`**${serverName(name)}**`);
+          expect(text).toContain(serverName(name));
         }
       });
 
@@ -78,7 +111,8 @@ describe('server names in member DMs', () => {
 
       it('shows markdown in the name as text', () => {
         const text = build('**bold**');
-        expect(text).toContain('**\\*\\*bold\\*\\***');
+        expect(text).toContain('\\*\\*bold\\*\\*');
+        expect(text).not.toMatch(/(^|[^\\])\*\*bold/);
       });
 
       it('says "the server" for a name with nothing visible', () => {
