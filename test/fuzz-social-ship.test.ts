@@ -133,12 +133,15 @@ describe('name properties', () => {
   it('markdown names never carry a link, mention or unescaped markdown', () => {
     fc.assert(
       fc.property(fc.oneof(messyText, linkyText), (raw) => {
-        const name = markdownName(raw);
-        expect(name).not.toContain('<');
-        expect(name).not.toContain('](');
-        expect(name).not.toContain('://');
-        for (const tld of ['.gg/', '.com/', '.co/']) expect(name).not.toContain(tld);
-        expect(allEscaped(name)).toBe(true);
+        // The social default, and the honeypot DM's server name (longer, another fallback).
+        for (const options of [undefined, { maxGraphemes: 100, fallback: 'the server' }]) {
+          const name = markdownName(raw, options);
+          expect(name).not.toContain('<');
+          expect(name).not.toContain('](');
+          expect(name).not.toContain('://');
+          for (const tld of ['.gg/', '.com/', '.co/']) expect(name).not.toContain(tld);
+          expect(allEscaped(name)).toBe(true);
+        }
       }),
       { numRuns: 500 },
     );
