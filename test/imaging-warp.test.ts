@@ -152,6 +152,25 @@ describe('warp engine', () => {
     expect(phases[5]).toBeCloseTo(0.5);
   });
 
+  it('a moving warp still moves on a slow GIF, every frame at a new phase', async () => {
+    const phases: number[] = [];
+    const fieldAt = (phase: number) => {
+      phases.push(phase);
+      return identityField(8);
+    };
+    // A 3-page slideshow of 1 s, 2 s and 0.5 s frames, repeated to the still's 12 frames (14 s):
+    // whole seconds would put most frames on the same phase.
+    const slideshow = { ...pattern(8, 6, 3), delay: [1000, 2000, 500] };
+    const still = { frames: 12, delay: 80, periodMs: 1000 };
+    const out = await motionWarp(slideshow, still, fieldAt, { edge: 'clamp' }, undefined);
+    expect(out.pages).toBe(12);
+    expect(phases).toHaveLength(12);
+    for (let i = 1; i < phases.length; i++) {
+      expect(Math.abs((phases[i] ?? 0) - (phases[i - 1] ?? 0)), `frame ${i}`).toBeGreaterThan(0.1);
+    }
+    expect(new Set(phases.map((phase) => phase.toFixed(3))).size).toBeGreaterThanOrEqual(6);
+  });
+
   it('takes a turn of the event loop between slices of rows, and stops when aborted', async () => {
     // 4 pages of 3 slices each: other callbacks get to run between them.
     const width = 64;

@@ -1,4 +1,4 @@
-import { motionFrames, motionLoop } from './effect-kit.js';
+import { loopCycles, motionFrames, motionLoop } from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
 import { yieldToLoop } from './raster.js';
 
@@ -306,8 +306,10 @@ export function poseWarp(
 
 /**
  * A moving warp, `fieldAt(phase)` for a phase from 0 to 1 of its cycle. A still becomes
- * `still.frames` frames of `still.delay` ms, one cycle; an animation (repeated when short, like
- * spin) gets whole cycles of about `still.periodMs` over its length, so the loop is seamless.
+ * `still.frames` frames of `still.delay` ms (fewer and longer on a tall one, `motionFrames`), one
+ * cycle; an animation (repeated when short, like spin) gets whole cycles of about `still.periodMs`
+ * over its length, at most one per 6 frames (`loopCycles`), so the loop is seamless and a slow GIF
+ * (a slideshow of 1-2 s frames) still moves from frame to frame.
  */
 export function motionWarp(
   frames: Frames,
@@ -317,14 +319,9 @@ export function motionWarp(
   signal: AbortSignal | undefined,
 ): Promise<Frames> {
   const { source, delay } = motionFrames(frames, still);
+  const count = source.length;
   const total = delay.reduce((sum, d) => sum + d, 0);
-  const cycles = Math.max(1, Math.round(total / still.periodMs));
-  const starts: number[] = [];
-  let elapsed = 0;
-  for (const d of delay) {
-    starts.push(elapsed);
-    elapsed += d;
-  }
+  const cycles = loopCycles(total, still.periodMs, count);
   return warpFrames(
     frames,
     {
@@ -332,11 +329,8 @@ export function motionWarp(
       delay,
       loop: motionLoop(frames),
       look,
-      field: (index) => {
-        // A still's frames are evenly spaced; an animation's follow its own timing.
-        const t = total > 0 ? (starts[index] ?? 0) / total : index / source.length;
-        return fieldAt((t * cycles) % 1);
-      },
+      // Evenly spaced phases, like the other moving effects: whole cycles over the frames.
+      field: (index) => fieldAt(((cycles * index) / count) % 1),
     },
     signal,
   );
