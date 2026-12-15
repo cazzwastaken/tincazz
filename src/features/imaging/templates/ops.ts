@@ -1,5 +1,5 @@
 import type { DecodeOptions } from '../decode.js';
-import type { Frames } from '../frames.js';
+import { type FrameBudget, type Frames, fullBudget } from '../frames.js';
 import { applyFrame, type FrameStyle, frameDecode } from './frame.js';
 import { applyJail, jailDecode } from './jail.js';
 import { applyRip, ripDecode } from './rip.js';
@@ -22,48 +22,58 @@ export type TemplateOp =
   /** `caption` may be empty */
   | { kind: 'frame'; style: FrameStyle; caption: string };
 
-/** How a rung decodes the source for a template: the photo's box, sized from the rung. */
+/**
+ * How a rung decodes the source for a template: the photo's box, sized from the rung, and exactly
+ * the frames the animated output can encode within `budget` (`budgetFrames` of the page the
+ * template draws for that source), so the template draws every frame it is given. Triggered
+ * decodes the start it shakes over and picks its own frames (`tickTimeline`).
+ */
 export function templateDecodeOptions(
   op: TemplateOp,
   maxWidth: number,
+  budget: FrameBudget = fullBudget,
   signal?: AbortSignal,
 ): DecodeOptions {
   switch (op.kind) {
     case 'triggered':
       return triggeredDecode(maxWidth, signal);
     case 'wanted':
-      return wantedDecode(maxWidth, signal);
+      return wantedDecode(op.name, maxWidth, budget, signal);
     case 'jail':
-      return jailDecode(maxWidth, signal);
+      return jailDecode(maxWidth, budget, signal);
     case 'rip':
-      return ripDecode(maxWidth, signal);
+      return ripDecode(maxWidth, budget, signal);
     case 'watermark':
-      return watermarkDecode(maxWidth, signal);
+      return watermarkDecode(op.style, maxWidth, budget, signal);
     case 'frame':
-      return frameDecode(op.style, maxWidth, signal);
+      return frameDecode(op.style, op.caption, maxWidth, budget, signal);
   }
 }
 
-/** Draws the template around (or over) every frame, for a ladder rung of `maxWidth`. */
+/**
+ * Draws the template around (or over) every frame, for a ladder rung of `maxWidth`, in at most the
+ * frames `budget` allows for its page (decoded that way, so normally all of them).
+ */
 export function applyTemplate(
   frames: Frames,
   op: TemplateOp,
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   switch (op.kind) {
     case 'triggered':
-      return applyTriggered(frames, maxWidth, signal);
+      return applyTriggered(frames, maxWidth, signal, budget);
     case 'wanted':
-      return applyWanted(frames, op, maxWidth, signal);
+      return applyWanted(frames, op, maxWidth, signal, budget);
     case 'jail':
-      return applyJail(frames, signal);
+      return applyJail(frames, signal, budget);
     case 'rip':
-      return applyRip(frames, op, maxWidth, signal);
+      return applyRip(frames, op, maxWidth, signal, budget);
     case 'watermark':
-      return applyWatermark(frames, op.style, signal);
+      return applyWatermark(frames, op.style, signal, budget);
     case 'frame':
-      return applyFrame(frames, op.style, op.caption, maxWidth, signal);
+      return applyFrame(frames, op.style, op.caption, maxWidth, signal, budget);
   }
 }
 

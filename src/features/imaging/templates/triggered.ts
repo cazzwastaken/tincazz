@@ -1,5 +1,5 @@
 import type { DecodeOptions } from '../decode.js';
-import type { Frames } from '../frames.js';
+import { budgetFrames, type FrameBudget, type Frames, fullBudget } from '../frames.js';
 import { blendOver, type Raster, renderPages } from '../raster.js';
 import {
   clamp,
@@ -103,6 +103,7 @@ export async function applyTriggered(
   frames: Frames,
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   const size = triggeredSize(maxWidth);
   const jitter = triggeredJitter(size);
@@ -118,7 +119,7 @@ export async function applyTriggered(
     frames.pages > 1 ? frames.delay : [],
     triggeredCycle.delay,
     triggeredCycle.frames,
-    triggeredCycle.maxFrames,
+    Math.min(triggeredCycle.maxFrames, budgetFrames(width * height, budget)),
     triggeredCycle.maxDelay,
   );
   const random = seeded(0x7a1663);

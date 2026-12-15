@@ -27,13 +27,7 @@ export {
   type TemplateContext,
   wantedOp,
 } from './discord.js';
-export {
-  capFrames,
-  encodePixelBudget,
-  frameCap,
-  hashSeed,
-  tickTimeline,
-} from './draw.js';
+export { hashSeed, tickTimeline } from './draw.js';
 export {
   applyFrame,
   type FrameStyle,

@@ -1,13 +1,17 @@
 import type { DecodeOptions } from '../decode.js';
 import { messageFont, quoteFont } from '../fonts.js';
-import type { Frames } from '../frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
 import { blendOver, type Raster, renderTextRaster } from '../raster.js';
 import {
-  capFrames,
   clamp,
   ensureTemplateFonts,
   fractalNoise,
-  frameCap,
   framePhoto,
   label,
   photoDecode,
@@ -46,11 +50,19 @@ export const ripAnimatedScale = 0.75;
  * cover-cropped into an oval of a fixed shape, so the scene's size never follows the source's, and
  * the decode keeps only the frames an animated scene can use.
  */
-export function ripDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return photoDecode(ripPhotoSize(maxWidth).width, maxWidth, signal, () => {
-    const width = Math.round(maxWidth * ripAnimatedScale);
-    return width * ripLayout(width).height;
-  });
+export function ripDecode(
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
+  const width = Math.round(maxWidth * ripAnimatedScale);
+  return photoDecode(
+    ripPhotoSize(maxWidth).width,
+    maxWidth,
+    () => width * ripLayout(width).height,
+    budget,
+    signal,
+  );
 }
 
 /** `2019 – 2026`: the year a Discord ID was made (its snowflake time) to the year of `now`. */
@@ -329,6 +341,7 @@ export async function applyRip(
   options: { name: string; years: string; epitaph: string },
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   const width = frames.pages > 1 ? Math.round(maxWidth * ripAnimatedScale) : maxWidth;
@@ -415,7 +428,7 @@ export async function applyRip(
   const box = layout.photo;
   const rx = box.width / 2;
   const ry = box.height / 2;
-  return framePhoto(capFrames(frames, frameCap(width * height)), canvas, {
+  return framePhoto(sampleFrames(frames, budgetFrames(width * height, budget)), canvas, {
     background,
     overlay,
     box,

@@ -1,14 +1,18 @@
 import type { DecodeOptions } from '../decode.js';
 import { captionFontFile } from '../fonts.js';
-import type { Frames } from '../frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
 import { blendOver, type Raster } from '../raster.js';
 import {
-  capFrames,
   clamp,
   contrast,
   ensureTemplateFonts,
   fractalNoise,
-  frameCap,
   framePhoto,
   hashSeed,
   label,
@@ -45,15 +49,38 @@ export const wantedAnimatedScale = 0.7;
 /**
  * Decodes at twice the photo's width (`photoDecode`) with no decode budget: the photo is
  * cover-cropped into a box of a clamped shape, so the poster's size never follows the source's
- * height. The decode keeps the frames an animated poster with no name can use, the smallest one;
- * `applyWanted` caps them to its real size.
+ * height. The decode keeps the frames the animated poster can encode: its exact size, with the
+ * name measured.
  */
-export function wantedDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
-  return photoDecode(wantedPhotoWidth(maxWidth), maxWidth, signal, (width, pageHeight) => {
-    const poster = Math.round(maxWidth * wantedAnimatedScale);
-    const box = photoBox({ width, pageHeight }, wantedPhotoWidth(poster), 0.8, 1.2);
-    return poster * wantedLayout(poster, box.height, 0).height;
-  });
+export function wantedDecode(
+  name: string,
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
+  return photoDecode(
+    wantedPhotoWidth(maxWidth),
+    maxWidth,
+    async (width, pageHeight) => {
+      const poster = Math.round(maxWidth * wantedAnimatedScale);
+      const box = photoBox({ width, pageHeight }, wantedPhotoWidth(poster), 0.8, 1.2);
+      const nameRaster = await wantedName(name, poster);
+      return poster * wantedLayout(poster, box.height, nameRaster?.height ?? 0).height;
+    },
+    budget,
+    signal,
+  );
+}
+
+/** The name block of a poster `width` wide (none for an empty name). */
+async function wantedName(name: string, width: number): Promise<Raster | undefined> {
+  if (!name) return undefined;
+  await ensureTemplateFonts();
+  return fitName(
+    name.toUpperCase(),
+    { font: displayFont, fontfile: captionFontFile, color: ink, markup: displayMarkup },
+    { size: wantedNameSize(width), width: width - 2 * Math.round(7.5 * (width / 100)) },
+  );
 }
 
 /** The bounty a user ID is worth: stable per user, $100 to $10,000,000 in two figures. */
@@ -202,19 +229,14 @@ export async function applyWanted(
   options: { name: string; reward: string },
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   // An animated poster is drawn smaller, so more of its frames fit the encode budget.
   const width = frames.pages > 1 ? Math.round(maxWidth * wantedAnimatedScale) : maxWidth;
   const box = photoBox(frames, wantedPhotoWidth(width), 0.8, 1.2);
   const inner = width - 2 * Math.round(7.5 * (width / 100));
-  const nameRaster = options.name
-    ? await fitName(
-        options.name.toUpperCase(),
-        { font: displayFont, fontfile: captionFontFile, color: ink, markup: displayMarkup },
-        { size: wantedNameSize(width), width: inner },
-      )
-    : undefined;
+  const nameRaster = await wantedName(options.name, width);
   const layout = wantedLayout(width, box.height, nameRaster?.height ?? 0);
   const height = layout.height;
   const canvas = { width, height };
@@ -315,7 +337,7 @@ export async function applyWanted(
   // The photo picks up the paper's mottling, so it looks printed on it.
   const shade = fractalNoise(box.width, box.height, Math.max(6, box.width / 3), 3, 0x51a);
   const photoTop = layout.photo.top;
-  return framePhoto(capFrames(frames, frameCap(width * height)), canvas, {
+  return framePhoto(sampleFrames(frames, budgetFrames(width * height, budget)), canvas, {
     background,
     box: { left: photoLeft, top: photoTop, ...box },
     signal,

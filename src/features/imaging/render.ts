@@ -176,7 +176,7 @@ export async function applyOperation(
     case 'petpet':
       return applyPetpet(frames, petpetSize(width), signal);
     case 'template':
-      return applyTemplate(frames, op.template, width, signal);
+      return applyTemplate(frames, op.template, width, signal, budget);
   }
 }
 
@@ -237,7 +237,7 @@ function decodeOptions(
   budget: FrameBudget = fullBudget,
   signal?: AbortSignal,
 ): DecodeOptions {
-  const options = baseDecodeOptions(op, maxWidth, signal);
+  const options = baseDecodeOptions(op, maxWidth, budget, signal);
   const own = options.maxFrames;
   const cap = decodeCap(op, maxWidth, budget, signal);
   return {
@@ -254,6 +254,7 @@ function decodeOptions(
 function baseDecodeOptions(
   op: ImageOperation,
   maxWidth: number,
+  budget: FrameBudget = fullBudget,
   signal?: AbortSignal,
 ): DecodeOptions {
   switch (op.kind) {
@@ -273,7 +274,7 @@ function baseDecodeOptions(
     case 'petpet':
       return { maxWidth: petpetSize(maxWidth), upscale: true, signal };
     case 'template':
-      return templateDecodeOptions(op.template, maxWidth, signal);
+      return templateDecodeOptions(op.template, maxWidth, budget, signal);
     default:
       return { maxWidth, upscale: true, signal };
   }

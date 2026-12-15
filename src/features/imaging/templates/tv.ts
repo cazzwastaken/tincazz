@@ -1,12 +1,16 @@
 import { captionFontFile } from '../fonts.js';
-import type { Frames } from '../frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
 import { blendOver, type Raster, renderPages, renderTextRaster } from '../raster.js';
 import {
-  capFrames,
   clamp,
   coverPage,
   ensureTemplateFonts,
-  frameCap,
   svgDoc,
   svgFonts,
   svgRaster,
@@ -197,6 +201,7 @@ export async function applyTv(
   caption: string,
   maxWidth: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   await ensureTemplateFonts();
   const width = source.pages > 1 ? Math.round(maxWidth * 0.75) : maxWidth;
@@ -217,7 +222,7 @@ export async function applyTv(
   };
   signal?.throwIfAborted();
 
-  const frames = capFrames(source, frameCap(width * height));
+  const frames = sampleFrames(source, budgetFrames(width * height, budget));
   const data = await renderPages({ width, pageHeight: height }, frames.pages, signal, async (k) => {
     const photo = await coverPage(frames, k, screen.width, screen.height);
     const out = Buffer.from(background);

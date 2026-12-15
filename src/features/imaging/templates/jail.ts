@@ -1,14 +1,24 @@
 import type { DecodeOptions } from '../decode.js';
-import type { Frames } from '../frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  sampleFrames,
+} from '../frames.js';
 import { blendOver, renderPages } from '../raster.js';
-import { capFrames, clamp, fractalNoise, frameCap, svgDoc, svgRaster } from './draw.js';
+import { clamp, fractalNoise, svgDoc, svgRaster } from './draw.js';
 
 /** Decodes at the rung's width, keeping the frames the encode budget allows for that page. */
-export function jailDecode(maxWidth: number, signal?: AbortSignal): DecodeOptions {
+export function jailDecode(
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
   return {
     maxWidth,
     upscale: true,
-    maxFrames: (width, pageHeight) => frameCap(width * pageHeight),
+    maxFrames: (width, pageHeight) => budgetFrames(width * pageHeight, budget),
     signal,
   };
 }
@@ -93,9 +103,13 @@ function barsSvg(width: number, height: number): string {
  * Jail: the picture in greyscale (transparent parts show a concrete wall) behind steel bars. An
  * animation keeps its frames, up to the encode budget.
  */
-export async function applyJail(source: Frames, signal?: AbortSignal): Promise<Frames> {
+export async function applyJail(
+  source: Frames,
+  signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
+): Promise<Frames> {
   const { width, pageHeight: height } = source;
-  const frames = capFrames(source, frameCap(width * height));
+  const frames = sampleFrames(source, budgetFrames(width * height, budget));
   const overlay = await svgRaster(barsSvg(width, height));
   const wall = fractalNoise(width, height, Math.max(4, width / 6), 4, 0x3a11);
   signal?.throwIfAborted();
