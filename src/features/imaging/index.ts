@@ -323,7 +323,6 @@ export {
   identityField,
   lightRows,
   motionWarp,
-  nextTurn,
   poseTimeline,
   poseTiming,
   poseWarp,

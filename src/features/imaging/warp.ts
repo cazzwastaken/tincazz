@@ -1,11 +1,12 @@
-import { setImmediate } from 'node:timers/promises';
 import { motionFrames, motionLoop } from './effect-kit.js';
 import { type Frames, pageOf } from './frames.js';
+import { yieldToLoop } from './raster.js';
 
 // The warp engine behind the `warp` effects. A warp is an inverse map: for every output pixel, the
 // point of the source it shows. The engine samples that point with bilinear filtering on
 // premultiplied alpha (so transparent pixels never bleed a dark fringe into their neighbours),
-// computes a map once and reuses it for every frame that shares it, and works in slices of rows
+// computes a map once and reuses it for consecutive frames that share it (every frame of a GIF
+// under a pose warp), and works in slices of rows
 // with a turn of the event loop between them: warps are plain JavaScript, so without those turns a
 // long animation would block the gateway heartbeat and every other command until it finished.
 
@@ -39,12 +40,6 @@ export const warpSlicePixels = 1 << 16;
 /** Rows of a `width`-pixel frame warped between two turns of the event loop. */
 export function warpSliceRows(width: number): number {
   return Math.max(1, Math.floor(warpSlicePixels / Math.max(1, width)));
-}
-
-/** Lets the event loop run (I/O, timers), then stops if the job was cancelled. */
-export async function nextTurn(signal: AbortSignal | undefined): Promise<void> {
-  await setImmediate();
-  signal?.throwIfAborted();
 }
 
 /** The identity map of a `width`-pixel frame: every pixel shows itself. */
@@ -224,7 +219,8 @@ export async function warpFrames(
       if (fresh) field(xy, from, to, light);
       sampleRows(src, dst, width, pageHeight, xy, plan.look.edge, from, to);
       if (light) lightRows(dst, light, width, from, to);
-      await nextTurn(signal);
+      await yieldToLoop();
+      signal?.throwIfAborted();
     }
     mapped = field;
   }

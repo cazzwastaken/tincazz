@@ -3,7 +3,7 @@ import { type Frames, pageOf } from './frames.js';
 import { renderPages, yieldToLoop } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
-// registry, so any effect file (`effects.ts`, `tint.ts`, a future `warp.ts`) can use it.
+// registry, so any effect file (`effects.ts`, `tint.ts`, the warp engine in `warp.ts`) can use it.
 
 export const frameBytes = (frames: Pick<Frames, 'width' | 'pageHeight'>) =>
   frames.width * frames.pageHeight * 4;

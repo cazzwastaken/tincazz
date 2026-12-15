@@ -5,9 +5,9 @@ import { motionWarp, poseWarp, type WarpField, type WarpLook } from './warp.js';
 const inside: WarpLook = { edge: 'clamp' };
 
 // The classic per-pixel warps, as inverse maps for the warp engine (`warp.ts`). Each field is a
-// pure function of the frame size and its amount, so a map is computed once per frame size and
-// shared by every frame. Amounts are continuous (0 is the identity); the effects map the player's
-// whole-number strength onto them.
+// pure function of the frame size and its amount (and phase, for the moving ones), so a pose warp
+// on a GIF computes its one map once for every frame. Amounts are continuous (0 is the identity);
+// the effects map the player's whole-number strength onto them.
 
 /** Points of a lens profile in a lookup table, between its middle (0) and rim (1). */
 const lensSteps = 1024;

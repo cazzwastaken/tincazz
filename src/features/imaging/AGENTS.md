@@ -202,7 +202,7 @@ the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in
   reads outside the source as the edge pixel (`clamp`) or as transparency (`transparent`), and
   computes a map once for consecutive frames that share a field (every frame of a GIF).
 - It works `warpSlicePixels` (64k) pixels at a time with a turn of the event loop between slices
-  (`nextTurn`, which also stops a cancelled job), because the gateway heartbeat shares the loop.
+  (`yieldToLoop` from `raster.ts`, then a check of the job's `signal`), because the gateway heartbeat shares the loop.
   A slice takes about 1.5-2.5 ms; keep any loop you add under ~10 ms between turns (50 ms is the
   limit). Tabulate per-pixel `**`, `Math.sin` and the like once per field (`lensField` and
   `rippleField` do): computed per pixel, they made those fields up to five times slower.
