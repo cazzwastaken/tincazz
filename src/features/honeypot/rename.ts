@@ -81,6 +81,25 @@ export interface RotationDeps {
 
 export type RotationOutcome = RenameOutcome | 'blocked' | 'cooling-down';
 
+/** Why a rotating honeypot whose channel the bot can't see is not renamed. */
+export const honeypotRotationChannelMissing = (id: string) =>
+  `I can't find <#${id}>, so I can't rename it. Set the honeypot again with \`/settings honeypot set\`.`;
+
+/**
+ * Starts a blocked rotation's episode: one `honeypot_rotation_blocked` config alert, then none
+ * until a rename works or staff change the rotation.
+ */
+function alertRotationBlocked(
+  guildId: string,
+  channelId: string,
+  reason: string,
+  deps: RotationDeps,
+): void {
+  if (setHoneypotRotationBlocked(deps.db, guildId, true, deps.now)) {
+    deps.log(guildId, { type: 'honeypot_rotation_blocked', channelId, reason });
+  }
+}
+
 /**
  * Gives one server's honeypot a new name from the list. A rename the bot can't make posts one
  * config alert until a rename works again or staff change the rotation.
@@ -92,11 +111,7 @@ export async function rotateHoneypotName(
   deps: RotationDeps,
 ): Promise<RotationOutcome> {
   const { db, now } = deps;
-  const alert = (reason: string) => {
-    if (setHoneypotRotationBlocked(db, guildId, true, now)) {
-      deps.log(guildId, { type: 'honeypot_rotation_blocked', channelId: channel.id, reason });
-    }
-  };
+  const alert = (reason: string) => alertRotationBlocked(guildId, channel.id, reason, deps);
   const problem = honeypotRenameProblem(channel, me);
   if (problem !== undefined) {
     alert(problem);
@@ -163,9 +178,20 @@ export function createHoneypotRotationJob(
         const channelId = dueHoneypot(db, guildId, clock());
         if (channelId === undefined) continue;
         const guild = client.guilds.cache.get(guildId);
-        const channel = guild?.channels.cache.get(channelId);
         const me = guild?.members.me;
-        if (!channel || !me || !('setName' in channel)) continue;
+        // Not cached or in an outage: the bot left, or the server is down for now.
+        if (!guild || guild.available === false || !me) continue;
+        const channel = guild.channels.cache.get(channelId);
+        if (!channel || !('setName' in channel)) {
+          // Deleted while the bot was offline, say: staff must hear of it, once per episode.
+          alertRotationBlocked(guildId, channelId, honeypotRotationChannelMissing(channelId), {
+            db,
+            now: clock(),
+            random,
+            log: (id, event) => void logConfig(id, event),
+          });
+          continue;
+        }
         try {
           const outcome = await rotateHoneypotName(guildId, channel as RenameableChannel, me, {
             db,

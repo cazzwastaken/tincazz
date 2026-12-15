@@ -38,7 +38,8 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   the name Discord saved. Rotation was approved for one channel by staff who could rename it, so a
   move, a clear or a channel delete turns it off in the store (`writeHoneypot`,
   `clearHoneypotChannelEverywhere`). Staff and the bot both need Manage Channels in the channel.
-  Scheduled renames are routine and stay quiet; a refused one posts one
+  Scheduled renames are routine and stay quiet; a refused one, or a honeypot channel missing
+  from a cached server (`honeypotRotationChannelMissing`), posts one
   `honeypot_rotation_blocked` config card per episode (`honeypot_rotation_blocked` column, shown
   in `/settings show`, cleared by a working rename or a rotation change). The job pauses only
   after a server that sent Discord a request, and reads each server's rotation and channel again

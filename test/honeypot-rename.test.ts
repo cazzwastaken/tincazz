@@ -22,6 +22,7 @@ import {
 } from '../src/features/honeypot/index.js';
 import type { ConfigEvent } from '../src/features/logs/index.js';
 import { ModerationDispatchRefused, moderationRequest } from '../src/features/moderation/rest.js';
+import { setLogChannel } from '../src/features/settings/index.js';
 
 const renameBits = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ManageChannels;
 
@@ -255,6 +256,34 @@ describe('the rotation job', () => {
     // Server 2 sent nothing, so the only pause is between servers 3 and 4.
     expect(timeout.mock.calls.filter(([, ms]) => ms === 1)).toHaveLength(1);
     timeout.mockRestore();
+  });
+
+  it('alerts once when a rotating honeypot channel is missing from a cached server', async () => {
+    const sent: unknown[] = [];
+    const logChannel = {
+      id: '60',
+      isSendable: () => true,
+      send: vi.fn(async (m: unknown) => sent.push(m)),
+    };
+    container.client = { channels: { cache: new Map([['60', logChannel]]) } } as never;
+    setLogChannel(container.db, '2', 'config', '60', 1);
+    const job = createHoneypotRotationJob({ staggerMs: 1, clock: () => 10 * 86_400_000 });
+    // Server 2 is cached without its honeypot channel (deleted while the bot was offline).
+    expect(await job.run(client({ '2': undefined }), 0)).toBe(true);
+    expect(await job.run(client({ '2': undefined }), 0)).toBe(true);
+    expect(honeypotNaming(container.db, '2').blocked).toBe(true);
+    await vi.waitFor(() => expect(logChannel.send).toHaveBeenCalledOnce());
+    expect(JSON.stringify(sent)).toContain("I can't find <#70>");
+    // A server the bot isn't in (not cached), or one in an outage, is not alerted.
+    setHoneypot(container.db, '3', '71', 'card-2', 1);
+    setHoneypotRotation(container.db, '3', 'daily', 1);
+    setHoneypot(container.db, '4', '72', 'card-3', 1);
+    setHoneypotRotation(container.db, '4', 'daily', 1);
+    const outage = client({ '4': undefined }) as { guilds: { cache: Map<string, object> } };
+    Object.assign(outage.guilds.cache.get('4') as object, { available: false });
+    await job.run(outage as never, 0);
+    expect(honeypotNaming(container.db, '3').blocked).toBe(false);
+    expect(honeypotNaming(container.db, '4').blocked).toBe(false);
   });
 
   it('keeps going when one server throws', async () => {

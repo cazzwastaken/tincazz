@@ -87,7 +87,8 @@ next hour). A rename Discord rate limited or rejected (a missing permission, say
 towards those 10 minutes; one Discord didn't confirm does, since it may have gone through.
 
 Renaming needs **Manage Channels** in the honeypot, for the bot and for the staff member using
-`rename` or turning `rotate` on. If a scheduled rename can't happen, Tincazz posts one
+`rename` or turning `rotate` on. If a scheduled rename can't happen (a missing permission, a
+refusal, or a channel Tincazz can't find), Tincazz posts one
 **Honeypot rename failed** card to the config log and lists the problem in `/settings show` until
 a rename works or the rotation is changed; it alerts again only after one of those. A rejected
 scheduled rename is retried each hour, quietly. Scheduled renames are
