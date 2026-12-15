@@ -12,9 +12,9 @@ import { yieldToLoop } from './raster.js';
 // point of the source it shows. The engine samples that point with bilinear filtering on
 // premultiplied alpha (so transparent pixels never bleed a dark fringe into their neighbours),
 // computes a map once and reuses it for consecutive frames that share it (every frame of a GIF
-// under a pose warp), and works in slices of rows
-// with a turn of the event loop between them: warps are plain JavaScript, so without those turns a
-// long animation would block the gateway heartbeat and every other command until it finished.
+// under a pose warp), and works in slices of rows with a turn of the event loop between them:
+// warps are plain JavaScript, so without those turns a long animation would block the gateway
+// heartbeat and every other command until it finished.
 
 /**
  * How a warp's output is drawn: `lit` when its fields also write light (a rippled surface catching
@@ -40,9 +40,12 @@ export type WarpField = (xy: Float32Array, from: number, to: number, light?: Flo
  */
 export const warpSlicePixels = 1 << 15;
 
-/** Rows of a `width`-pixel frame warped between two turns of the event loop. */
+/**
+ * Rows of a `width`-pixel frame warped between two turns of the event loop: at least two, so the
+ * first slice of a map has the second row that `sampleRows` reads the first one's step from.
+ */
 export function warpSliceRows(width: number): number {
-  return Math.max(1, Math.floor(warpSlicePixels / Math.max(1, width)));
+  return Math.max(2, Math.floor(warpSlicePixels / Math.max(1, width)));
 }
 
 /** The identity map of a `width`-pixel frame: every pixel shows itself. */
