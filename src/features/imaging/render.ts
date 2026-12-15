@@ -8,11 +8,19 @@ import {
   applyEffect,
   type EffectName,
   effectFrameWise,
+  effectSampling,
   effectUpscales,
 } from './effect-registry.js';
 import { encodeGif, type GifTuning } from './encode.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, halveFrames, keptPage } from './frames.js';
+import {
+  budgetFrames,
+  type FrameBudget,
+  type Frames,
+  fullBudget,
+  halveFrames,
+  sampleFrames,
+} from './frames.js';
 import { applyGreentext, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
@@ -102,48 +110,6 @@ export function rungPredictedOver(
 }
 
 /**
- * Every how many frames of a strip of `pages` frames of `pagePixels` pixels one is kept so they
- * fit `limits.encodePixels`: 1 keeps them all. A whole stride keeps the motion even (a looping
- * spin shows no hitch); a single frame over the budget is kept.
- */
-export function encodeStride(pages: number, pagePixels: number): number {
-  let stride = Math.max(1, Math.ceil((pages * pagePixels) / limits.encodePixels));
-  while (stride < pages && Math.ceil(pages / stride) * pagePixels > limits.encodePixels) stride++;
-  return Math.min(stride, Math.max(1, pages));
-}
-
-/**
- * One frame in `stride` (`keptPage`: the first of each group, but an animation that stops still
- * ends on its last frame), each taking the delays of its group: it plays as long.
- */
-export function keepEvery(frames: Frames, stride: number): Frames {
-  if (stride <= 1) return frames;
-  const bytes = frames.width * frames.pageHeight * 4;
-  const pages = Math.ceil(frames.pages / stride);
-  const data = Buffer.alloc(bytes * pages);
-  const delay: number[] = [];
-  for (let page = 0; page < pages; page++) {
-    const first = page * stride;
-    const source = keptPage(frames, first, stride);
-    frames.data.copy(data, page * bytes, source * bytes, (source + 1) * bytes);
-    delay.push(frames.delay.slice(first, first + stride).reduce((sum, d) => sum + d, 0));
-  }
-  return { ...frames, data, pages, delay };
-}
-
-/** The first `count` pages of a strip, sharing its memory. */
-function firstPages(frames: Frames, count: number): Frames {
-  const pages = Math.min(count, frames.pages);
-  const bytes = frames.width * frames.pageHeight * 4;
-  return {
-    ...frames,
-    data: frames.data.subarray(0, pages * bytes),
-    pages,
-    delay: frames.delay.slice(0, pages),
-  };
-}
-
-/**
  * From best quality to smallest output; the first step that fits the byte limit wins. After an
  * encode over the limit, rungs predicted to stay over it are skipped without decoding.
  */
@@ -181,12 +147,16 @@ export function frameWise(op: ImageOperation): boolean {
  */
 const maxFrameWiseGrowth = 4;
 
-/** Applies `op` to decoded frames at a rung of `width`. */
+/**
+ * Applies `op` to decoded frames at a rung of `width`, making no more frames than `budget` allows
+ * for its pages (the effects and templates that make or keep frames of their own read it).
+ */
 export async function applyOperation(
   frames: Frames,
   op: ImageOperation,
   width: number,
   signal?: AbortSignal,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   switch (op.kind) {
     case 'bubble':
@@ -198,7 +168,7 @@ export async function applyOperation(
     case 'gif':
       return frames;
     case 'effect':
-      return applyEffect(frames, op.effect, { value: op.value, signal, maxWidth: width });
+      return applyEffect(frames, op.effect, { value: op.value, signal, maxWidth: width, budget });
     case 'motivate':
       return applyMotivate(frames, op.top, op.bottom, signal);
     case 'meme':
@@ -210,12 +180,76 @@ export async function applyOperation(
   }
 }
 
+/** A transparent strip, for learning a frame-wise op's page size before decoding. */
+function blankFrames(width: number, pageHeight: number, pages: number): Frames {
+  return {
+    data: Buffer.alloc(width * pageHeight * 4 * pages),
+    width,
+    pageHeight,
+    pages,
+    delay: Array.from({ length: pages }, () => 100),
+    loop: 0,
+  };
+}
+
+/**
+ * The most frames a rung decodes for `op`, from `pages` source pages of the decoded size: as many
+ * as its output can encode (`budgetFrames`), so the source is sampled once, at decode, and the ops
+ * only work on frames the GIF keeps. A frame-wise op's page size is learnt by running it on a
+ * blank strip of the decoded size (unless every page fits even four times bigger); an effect keeps
+ * its pages' size (or makes them smaller); a template caps its own frames at decode. Every op
+ * keeps at most `budget.frames`.
+ */
+function decodeCap(
+  op: ImageOperation,
+  maxWidth: number,
+  budget: FrameBudget,
+  signal: AbortSignal | undefined,
+): (width: number, pageHeight: number, pages: number) => number | Promise<number> {
+  if (frameWise(op)) {
+    return async (width, pageHeight, pages) => {
+      if (pages * width * pageHeight * maxFrameWiseGrowth <= limits.encodePixels) {
+        return Math.min(pages, budget.frames);
+      }
+      const probe = await applyOperation(blankFrames(width, pageHeight, 2), op, maxWidth, signal);
+      return budgetFrames(probe.width * probe.pageHeight, budget);
+    };
+  }
+  if (op.kind === 'effect') return (width, pageHeight) => budgetFrames(width * pageHeight, budget);
+  return () => budget.frames;
+}
+
 /**
  * How a rung decodes the source for `op`: a greentext thumbnail, a poster's photo (narrower, so
- * the poster fits the rung), the petpet canvas, or the rung's width. Overlays enlarge small images;
- * a plain conversion and the retiming or cropping effects keep their size.
+ * the poster fits the rung), the petpet canvas, or the rung's width, keeping the frames `decodeCap`
+ * allows. Overlays enlarge small images; a plain conversion and the retiming or cropping effects
+ * keep their size.
  */
-function decodeOptions(op: ImageOperation, maxWidth: number, signal?: AbortSignal): DecodeOptions {
+function decodeOptions(
+  op: ImageOperation,
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): DecodeOptions {
+  const options = baseDecodeOptions(op, maxWidth, signal);
+  const own = options.maxFrames;
+  const cap = decodeCap(op, maxWidth, budget, signal);
+  return {
+    ...options,
+    ...(op.kind === 'effect' && effectSampling(op.effect).stops ? { stops: true } : {}),
+    maxFrames: async (width, pageHeight, pages) =>
+      Math.min(
+        await cap(width, pageHeight, pages),
+        own ? await own(width, pageHeight, pages) : pages,
+      ),
+  };
+}
+
+function baseDecodeOptions(
+  op: ImageOperation,
+  maxWidth: number,
+  signal?: AbortSignal,
+): DecodeOptions {
   switch (op.kind) {
     case 'greentext':
       return { ...greentextPhotoBounds(maxWidth), signal };
@@ -240,9 +274,28 @@ function decodeOptions(op: ImageOperation, maxWidth: number, signal?: AbortSigna
 }
 
 /**
+ * The frames a ladder rung of `maxWidth` encodes for `op`: the source decoded for the rung (only
+ * the frames `budget` allows, see `decodeCap`) with the op applied.
+ */
+export async function renderRung(
+  input: Buffer,
+  op: ImageOperation,
+  maxWidth: number,
+  budget: FrameBudget = fullBudget,
+  signal?: AbortSignal,
+): Promise<Frames> {
+  const decoded = await decodeFrames(input, decodeOptions(op, maxWidth, budget, signal));
+  return applyOperation(decoded, op, maxWidth, signal, budget);
+}
+
+/**
  * Decode, apply the operation and encode, walking the size ladder until the GIF fits `maxBytes`.
  * Only the current width's processed frames are kept. Cancellation stops at processing boundaries
  * instead of running the whole ladder. Steps keep their index even when earlier ones are skipped.
+ *
+ * The first rung that encodes sets the frame count (`FrameBudget`): every later rung keeps at most
+ * as many frames, so it encodes fewer pixels (pages of a narrower rung are smaller) and the byte
+ * prediction by width holds.
  */
 export async function renderImage(
   input: Buffer,
@@ -256,14 +309,9 @@ export async function renderImage(
   let encodedWidth = 0;
   let measured: MeasuredEncode | undefined;
   let measuredMaxWidth = 0;
-  // The encode budget, set by the first rung and kept down the ladder, so every later rung
-  // encodes fewer pixels and the predictions by width hold. A frame-wise op gets it before it
-  // runs (`thinned`), learnt from its first two frames; any other op at encode.
-  let stride = 0;
-  let thinned = false;
-  const wise = frameWise(op);
+  let budget = fullBudget;
   // A thumbnail decode (greentext) or an upscaling one makes an output that follows the rung.
-  const probe = decodeOptions(op, limits.maxWidth);
+  const probe = baseDecodeOptions(op, limits.maxWidth);
   const scales = probe.upscale !== false;
   for (const [step, rung] of ladder.entries()) {
     // Measure the encoded canvas, not the thumbnail on a greentext post.
@@ -273,30 +321,19 @@ export async function renderImage(
     if (measured && rungPredictedOver(measured, { width, halve: rung.halve }, maxBytes)) continue;
     if (rung.maxWidth !== frameMaxWidth) {
       frames = undefined; // drop the previous width's buffers before building the next
-      let decoded = await decodeFrames(input, decodeOptions(op, rung.maxWidth, signal));
-      thinned = false;
-      if (wise && decoded.pages > 1) {
-        const pixels = decoded.pages * decoded.width * decoded.pageHeight;
-        if (stride === 0 && pixels * maxFrameWiseGrowth > limits.encodePixels) {
-          const probe = await applyOperation(firstPages(decoded, 2), op, rung.maxWidth, signal);
-          stride = encodeStride(decoded.pages, probe.width * probe.pageHeight);
-        }
-        if (stride > 1) {
-          decoded = keepEvery(decoded, stride);
-          thinned = true;
-        }
-      }
+      frames = await renderRung(input, op, rung.maxWidth, budget, signal);
+      frameMaxWidth = rung.maxWidth;
       // A narrow source can land on the width it already encoded at. Skip the rung unless
       // it halves the frames.
-      frames = await applyOperation(decoded, op, rung.maxWidth, signal);
-      frameMaxWidth = rung.maxWidth;
       if (frames.width === encodedWidth && !rung.halve) continue;
     }
     if (frames === undefined) continue;
     signal?.throwIfAborted();
     const halved = rung.halve ? halveFrames(frames) : frames;
-    stride ||= encodeStride(halved.pages, halved.width * halved.pageHeight);
-    const current = thinned ? halved : keepEvery(halved, stride);
+    // The ops keep to the budget; an op whose pages grow past what it decoded for (greentext's
+    // post, a turned frame) is sampled down here, evenly.
+    const current = sampleFrames(halved, budgetFrames(halved.width * halved.pageHeight, budget));
+    if (budget === fullBudget) budget = { frames: current.pages };
     const gif = await encodeGif(current, rung.tuning);
     signal?.throwIfAborted();
     encodedWidth = current.width;

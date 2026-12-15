@@ -12,7 +12,7 @@ import {
   transparent,
 } from './effect-kit.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, pageOf } from './frames.js';
+import { type FrameBudget, type Frames, pageOf } from './frames.js';
 import { rawInput, renderPages, yieldToLoop } from './raster.js';
 
 // The effect implementations behind `effect-registry.ts`: each takes frames (and the abort signal
@@ -223,8 +223,12 @@ export async function circle(frames: Frames): Promise<Frames> {
  * Rotates about the centre in whole turns over the loop (about one per 1.2 s, at most one per 6
  * frames so a slow GIF does not alias), canvas kept.
  */
-export async function spin(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, motion.spin);
+export async function spin(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, motion.spin, budget);
   const total = delay.reduce((sum, d) => sum + d, 0);
   const turns = loopCycles(total, motion.spin.msPerTurn, source.length);
   const { width, pageHeight } = frames;
@@ -243,8 +247,12 @@ export async function spin(frames: Frames, signal: AbortSignal | undefined): Pro
 }
 
 /** Shifts each frame by a small pseudo-random offset; the uncovered edge is transparent. */
-export async function shake(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, motion.shake);
+export async function shake(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
+  const { source, delay } = motionFrames(frames, motion.shake, budget);
   const { width, pageHeight } = frames;
   const amplitude = Math.max(2, Math.round(Math.min(width, pageHeight) * 0.04));
   const random = seededRandom(0x5eed);

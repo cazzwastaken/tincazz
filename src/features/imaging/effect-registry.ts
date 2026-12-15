@@ -21,7 +21,7 @@ import {
 } from './effects.js';
 import { fewFramesMessage, ImagingError, messages } from './errors.js';
 import { dither, glitch, sharpen, vignette } from './filter-effects.js';
-import type { Frames } from './frames.js';
+import { type FrameBudget, type Frames, fullBudget } from './frames.js';
 import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
 import { hflip, rotate, squish, stretch, tile, vflip } from './shape-effects.js';
@@ -69,10 +69,21 @@ export interface EffectSpec<P extends EffectParam | undefined> {
    * that only retime or crop keep the source's own size, like a plain conversion.
    */
   upscales?: boolean;
+  /**
+   * How the size ladder samples an animation for it when the encode budget keeps fewer frames than
+   * the source has (`decodeCap` in `render.ts`): `stops` samples it as an animation that stops,
+   * ending on its last frame (`freeze` makes it stop).
+   */
+  sampling?: EffectSampling;
   /** an optional value the player can give, such as a colour; missing, the default is used */
   param?: P;
   /** The effect itself: the value is the parsed parameter or its default. */
   apply: (frames: Frames, context: EffectContext<ParamValue<P>>) => Frames | Promise<Frames>;
+}
+
+/** See `EffectSpec.sampling`. */
+export interface EffectSampling {
+  stops?: boolean;
 }
 
 /** What an effect's `apply` gets besides the frames. */
@@ -86,6 +97,12 @@ export interface EffectContext<V> {
    * An effect that changes the shape (`rotate`) may grow up to it; most keep the source's width.
    */
   maxWidth: number;
+  /**
+   * The frames the output may have (`budgetFrames`): an effect that makes frames of its own (a
+   * still set moving, a pose warp, a short animation repeated) or keeps only some makes no more,
+   * so the encode keeps every frame it drew and a narrower ladder rung never draws more frames.
+   */
+  budget: FrameBudget;
 }
 
 /** A registry entry: the declared metadata, with `apply` taking any (already parsed) value. */
@@ -97,6 +114,7 @@ export interface EffectDefinition {
   readonly minFrames: number;
   readonly frameWise: boolean;
   readonly upscales: boolean;
+  readonly sampling: EffectSampling;
   readonly param: EffectParam | undefined;
   readonly apply: (
     frames: Frames,
@@ -121,6 +139,7 @@ export function defineEffect<P extends EffectParam | undefined = undefined>(
     minFrames: spec.minFrames ?? (spec.needsAnimation ? 2 : 1),
     frameWise: spec.frameWise ?? false,
     upscales: spec.upscales ?? true,
+    sampling: spec.sampling ?? {},
     param,
     apply: async (frames, value, context) =>
       spec.apply(frames, { ...context, value: resolveParamValue(param, value) }),
@@ -205,7 +224,7 @@ const registry = {
     label: 'Glitch',
     description: 'Tear it up with flickering digital glitches.',
     family: 'filter',
-    apply: (frames, { signal }) => glitch(frames, signal),
+    apply: (frames, { signal, budget }) => glitch(frames, signal, budget),
   }),
 
   // mirror
@@ -302,7 +321,7 @@ const registry = {
     label: 'Rainbow',
     description: 'Cycle it through every colour of the rainbow.',
     family: 'colour',
-    apply: (frames, { signal }) => rainbow(frames, signal),
+    apply: (frames, { signal, budget }) => rainbow(frames, signal, budget),
   }),
 
   // shape
@@ -365,7 +384,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: { ...strength, min: -warpStrength.max, suggestions: [-5, 1, 5, 10] },
-    apply: (frames, { value, signal }) => swirl(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => swirl(frames, value, signal, budget),
   }),
   bulge: defineEffect({
     label: 'Bulge',
@@ -373,7 +392,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => bulge(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => bulge(frames, value, signal, budget),
   }),
   implode: defineEffect({
     label: 'Implode',
@@ -381,7 +400,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => implode(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => implode(frames, value, signal, budget),
   }),
   explode: defineEffect({
     label: 'Explode',
@@ -389,7 +408,7 @@ const registry = {
     family: 'warp',
     frameWise: true,
     param: strength,
-    apply: (frames, { value, signal }) => explode(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => explode(frames, value, signal, budget),
   }),
   magik: defineEffect({
     label: 'Magik',
@@ -397,21 +416,21 @@ const registry = {
     family: 'warp',
     // Not frame-wise: its seams come from the detail of up to 8 frames across the animation.
     param: strength,
-    apply: (frames, { value, signal }) => magik(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => magik(frames, value, signal, budget),
   }),
   wave: defineEffect({
     label: 'Wave',
     description: 'Make it wave like water.',
     family: 'warp',
     param: strength,
-    apply: (frames, { value, signal }) => wave(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => wave(frames, value, signal, budget),
   }),
   ripple: defineEffect({
     label: 'Ripple',
     description: 'Send ripples across it like a pond.',
     family: 'warp',
     param: strength,
-    apply: (frames, { value, signal }) => ripple(frames, value, signal),
+    apply: (frames, { value, signal, budget }) => ripple(frames, value, signal, budget),
   }),
 
   // motion
@@ -419,37 +438,37 @@ const registry = {
     label: 'Spin',
     description: 'Make it spin.',
     family: 'motion',
-    apply: (frames, { signal }) => spin(frames, signal),
+    apply: (frames, { signal, budget }) => spin(frames, signal, budget),
   }),
   shake: defineEffect({
     label: 'Shake',
     description: 'Make it shake.',
     family: 'motion',
-    apply: (frames, { signal }) => shake(frames, signal),
+    apply: (frames, { signal, budget }) => shake(frames, signal, budget),
   }),
   zoom: defineEffect({
     label: 'Zoom',
     description: 'Dramatically zoom into the middle.',
     family: 'motion',
-    apply: (frames, { signal }) => zoom(frames, signal),
+    apply: (frames, { signal, budget }) => zoom(frames, signal, budget),
   }),
   bounce: defineEffect({
     label: 'Bounce',
     description: 'Make it bounce.',
     family: 'motion',
-    apply: (frames, { signal }) => bounce(frames, signal),
+    apply: (frames, { signal, budget }) => bounce(frames, signal, budget),
   }),
   slide: defineEffect({
     label: 'Slide',
     description: 'Scroll it sideways in an endless loop.',
     family: 'motion',
-    apply: (frames, { signal }) => slide(frames, signal),
+    apply: (frames, { signal, budget }) => slide(frames, signal, budget),
   }),
   fade: defineEffect({
     label: 'Fade',
     description: 'Fade it to black and back.',
     family: 'motion',
-    apply: (frames, { signal }) => fade(frames, signal),
+    apply: (frames, { signal, budget }) => fade(frames, signal, budget),
   }),
 
   // timing
@@ -483,6 +502,7 @@ const registry = {
     family: 'timing',
     needsAnimation: true,
     upscales: false,
+    sampling: { stops: true },
     apply: freeze,
   }),
   boomerang: defineEffect({
@@ -560,6 +580,11 @@ export function effectUpscales(effect: EffectName): boolean {
   return registry[effect].upscales;
 }
 
+/** How the size ladder samples an animation for `effect` (see `EffectSpec.sampling`). */
+export function effectSampling(effect: EffectName): EffectSampling {
+  return registry[effect].sampling;
+}
+
 /** The effect's parameter, or undefined when it takes no value. */
 export function effectParam(effect: EffectName): EffectParam | undefined {
   return registry[effect].param;
@@ -571,12 +596,18 @@ export function effectParam(effect: EffectName): EffectParam | undefined {
  * source, and `fewFramesMessage` for one shorter than its `minFrames`; an effect may throw its own
  * `ImagingError` (`uncaption`: `messages.noCaptionBar`). `signal` is checked between pages.
  * `maxWidth` is the widest the output may be (the size ladder passes its rung's width); without
- * it, the source's width.
+ * it, the source's width. `budget` is the frames the output may have (the ladder passes its rung's;
+ * without it, the encode budget alone).
  */
 export async function applyEffect(
   frames: Frames,
   effect: EffectName,
-  options: { value?: EffectValue; signal?: AbortSignal; maxWidth?: number } = {},
+  options: {
+    value?: EffectValue;
+    signal?: AbortSignal;
+    maxWidth?: number;
+    budget?: FrameBudget;
+  } = {},
 ): Promise<Frames> {
   const definition = registry[effect];
   if (definition.needsAnimation && frames.pages < 2) throw new ImagingError(messages.notAnimated);
@@ -586,5 +617,6 @@ export async function applyEffect(
   return definition.apply(frames, options.value, {
     signal: options.signal,
     maxWidth: Math.max(frames.width, options.maxWidth ?? frames.width),
+    budget: options.budget ?? fullBudget,
   });
 }

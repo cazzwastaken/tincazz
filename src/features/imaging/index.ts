@@ -126,6 +126,7 @@ export {
   type EffectFamily,
   type EffectInfo,
   type EffectName,
+  type EffectSampling,
   type EffectSpec,
   effectFamilies,
   effectFrameWise,
@@ -134,6 +135,7 @@ export {
   effectNeedsAnimation,
   effectParam,
   effectRegistry,
+  effectSampling,
   effectUpscales,
   isEffectName,
   resolveEffectName,
@@ -158,11 +160,18 @@ export {
   messageFontFiles,
 } from './fonts.js';
 export {
+  budgetFrames,
+  type FrameBudget,
   type Frames,
   fromSharp,
+  fullBudget,
   halveFrames,
+  keptPage,
   pageOf,
+  pickPages,
+  sampleFrames,
   sampleGroups,
+  samplePlan,
   toSharp,
 } from './frames.js';
 export { ImageJobs, imageJobs } from './jobs.js';
@@ -281,14 +290,13 @@ export {
 export { blendOver, type Raster, rawInput, renderPages, renderTextRaster } from './raster.js';
 export {
   applyOperation,
-  encodeStride,
   frameWise,
   type ImageOperation,
-  keepEvery,
   type MeasuredEncode,
   predictRungBytes,
   type RenderResult,
   renderImage,
+  renderRung,
   rungOutputWidth,
   rungPredictedOver,
 } from './render.js';

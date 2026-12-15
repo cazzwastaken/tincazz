@@ -1,4 +1,5 @@
 import sharp, { type Sharp } from 'sharp';
+import { limits } from './config.js';
 
 /**
  * Decoded frames as one raw RGBA strip: `pages` frames of `width` x `pageHeight` stacked top to
@@ -70,6 +71,66 @@ export async function fromSharp(img: Sharp, meta: Pick<Frames, 'delay' | 'loop'>
 export function keptPage(frames: Pick<Frames, 'pages' | 'loop'>, first: number, size: number) {
   const last = Math.min(frames.pages, first + size) - 1;
   return frames.loop !== 0 && last === frames.pages - 1 ? last : first;
+}
+
+/**
+ * The frames an output may have, the encode budget: as many pages as fit `limits.encodePixels`
+ * (width x page height x frames), at least one, never more than `frames`. On the first rung of the
+ * size ladder `frames` is `limits.maxFrames`; on the later rungs it is the count the first rung
+ * encoded, so a narrower rung keeps the same frames at fewer pixels (never more frames because its
+ * pages are smaller), and its bytes stay in proportion to its width squared.
+ */
+export interface FrameBudget {
+  readonly frames: number;
+}
+
+/** The budget of the ladder's first rung (and of an op run on its own): only the pixels count. */
+export const fullBudget: FrameBudget = { frames: limits.maxFrames };
+
+/** How many frames of `pagePixels` pixels `budget` allows (at least 1). */
+export function budgetFrames(pagePixels: number, budget: FrameBudget = fullBudget): number {
+  const fit = Math.floor(limits.encodePixels / Math.max(1, pagePixels));
+  return Math.max(1, Math.min(fit, budget.frames, limits.maxFrames));
+}
+
+/**
+ * Which pages, and with what delays, `count` frames sampled evenly from `frames` show: the pages
+ * split into `count` groups whose sizes differ by at most one (`sampleGroups`), each showing its
+ * `keptPage` and lasting as long as its whole group, so the animation plays as long and a loop has
+ * no hitch. With `count` at or over the page count every page is kept.
+ */
+export function samplePlan(
+  frames: Pick<Frames, 'pages' | 'delay' | 'loop'>,
+  count: number,
+): { source: number[]; delay: number[] } {
+  const groups = sampleGroups(frames.pages, Math.max(1, count));
+  return {
+    source: groups.map((group) => keptPage(frames, group[0] ?? 0, group.length)),
+    delay: groups.map((group) => group.reduce((sum, page) => sum + (frames.delay[page] ?? 0), 0)),
+  };
+}
+
+/** Builds a strip from the listed source pages and delays, in that order (copies only those). */
+export function pickPages(
+  frames: Frames,
+  source: readonly number[],
+  delay: readonly number[],
+): Frames {
+  const bytes = frames.width * frames.pageHeight * 4;
+  const data = Buffer.alloc(bytes * source.length);
+  source.forEach((from, page) => {
+    frames.data.copy(data, page * bytes, from * bytes, (from + 1) * bytes);
+  });
+  return { ...frames, data, pages: source.length, delay: [...delay] };
+}
+
+/**
+ * At most `count` frames, sampled evenly (`samplePlan`); a strip of no more is returned as it is.
+ */
+export function sampleFrames(frames: Frames, count: number): Frames {
+  if (frames.pages <= count) return frames;
+  const { source, delay } = samplePlan(frames, count);
+  return pickPages(frames, source, delay);
 }
 
 /**

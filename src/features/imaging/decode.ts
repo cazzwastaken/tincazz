@@ -1,7 +1,7 @@
 import sharp, { type Metadata } from 'sharp';
 import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
-import { type Frames, sampleGroups } from './frames.js';
+import { type Frames, keptPage, sampleGroups } from './frames.js';
 
 /** Most source pages decoded per sharp call: bounds memory on long animations. */
 const maxChunkPages = 25;
@@ -21,11 +21,17 @@ export type DecodeOptions = {
    */
   budget?: number;
   /**
-   * Most frames the op can use from pages of the decoded size (an op that caps its output frames),
-   * so the strip only keeps those (sampled like the strip cap): it trims the frames kept, not the
-   * pages read, which every page still is.
+   * Most frames the op can use from `pages` source pages of the decoded size (the frames its output
+   * can encode, see `FrameBudget`), so the strip keeps only those, sampled once (`sampleGroups`,
+   * each group showing its `keptPage`) with the strip cap: it trims the frames kept, not the pages
+   * read, which every page still is. Asked before any pixel is decoded, and only for an animation.
    */
-  maxFrames?: (width: number, pageHeight: number) => number;
+  maxFrames?: (width: number, pageHeight: number, pages: number) => number | Promise<number>;
+  /**
+   * Sample as an animation that stops, whatever its loop count, so the last frame kept is its last
+   * page (for an op that makes it stop).
+   */
+  stops?: boolean;
   /**
    * Only the pages that start in the first `firstMs` ms of an animation are decoded (an op that
    * plays only its start), so the rest is never read.
@@ -141,10 +147,17 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
   const chunkPages = decodeChunkPages(width, pageHeight);
   const stripCap = Math.min(limits.maxFrames, Math.floor(maxStripPixels / (width * pageHeight)));
   if (stripCap < 1) throw new ImagingError(messages.tooManyPixels);
-  const cap = Math.max(1, Math.min(stripCap, options.maxFrames?.(width, pageHeight) ?? stripCap));
-
   const total = leadingPages(srcPages, head.delay, options.firstMs);
+  const wanted =
+    total > 1 && options.maxFrames ? await options.maxFrames(width, pageHeight, total) : stripCap;
+  signal?.throwIfAborted();
+  const cap = Math.max(1, Math.min(stripCap, wanted));
+
   const groups = sampleGroups(total, cap);
+  const loop = head.loop ?? 0;
+  // The page each output frame shows: its group's first, or an animation that stops ends on its last.
+  const sampled = { pages: total, loop: options.stops ? 1 : loop };
+  const kept = groups.map((group) => keptPage(sampled, group[0] ?? 0, group.length));
   const frameBytes = width * pageHeight * 4;
   const data = Buffer.alloc(frameBytes * groups.length);
   const delay =
@@ -152,9 +165,9 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
       ? groups.map((group) => group.reduce((sum, page) => sum + playedDelay(head.delay?.[page]), 0))
       : [0];
 
-  // Output frame i is the first page of group i. Walk the source in chunks and copy those pages.
+  // Walk the source in chunks and copy the kept pages.
   let next = 0;
-  for (let start = 0; start < total && next < groups.length; start += chunkPages) {
+  for (let start = 0; start < total && next < kept.length; start += chunkPages) {
     signal?.throwIfAborted();
     const count = Math.min(chunkPages, total - start);
     const { data: chunk, info } = await sharp(input, {
@@ -173,13 +186,13 @@ async function decode(input: Buffer, options: DecodeOptions): Promise<Frames> {
     if (info.width !== width || info.height !== pageHeight * count || info.channels !== 4) {
       throw new Error(`unexpected decoded size ${info.width}x${info.height}x${info.channels}`);
     }
-    for (; next < groups.length; next++) {
-      const page = groups[next]?.[0] ?? total;
+    for (; next < kept.length; next++) {
+      const page = kept[next] ?? total;
       if (page >= start + count) break;
       const offset = (page - start) * frameBytes;
       chunk.copy(data, next * frameBytes, offset, offset + frameBytes);
     }
   }
 
-  return { data, width, pageHeight, pages: groups.length, delay, loop: head.loop ?? 0 };
+  return { data, width, pageHeight, pages: groups.length, delay, loop };
 }

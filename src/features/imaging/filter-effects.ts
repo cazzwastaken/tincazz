@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { limits } from './config.js';
 import { animate, copyAlpha, mapPagePixels, mapPages, seededRandom } from './effect-kit.js';
-import type { Frames } from './frames.js';
+import type { FrameBudget, Frames } from './frames.js';
 import { rawInput } from './raster.js';
 
 // Filters beyond deepfry, jpeg, pixelate and blur: sharpen, vignette, ordered dithering and the
@@ -144,31 +144,41 @@ export function glitchFrames(count: number, width: number, height: number): Glit
  * around), different on every frame but the same every time. A still becomes a short flickering
  * loop.
  */
-export function glitch(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
+export function glitch(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
   const { width, pageHeight } = frames;
   // Planned for the most frames an output can have; frames past the output's count are unused.
   const plans = glitchFrames(limits.maxFrames, width, pageHeight);
   const rowShift = new Int32Array(pageHeight);
-  return animate(frames, glitchMotion, signal, ({ page, start }) => {
-    const plan = Math.floor(start / glitchMotion.delay) % plans.length;
-    const { split, bands } = plans[plan] ?? { split: 0, bands: [] };
-    const shifts = rowShift.slice();
-    for (const band of bands) shifts.fill(band.shift, band.top, band.bottom);
-    const out = Buffer.alloc(page.length);
-    const last = width - 1;
-    for (let y = 0; y < pageHeight; y++) {
-      const row = y * width;
-      const shift = shifts[y] ?? 0;
-      for (let x = 0; x < width; x++) {
-        const sx = (((x - shift) % width) + width) % width;
-        const d = (row + x) * 4;
-        const centre = (row + sx) * 4;
-        out[d] = page[(row + Math.min(last, sx + split)) * 4] ?? 0;
-        out[d + 1] = page[centre + 1] ?? 0;
-        out[d + 2] = page[(row + Math.max(0, sx - split)) * 4 + 2] ?? 0;
-        out[d + 3] = page[centre + 3] ?? 0;
+  return animate(
+    frames,
+    glitchMotion,
+    signal,
+    ({ page, start }) => {
+      const plan = Math.floor(start / glitchMotion.delay) % plans.length;
+      const { split, bands } = plans[plan] ?? { split: 0, bands: [] };
+      const shifts = rowShift.slice();
+      for (const band of bands) shifts.fill(band.shift, band.top, band.bottom);
+      const out = Buffer.alloc(page.length);
+      const last = width - 1;
+      for (let y = 0; y < pageHeight; y++) {
+        const row = y * width;
+        const shift = shifts[y] ?? 0;
+        for (let x = 0; x < width; x++) {
+          const sx = (((x - shift) % width) + width) % width;
+          const d = (row + x) * 4;
+          const centre = (row + sx) * 4;
+          out[d] = page[(row + Math.min(last, sx + split)) * 4] ?? 0;
+          out[d + 1] = page[centre + 1] ?? 0;
+          out[d + 2] = page[(row + Math.max(0, sx - split)) * 4 + 2] ?? 0;
+          out[d + 3] = page[centre + 3] ?? 0;
+        }
       }
-    }
-    return out;
-  });
+      return out;
+    },
+    budget,
+  );
 }

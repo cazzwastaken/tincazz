@@ -1,5 +1,5 @@
 import { limits } from './config.js';
-import { type Frames, pageOf } from './frames.js';
+import { budgetFrames, type FrameBudget, type Frames, fullBudget, pageOf } from './frames.js';
 import { renderPages, yieldToLoop } from './raster.js';
 
 // Shared helpers for effect implementations. This module imports nothing from the effects or their
@@ -84,15 +84,16 @@ export function spreadDelay(total: number, count: number): number[] {
 }
 
 /**
- * How many frames a still of this size can move in, up to `wanted`: as many as fit the encode
- * budget (`limits.encodePixels`), at least one, so the encode never drops a frame that was drawn.
+ * How many frames a still of this size can move in, up to `wanted`: as many as the encode budget
+ * allows (`budgetFrames`), at least one, so the encode never drops a frame that was drawn and a
+ * narrower ladder rung never draws more than the first.
  */
 export function stillFrameCount(
   frames: Pick<Frames, 'width' | 'pageHeight'>,
   wanted: number,
+  budget: FrameBudget = fullBudget,
 ): number {
-  const fit = Math.max(1, Math.floor(limits.encodePixels / (frames.width * frames.pageHeight)));
-  return Math.min(wanted, fit);
+  return Math.min(wanted, budgetFrames(frames.width * frames.pageHeight, budget));
 }
 
 /**
@@ -106,9 +107,10 @@ export function stillFrameCount(
 export function motionFrames(
   frames: Pick<Frames, 'width' | 'pageHeight' | 'pages' | 'delay'>,
   still: { frames: number; delay: number },
+  budget: FrameBudget = fullBudget,
 ): { source: number[]; delay: number[] } {
   if (frames.pages === 1) {
-    const count = stillFrameCount(frames, still.frames);
+    const count = stillFrameCount(frames, still.frames, budget);
     return {
       source: Array.from({ length: count }, () => 0),
       delay:
@@ -163,8 +165,9 @@ export async function animate(
   still: { frames: number; delay: number },
   signal: AbortSignal | undefined,
   draw: (frame: MotionFrame) => Buffer | Promise<Buffer>,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, still);
+  const { source, delay } = motionFrames(frames, still, budget);
   const starts: number[] = [];
   let total = 0;
   for (const d of delay) {

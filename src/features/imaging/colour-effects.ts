@@ -1,5 +1,5 @@
 import { animate, loopCycles, mapPagePixels } from './effect-kit.js';
-import type { Frames } from './frames.js';
+import type { FrameBudget, Frames } from './frames.js';
 
 // Colour effects beyond invert, greyscale and tint: hue rotation, posterizing and the cycling
 // rainbow. Each keeps alpha.
@@ -115,45 +115,55 @@ export function posterize(
  * from the cycle's colour towards its own turned hue by how colourful it is: neighbours a level or
  * two apart stay a level or two apart, with no random blotches or coloured outlines.
  */
-export function rainbow(frames: Frames, signal: AbortSignal | undefined): Promise<Frames> {
-  return animate(frames, rainbowMotion, signal, ({ page, index, count, total }) => {
-    const cycles = loopCycles(total, rainbowMotion.msPerCycle, count);
-    const shift = ((6 * cycles * index) / count) % 6;
-    const out = Buffer.alloc(page.length);
-    // One scratch pixel per frame (frames are drawn several at a time): the cycle's colour.
-    const cycle = Buffer.alloc(4);
-    for (let i = 0; i < page.length; i += 4) {
-      const r = page[i] ?? 0;
-      const g = page[i + 1] ?? 0;
-      const b = page[i + 2] ?? 0;
-      const max = Math.max(r, g, b);
-      const chroma = max - Math.min(r, g, b);
-      // Washed: at least 55% of its brightness as colour, so greys and white take the hue.
-      const washed = Math.max(chroma, Math.round(max * 0.55));
-      if (chroma === washed) {
-        shiftHue(page, out, i, shift);
-      } else {
-        // The cycle's hue (red at the start) at the washed strength, which a pure grey takes...
-        writeHue(cycle, 0, shift, max, washed);
-        if (chroma === 0) {
-          out[i] = cycle[0] ?? 0;
-          out[i + 1] = cycle[1] ?? 0;
-          out[i + 2] = cycle[2] ?? 0;
+export function rainbow(
+  frames: Frames,
+  signal: AbortSignal | undefined,
+  budget?: FrameBudget,
+): Promise<Frames> {
+  return animate(
+    frames,
+    rainbowMotion,
+    signal,
+    ({ page, index, count, total }) => {
+      const cycles = loopCycles(total, rainbowMotion.msPerCycle, count);
+      const shift = ((6 * cycles * index) / count) % 6;
+      const out = Buffer.alloc(page.length);
+      // One scratch pixel per frame (frames are drawn several at a time): the cycle's colour.
+      const cycle = Buffer.alloc(4);
+      for (let i = 0; i < page.length; i += 4) {
+        const r = page[i] ?? 0;
+        const g = page[i + 1] ?? 0;
+        const b = page[i + 2] ?? 0;
+        const max = Math.max(r, g, b);
+        const chroma = max - Math.min(r, g, b);
+        // Washed: at least 55% of its brightness as colour, so greys and white take the hue.
+        const washed = Math.max(chroma, Math.round(max * 0.55));
+        if (chroma === washed) {
+          shiftHue(page, out, i, shift);
         } else {
-          // ...mixed with its own hue turned (at the same strength) by how colourful it is.
-          let own: number;
-          if (max === r) own = (g - b) / chroma;
-          else if (max === g) own = (b - r) / chroma + 2;
-          else own = (r - g) / chroma + 4;
-          writeHue(out, i, (((own + shift) % 6) + 6) % 6, max, washed);
-          const w = chroma / washed;
-          out[i] = Math.round((out[i] ?? 0) * w + (cycle[0] ?? 0) * (1 - w));
-          out[i + 1] = Math.round((out[i + 1] ?? 0) * w + (cycle[1] ?? 0) * (1 - w));
-          out[i + 2] = Math.round((out[i + 2] ?? 0) * w + (cycle[2] ?? 0) * (1 - w));
+          // The cycle's hue (red at the start) at the washed strength, which a pure grey takes...
+          writeHue(cycle, 0, shift, max, washed);
+          if (chroma === 0) {
+            out[i] = cycle[0] ?? 0;
+            out[i + 1] = cycle[1] ?? 0;
+            out[i + 2] = cycle[2] ?? 0;
+          } else {
+            // ...mixed with its own hue turned (at the same strength) by how colourful it is.
+            let own: number;
+            if (max === r) own = (g - b) / chroma;
+            else if (max === g) own = (b - r) / chroma + 2;
+            else own = (r - g) / chroma + 4;
+            writeHue(out, i, (((own + shift) % 6) + 6) % 6, max, washed);
+            const w = chroma / washed;
+            out[i] = Math.round((out[i] ?? 0) * w + (cycle[0] ?? 0) * (1 - w));
+            out[i + 1] = Math.round((out[i + 1] ?? 0) * w + (cycle[1] ?? 0) * (1 - w));
+            out[i + 2] = Math.round((out[i + 2] ?? 0) * w + (cycle[2] ?? 0) * (1 - w));
+          }
         }
+        out[i + 3] = page[i + 3] ?? 0;
       }
-      out[i + 3] = page[i + 3] ?? 0;
-    }
-    return out;
-  });
+      return out;
+    },
+    budget,
+  );
 }

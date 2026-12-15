@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   applyEffect,
   boomerangPlan,
+  budgetFrames,
   type EffectName,
-  encodeStride,
   type Frames,
   fewFramesMessage,
   glitchFrames,
@@ -541,7 +541,7 @@ describe('motion', () => {
           expect(count).toBeGreaterThanOrEqual(Math.min(frames, 7));
           // The encode never drops a frame it was given (stride 1).
           expect(count * width * pageHeight).toBeLessThanOrEqual(limits.encodePixels);
-          expect(encodeStride(count, width * pageHeight)).toBe(1);
+          expect(budgetFrames(width * pageHeight)).toBeGreaterThanOrEqual(count);
           expect(out.delay.reduce((a, b) => a + b, 0)).toBe(frames * delay);
           expect(out.delay.every((d) => d % 10 === 0 && d > 0)).toBe(true);
         },

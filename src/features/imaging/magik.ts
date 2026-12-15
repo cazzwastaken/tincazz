@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { seededRandom } from './effect-kit.js';
-import { type Frames, pageOf } from './frames.js';
+import { type FrameBudget, type Frames, pageOf } from './frames.js';
 import { rawInput, yieldToLoop } from './raster.js';
 import { poseWarp, stillPose, type WarpField } from './warp.js';
 
@@ -332,10 +332,11 @@ export async function magik(
   frames: Frames,
   strength: number,
   signal?: AbortSignal,
+  budget?: FrameBudget,
 ): Promise<Frames> {
   const size = magikGridSize(frames.width, frames.pageHeight);
   const luma = await gridLuma(frames, size.width, size.height, signal);
-  const amounts = frames.pages > 1 ? [1] : stillPose(frames).map((frame) => frame.amount);
+  const amounts = frames.pages > 1 ? [1] : stillPose(frames, budget).map((frame) => frame.amount);
   const grid = makeGrid(luma, size.width, size.height);
   await yieldToLoop();
   signal?.throwIfAborted();
@@ -356,5 +357,6 @@ export async function magik(
     },
     {},
     signal,
+    budget,
   );
 }

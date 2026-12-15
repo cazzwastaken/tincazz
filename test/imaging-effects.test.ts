@@ -20,6 +20,7 @@ import {
   effectRegistry,
   effectUpscales,
   type Frames,
+  fullBudget,
   type ImageOperation,
   ImagingError,
   isEffectName,
@@ -158,7 +159,7 @@ describe('effect registry', () => {
         return frames;
       },
     });
-    const context = { signal: undefined, maxWidth: 512 };
+    const context = { signal: undefined, maxWidth: 512, budget: fullBudget };
     await colourful.apply(gradient(), undefined, context);
     await colourful.apply(gradient(), { kind: 'colour', rgb: { r: 1, g: 2, b: 3 } }, context);
     await counted.apply(gradient(), undefined, context);

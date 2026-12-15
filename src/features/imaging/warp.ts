@@ -5,7 +5,7 @@ import {
   spreadDelay,
   stillFrameCount,
 } from './effect-kit.js';
-import { type Frames, pageOf } from './frames.js';
+import { type FrameBudget, type Frames, fullBudget, pageOf } from './frames.js';
 import { yieldToLoop } from './raster.js';
 
 // The warp engine behind the `warp` effects. A warp is an inverse map: for every output pixel, the
@@ -375,8 +375,9 @@ export function poseTimeline(
  */
 export function stillPose(
   frames: Pick<Frames, 'width' | 'pageHeight'>,
+  budget: FrameBudget = fullBudget,
 ): { amount: number; delay: number }[] {
-  return poseTimeline(stillFrameCount(frames, 2 * poseTiming.ease));
+  return poseTimeline(stillFrameCount(frames, 2 * poseTiming.ease, budget));
 }
 
 /**
@@ -389,9 +390,10 @@ export function poseWarp(
   fieldAt: (amount: number) => WarpField,
   look: WarpLook,
   signal: AbortSignal | undefined,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
   if (frames.pages > 1) return warpEvery(frames, fieldAt(1), look, signal);
-  const timeline = stillPose(frames);
+  const timeline = stillPose(frames, budget);
   const fields = new Map<number, WarpField>();
   const fieldOf = (amount: number) => {
     let field = fields.get(amount);
@@ -427,8 +429,9 @@ export function motionWarp(
   fieldAt: (phase: number) => WarpField,
   look: WarpLook,
   signal: AbortSignal | undefined,
+  budget: FrameBudget = fullBudget,
 ): Promise<Frames> {
-  const { source, delay } = motionFrames(frames, still);
+  const { source, delay } = motionFrames(frames, still, budget);
   const count = source.length;
   const total = delay.reduce((sum, d) => sum + d, 0);
   const cycles = loopCycles(total, still.periodMs, count);
