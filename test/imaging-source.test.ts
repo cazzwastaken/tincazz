@@ -128,6 +128,24 @@ describe('pickSource reply', () => {
     });
     expect(href(r)).toBe('https://i.giphy.com/AbC123.gif');
   });
+  it('uses klipy media, not the discord proxy of its thumbnail, for a klipy gifv embed', () => {
+    // Discord's GIF picker sends Klipy links since Tenor's API closed; the proxy of the
+    // thumbnail is a still, so the original on Klipy's media host must win.
+    const media = 'https://static.klipy.com/ii/abc/ec/f3/OXB1QWhn.gif';
+    const r = pick({
+      embeds: [
+        embed({
+          url: 'https://klipy.com/gifs/bird-dance-off',
+          provider: 'KLIPY',
+          thumbnailUrl: media,
+          thumbnailProxyUrl:
+            'https://images-ext-1.discordapp.net/external/x/https/static.klipy.com/ii/abc/ec/f3/OXB1QWhn.gif',
+          hasVideo: true,
+        }),
+      ],
+    });
+    expect(href(r)).toBe(media);
+  });
   it('uses embed images then thumbnails', () => {
     const img = 'https://images-ext-1.discordapp.net/external/x/https/example.com/a.png';
     expect(href(pick({ embeds: [embed({ url: 'https://example.com/p', imageUrl: img })] }))).toBe(
