@@ -100,6 +100,16 @@ describe('blendNames', () => {
     expect(blendNames('ແກ້ວ', 'ໄປ')).toBe('ແກ້ໄປ');
   });
 
+  it('never leaves a half consonant or a vowel sign on its own at the seam', () => {
+    // ಕನ್ನಡ is ಕ ನ್ ನ ಡ: ನ್ joins the next ನ, so the cut moves past it
+    expect(blendNames('ಕನ್ನಡ', 'Bob')).toBe('ಕನ್ನob');
+    expect(blendNames('Bob', 'aನ್ನಡ')).toBe('Boನ್ನಡ');
+    // Myanmar မာ is မ and the vowel sign ာ as two graphemes: the tail keeps them together
+    expect(blendNames('Bob', 'aမာ')).toBe('Boမာ');
+    // Sinhala ශ්‍රී: a ZWJ ends the first grapheme
+    expect(blendNames('ශ්\u200dරී', 'Bob')).toBe('ශ්\u200dරීob');
+  });
+
   it('drops invisible characters and keeps the result short', () => {
     expect(blendNames('A\u202eB\nC', 'D')).toBe('A BD');
     const long = 'x'.repeat(100);

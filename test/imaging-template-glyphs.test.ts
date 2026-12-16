@@ -76,6 +76,9 @@ describe('drawableText', () => {
     expect(drawableText('👨‍👩‍👧 fam')).toBe('👨 fam');
     expect(drawableText('🇫🇷 France')).toBe('🏳 France');
     expect(drawableText('🏴󠁧󠁢󠁥󠁮󠁧󠁿 eng')).toBe('🏴 eng');
+    // a ZWJ inside a letter (Sinhala, Devanagari) is part of the script, not an emoji sequence
+    expect(drawableText('ශ්\u200dරී')).toBe('ශ්\u200dරී');
+    expect(drawableText('क्\u200dष')).toBe('क्\u200dष');
     expect(drawableText('1️⃣')).toBe('1️');
     expect(drawableText('❤️')).toBe('❤️');
   });

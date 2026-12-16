@@ -249,3 +249,41 @@ describe('blendNames with Thai and Lao (fuzz)', () => {
     );
   });
 });
+
+describe('blendNames with joining scripts (fuzz)', () => {
+  // a virama or coeng joins its consonant to the next one; a vowel sign belongs to the one before
+  const joins = /[्্੍્୍்్್്්្္‍]$/u;
+  const kannada = fc.array(fc.constantFrom('ಕ', 'ನ್', 'ನ', 'ಡ', 'ಮಾ'), {
+    minLength: 1,
+    maxLength: 8,
+  });
+  // a name starts with a letter: a leading mark would join the other name's last letter
+  const myanmar = fc
+    .array(fc.constantFrom('မ', 'ာ', 'န်', 'ြ', 'ခ'), { minLength: 1, maxLength: 8 })
+    .filter((parts) => !/^\p{M}/u.test(parts[0] ?? ''));
+
+  it('never cuts after a joining mark or before a mark', () => {
+    fc.assert(
+      fc.property(kannada, myanmar, (a, b) => {
+        const first = graphemes(a.join(''));
+        const second = graphemes(b.join(''));
+        const result = graphemes(blendNames(a.join(''), b.join('')));
+        const isKannada = (g: string) => /[ಀ-೿]/u.test(g);
+        const head = result.filter(isKannada);
+        const tail = result.filter((g) => !isKannada(g));
+        expect(result).toEqual([...head, ...tail]);
+        expect(first.slice(0, head.length)).toEqual(head);
+        if (head.length < first.length) {
+          expect(joins.test(head.at(-1) ?? '')).toBe(false);
+          expect(/^\p{M}/u.test(first[head.length] ?? '')).toBe(false);
+        }
+        const start = second.length - tail.length;
+        expect(second.slice(start)).toEqual(tail);
+        if (start > 0) {
+          expect(joins.test(second[start - 1] ?? '')).toBe(false);
+          expect(/^\p{M}/u.test(tail[0] ?? '')).toBe(false);
+        }
+      }),
+    );
+  });
+});

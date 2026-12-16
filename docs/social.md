@@ -16,8 +16,8 @@ question for AI chat; use the `?` prefix or the slash command for the GIF.
 - The percentage is worked out from the two accounts, so a pair always gets the same result, in
   either order, in every server. 0% and 100% are rare (about 1 pair in 250 each); everything in
   between is equally likely.
-- The couple name is the first half of the first name and the second half of the second. A Thai
-  or Lao vowel written before its consonant stays with it.
+- The couple name is the first half of the first name and the second half of the second. Letters
+  that are written as one (a Thai vowel before its consonant, a joined Indic consonant) stay together.
 - Shipping someone with themselves always gives 100%.
 - The card draws names in Latin, Cyrillic, Greek, Chinese, Japanese, Korean, Arabic, Hebrew, Thai, Lao, Khmer,
   Myanmar, the Indic scripts (Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu, Kannada,
