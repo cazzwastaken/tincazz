@@ -4,6 +4,7 @@ import {
   emojiFontFile,
   messageFontFiles,
   quoteFontFile,
+  scriptFontFiles,
   signatureFontFile,
 } from '../fonts.js';
 
@@ -77,6 +78,7 @@ export const bundledFontFiles = [
   ...messageFontFiles,
   quoteFontFile,
   signatureFontFile,
+  ...scriptFontFiles,
 ] as const;
 
 let covered: Set<number> | undefined;
@@ -124,8 +126,10 @@ export function drawableGrapheme(grapheme: string, points: ReadonlySet<number>):
   else if (codes[0] === 0x1f3f4 && codes.length > 1 && codes.slice(1).every(ignorable)) {
     codes = [0x1f3f4]; // a subdivision flag (England, Scotland...): a black flag and tags
   }
+  // A ZWJ between emoji makes a colour sequence; inside a letter (Sinhala, Devanagari) it is part
+  // of the script and stays.
   const join = codes.indexOf(zwj);
-  if (join > 0) codes = codes.slice(0, join);
+  if (join > 0 && /\p{Extended_Pictographic}/u.test(grapheme)) codes = codes.slice(0, join);
   if (codes.length > 1) codes = codes.filter((c) => !isSkinTone(c) && c !== 0x20e3);
   // Variation selectors stay (VS16 asks Pango for the emoji face) but need no glyph.
   const drawn = codes.filter((c) => !ignorable(c));
@@ -136,7 +140,7 @@ export function drawableGrapheme(grapheme: string, points: ReadonlySet<number>):
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
- * `text` with every grapheme the bundled fonts cannot draw left out (CJK, Arabic, Hebrew, Thai...
+ * `text` with every grapheme the bundled fonts cannot draw left out (a script no bundled face has
  * would be boxes) and colour emoji sequences simplified ({@link drawableGrapheme}). Spaces are
  * collapsed and the ends trimmed; lines are kept.
  */

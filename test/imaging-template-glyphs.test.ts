@@ -28,14 +28,34 @@ describe('bundled font coverage', () => {
     }
   });
 
-  it('covers Latin, Cyrillic, Greek and emoji, and nothing CJK, Arabic, Hebrew or Thai', () => {
+  it('covers Latin, Cyrillic, Greek, emoji, CJK and the other bundled scripts', () => {
     const points = bundledCodePoints();
     for (const char of ['A', 'é', 'ệ', 'Ж', 'Ω', '$', '€', '😀', '👍', '❤']) {
       expect(points.has(code(char)), char).toBe(true);
     }
-    for (const char of ['田', 'あ', '한', 'م', 'ש', 'ส', 'अ']) {
-      expect(points.has(code(char)), char).toBe(false);
+    for (const char of [
+      '田',
+      '张',
+      'あ',
+      'カ',
+      '한',
+      'م',
+      'ש',
+      'ส',
+      'ລ',
+      'អ',
+      'အ',
+      'अ',
+      'ক',
+      'த',
+      'ქ',
+      'Հ',
+      'አ',
+    ]) {
+      expect(points.has(code(char)), char).toBe(true);
     }
+    // Egyptian hieroglyphs: no bundled face
+    expect(points.has(0x13000)).toBe(false);
   });
 });
 
@@ -44,10 +64,11 @@ describe('drawableText', () => {
     expect(drawableText('Cazz the Kid')).toBe('Cazz the Kid');
     expect(drawableText('Привет Ωμέγα')).toBe('Привет Ωμέγα');
     expect(drawableText('Tiếng Việt')).toBe('Tiếng Việt');
-    expect(drawableText('田中 Bob')).toBe('Bob');
-    expect(drawableText('Bob 田中 Lee')).toBe('Bob Lee');
-    expect(drawableText('مرحبا')).toBe('');
-    expect(drawableText('line one\n田\nline two')).toBe('line one\nline two');
+    expect(drawableText('田中 สวัสดี 김 مرحبا')).toBe('田中 สวัสดี 김 مرحبا');
+    expect(drawableText('𓀀𓀁 Bob')).toBe('Bob');
+    expect(drawableText('Bob 𓀀𓀁 Lee')).toBe('Bob Lee');
+    expect(drawableText('𓀀')).toBe('');
+    expect(drawableText('line one\n𓀀\nline two')).toBe('line one\nline two');
   });
 
   it('cuts colour emoji sequences to what the monochrome emoji font shows', () => {
@@ -55,6 +76,9 @@ describe('drawableText', () => {
     expect(drawableText('👨‍👩‍👧 fam')).toBe('👨 fam');
     expect(drawableText('🇫🇷 France')).toBe('🏳 France');
     expect(drawableText('🏴󠁧󠁢󠁥󠁮󠁧󠁿 eng')).toBe('🏴 eng');
+    // a ZWJ inside a letter (Sinhala, Devanagari) is part of the script, not an emoji sequence
+    expect(drawableText('ශ්\u200dරී')).toBe('ශ්\u200dරී');
+    expect(drawableText('क्\u200dष')).toBe('क्\u200dष');
     expect(drawableText('1️⃣')).toBe('1️');
     expect(drawableText('❤️')).toBe('❤️');
   });
@@ -79,20 +103,20 @@ describe('drawableText', () => {
 
 describe('template text the fonts cannot draw', () => {
   it('drops uncovered characters, and refuses text with none left', () => {
-    expect(sanitizeTemplateText('$5 and 田中', 'reward', noMentionNames)).toBe('$5 and');
-    expect(() => sanitizeTemplateText('田中さん', 'epitaph', noMentionNames)).toThrow(
-      undrawableText,
-    );
-    expect(() => sanitizeTemplateText('สวัสดี', 'caption', noMentionNames)).toThrow(ImagingError);
+    expect(sanitizeTemplateText('$5 and 𓀀𓀁', 'reward', noMentionNames)).toBe('$5 and');
+    expect(() => sanitizeTemplateText('𓀀𓀁𓀂', 'epitaph', noMentionNames)).toThrow(undrawableText);
+    expect(() => sanitizeTemplateText('𓀀', 'caption', noMentionNames)).toThrow(ImagingError);
+    expect(sanitizeTemplateText('田中さん', 'epitaph', noMentionNames)).toBe('田中さん');
   });
 
   it('names fall back to one the fonts can draw', () => {
-    const user = { id: '1', username: 'tanaka', globalName: '田中' } as unknown as User;
+    const user = { id: '1', username: 'tanaka', globalName: '𓀀𓀁' } as unknown as User;
     expect(subjectOf(user, null).name).toBe('tanaka');
     expect(subjectOf(user, { displayName: 'Ж-man 🇫🇷' } as never).name).toBe('Ж-man 🏳');
     expect(subjectOf({ ...user, globalName: 'Tanaka 🐱' } as unknown as User, null).name).toBe(
       'Tanaka 🐱',
     );
-    expect(cleanSubjectName('田中')).toBe('');
+    expect(cleanSubjectName('𓀀𓀁')).toBe('');
+    expect(cleanSubjectName('田中')).toBe('田中');
   });
 });

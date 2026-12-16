@@ -33,18 +33,52 @@ export function shipPercent(a: string, b: string): number {
 }
 
 /**
+ * Thai and Lao vowels written before the consonant they follow in speech (เ แ โ ใ ไ, ເ ແ ໂ ໃ ໄ):
+ * each is a grapheme of its own, so a cut right after one would strand it from its consonant.
+ */
+const leadingVowel = /^[\u0E40-\u0E44\u0EC0-\u0EC4]$/u;
+/**
+ * A grapheme ending in a virama or coeng (Indic, Sinhala, Khmer, Myanmar) or a ZWJ joins its
+ * consonant to the next grapheme's: cut after it and a half consonant is left.
+ */
+const joinsNext =
+  /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA\u17D2\u1039\u200D]$/u;
+
+/**
+ * Whether cutting `parts` before index `at` splits a written unit the segmenter left in two: a
+ * leading vowel from its consonant, a joined consonant from the next, or a mark from its base.
+ */
+function splitsUnit(parts: readonly string[], at: number): boolean {
+  const before = parts[at - 1] ?? '';
+  const after = parts[at] ?? '';
+  return leadingVowel.test(before) || joinsNext.test(before) || /^\p{M}/u.test(after);
+}
+
+/**
  * The couple name: the first half of `a` and the second half of `b` (by graphemes, so emoji and
  * accents stay whole; at least one from each), with a letter they share at the seam said once.
- * Names are cleaned first (`cleanDisplayName`) and the result is at most `nameGraphemes`.
+ * A cut never splits a written unit the segmenter left in two (`splitsUnit`: a Thai or Lao leading
+ * vowel, a virama's joined consonant, a vowel sign): it moves later in the first name and earlier
+ * in the second. Names are cleaned first (`cleanDisplayName`) and
+ * the result is at most `nameGraphemes`.
  */
 export function blendNames(a: string, b: string): string {
   const first = graphemes(cleanDisplayName(a));
   const second = graphemes(cleanDisplayName(b));
-  const head = first.slice(0, Math.ceil(first.length / 2));
-  const tail = second.slice(Math.floor(second.length / 2));
+  let headEnd = Math.ceil(first.length / 2);
+  while (headEnd < first.length && splitsUnit(first, headEnd)) headEnd++;
+  let tailStart = Math.floor(second.length / 2);
+  while (tailStart > 0 && splitsUnit(second, tailStart)) tailStart--;
+  const head = first.slice(0, headEnd);
+  const tail = second.slice(tailStart);
   while (head.length > 1 && /\s/u.test(head.at(-1) ?? '')) head.pop();
   while (tail.length > 1 && /\s/u.test(tail[0] ?? '')) tail.shift();
-  if (head.length > 1 && tail.length > 1 && head.at(-1)?.toLowerCase() === tail[0]?.toLowerCase()) {
+  if (
+    head.length > 1 &&
+    tail.length > 1 &&
+    !splitsUnit(second, second.length - tail.length + 1) &&
+    head.at(-1)?.toLowerCase() === tail[0]?.toLowerCase()
+  ) {
     tail.shift();
   }
   return [...head, ...tail].slice(0, nameGraphemes).join('');

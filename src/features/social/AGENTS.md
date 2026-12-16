@@ -10,7 +10,8 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   each, the rest is uniform over 1-99; a user with themselves is `selfShipPercent`. Never change the
   salt or the mapping: players remember their results (`test/social-ship.test.ts` pins golden
   values). `blendNames` joins the first half of one name and the second half of the other by
-  graphemes (`Intl.Segmenter`), `shipVerdict` picks a band's line by the pair hash.
+  graphemes (`Intl.Segmenter`), never splitting a written unit the segmenter leaves in
+  two (`splitsUnit`: a Thai or Lao leading vowel, a virama's joined consonant, a vowel sign), `shipVerdict` picks a band's line by the pair hash.
 - `ui/names.ts` (shared, see `src/features/ui/AGENTS.md`): `cleanDisplayName` (one line, no
   invisible or control characters, blank fillers as spaces, `nameGraphemes` long, `someone` when nothing visible is left), `markdownName` (for every
   name in message text: `://`, `](` and `domain.tld/` broken by a zero-width space, then every
@@ -25,9 +26,11 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
 - `coverage.ts`: which names the bundled fonts draw (production has only `assets/fonts`).
   `fontCodePoints` reads a font's `cmap`; `drawableName` keeps a name whose every grapheme draws,
   drops undrawable emoji (ZWJ families, flags, skin tones, keycaps: the monochrome Noto Emoji
-  breaks them apart) and leaves off a name with any other undrawable grapheme (CJK, Arabic,
-  Hebrew, Thai...: dropping letters would garble it). `cardName` applies it with the bundled
-  fonts. Text on a card uses `labelFont` or `plainFont` (`draw.ts`), bundled families and weights
+  breaks them apart) and leaves off a name with any other undrawable grapheme (a script no
+  bundled face has: dropping letters would garble it). `cardName` applies it with the bundled
+  fonts, `scriptFontFiles` (`imaging/fonts.ts`) included: Noto Sans for CJK (the SC and KR
+  subsets), Arabic, Hebrew, Thai, Lao, Khmer, Myanmar, the Indic scripts, Armenian, Georgian and
+  Ethiopic. Text on a card uses `labelFont` or `plainFont` (`draw.ts`), bundled families and weights
   only; `test/social-coverage.test.ts` checks every verdict and popped word draws. Check how a
   change looks with fontconfig limited to `assets/fonts` (`FONTCONFIG_FILE`), as in the image.
 - `ship-card.ts`: the card, one still frame through `encodeDrawn`. The verdict is one line.
