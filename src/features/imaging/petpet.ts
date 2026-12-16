@@ -3,10 +3,19 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { limits } from './config.js';
 import { type Frames, pageOf } from './frames.js';
+import { cartoonBox, cartoonCycle, cartoonHands, cartoonSqueeze } from './petpet-cartoon.js';
 import { blendOver, type Raster, rawInput, renderPages } from './raster.js';
 
 /** One pat: the hand sheet's five frames, `delay` ms each (the benisland generator's default). */
 export const petpetCycle = { frames: 5, delay: 60 } as const;
+
+/**
+ * Which hand pats: `classic`, the meme's own (`/petpet`), or `cartoon`, the original drawn hand
+ * the bot had before it (`/hand`).
+ */
+export type PetpetHand = 'classic' | 'cartoon';
+
+type Cycle = { readonly frames: number; readonly delay: number };
 
 /** The square canvas for a ladder rung: 256 px at the first rungs, smaller after. */
 export function petpetSize(maxWidth: number): number {
@@ -85,17 +94,14 @@ async function handFrames(size: number): Promise<Raster[]> {
  * enough whole cycles to play it through once (up to the frame limit), each frame showing the
  * source page that plays at that moment.
  */
-export function petpetTimeline(delays: readonly number[]): number[] {
-  if (delays.length < 2) return Array.from({ length: petpetCycle.frames }, () => 0);
+export function petpetTimeline(delays: readonly number[], cycle: Cycle = petpetCycle): number[] {
+  if (delays.length < 2) return Array.from({ length: cycle.frames }, () => 0);
   const total = delays.reduce((sum, d) => sum + d, 0);
-  const maxCycles = Math.max(1, Math.floor(limits.maxFrames / petpetCycle.frames));
-  const cycles = Math.min(
-    maxCycles,
-    Math.max(1, Math.ceil(total / petpetCycle.delay / petpetCycle.frames)),
-  );
+  const maxCycles = Math.max(1, Math.floor(limits.maxFrames / cycle.frames));
+  const cycles = Math.min(maxCycles, Math.max(1, Math.ceil(total / cycle.delay / cycle.frames)));
   const source: number[] = [];
-  for (let j = 0; j < cycles * petpetCycle.frames; j++) {
-    const t = total > 0 ? (j * petpetCycle.delay) % total : 0;
+  for (let j = 0; j < cycles * cycle.frames; j++) {
+    const t = total > 0 ? (j * cycle.delay) % total : 0;
     let page = 0;
     let end = delays[0] ?? 0;
     while (t >= end && page < delays.length - 1) {
@@ -107,18 +113,37 @@ export function petpetTimeline(delays: readonly number[]): number[] {
   return source;
 }
 
+/** A hand's cycle, its frames on a `size` canvas and each frame's layout. */
+async function handStyle(hand: PetpetHand, size: number) {
+  if (hand === 'cartoon') {
+    return {
+      cycle: cartoonCycle,
+      hands: await cartoonHands(size),
+      // The cartoon hand is drawn lowered already.
+      frame: (k: number) => ({ box: cartoonBox(size, cartoonSqueeze(k)), handTop: 0 }),
+    };
+  }
+  return {
+    cycle: petpetCycle,
+    hands: await handFrames(size),
+    frame: (k: number) => petpetFrame(size, k),
+  };
+}
+
 /**
- * Petpet: the image (cropped to its centred square) squished in a loop under the classic patting
- * hand (`assets/petpet/hand.png`), on a transparent `size` x `size` canvas.
+ * Petpet: the image (cropped to its centred square) squished in a loop under a patting hand, the
+ * classic one (`assets/petpet/hand.png`) or the cartoon one, on a transparent `size` x `size`
+ * canvas.
  */
 export async function applyPetpet(
   frames: Frames,
   size: number,
   signal?: AbortSignal,
+  hand: PetpetHand = 'classic',
 ): Promise<Frames> {
-  const hands = await handFrames(size);
+  const { cycle, hands, frame } = await handStyle(hand, size);
   signal?.throwIfAborted();
-  const source = petpetTimeline(frames.pages > 1 ? frames.delay : []);
+  const source = petpetTimeline(frames.pages > 1 ? frames.delay : [], cycle);
   const side = Math.min(frames.width, frames.pageHeight);
   const crop = {
     left: Math.floor((frames.width - side) / 2),
@@ -132,8 +157,8 @@ export async function applyPetpet(
     source.length,
     signal,
     async (index) => {
-      const phase = index % petpetCycle.frames;
-      const { box, handTop } = petpetFrame(size, phase);
+      const phase = index % cycle.frames;
+      const { box, handTop } = frame(phase);
       const page = pageOf(frames, source[index] ?? 0);
       const squished = await sharp(page, rawInput(frames.width, frames.pageHeight))
         .extract(crop)
@@ -149,8 +174,8 @@ export async function applyPetpet(
         box.left,
         box.top,
       );
-      const hand = hands[phase];
-      if (hand) blendOver(out, canvas, hand, 0, handTop);
+      const handFrame = hands[phase];
+      if (handFrame) blendOver(out, canvas, handFrame, 0, handTop);
       return out;
     },
   );
@@ -159,7 +184,7 @@ export async function applyPetpet(
     width: size,
     pageHeight: size,
     pages: source.length,
-    delay: source.map(() => petpetCycle.delay),
+    delay: source.map(() => cycle.delay),
     loop: 0,
   };
 }

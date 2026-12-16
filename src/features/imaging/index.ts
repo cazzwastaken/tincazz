@@ -10,6 +10,7 @@ export {
   effectUsage,
   effectValueUsage,
   gifUsage,
+  handUsage,
   memeUsage,
   mentionPrefixed,
   motivateUsage,
@@ -242,11 +243,13 @@ export {
 } from './pending-captions.js';
 export {
   applyPetpet,
+  type PetpetHand,
   petpetCycle,
   petpetFrame,
   petpetSize,
   petpetTimeline,
 } from './petpet.js';
+export { cartoonBox, cartoonCycle, cartoonSqueeze } from './petpet-cartoon.js';
 export {
   applyPipe,
   maxPipeSteps,

@@ -13,6 +13,7 @@ import {
   limits,
   messageInputs,
   messages,
+  type PetpetHand,
   parsePetpetArgs,
   petpetUsage,
   pickSource,
@@ -27,23 +28,44 @@ import {
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
 
-const operation = { kind: 'petpet' } as const;
-
 /** The name of the user context menu command (right-click a user > Apps). */
 const petMenu = 'Pet';
 
 /** `/petpet`, `?petpet` / `?pet` and the "Pet" user menu: a patting hand over an avatar or image. */
 export class PetpetCommand extends Command {
-  public constructor(context: Command.LoaderContext) {
+  /** The hand that pats (`/hand` changes it). */
+  protected readonly hand: PetpetHand = 'classic';
+
+  public constructor(context: Command.LoaderContext, options: Command.Options = {}) {
     super(context, {
       name: 'petpet',
       description: 'Pet someone: a patting hand over their avatar (or an image)',
       aliases: ['pet', 'pat'],
       cooldownDelay: limits.cooldownMs,
+      ...options,
     });
   }
 
+  protected get operation() {
+    return { kind: 'petpet', hand: this.hand } as const;
+  }
+
+  protected usage(prefix: string): string {
+    return petpetUsage(prefix);
+  }
+
   public override registerApplicationCommands(registry: Command.Registry) {
+    this.registerSlash(registry);
+    registry.registerContextMenuCommand((builder) =>
+      builder
+        .setName(petMenu)
+        .setType(ApplicationCommandType.User)
+        .setIntegrationTypes(...everywhere.integrationTypes)
+        .setContexts(...everywhere.contexts),
+    );
+  }
+
+  protected registerSlash(registry: Command.Registry) {
     registry.registerChatInputCommand((builder) =>
       builder
         .setName(this.name)
@@ -60,13 +82,6 @@ export class PetpetCommand extends Command {
           option.setName('url').setDescription('A Discord, Tenor or Giphy link'),
         ),
     );
-    registry.registerContextMenuCommand((builder) =>
-      builder
-        .setName(petMenu)
-        .setType(ApplicationCommandType.User)
-        .setIntegrationTypes(...everywhere.integrationTypes)
-        .setContexts(...everywhere.contexts),
-    );
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
@@ -75,7 +90,9 @@ export class PetpetCommand extends Command {
     if (!hasDirectSource(inputs))
       inputs.avatarUrl = avatarUrl(interaction.user, interaction.member);
     await interaction.deferReply();
-    return replyWithImage(interaction, () => produceImage(inputs, operation, interaction.user.id));
+    return replyWithImage(interaction, () =>
+      produceImage(inputs, this.operation, interaction.user.id),
+    );
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
@@ -83,7 +100,7 @@ export class PetpetCommand extends Command {
     const url = avatarUrl(interaction.targetUser, interaction.targetMember);
     await interaction.deferReply();
     return replyWithImage(interaction, () =>
-      produceImage({ avatarUrl: url }, operation, interaction.user.id),
+      produceImage({ avatarUrl: url }, this.operation, interaction.user.id),
     );
   }
 
@@ -109,7 +126,7 @@ export class PetpetCommand extends Command {
     const parsed = parsePetpetArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );
-    if ('error' in parsed) return message.reply(prefixImageUsage(petpetUsage(prefix)));
+    if ('error' in parsed) return message.reply(prefixImageUsage(this.usage(prefix)));
 
     // Precedence: an attachment or link, a named user, then the replied-to message (its image when
     // it has one, else its author: replying to someone to pet them is the natural gesture), and
@@ -137,8 +154,8 @@ export class PetpetCommand extends Command {
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => undefined);
     }
-    const result = await produceImage(inputs, operation, message.author.id);
+    const result = await produceImage(inputs, this.operation, message.author.id);
     if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(prefixImageFailure(result, petpetUsage(prefix)));
+    return message.reply(prefixImageFailure(result, this.usage(prefix)));
   }
 }

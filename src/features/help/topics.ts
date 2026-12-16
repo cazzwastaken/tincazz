@@ -124,6 +124,7 @@ const aliases: Record<string, HelpPage> = {
   petpet: 'images',
   pet: 'images',
   pat: 'images',
+  hand: 'images',
   social: 'social',
   ship: 'social',
   love: 'social',

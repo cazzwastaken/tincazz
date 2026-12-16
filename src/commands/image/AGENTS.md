@@ -33,6 +33,8 @@
   `<top> | <bottom>`.
 - `?petpet` / `?pet` / `?pat` / `/petpet` (also the "Pet" user context menu) pets an avatar or
   image. A prefix reply pets the replied message's author unless the message has an image.
+  `?hand` / `/hand` (`hand.ts`) is the same command with the cartoon hand (`hand: 'cartoon'`): it
+  extends `PetpetCommand`, overriding the hand, usage and registration (no user menu).
 - `?ship` / `/ship` (also the "Ship" user context menu) ships two people on a card (logic in
   `features/social`, player guide `docs/social.md`).
 - `/act <action> user:` / `?act <action> @user`, and every action name as a prefix alias (`?hug`,

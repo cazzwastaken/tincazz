@@ -431,6 +431,10 @@ export function memeUsage(prefix: string): string {
   return `Usage: \`${prefix}meme [link] <top text> | <bottom text>\` (either side can be empty, like \`${prefix}meme | bottom only\`), with an image attached or as a reply to one. Or use \`/meme\`.`;
 }
 
+export function handUsage(prefix: string): string {
+  return `Usage: \`${prefix}hand [@user | link]\`, or reply to a message with it (pats its image, or its author when it has none). Or use \`/hand\`.`;
+}
+
 export function petpetUsage(prefix: string): string {
   return `Usage: \`${prefix}petpet [@user | link]\` (or \`${prefix}pet\`, \`${prefix}pat\`), or reply to a message with it (pets its image, or its author when it has none). Or use \`/petpet\`, or right-click a user > Apps > Pet.`;
 }

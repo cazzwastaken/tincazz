@@ -9,6 +9,9 @@ import {
   applyPetpet,
   blendOver,
   captionBarHeight,
+  cartoonBox,
+  cartoonCycle,
+  cartoonSqueeze,
   cropCentre,
   decodeFrames,
   defineEffect,
@@ -445,6 +448,28 @@ describe('petpet', () => {
     const short = petpetTimeline([60, 60, 60]);
     expect(short).toHaveLength(petpetCycle.frames);
     expect(short.slice(0, 4)).toEqual([0, 1, 2, 0]);
+  });
+
+  it('the cartoon hand squeezes from rest to fully pressed and back over its cycle', () => {
+    expect(cartoonSqueeze(0)).toBeCloseTo(0);
+    expect(cartoonSqueeze(cartoonCycle.frames / 2)).toBeCloseTo(1);
+    for (let k = 0; k < cartoonCycle.frames; k++) {
+      const box = cartoonBox(256, cartoonSqueeze(k));
+      expect(box.top + box.height).toBe(256);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.left + box.width).toBeLessThanOrEqual(256);
+    }
+    const short = petpetTimeline([60, 60, 60], cartoonCycle);
+    expect(short).toHaveLength(cartoonCycle.frames);
+  });
+
+  it('draws the cartoon hand in its own cycle, unlike the classic one', async () => {
+    const cartoon = await applyPetpet(gradient(), 64, undefined, 'cartoon');
+    expect([cartoon.pages, cartoon.delay[0]]).toEqual([cartoonCycle.frames, cartoonCycle.delay]);
+    const classic = await applyPetpet(gradient(), 64);
+    expect(
+      cartoon.data.subarray(0, 64 * 64 * 4).equals(classic.data.subarray(0, 64 * 64 * 4)),
+    ).toBe(false);
   });
 
   it('draws a square looping animation with a transparent background', async () => {

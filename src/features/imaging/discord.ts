@@ -356,7 +356,9 @@ function renderJob(
       ? `${op.effect}.gif`
       : op.kind === 'template'
         ? templateFileName(op.template)
-        : `${op.kind}.gif`,
+        : op.kind === 'petpet' && op.hand === 'cartoon'
+          ? 'hand.gif'
+          : `${op.kind}.gif`,
 ): Promise<Produced> {
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal, deadline) => {
     const buffer = await prepare(fetcher, signal);

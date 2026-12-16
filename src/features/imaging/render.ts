@@ -26,7 +26,7 @@ import {
 import { applyGreentext, greentextLayout, greentextPhotoBounds } from './greentext.js';
 import { applyMeme } from './meme.js';
 import { applyMotivate, motivateDecodeBudget, motivatePhotoWidth } from './motivate.js';
-import { applyPetpet, petpetSize } from './petpet.js';
+import { applyPetpet, type PetpetHand, petpetSize } from './petpet.js';
 import {
   applyPipe,
   type PipeStep,
@@ -51,7 +51,7 @@ export type ImageOperation =
   | { kind: 'motivate'; top: string; bottom: string }
   /** at least one of the two has text */
   | { kind: 'meme'; top: string; bottom: string }
-  | { kind: 'petpet' }
+  | { kind: 'petpet'; hand?: PetpetHand }
   /** an avatar template (`templates/`): triggered, wanted, jail, rip, watermark, frame */
   | { kind: 'template'; template: TemplateOp };
 
@@ -238,7 +238,7 @@ export async function applyOperation(
     case 'meme':
       return applyMeme(frames, op.top, op.bottom, signal);
     case 'petpet':
-      return applyPetpet(frames, petpetSize(width), signal);
+      return applyPetpet(frames, petpetSize(width), signal, op.hand);
     case 'template':
       return applyTemplate(frames, op.template, width, signal, budget);
   }

@@ -463,6 +463,34 @@ describe('petpet command', () => {
   });
 });
 
+describe('hand command', () => {
+  it('/hand pats the invoker with the cartoon hand', async () => {
+    const fetchMock = stubFetch();
+    const slash = interaction('hand', 'h1');
+    client.emit(Events.InteractionCreate, slash as never);
+    await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 5000 });
+    expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/h1/a.png`);
+    const meta = await sentGif(slash.editReply.mock.calls[0]?.[0], 'hand.gif');
+    expect([meta.width, meta.pages]).toEqual([256, 10]);
+  });
+
+  it('?hand with no source pats the author', async () => {
+    const fetchMock = stubFetch();
+    const reply = await replyOf(prefixMessage('?hand', 'h2', false));
+    expect((await sentGif(reply, 'hand.gif')).pages).toBe(10);
+    expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/h2/a.png`);
+  });
+
+  it('registers no user menu of its own', async () => {
+    const hand = client.stores.get('commands').get('hand');
+    if (!hand?.registerApplicationCommands) throw new Error('hand command not loaded');
+    await hand.registerApplicationCommands(hand.applicationCommandRegistry);
+    expect(hand.applicationCommandRegistry.chatInputCommands.size).toBe(1);
+    expect(hand.aliases).toEqual([]);
+    expect(hand.applicationCommandRegistry.contextMenuCommands.size).toBe(0);
+  });
+});
+
 describe('mentions are left to AI chat when it answers them', () => {
   const botId = '123456789012345678';
 
