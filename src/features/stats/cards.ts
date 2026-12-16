@@ -18,6 +18,11 @@ import { type LeaderboardPage, leaderboardPage, leaderboardRank } from './leader
 import type { PlayerProfile } from './profile.js';
 import type { RecentPlay } from './recent.js';
 
+/** The refusal for `?leaderboard <word>` when the word names no board. */
+export const unknownBoard = `That's not a board. Try one of: ${leaderboardCategories
+  .map((value) => `\`${value}\``)
+  .join(', ')}.`;
+
 export const notYourLeaderboard =
   "This isn't your leaderboard. Use `/leaderboard` to get your own.";
 

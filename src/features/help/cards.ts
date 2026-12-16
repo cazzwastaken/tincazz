@@ -319,9 +319,9 @@ function coinsPage(prefix: string): Page {
         '### Where you stand',
         `\`/balance\` (or \`${prefix}bal\`, \`${prefix}balance\`): your coins`,
         '`/coins history`: privately see your latest 10 coin changes in this server',
-        '`/stats`: your profile and recent plays',
+        `\`/stats\` (or \`${prefix}stats\`, \`${prefix}rank\`, \`${prefix}profile\`, with a mention for someone else's): your profile and recent plays`,
         'Right-click a user, then **Apps**, then **Balance** or **Stats**, to see theirs.',
-        '`/leaderboard`: the richest players and more boards',
+        `\`/leaderboard\` (or \`${prefix}top\`, \`${prefix}lb\`, \`${prefix}leaderboard\`, then a board such as \`dice\` or \`jackpots\`): the richest players and more boards`,
       ].join('\n'),
     ],
   };

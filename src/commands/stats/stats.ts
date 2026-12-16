@@ -1,16 +1,25 @@
-import { Command } from '@sapphire/framework';
-import { ApplicationCommandType, type ChatInputCommandInteraction, type User } from 'discord.js';
+import { type Args, Command } from '@sapphire/framework';
+import {
+  ApplicationCommandType,
+  type ChatInputCommandInteraction,
+  type Message,
+  type User,
+} from 'discord.js';
 import { botsHaveNoWallets, getOrCreateWallet } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { playerProfile, profileCard, recentPlays } from '../../features/stats/index.js';
-import { cardReply, errorReply } from '../../features/ui/index.js';
+import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const statsMenu = 'Stats';
 
 export class StatsCommand extends Command {
   public constructor(context: Command.LoaderContext) {
-    super(context, { name: 'stats', description: 'Shows a gamba profile' });
+    super(context, {
+      name: 'stats',
+      description: 'Shows a gamba profile',
+      aliases: ['rank', 'profile'],
+    });
   }
 
   public override registerApplicationCommands(registry: Command.Registry) {
@@ -33,6 +42,14 @@ export class StatsCommand extends Command {
     );
   }
 
+  public override async messageRun(message: Message, args: Args) {
+    // Stats are per guild, so there is nothing to show in a DM.
+    if (!message.guildId) return;
+    const target = (await args.pickResult('user')).unwrapOr(message.author);
+    if (target.bot) return message.reply(messageErrorReply(botsHaveNoWallets));
+    return message.reply(this.view(message.guildId, message.author, target));
+  }
+
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
     const target = interaction.options.getUser('user') ?? interaction.user;
     return interaction.reply(this.view(interaction.guildId as string, interaction.user, target));
@@ -44,7 +61,7 @@ export class StatsCommand extends Command {
     return interaction.reply(this.view(guildId as string, user, targetUser));
   }
 
-  /** The profile reply, shared by `/stats` and the menu. Only the caller's wallet is created. */
+  /** The profile reply, shared by `/stats`, `?stats` and the menu. Only the caller's wallet is created. */
   private view(guildId: string, caller: User, target: User) {
     const { db } = this.container;
     if (target.bot) {
