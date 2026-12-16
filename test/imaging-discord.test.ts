@@ -96,6 +96,47 @@ describe('replyData', () => {
   });
 });
 
+describe('stickers', () => {
+  it('fetches an APNG sticker as an animated WebP, others from their own url', () => {
+    const data = replyData(
+      cast<Msg>({
+        attachments: col([]),
+        embeds: [],
+        stickers: col([
+          [
+            '781291131828699156',
+            {
+              id: '781291131828699156',
+              url: 'https://cdn.discordapp.com/stickers/781291131828699156.png',
+              format: StickerFormatType.APNG,
+            },
+          ],
+          [
+            '2',
+            {
+              id: '2',
+              url: 'https://media.discordapp.net/stickers/2.gif',
+              format: StickerFormatType.GIF,
+            },
+          ],
+        ]),
+        content: '',
+      }),
+    );
+    expect(data.stickers).toEqual([
+      {
+        url: 'https://media.discordapp.net/stickers/781291131828699156.webp?animated=true',
+        format: 'apng',
+      },
+      { url: 'https://media.discordapp.net/stickers/2.gif', format: 'gif' },
+    ]);
+    expect(pickSource({ reply: data })).toMatchObject({
+      ok: true,
+      check: { kind: 'media', url: new URL(data.stickers[0]?.url ?? '') },
+    });
+  });
+});
+
 describe('avatarUrl', () => {
   const user = { displayAvatarURL: vi.fn(() => 'user-avatar') };
   it('prefers the guild member avatar', () => {
