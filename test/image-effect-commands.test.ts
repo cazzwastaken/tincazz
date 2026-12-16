@@ -435,13 +435,13 @@ describe('petpet command', () => {
     await vi.waitFor(() => expect(slash.editReply).toHaveBeenCalled(), { timeout: 5000 });
     expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p1/a.png`);
     const meta = await sentGif(slash.editReply.mock.calls[0]?.[0], 'petpet.gif');
-    expect([meta.width, meta.pages]).toEqual([256, 10]);
+    expect([meta.width, meta.pages]).toEqual([256, 5]);
   });
 
   it('?pet with no source pets the author', async () => {
     const fetchMock = stubFetch();
     const reply = await replyOf(prefixMessage('?pet', 'p2', false));
-    expect((await sentGif(reply, 'petpet.gif')).pages).toBe(10);
+    expect((await sentGif(reply, 'petpet.gif')).pages).toBe(5);
     expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p2/a.png`);
   });
 
@@ -459,7 +459,7 @@ describe('petpet command', () => {
     client.emit(Events.InteractionCreate, menu as never);
     await vi.waitFor(() => expect(menu.editReply).toHaveBeenCalled(), { timeout: 5000 });
     expect(fetchedUrl(fetchMock)).toBe(`${cdn}/avatars/p4/a.png`);
-    expect((await sentGif(menu.editReply.mock.calls[0]?.[0], 'petpet.gif')).pages).toBe(10);
+    expect((await sentGif(menu.editReply.mock.calls[0]?.[0], 'petpet.gif')).pages).toBe(5);
   });
 });
 

@@ -180,6 +180,7 @@ src/
   listeners/      Discord and Sapphire event listeners; details: listeners/AGENTS.md
 assets/fonts/     the OFL fonts for every drawn text (captions, quotes, templates, social cards),
                   each with its licence file
+assets/petpet/    the classic petpet hand sprite sheet `/petpet` draws, with a README on its source
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
 docs/             player and staff guides: `games.md` (rules and payouts), `effects.md` (every

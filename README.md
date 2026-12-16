@@ -59,8 +59,8 @@ Rules and payouts: [games](docs/games.md).
   type. See [effects](docs/effects.md#pipe).
 - `/motivate` and `/meme` (`?meme [link] <top> | <bottom>`): a demotivational poster, or white
   outlined meme text at the top and bottom.
-- `/petpet` (also `?pet`, `?pat`): pet an avatar or image with a drawn hand (also right-click a
-  user > Apps > Pet).
+- `/petpet` (also `?pet`, `?pat`): pet an avatar or image with the classic petpet hand (also
+  right-click a user > Apps > Pet).
 
 ### Avatar templates
 

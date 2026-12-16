@@ -242,10 +242,9 @@ export {
 } from './pending-captions.js';
 export {
   applyPetpet,
-  petpetBox,
   petpetCycle,
+  petpetFrame,
   petpetSize,
-  petpetSqueeze,
   petpetTimeline,
 } from './petpet.js';
 export {
