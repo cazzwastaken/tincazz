@@ -32,7 +32,8 @@ Rules and payouts: [games](docs/games.md).
   chatting.
 - `/coins history`: privately see your latest 10 coin changes in this server.
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or
-  Stats for theirs).
+  Stats for theirs). Also `?stats` / `?rank` / `?profile` and `?top` / `?lb` / `?leaderboard`
+  (`?top dice`).
 - `/eco`: staff with Manage Server give or take coins (logged to the economy log).
 
 ### Images

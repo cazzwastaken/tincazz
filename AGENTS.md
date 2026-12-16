@@ -122,7 +122,8 @@ src/
                   avatar templates triggered, wanted, jail, rip, watermark (each style an alias)
                   and frame; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
-    stats/        `/stats` (also the "Stats" user context menu), `/leaderboard`
+    stats/        `/stats` (also `?stats` / `?rank` / `?profile` and the "Stats" user context
+                  menu), `/leaderboard` (also `?leaderboard` / `?lb` / `?top [board]`)
   features/       plain feature logic, one folder per feature (not auto-loaded)
     ai-chat/      LLM answers to @-mentions, `/explain` and answer buttons, per-server
                   instructions, short per-conversation memory, daily budget and optional web
