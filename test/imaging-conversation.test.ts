@@ -48,6 +48,12 @@ describe('conversation markup', () => {
     expect(header).toContain(quoteThemes.ocean.signature);
     expect(conversationHeaderMarkup(entry(), quoteThemes.ocean, false)).not.toContain('@');
   });
+
+  it('shows the handle alone, without the year, in the static theme', () => {
+    const header = conversationHeaderMarkup(entry(), quoteThemes.static);
+    expect(header).toContain('@cazzwastaken<');
+    expect(header).not.toContain('2026');
+  });
 });
 
 describe('layoutConversation', () => {
@@ -168,7 +174,9 @@ describe('composeConversation', () => {
       expect(result.step).toBe(0);
       const meta = await sharp(result.gif).metadata();
       expect(meta.width).toBe(conversationCard.width);
-      expect(meta.pages).toBe(conversationTimeline(3).length);
+      // the static theme is one still frame of the finished card
+      const still = 'still' in quoteThemes[theme];
+      expect(meta.pages ?? 1).toBe(still ? 1 : conversationTimeline(3).length);
       expect(meta.loop).toBe(0);
     },
     30_000,

@@ -205,6 +205,9 @@ squeeze of its own), sent as `hand.gif`.
 The default theme (`classic`) must keep drawing exactly what it did before themes (the
 theme code reduces to the old blends on black). A new theme goes in `quoteThemes` and must pass the
 contrast test; its name is a prefix token and a slash choice, so keep it one short lowercase word.
+A theme with `still: true` (`static`) is one still frame of the finished card in a plain look
+(Noto Sans text without quotation marks, `- Name` leant by `slant`, the handle alone, no dust or year): `stillFrame` draws it, for a single quote and a chain alike, and its own sizes
+(`stillQuoteSizes`, `stillSignatureSizes`, `stillMetaSize`) keep the card's margins.
 A chain is trimmed from the top (older messages left out), never cut, and every message in it
 passes `writtenByPerson` and `quoteText`. Player-facing rules: `docs/quotes.md`.
 

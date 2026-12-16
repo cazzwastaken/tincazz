@@ -213,7 +213,9 @@ describe('composeQuote in every theme', () => {
       expect(result.step).toBe(0);
       const meta = await sharp(result.gif).metadata();
       expect(meta.width).toBe(quoteCard.width);
-      expect(meta.pages).toBeGreaterThan(1);
+      // the static theme is one still frame; every other one animates
+      if ('still' in theme) expect(meta.pages ?? 1).toBe(1);
+      else expect(meta.pages).toBeGreaterThan(1);
       // the corner away from the avatar shows the end of the gradient there: the last stop at the
       // bottom right, the first at the top left
       const corner =

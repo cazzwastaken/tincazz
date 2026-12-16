@@ -49,7 +49,12 @@ export const quoteCard = {
   padding: 26,
   quoteSizes: [42, 38, 34, 31, 28, 26, 24, 22, 20, 19, 18, 17, 16, 15, 14],
   signatureSizes: [46, 42, 38, 34, 30, 26, 22, 18],
+  /** the static theme's quote in Noto Sans: smaller, so the card keeps its margins */
+  stillQuoteSizes: [28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14],
+  /** the static theme's `- Name`, in Noto Sans italic */
+  stillSignatureSizes: [17, 16, 15, 14, 13],
   metaSize: 13,
+  stillMetaSize: 10,
   /** gap between the quote and the signature, and between the signature and the meta line */
   quoteGap: 14,
   metaGap: 5,
@@ -113,7 +118,8 @@ export function quoteYear(ms: number): number {
  * fonts, so it is never drawn itself).
  */
 export function quoteMarkup(text: string, theme: QuoteTheme = classic): string {
-  return `<span foreground="${theme.quote}">“${spoilerMarkup(escapeMarkup(text), theme)}”</span>`;
+  const body = spoilerMarkup(escapeMarkup(text), theme);
+  return `<span foreground="${theme.quote}">${theme.still ? body : `“${body}”`}</span>`;
 }
 
 /** Escaped text with each run of spoiler blocks drawn as a bar (see {@link quoteMarkup}). */
@@ -126,7 +132,10 @@ export function spoilerMarkup(escaped: string, theme: QuoteTheme = classic): str
 }
 
 export function signatureMarkup(name: string, theme: QuoteTheme = classic): string {
-  return `<span foreground="${theme.signature}">— ${escapeMarkup(cleanName(name))}</span>`;
+  const escaped = escapeMarkup(cleanName(name));
+  return theme.still
+    ? `<span foreground="${theme.signature}">- ${escaped}</span>`
+    : `<span foreground="${theme.signature}">— ${escaped}</span>`;
 }
 
 /** `@handle  ·  year`, the handle without leading `@`s, escaped. */
@@ -140,6 +149,10 @@ export function metaMarkup(
   createdTimestamp: number,
   theme: QuoteTheme = classic,
 ): string {
+  if (theme.still) {
+    const handle = cleanName(username).replace(/^@+/, '');
+    return `<span foreground="${theme.meta}">@${escapeMarkup(handle)}</span>`;
+  }
   return `<span foreground="${theme.meta}" letter_spacing="600">${metaText(username, createdTimestamp)}</span>`;
 }
 
@@ -539,6 +552,25 @@ export async function renderText(
   return { data, width: info.width, height: info.height };
 }
 
+/** How far {@link slant} leans: the run across per pixel up, about 12 degrees, like an oblique. */
+const slantShear = 0.21;
+
+/**
+ * `raster` leant to the right like italics (an affine shear, top rows furthest), wider by its lean.
+ * The static quote's signature is set this way rather than in an italic face (see `messageFontFiles`).
+ */
+export async function slant(raster: Raster): Promise<Raster> {
+  const { data, info } = await sharp(raster.data, {
+    raw: { width: raster.width, height: raster.height, channels: 4 },
+  })
+    .timeout(sharpTimeout)
+    // x' = x - shear * y: rows lean left going down; sharp crops to the transformed bounds
+    .affine([1, -slantShear, 0, 1], { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
 /** Scales a raster down (never up) to fit `box`, keeping its aspect. */
 export async function shrinkTo(raster: Raster, box: Size): Promise<Raster> {
   if (raster.width <= box.width && raster.height <= box.height) return raster;
@@ -852,6 +884,13 @@ async function drawFrames(
   };
 }
 
+/** The finished card as one still frame: every layer drawn in full over `base`, no dust. */
+export function stillFrame(base: Buffer, size: Size, layers: readonly Layer[]): Frames {
+  const data = Buffer.from(base);
+  for (const layer of layers) blendLayer(data, size, layer, () => 1);
+  return { data, width: size.width, pageHeight: size.height, pages: 1, delay: [0], loop: 0 };
+}
+
 interface EncodeStep {
   tuning?: GifTuning;
   halve?: boolean;
@@ -911,38 +950,51 @@ export async function composeQuote(
   signal?.throwIfAborted();
   const { columnWidth, height } = quoteCard;
 
+  // the static theme is set in Noto Sans throughout, its signature small
+  const still = theme.still === true;
   const [base, signatureRaster, metaRaster] = await Promise.all([
     background(parts.avatar, theme),
-    renderFitted(quoteCard.signatureSizes, { width: columnWidth, height: 64 }, (size) =>
-      renderText(signatureMarkup(parts.name, theme), signatureFont(size)),
+    renderFitted(
+      still ? quoteCard.stillSignatureSizes : quoteCard.signatureSizes,
+      { width: columnWidth, height: 64 },
+      async (size) => {
+        const raster = await renderText(
+          signatureMarkup(parts.name, theme),
+          (still ? messageFont : signatureFont)(size),
+        );
+        return still ? slant(raster) : raster;
+      },
     ),
     renderText(
       metaMarkup(parts.username, parts.createdTimestamp, theme),
-      messageFont(quoteCard.metaSize),
+      messageFont(still ? quoteCard.stillMetaSize : quoteCard.metaSize),
     ).then((raster) => shrinkTo(raster, { width: columnWidth, height: height / 8 })),
   ]);
   signal?.throwIfAborted();
   const markup = quoteMarkup(text, theme);
   const quoteRaster = await renderFitted(
-    quoteCard.quoteSizes,
+    still ? quoteCard.stillQuoteSizes : quoteCard.quoteSizes,
     quoteBox(signatureRaster, metaRaster),
-    (size) => renderText(markup, quoteFont(size), { width: columnWidth }),
+    (size) => renderText(markup, (still ? messageFont : quoteFont)(size), { width: columnWidth }),
   );
   signal?.throwIfAborted();
 
   const layout = layoutQuote(quoteRaster, signatureRaster, metaRaster, theme.avatarSide);
-  const frames = await drawFrames(
-    base,
-    {
-      quote: { ...quoteRaster, left: layout.quote.left, top: layout.quote.top },
-      signature: { ...signatureRaster, left: layout.signature.left, top: layout.signature.top },
-      meta: { ...metaRaster, left: layout.meta.left, top: layout.meta.top },
-    },
-    quoteRaster.size,
-    seedOf(`${parts.username}\n${text}`),
-    theme,
-    signal,
-  );
+  const layers = {
+    quote: { ...quoteRaster, left: layout.quote.left, top: layout.quote.top },
+    signature: { ...signatureRaster, left: layout.signature.left, top: layout.signature.top },
+    meta: { ...metaRaster, left: layout.meta.left, top: layout.meta.top },
+  };
+  const frames = still
+    ? stillFrame(base, quoteCard, [layers.quote, layers.signature, layers.meta])
+    : await drawFrames(
+        base,
+        layers,
+        quoteRaster.size,
+        seedOf(`${parts.username}\n${text}`),
+        theme,
+        signal,
+      );
   return encodeQuoteFrames(frames, maxBytes, signal, options.deadline);
 }
 

@@ -7,7 +7,11 @@ export const captionFontFile = fileURLToPath(
 export const emojiFontFile = fileURLToPath(
   new URL('../../../assets/fonts/NotoEmoji.ttf', import.meta.url),
 );
-/** Noto Sans for message screenshots: the regular face for text, semibold for names. */
+/**
+ * Noto Sans for message screenshots: the regular face for text, semibold for names. No italic
+ * face: `quoteFont` falls back to Noto Sans in italic, and a real italic would change what the
+ * classic quote draws for Cyrillic or Greek (the static quote slants its signature itself).
+ */
 export const messageFontFiles = [
   fileURLToPath(new URL('../../../assets/fonts/NotoSans-Regular.ttf', import.meta.url)),
   fileURLToPath(new URL('../../../assets/fonts/NotoSans-SemiBold.ttf', import.meta.url)),

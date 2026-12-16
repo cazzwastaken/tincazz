@@ -14,23 +14,24 @@ something they did not.
   Classic theme and quotes just that message.
 
 The card is a looping GIF. It starts on the finished quote, so the preview shows it, then writes
-the words back in.
+the words back in. The Static theme is the exception: one still picture of the finished card.
 
 ## Themes
 
 Pick a look with `/quote theme:` or by adding its name to the prefix command (`?quote sunset`, or
 `?quote theme:sunset`). Without one you get Classic.
 
-| Theme   | Look                                                         |
-| ------- | ------------------------------------------------------------ |
-| Classic | Black card, greyscale portrait and gold dust: the original   |
-| Light   | Soft white card, charcoal-toned portrait and ink             |
-| Paper   | Warm parchment with a sepia portrait and brown ink           |
-| Sunset  | Dusk purple melting into deep coral, full-colour portrait    |
-| Ocean   | Deep navy to sea teal, blue duotone portrait (on the right)  |
-| Aurora  | Violet night fading into green, full-colour portrait (right) |
-| Mint    | Pale mint, green duotone portrait (on the right), pine ink   |
-| Neon    | Midnight with a hot pink duotone portrait and cyan details   |
+| Theme   | Look                                                          |
+| ------- | ------------------------------------------------------------- |
+| Classic | Black card, greyscale portrait and gold dust: the original    |
+| Light   | Soft white card, charcoal-toned portrait and ink              |
+| Paper   | Warm parchment with a sepia portrait and brown ink            |
+| Sunset  | Dusk purple melting into deep coral, full-colour portrait     |
+| Ocean   | Deep navy to sea teal, blue duotone portrait (on the right)   |
+| Aurora  | Violet night fading into green, full-colour portrait (right)  |
+| Mint    | Pale mint, green duotone portrait (on the right), pine ink    |
+| Neon    | Midnight with a hot pink duotone portrait and cyan details    |
+| Static  | Still card: greyscale portrait, plain text, "- Name", @handle |
 
 Every theme keeps its text at a contrast of at least 4.5:1 against its background (the WCAG AA
 level for normal text).

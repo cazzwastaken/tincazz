@@ -26,9 +26,11 @@ import {
   quoteYear,
   renderQuote,
   signatureMarkup,
+  slant,
   wipeCoverage,
   wipeHead,
 } from '../src/features/imaging/quote.js';
+import { quoteThemes } from '../src/features/imaging/quote-themes.js';
 import { type MentionNames, noMentionNames } from '../src/features/imaging/text.js';
 import { makePng } from './support/images.js';
 
@@ -126,6 +128,34 @@ describe('markup', () => {
 
   it('signs with an em dash and a cleaned, escaped name', () => {
     expect(signatureMarkup('a<b>\nc')).toContain('— a&lt;b&gt; c<');
+  });
+
+  it('writes the static theme plainly: no quotation marks, "- Name" in italics, the handle alone', () => {
+    const still = quoteThemes.static;
+    const markup = quoteMarkup('a <b>', still);
+    expect(markup).toContain('a &lt;b&gt;');
+    expect(markup).not.toContain('“');
+    expect(signatureMarkup('Cirq', still)).toContain('- Cirq<');
+    const meta = metaMarkup('@cixq.', Date.UTC(2025, 0, 1), still);
+    expect(meta).toContain('@cixq.<');
+    expect(meta).not.toContain('2025');
+  });
+
+  it('slants a raster to the right, top rows furthest, without losing pixels', async () => {
+    // a 2 px wide bar, 20 px tall: slanted, its top sits right of its bottom
+    const width = 2;
+    const height = 20;
+    const data = Buffer.alloc(width * height * 4, 255);
+    const out = await slant({ data, width, height });
+    expect(out.height).toBe(height);
+    expect(out.width).toBeGreaterThan(width);
+    const leftmost = (y: number) => {
+      for (let x = 0; x < out.width; x++)
+        if ((out.data[(y * out.width + x) * 4 + 3] ?? 0) > 128) return x;
+      return -1;
+    };
+    expect(leftmost(0)).toBeGreaterThan(leftmost(height - 1));
+    expect(leftmost(height - 1)).toBeGreaterThanOrEqual(0);
   });
 
   it('shows the handle and the UTC year', () => {
@@ -423,6 +453,30 @@ describe('composeQuote', () => {
     const blank = quoteTimeline().findIndex((f) => f.quote === 0);
     const empty = await framePixels(result.gif, blank);
     expect(brightest(empty, column)).toBeLessThan(240);
+  }, 30_000);
+
+  it('draws the static theme as one still frame of the finished card', async () => {
+    const avatar = await makePng({ width: 512, height: 512 });
+    const result = await composeQuote(parts({ avatar }), { theme: 'static' });
+    expect(sniffImage(result.gif)).toBe('gif');
+    expect(result.pages).toBe(1);
+    const meta = await sharp(result.gif).metadata();
+    expect(meta.width).toBe(quoteCard.width);
+    expect(meta.height).toBe(quoteCard.height);
+    expect(meta.pages ?? 1).toBe(1);
+    const frame = await framePixels(result.gif, 0);
+    expect(brightest(frame, column)).toBeGreaterThan(220);
+    // a greyscale avatar on the left, faded to black by its right edge
+    const o = (160 * frame.info.width + 40) * frame.info.channels;
+    const [r, g, b] = [frame.data[o] ?? 0, frame.data[o + 1] ?? 0, frame.data[o + 2] ?? 0];
+    expect(Math.abs(r - g)).toBeLessThan(12);
+    expect(Math.abs(g - b)).toBeLessThan(12);
+    expect(r).toBeGreaterThan(20);
+    const edge = (160 * frame.info.width + quoteCard.avatarSize - 2) * frame.info.channels;
+    expect(frame.data[edge] ?? 0).toBeLessThan(20);
+    // and no dust: the column's corners stay black
+    const corner = (6 * frame.info.width + quoteCard.width - 6) * frame.info.channels;
+    expect(frame.data[corner] ?? 0).toBeLessThan(8);
   }, 30_000);
 
   it('draws the placeholder when there is no avatar or it does not decode', async () => {
