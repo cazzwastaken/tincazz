@@ -189,6 +189,17 @@ core, and grows with the pixels encoded.
   turns and that the output is unchanged (glitch, meme and explode against hashes pinned before
   they were sliced).
 
+## Petpet
+
+`petpet.ts` draws the classic hand (`assets/petpet/hand.png`, five 112 x 112 frames, source in its
+README) over the image, cropped to its centred square, with the benisland generator's frame
+offsets, squish and scale (`petpetFrame`), all in 112 px units scaled to the canvas (256 px at
+the first rungs). The hand is scaled up with lanczos3: the sheet is 112 px wherever it is
+published, and no larger version was found. A still makes one pat of 5 frames of 60 ms; an
+animation plays through in whole pats (`petpetTimeline`). `/hand` is the same op with
+`hand: 'cartoon'`: the bot's earlier drawn hand (`petpet-cartoon.ts`, 10 frames of 60 ms and a
+squeeze of its own), sent as `hand.gif`.
+
 ## Quotes
 
 The default theme (`classic`) must keep drawing exactly what it did before themes (the

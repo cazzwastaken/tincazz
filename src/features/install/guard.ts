@@ -15,6 +15,7 @@ export const utilityCommands: readonly string[] = [
   'meme',
   'motivate',
   'petpet',
+  'hand',
   'quote',
   'ship',
   'triggered',

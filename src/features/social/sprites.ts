@@ -2,7 +2,7 @@ import { heartPath } from './draw.js';
 
 /**
  * Original cartoon props for the action animations, as SVG fragments in scene units. Each sprite
- * is drawn around its own origin and placed with `place`. Colours match the petpet hand.
+ * is drawn around its own origin and placed with `place`.
  */
 
 export const palette = {

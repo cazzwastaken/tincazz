@@ -98,6 +98,7 @@ const known: [string, HelpPage][] = [
   ['petpet', 'images'],
   ['pet', 'images'],
   ['pat', 'images'],
+  ['hand', 'images'],
   ['action', 'social'],
   ['actions', 'social'],
   ['giveaway', 'giveaways'],

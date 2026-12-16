@@ -64,11 +64,22 @@ const stickerFormats: Partial<Record<StickerFormatType, StickerData['format']>> 
   [StickerFormatType.Lottie]: 'lottie',
 };
 
+/**
+ * Where to download a sticker. An APNG sticker is fetched as the animated WebP Discord's media
+ * proxy makes of it: libvips decodes only the first frame of an APNG, so its own `.png` would be
+ * a still.
+ */
+export function stickerUrl(sticker: { id: string; url: string }, format: StickerData['format']) {
+  return format === 'apng'
+    ? `https://media.discordapp.net/stickers/${sticker.id}.webp?animated=true`
+    : sticker.url;
+}
+
 export function replyData(message: Message): ReplyData {
   const stickers: StickerData[] = [];
   for (const sticker of message.stickers.values()) {
     const format = stickerFormats[sticker.format];
-    if (format) stickers.push({ url: sticker.url, format });
+    if (format) stickers.push({ url: stickerUrl(sticker, format), format });
   }
   return {
     attachments: [...message.attachments.values()].map(attachmentData),
@@ -345,7 +356,9 @@ function renderJob(
       ? `${op.effect}.gif`
       : op.kind === 'template'
         ? templateFileName(op.template)
-        : `${op.kind}.gif`,
+        : op.kind === 'petpet' && op.hand === 'cartoon'
+          ? 'hand.gif'
+          : `${op.kind}.gif`,
 ): Promise<Produced> {
   return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal, deadline) => {
     const buffer = await prepare(fetcher, signal);

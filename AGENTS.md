@@ -118,7 +118,7 @@ src/
                   private `/remind list`; the "Remind me" message context menu) and `/explain`
                   (AI chat, slash only)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
-                  an alias), pipe (effects chained), motivate, meme, petpet, ship, act, and the
+                  an alias), pipe (effects chained), motivate, meme, petpet, hand, ship, act, and the
                   avatar templates triggered, wanted, jail, rip, watermark (each style an alias)
                   and frame; details: image/AGENTS.md
     misc/         gamba, coinflip, dice commands; details: misc/AGENTS.md
@@ -180,6 +180,7 @@ src/
   listeners/      Discord and Sapphire event listeners; details: listeners/AGENTS.md
 assets/fonts/     the OFL fonts for every drawn text (captions, quotes, templates, social cards),
                   each with its licence file
+assets/petpet/    the classic petpet hand sprite sheet `/petpet` draws, with a README on its source
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
 docs/             player and staff guides: `games.md` (rules and payouts), `effects.md` (every

@@ -9,6 +9,9 @@ import {
   applyPetpet,
   blendOver,
   captionBarHeight,
+  cartoonBox,
+  cartoonCycle,
+  cartoonSqueeze,
   cropCentre,
   decodeFrames,
   defineEffect,
@@ -32,10 +35,9 @@ import {
   motivatePhotoWidth,
   noMentionNames,
   parseColour,
-  petpetBox,
   petpetCycle,
+  petpetFrame,
   petpetSize,
-  petpetSqueeze,
   petpetTimeline,
   renderImage,
   rungOutputWidth,
@@ -420,15 +422,22 @@ describe('uncaption', () => {
 });
 
 describe('petpet', () => {
-  it('squeezes from rest to fully pressed and back over one cycle', () => {
-    expect(petpetSqueeze(0)).toBeCloseTo(0);
-    expect(petpetSqueeze(petpetCycle.frames / 2)).toBeCloseTo(1);
-    for (let k = 0; k < petpetCycle.frames; k++) {
-      const box = petpetBox(256, petpetSqueeze(k));
-      expect(box.top + box.height).toBe(256);
-      expect(box.left).toBeGreaterThanOrEqual(0);
-      expect(box.left + box.width).toBeLessThanOrEqual(256);
-    }
+  it('presses the image down and wider mid-pat, with the hand lowered onto it', () => {
+    const frames = Array.from({ length: petpetCycle.frames }, (_, k) => petpetFrame(112, k));
+    // The benisland generator's frames, at the sheet's own 112 px.
+    expect(frames.map((f) => f.box)).toEqual([
+      { left: 14, top: 20, width: 98, height: 98 },
+      { left: 12, top: 33, width: 102, height: 84 },
+      { left: 8, top: 40, width: 111, height: 78 },
+      { left: 10, top: 33, width: 102, height: 84 },
+      { left: 12, top: 20, width: 98, height: 98 },
+    ]);
+    expect(frames.map((f) => f.handTop)).toEqual([0, 4, 9, 4, 0]);
+    // Scaled with the canvas.
+    expect(petpetFrame(224, 2)).toEqual({
+      box: { left: 16, top: 80, width: 222, height: 156 },
+      handTop: 18,
+    });
   });
 
   it('plays an animation through in whole cycles within the frame limit', () => {
@@ -441,9 +450,31 @@ describe('petpet', () => {
     expect(short.slice(0, 4)).toEqual([0, 1, 2, 0]);
   });
 
+  it('the cartoon hand squeezes from rest to fully pressed and back over its cycle', () => {
+    expect(cartoonSqueeze(0)).toBeCloseTo(0);
+    expect(cartoonSqueeze(cartoonCycle.frames / 2)).toBeCloseTo(1);
+    for (let k = 0; k < cartoonCycle.frames; k++) {
+      const box = cartoonBox(256, cartoonSqueeze(k));
+      expect(box.top + box.height).toBe(256);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.left + box.width).toBeLessThanOrEqual(256);
+    }
+    const short = petpetTimeline([60, 60, 60], cartoonCycle);
+    expect(short).toHaveLength(cartoonCycle.frames);
+  });
+
+  it('draws the cartoon hand in its own cycle, unlike the classic one', async () => {
+    const cartoon = await applyPetpet(gradient(), 64, undefined, 'cartoon');
+    expect([cartoon.pages, cartoon.delay[0]]).toEqual([cartoonCycle.frames, cartoonCycle.delay]);
+    const classic = await applyPetpet(gradient(), 64);
+    expect(
+      cartoon.data.subarray(0, 64 * 64 * 4).equals(classic.data.subarray(0, 64 * 64 * 4)),
+    ).toBe(false);
+  });
+
   it('draws a square looping animation with a transparent background', async () => {
     const out = await applyPetpet(gradient(), 64);
-    expect([out.width, out.pageHeight, out.pages, out.loop]).toEqual([64, 64, 10, 0]);
+    expect([out.width, out.pageHeight, out.pages, out.loop]).toEqual([64, 64, 5, 0]);
     expect(alphaAt(out, 0, 63, 0)).toBe(0);
     expect(alphaAt(out, 0, 40, 60)).toBe(255);
   });

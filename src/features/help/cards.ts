@@ -235,7 +235,7 @@ function images(prefix: string): Page {
       ].join('\n'),
       [
         '### 🐾 Pet',
-        `\`/petpet [user]\` or \`${prefix}petpet [@user | link]\` (aliases \`${prefix}pet\`, \`${prefix}pat\`) pets an avatar or image as a GIF. **Reply** to a message to pet its author, or right-click a user, then **Apps**, then **Pet**.`,
+        `\`/petpet [user]\` or \`${prefix}petpet [@user | link]\` (aliases \`${prefix}pet\`, \`${prefix}pat\`) pets an avatar or image as a GIF. **Reply** to a message to pet its author, or right-click a user, then **Apps**, then **Pet**. \`/hand\` or \`${prefix}hand\` pats with a cartoon hand instead.`,
       ].join('\n'),
       [
         '### Convert to GIF',
