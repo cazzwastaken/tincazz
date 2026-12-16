@@ -51,7 +51,7 @@ in Noto Sans SemiBold instead of the thin regular face Pango's fallback picks; l
 textures (`valueNoise`, `fractalNoise`), and user text through Pango (`renderTextRaster`) for its
 emoji fallback. Production has no system fonts, only `assets/fonts`: user text and display names
 pass `drawableText` (`glyphs.ts`, the bundled faces' `cmap` tables), which leaves out graphemes no
-bundled face draws (CJK, Arabic, Hebrew, Thai would be boxes) and cuts colour emoji sequences the
+bundled face draws (a script without a face in `scriptFontFiles` would be boxes) and cuts colour emoji sequences the
 monochrome emoji font shows as blobs (ZWJ to the first emoji, flags to a plain flag, skin tones
 dropped). `||Spoilers||` are left out. Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
 text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`

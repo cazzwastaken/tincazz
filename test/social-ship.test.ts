@@ -92,6 +92,14 @@ describe('blendNames', () => {
     expect(blendNames('é́a', 'b')).toBe('é́b');
   });
 
+  it('keeps a Thai or Lao vowel written before its consonant with that consonant', () => {
+    // เบสซัง is เ บ ส ซั ง: เ (e) is read after บ, so a cut between them strands it
+    expect(blendNames('Cirq', 'เบสซัง')).toBe('Ciสซัง');
+    expect(blendNames('aเบ', 'Bob')).toBe('aเบob');
+    expect(blendNames('Bob', 'aเบc')).toBe('Boเบc');
+    expect(blendNames('ແກ້ວ', 'ໄປ')).toBe('ແກ້ໄປ');
+  });
+
   it('drops invisible characters and keeps the result short', () => {
     expect(blendNames('A\u202eB\nC', 'D')).toBe('A BD');
     const long = 'x'.repeat(100);

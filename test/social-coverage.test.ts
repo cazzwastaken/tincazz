@@ -66,11 +66,34 @@ describe('drawableName', () => {
 });
 
 describe('the bundled fonts', () => {
-  it('draw Latin, Cyrillic, Greek and plain emoji, not CJK, Arabic, Hebrew or Thai', () => {
-    for (const name of ['Alice', 'Zoë', 'Алиса', 'Ελένη', 'Café ☕', '😀']) {
+  it('draw Latin, Cyrillic, Greek, plain emoji and the other bundled scripts', () => {
+    for (const name of [
+      'Alice',
+      'Zoë',
+      'Алиса',
+      'Ελένη',
+      'Café ☕',
+      '😀',
+      'เบสซัง',
+      '张伟',
+      'さくら',
+      '山田太郎',
+      '김민수',
+      'محمد',
+      'שרה',
+      'अर्जुन',
+      'বাংলা',
+      'தமிழ்',
+      'ಕನ್ನಡ',
+      'ქართული',
+      'Հայերեն',
+      'አማርኛ',
+      'Bob 张',
+    ]) {
       expect(cardName(name), name).toBe(name);
     }
-    for (const name of ['张伟', 'محمد', 'שרה', 'สมชาย', 'Bob 张', '👨‍👩‍👧', '★彡']) {
+    // a ZWJ family breaks apart in the monochrome emoji font; a script no font has stays off
+    for (const name of ['👨‍👩‍👧', '𓀀𓀁']) {
       expect(cardName(name), name).toBeNull();
     }
     expect(cardName('🇯🇵 Kenji')).toBe('Kenji');
@@ -96,8 +119,18 @@ describe('the ship card', () => {
     const { drawShipCard, ship } = await import('../src/features/social/index.js');
     const base = ship({ id: '1', name: 'A' }, { id: '2', name: 'B' });
     const draw = (name: string) => drawShipCard([null, null], { ...base, name }, 0.5);
-    const [cjk, otherCjk, latin] = await Promise.all([draw('张伟'), draw('李娜'), draw('Alice')]);
-    expect(cjk.data.equals(otherCjk.data)).toBe(true);
-    expect(cjk.data.equals(latin.data)).toBe(false);
+    const [glyphs, otherGlyphs, latin] = await Promise.all([draw('𓀀𓀁'), draw('𓀂𓀃'), draw('Alice')]);
+    expect(glyphs.data.equals(otherGlyphs.data)).toBe(true);
+    expect(glyphs.data.equals(latin.data)).toBe(false);
+  });
+
+  it('draws a Thai, CJK or Arabic couple name', async () => {
+    const { drawShipCard, ship } = await import('../src/features/social/index.js');
+    const base = ship({ id: '1', name: 'A' }, { id: '2', name: 'B' });
+    const draw = (name: string) => drawShipCard([null, null], { ...base, name }, 0.5);
+    const off = await draw('𓀀𓀁');
+    for (const name of ['Ciสซัง', '张伟', '김민수', 'محمد']) {
+      expect((await draw(name)).data.equals(off.data), name).toBe(false);
+    }
   });
 });

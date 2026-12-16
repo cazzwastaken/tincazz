@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { captionFontFile, emojiFontFile, messageFontFiles } from '../imaging/fonts.js';
+import {
+  captionFontFile,
+  emojiFontFile,
+  messageFontFiles,
+  scriptFontFiles,
+} from '../imaging/fonts.js';
 import { graphemes } from '../ui/names.js';
 
 /**
  * Which names the cards can draw. Production has only the bundled fonts (Barlow Condensed, Noto
- * Sans for Latin, Cyrillic and Greek, and the monochrome Noto Emoji), so a CJK, Arabic or Thai
- * name, a flag or a ZWJ family would come out as boxes or blobs. The message text carries every
- * name as written; a card leaves out what it cannot draw.
+ * Sans for Latin, Cyrillic and Greek, Noto Sans for CJK, Arabic, Hebrew, Thai, the Indic scripts
+ * and others (`scriptFontFiles`), and the monochrome Noto Emoji), so a script none of them has, a
+ * flag or a ZWJ family would come out as boxes or blobs. The message text carries every name as
+ * written; a card leaves out what it cannot draw.
  */
 
 /** The code points a TrueType/OpenType font maps (its `cmap`, formats 4 and 12). */
@@ -122,7 +128,7 @@ let bundled: Set<number> | undefined;
 /** Whether a bundled font (caption, message or emoji) maps `code`. Reads the fonts once. */
 export function bundledFontsHave(code: number): boolean {
   bundled ??= new Set(
-    [captionFontFile, ...messageFontFiles, emojiFontFile].flatMap((file) => [
+    [captionFontFile, ...messageFontFiles, emojiFontFile, ...scriptFontFiles].flatMap((file) => [
       ...fontCodePoints(readFileSync(file)),
     ]),
   );

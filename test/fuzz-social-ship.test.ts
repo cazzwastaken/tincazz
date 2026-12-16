@@ -211,3 +211,41 @@ describe('parseUserArgs properties', () => {
     );
   });
 });
+
+describe('blendNames with Thai and Lao (fuzz)', () => {
+  // Thai and Lao write some vowels before the consonant they follow in speech, as their own
+  // grapheme: a cut between the two strands the vowel. Thai names on one side and Lao on the
+  // other make the seam unambiguous in the result.
+  const leading = /^[เ-ไເ-ໄ]$/u;
+  const thai = fc.array(fc.constantFrom('เ', 'แ', 'โ', 'ใ', 'ไ', 'บ', 'ส', 'ซั', 'ง', 'ก่'), {
+    minLength: 1,
+    maxLength: 8,
+  });
+  const lao = fc.array(fc.constantFrom('ເ', 'ແ', 'ໂ', 'ໃ', 'ໄ', 'ກ', 'ປ', 'ນ້', 'ວ'), {
+    minLength: 1,
+    maxLength: 8,
+  });
+
+  it('never cuts a leading vowel from its consonant', () => {
+    fc.assert(
+      fc.property(thai, lao, (a, b) => {
+        const first = graphemes(a.join(''));
+        const second = graphemes(b.join(''));
+        const result = graphemes(blendNames(a.join(''), b.join('')));
+        const isThai = (g: string) => /[฀-๿]/u.test(g);
+        const head = result.filter(isThai);
+        const tail = result.filter((g) => !isThai(g));
+        expect(result).toEqual([...head, ...tail]);
+        expect(first.slice(0, head.length)).toEqual(head);
+        expect(head.length).toBeGreaterThan(0);
+        expect(tail.length).toBeGreaterThan(0);
+        // the head ends on a whole syllable start, unless it is the whole name
+        if (head.length < first.length) expect(leading.test(head.at(-1) ?? '')).toBe(false);
+        // the tail is the end of the second name, and does not start after a leading vowel
+        const start = second.length - tail.length;
+        expect(second.slice(start)).toEqual(tail);
+        if (start > 0) expect(leading.test(second[start - 1] ?? '')).toBe(false);
+      }),
+    );
+  });
+});

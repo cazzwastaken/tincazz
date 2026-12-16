@@ -4,6 +4,7 @@ import {
   emojiFontFile,
   messageFontFiles,
   quoteFontFile,
+  scriptFontFiles,
   signatureFontFile,
 } from '../fonts.js';
 
@@ -77,6 +78,7 @@ export const bundledFontFiles = [
   ...messageFontFiles,
   quoteFontFile,
   signatureFontFile,
+  ...scriptFontFiles,
 ] as const;
 
 let covered: Set<number> | undefined;
@@ -136,7 +138,7 @@ export function drawableGrapheme(grapheme: string, points: ReadonlySet<number>):
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
- * `text` with every grapheme the bundled fonts cannot draw left out (CJK, Arabic, Hebrew, Thai...
+ * `text` with every grapheme the bundled fonts cannot draw left out (a script no bundled face has
  * would be boxes) and colour emoji sequences simplified ({@link drawableGrapheme}). Spaces are
  * collapsed and the ends trimmed; lines are kept.
  */

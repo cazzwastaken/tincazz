@@ -53,8 +53,9 @@ Mentions in the text become names, as in captions, and count as those names towa
 limit. `||Spoilers||` are left out, so text that is all spoiler counts as empty. With a `?` command,
 a 17 to 20 digit number before the text is read as a user ID, not as text.
 
-The templates draw Latin (including accented letters), Cyrillic and Greek text, numbers and emoji.
-Other scripts (such as Chinese, Japanese, Korean, Arabic, Hebrew or Thai) are left out: a name
+The templates draw Latin (including accented letters), Cyrillic, Greek, Chinese, Japanese, Korean,
+Arabic, Hebrew, Thai, Lao, Khmer, Myanmar, the Indic scripts, Armenian, Georgian and Ethiopic
+text, numbers and emoji. Other scripts (such as Egyptian hieroglyphs) are left out: a name
 written only in them falls back to the user's display name or username, and text with nothing left
 is refused. Emoji are drawn in black and white, so skin tones are dropped, combined emoji show
 their first part and flags show as a plain flag.

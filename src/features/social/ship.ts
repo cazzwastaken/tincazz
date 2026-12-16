@@ -33,18 +33,35 @@ export function shipPercent(a: string, b: string): number {
 }
 
 /**
+ * Thai and Lao vowels written before the consonant they follow in speech (เ แ โ ใ ไ, ເ ແ ໂ ໃ ໄ):
+ * each is a grapheme of its own, so a cut right after one would strand it from its consonant.
+ */
+const leadingVowel = /^[\u0E40-\u0E44\u0EC0-\u0EC4]$/u;
+
+/**
  * The couple name: the first half of `a` and the second half of `b` (by graphemes, so emoji and
  * accents stay whole; at least one from each), with a letter they share at the seam said once.
- * Names are cleaned first (`cleanDisplayName`) and the result is at most `nameGraphemes`.
+ * A cut never falls right after a Thai or Lao leading vowel: it moves past the consonant in the
+ * first name and before the vowel in the second. Names are cleaned first (`cleanDisplayName`) and
+ * the result is at most `nameGraphemes`.
  */
 export function blendNames(a: string, b: string): string {
   const first = graphemes(cleanDisplayName(a));
   const second = graphemes(cleanDisplayName(b));
-  const head = first.slice(0, Math.ceil(first.length / 2));
-  const tail = second.slice(Math.floor(second.length / 2));
+  let headEnd = Math.ceil(first.length / 2);
+  while (headEnd < first.length && leadingVowel.test(first[headEnd - 1] ?? '')) headEnd++;
+  let tailStart = Math.floor(second.length / 2);
+  while (tailStart > 0 && leadingVowel.test(second[tailStart - 1] ?? '')) tailStart--;
+  const head = first.slice(0, headEnd);
+  const tail = second.slice(tailStart);
   while (head.length > 1 && /\s/u.test(head.at(-1) ?? '')) head.pop();
   while (tail.length > 1 && /\s/u.test(tail[0] ?? '')) tail.shift();
-  if (head.length > 1 && tail.length > 1 && head.at(-1)?.toLowerCase() === tail[0]?.toLowerCase()) {
+  if (
+    head.length > 1 &&
+    tail.length > 1 &&
+    !leadingVowel.test(tail[0] ?? '') &&
+    head.at(-1)?.toLowerCase() === tail[0]?.toLowerCase()
+  ) {
     tail.shift();
   }
   return [...head, ...tail].slice(0, nameGraphemes).join('');
