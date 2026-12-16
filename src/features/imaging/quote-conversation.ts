@@ -24,6 +24,7 @@ import {
   seedOf,
   shrinkTo,
   spoilerMarkup,
+  stillFrame,
   themeBackground,
   tick,
 } from './quote.js';
@@ -336,18 +337,23 @@ export async function composeConversation(
   signal?.throwIfAborted();
   const { width, avatarSize, textSizes, targetHeight, paddingX } = conversationCard;
 
+  // the static theme is plain: Noto Sans, no quotation mark, one still frame
+  const still = theme.still === true;
+  const textFont = still ? messageFont : quoteFont;
   // the mark sits in the top right corner: the first name line stops short of it
-  const mark = await renderText(
-    `<span foreground="${theme.signature}">“</span>`,
-    quoteFont(conversationCard.markSize),
-  );
-  const markLeft = width - mark.width - paddingX / 2;
+  const mark = still
+    ? null
+    : await renderText(
+        `<span foreground="${theme.signature}">“</span>`,
+        quoteFont(conversationCard.markSize),
+      );
+  const markLeft = mark ? width - mark.width - paddingX / 2 : width;
   const headers = await Promise.all(
     entries.map((entry, i) =>
       renderHeader(
         entry,
         theme,
-        i === 0
+        i === 0 && mark
           ? Math.min(conversationTextWidth, markLeft - conversationCard.markGap - textLeft)
           : conversationTextWidth,
       ),
@@ -363,7 +369,7 @@ export async function composeConversation(
     if (hit) return hit;
     const rasters = await Promise.all(
       markups.map((markup) =>
-        renderText(markup, quoteFont(size), { width: conversationTextWidth, align: 'left' }),
+        renderText(markup, textFont(size), { width: conversationTextWidth, align: 'left' }),
       ),
     );
     rendered.set(size, rasters);
@@ -402,12 +408,14 @@ export async function composeConversation(
     ),
   ]);
   signal?.throwIfAborted();
-  blendLayer(
-    base,
-    { width, height },
-    { ...mark, left: markLeft, top: conversationCard.markTop },
-    () => conversationCard.markAlpha,
-  );
+  if (mark) {
+    blendLayer(
+      base,
+      { width, height },
+      { ...mark, left: markLeft, top: conversationCard.markTop },
+      () => conversationCard.markAlpha,
+    );
+  }
 
   // Each message is one layer: its avatar, name line, text and the thread up to the one above,
   // running from avatar to avatar.
@@ -444,14 +452,16 @@ export async function composeConversation(
     return { ...layer, left: 0, top };
   });
 
-  const frames = await drawConversationFrames(
-    base,
-    { width, height },
-    layers,
-    theme,
-    seedOf(entries.map((entry, i) => `${entry.username}\n${texts[i]}`).join('\n')),
-    signal,
-  );
+  const frames = still
+    ? stillFrame(base, { width, height }, layers)
+    : await drawConversationFrames(
+        base,
+        { width, height },
+        layers,
+        theme,
+        seedOf(entries.map((entry, i) => `${entry.username}\n${texts[i]}`).join('\n')),
+        signal,
+      );
   return encodeQuoteFrames(frames, maxBytes, signal, options.deadline);
 }
 

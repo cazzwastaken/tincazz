@@ -34,6 +34,11 @@ export interface QuoteTheme {
   dust: { color: readonly [number, number, number]; blend: 'lighten' | 'darken' };
   /** the placeholder portrait of a member without an avatar: a figure on a backdrop */
   placeholder: { figure: string; backdrop: string };
+  /**
+   * one still frame of the finished card in a plain look: Noto Sans text without quotation marks,
+   * `- Name` in italics and the handle alone, no dust or writing
+   */
+  still?: true;
 }
 
 export const quoteThemes = {
@@ -135,6 +140,20 @@ export const quoteThemes = {
     avatarSide: 'left',
     dust: { color: [94, 231, 255], blend: 'lighten' },
     placeholder: { figure: '#ff6ad5', backdrop: '#2a1145' },
+  },
+  static: {
+    label: 'Static',
+    background: ['#000000'],
+    quote: '#ffffff',
+    signature: '#ffffff',
+    meta: '#8c8c8c',
+    spoiler: '#2e2e2e',
+    avatar: { kind: 'greyscale' },
+    avatarSide: 'left',
+    // unused: a still card has no dust
+    dust: { color: [226, 192, 122], blend: 'lighten' },
+    placeholder: { figure: '#5a5a5a', backdrop: '#1a1a1a' },
+    still: true,
   },
 } as const satisfies Record<string, QuoteTheme>;
 

@@ -168,7 +168,9 @@ describe('composeConversation', () => {
       expect(result.step).toBe(0);
       const meta = await sharp(result.gif).metadata();
       expect(meta.width).toBe(conversationCard.width);
-      expect(meta.pages).toBe(conversationTimeline(3).length);
+      // the static theme is one still frame of the finished card
+      const still = 'still' in quoteThemes[theme];
+      expect(meta.pages ?? 1).toBe(still ? 1 : conversationTimeline(3).length);
       expect(meta.loop).toBe(0);
     },
     30_000,

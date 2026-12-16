@@ -7,10 +7,14 @@ export const captionFontFile = fileURLToPath(
 export const emojiFontFile = fileURLToPath(
   new URL('../../../assets/fonts/NotoEmoji.ttf', import.meta.url),
 );
-/** Noto Sans for message screenshots: the regular face for text, semibold for names. */
+/**
+ * Noto Sans for message screenshots: the regular face for text, semibold for names, and italic for
+ * the static quote's `- Name` (a face of its own, so it never depends on a synthesised oblique).
+ */
 export const messageFontFiles = [
   fileURLToPath(new URL('../../../assets/fonts/NotoSans-Regular.ttf', import.meta.url)),
   fileURLToPath(new URL('../../../assets/fonts/NotoSans-SemiBold.ttf', import.meta.url)),
+  fileURLToPath(new URL('../../../assets/fonts/NotoSans-Italic.ttf', import.meta.url)),
 ] as const;
 
 const fontFile = (name: string) =>

@@ -167,7 +167,7 @@ describe('usage', () => {
       'Usage: `?caption <text>`, with an image attached or as a reply to one. Or use `/caption`.',
     );
     expect(quoteUsage('!')).toBe(
-      'Usage: reply to a message with `!quote`, or `!quote <message link or ID>`. Add a theme (`classic`, `light`, `paper`, `sunset`, `ocean`, `aurora`, `mint`, `neon`) and `chain` (or `chain:2` to `chain:5`) to quote the messages it replies to too. Or use `/quote`, or right-click a message > Apps > Quote message.',
+      'Usage: reply to a message with `!quote`, or `!quote <message link or ID>`. Add a theme (`classic`, `light`, `paper`, `sunset`, `ocean`, `aurora`, `mint`, `neon`, `static`) and `chain` (or `chain:2` to `chain:5`) to quote the messages it replies to too. Or use `/quote`, or right-click a message > Apps > Quote message.',
     );
   });
 });
