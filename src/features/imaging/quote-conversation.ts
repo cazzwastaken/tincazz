@@ -78,7 +78,8 @@ export function conversationMarkup(text: string, theme: QuoteTheme): string {
 }
 
 /**
- * The name line of a message: the display name in semibold, then `@handle  ·  year` unless
+ * The name line of a message: the display name in semibold, then `@handle  ·  year` (the handle
+ * alone in the static theme) unless
  * `withMeta` is false (a long name leaves no room for it).
  */
 export function conversationHeaderMarkup(
@@ -89,7 +90,11 @@ export function conversationHeaderMarkup(
   const { metaSize } = conversationCard;
   const name = `<span foreground="${theme.signature}" weight="semibold">${escapeMarkup(cleanName(entry.name))}</span>`;
   if (!withMeta) return name;
-  return `${name}<span foreground="${theme.meta}" size="${metaSize * 1024}" letter_spacing="400">   ${metaText(entry.username, entry.createdTimestamp)}</span>`;
+  // the static theme shows the handle alone, as on its single quote
+  const meta = theme.still
+    ? `@${escapeMarkup(cleanName(entry.username).replace(/^@+/, ''))}`
+    : metaText(entry.username, entry.createdTimestamp);
+  return `${name}<span foreground="${theme.meta}" size="${metaSize * 1024}" letter_spacing="400">   ${meta}</span>`;
 }
 
 /**

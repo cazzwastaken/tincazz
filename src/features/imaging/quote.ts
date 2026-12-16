@@ -134,7 +134,7 @@ export function spoilerMarkup(escaped: string, theme: QuoteTheme = classic): str
 export function signatureMarkup(name: string, theme: QuoteTheme = classic): string {
   const escaped = escapeMarkup(cleanName(name));
   return theme.still
-    ? `<span foreground="${theme.signature}" style="italic">- ${escaped}</span>`
+    ? `<span foreground="${theme.signature}">- ${escaped}</span>`
     : `<span foreground="${theme.signature}">— ${escaped}</span>`;
 }
 
@@ -552,6 +552,25 @@ export async function renderText(
   return { data, width: info.width, height: info.height };
 }
 
+/** How far {@link slant} leans: the run across per pixel up, about 12 degrees, like an oblique. */
+const slantShear = 0.21;
+
+/**
+ * `raster` leant to the right like italics (an affine shear, top rows furthest), wider by its lean.
+ * The static quote's signature is set this way rather than in an italic face (see `messageFontFiles`).
+ */
+export async function slant(raster: Raster): Promise<Raster> {
+  const { data, info } = await sharp(raster.data, {
+    raw: { width: raster.width, height: raster.height, channels: 4 },
+  })
+    .timeout(sharpTimeout)
+    // x' = x - shear * y: rows lean left going down; sharp crops to the transformed bounds
+    .affine([1, -slantShear, 0, 1], { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
 /** Scales a raster down (never up) to fit `box`, keeping its aspect. */
 export async function shrinkTo(raster: Raster, box: Size): Promise<Raster> {
   if (raster.width <= box.width && raster.height <= box.height) return raster;
@@ -938,8 +957,13 @@ export async function composeQuote(
     renderFitted(
       still ? quoteCard.stillSignatureSizes : quoteCard.signatureSizes,
       { width: columnWidth, height: 64 },
-      (size) =>
-        renderText(signatureMarkup(parts.name, theme), (still ? messageFont : signatureFont)(size)),
+      async (size) => {
+        const raster = await renderText(
+          signatureMarkup(parts.name, theme),
+          (still ? messageFont : signatureFont)(size),
+        );
+        return still ? slant(raster) : raster;
+      },
     ),
     renderText(
       metaMarkup(parts.username, parts.createdTimestamp, theme),

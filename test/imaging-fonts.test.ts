@@ -34,6 +34,16 @@ describe('imaging fonts', () => {
     expect(existsSync(signatureFontFile)).toBe(true);
   });
 
+  it('bundles no italic face: the classic quote falls back to a slanted Noto Sans', async () => {
+    // A real Noto Sans Italic would replace the slanted regular in quoteFont's fallback
+    // (Cyrillic, Greek...), changing what the classic theme draws.
+    const { readdirSync } = await import('node:fs');
+    const { dirname } = await import('node:path');
+    expect(
+      readdirSync(dirname(captionFontFile)).filter((f) => /italic/i.test(f) && /^Noto/.test(f)),
+    ).toEqual([]);
+  });
+
   it('quote fonts fall back to Noto Sans, then Noto Emoji', () => {
     expect(quoteFont(30)).toBe('DM Serif Display, Noto Sans, Noto Emoji, Italic 30');
     expect(signatureFont(30)).toBe('Great Vibes, Noto Sans, Noto Emoji 30');

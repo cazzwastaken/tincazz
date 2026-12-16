@@ -48,6 +48,12 @@ describe('conversation markup', () => {
     expect(header).toContain(quoteThemes.ocean.signature);
     expect(conversationHeaderMarkup(entry(), quoteThemes.ocean, false)).not.toContain('@');
   });
+
+  it('shows the handle alone, without the year, in the static theme', () => {
+    const header = conversationHeaderMarkup(entry(), quoteThemes.static);
+    expect(header).toContain('@cazzwastaken<');
+    expect(header).not.toContain('2026');
+  });
 });
 
 describe('layoutConversation', () => {

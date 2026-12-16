@@ -26,6 +26,7 @@ import {
   quoteYear,
   renderQuote,
   signatureMarkup,
+  slant,
   wipeCoverage,
   wipeHead,
 } from '../src/features/imaging/quote.js';
@@ -134,12 +135,27 @@ describe('markup', () => {
     const markup = quoteMarkup('a <b>', still);
     expect(markup).toContain('a &lt;b&gt;');
     expect(markup).not.toContain('“');
-    const signature = signatureMarkup('Cirq', still);
-    expect(signature).toContain('- Cirq<');
-    expect(signature).toContain('style="italic"');
+    expect(signatureMarkup('Cirq', still)).toContain('- Cirq<');
     const meta = metaMarkup('@cixq.', Date.UTC(2025, 0, 1), still);
     expect(meta).toContain('@cixq.<');
     expect(meta).not.toContain('2025');
+  });
+
+  it('slants a raster to the right, top rows furthest, without losing pixels', async () => {
+    // a 2 px wide bar, 20 px tall: slanted, its top sits right of its bottom
+    const width = 2;
+    const height = 20;
+    const data = Buffer.alloc(width * height * 4, 255);
+    const out = await slant({ data, width, height });
+    expect(out.height).toBe(height);
+    expect(out.width).toBeGreaterThan(width);
+    const leftmost = (y: number) => {
+      for (let x = 0; x < out.width; x++)
+        if ((out.data[(y * out.width + x) * 4 + 3] ?? 0) > 128) return x;
+      return -1;
+    };
+    expect(leftmost(0)).toBeGreaterThan(leftmost(height - 1));
+    expect(leftmost(height - 1)).toBeGreaterThanOrEqual(0);
   });
 
   it('shows the handle and the UTC year', () => {
