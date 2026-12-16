@@ -102,6 +102,11 @@ describe('isAllowedHost', () => {
     expect(isAllowedHost('cdn.discordapp.com.')).toBe(false);
     expect(isAllowedHost('images-ext-x.discordapp.net')).toBe(false);
     expect(isAllowedHost('media.giphy.com')).toBe(true);
+    expect(isAllowedHost('static.klipy.com')).toBe(true);
+    expect(isAllowedHost('static2.klipy.com')).toBe(true);
+    expect(isAllowedHost('klipy.com')).toBe(false);
+    expect(isAllowedHost('static3.klipy.com')).toBe(false);
+    expect(isAllowedHost('static.klipy.com.evil.example')).toBe(false);
   });
 });
 

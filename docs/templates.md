@@ -9,7 +9,7 @@ commands everywhere, including as a user app, and as `?` commands in servers wit
 
 Every template uses, in this order:
 
-1. an attached image or GIF, or a Discord, Tenor or Giphy link,
+1. an attached image or GIF, or a Discord, Tenor or Giphy link (Klipy GIFs from Discord's picker work by reply),
 2. the user you name (`user:` or `?wanted @someone`),
 3. with a `?` command sent as a **reply**, that message's image, or its author's avatar when it has
    none,

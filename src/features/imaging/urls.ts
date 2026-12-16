@@ -15,6 +15,11 @@ const exactHosts = new Set([
   'c.tenor.com',
   'i.giphy.com',
   'media.giphy.com',
+  // Klipy's media hosts: Discord's GIF picker sends Klipy GIFs since Tenor's API closed. Without
+  // them a picker GIF fell back to Discord's proxy of the embed thumbnail, a still. Klipy's pages
+  // refuse scripted fetches, so unlike Tenor's they are not resolved.
+  'static.klipy.com',
+  'static2.klipy.com',
   'tenor.com',
   'www.tenor.com',
   'giphy.com',

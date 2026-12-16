@@ -3,7 +3,7 @@
 `/effect` or `?effect <name> [value] [link | @user]` changes an image, GIF or avatar. Every effect
 is also its own prefix command, so `?deepfry` is the same as `?effect deepfry`. Attach an image,
 paste a Discord, Tenor or Giphy link, name a user to use their avatar, or reply to a message with an
-image. `/effect` suggests the effects as you type (with nothing typed, a few favourites from every
+image or a GIF from Discord's GIF picker (Klipy). `/effect` suggests the effects as you type (with nothing typed, a few favourites from every
 family) and then the values the chosen one takes. `/help effects` lists them all in Discord.
 
 Some effects take a value after the name: `?tint blue`, `?tile 4`, `?swirl 10`, `?rotate -90`.

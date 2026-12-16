@@ -354,8 +354,8 @@ prose).
 ### Images
 
 - Image commands fetch sources only from the allowlist in `src/features/imaging/urls.ts` (Discord,
-  Tenor and Giphy hosts, https only, every redirect hop checked). Never widen it to arbitrary
-  hosts: that is an SSRF hole.
+  Tenor, Giphy and Klipy media hosts, https only, every redirect hop checked). Never widen it to
+  arbitrary hosts: that is an SSRF hole.
 - AI chat opens web pages (links in a question, the top search results) only through
   `src/features/ai-chat/pages.ts`: public addresses only, checked at connection time and on every
   redirect hop, default ports, size and time bounds. Never call `fetch` on a URL from a message or

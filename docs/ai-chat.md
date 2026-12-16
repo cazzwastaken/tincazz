@@ -142,7 +142,7 @@ What the bot does with files attached to the question, or to the message it repl
 
 - **Pictures**: always on. Up to three, from the question and the message it replies to:
   attachments (png, jpeg, webp, gif), link-preview images (through Discord's own image proxy) and
-  stickers (not Lottie ones). Each is downloaded from Discord, Tenor or Giphy only (the image
+  stickers (not Lottie ones). Each is downloaded from Discord, Tenor, Giphy or Klipy only (the image
   commands' allowlist, every redirect rechecked, at most 8 MB, 10 seconds), checked to really be a
   picture, decoded with a pixel limit, scaled to at most 1568 pixels on its longest side (the first
   frame of an animation) and sent inline as a JPEG, so the provider never fetches anything itself.
