@@ -425,10 +425,10 @@ offline.
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
   quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
-  `/setup`, `/eco`, `/giveaway` and every `/antinuke` subcommand but `status`, so they cannot
-  restore themselves (reading cases and `/settings show` still work; a bulk role run they started
-  stops). Only the owner, or another highest-role administrator, can restore them. Auto-roles and
-  always-roles never give those roles back, even if they rejoin.
+  `/setup`, `/eco`, `/giveaway` and every `/antinuke` subcommand but `status` and restoring
+  themselves (reading cases and `/settings show` still work; a bulk role run they started stops).
+  Only the owner or a highest-role administrator can restore them. Auto-roles and always-roles
+  never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
   Trusted users and bots are always alert-only, even in `quarantine` mode. Adding trust does not
   lift a quarantine that already started; use `/antinuke restore` for that.
@@ -461,8 +461,8 @@ the bot is offline or the server is unavailable cannot be monitored.
 
 While a quarantine is open, Tincazz warns the mod log and owner if Discord's audit log reports a
 held-back role was given back, including by a role command through Tincazz. This needs **View Audit
-Log**. It doesn't remove the role again; check the actor recorded by Discord. An owner's
-`/antinuke restore` does not trigger this warning.
+Log**. It doesn't remove the role again; check the actor recorded by Discord. `/antinuke
+restore` does not trigger this warning.
 
 **Restore.** `/antinuke restore user` ends a quarantine and gives back only roles that Tincazz
 removed or may have removed, that still exist, that the member doesn't already have and that it
@@ -472,6 +472,18 @@ quarantine where it can't tell whether it attempted the removal.
 can check the member first. The restore reply lists the roles given back, already held, and
 skipped (with the reason), with the moderator permissions each role grants **now**. Restoring
 starts the member's count again and goes to the mod log.
+
+**Restoring yourself.** The server's highest administrator can end their own quarantine with
+`/antinuke restore` on themselves. The roles the quarantine took still count towards being the
+highest; bots' own roles, and roles only bots hold, don't. If it took your Administrator, Discord
+hides `/antinuke`: send `?antinuke restore` in any channel Tincazz can read and write in instead.
+Everyone else needs the owner or a highest-role administrator. Someone who leaves or is kicked loses
+this, even if they rejoin. If a role that makes them the highest administrator can't be given back,
+the quarantine stays so they can try again.
+
+The owner gets a DM each time, because this means a quarantine does not hold a compromised highest
+administrator: give that role to as few people as possible, protect those accounts with 2FA, and
+kick or ban one you no longer trust (removing their roles is not enough while a quarantine is open).
 
 **What it doesn't do.** Deleted channels and roles are not recreated, banned members are not
 unbanned, and the server owner is never counted. A person whose staff roles sit above the bot, or

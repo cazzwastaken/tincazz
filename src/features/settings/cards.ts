@@ -445,7 +445,7 @@ export const settingsSections: readonly SectionSpec[] = [
       }
       if (antinuke.quarantined > 0) {
         problems.push(
-          `Anti-nuke: ${count(antinuke.quarantined, 'member')} quarantined; the owner can lift it${cmd('/antinuke restore')}`,
+          `Anti-nuke: ${count(antinuke.quarantined, 'member')} quarantined; the owner or a highest-role admin can lift it${cmd('/antinuke restore')}`,
         );
       }
       return problems;

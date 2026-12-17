@@ -4,23 +4,29 @@ import {
   type ChatInputCommandInteraction,
   type Guild,
   type GuildMember,
+  type Message,
   MessageFlags,
-  PermissionFlagsBits,
 } from 'discord.js';
 import type { AntinukeMode } from '../../db/schema.js';
 import { addBotText } from '../install/index.js';
 import { logConfig, logMod } from '../logs/send.js';
-import { accents, card, cardReply, withFiles } from '../ui/index.js';
+import { accents, card, cardReply, messageErrorReply, withFiles } from '../ui/index.js';
 import { antinukeLimits, antinukePermissions } from './config.js';
 import { nukeTracker } from './detect.js';
 import { type AntinukeHealth, antinukeHealth, antinukeProblems } from './health.js';
-import { clearAntinukeProtection, seedAntinukeProtection } from './protection.js';
+import { alertSelfRestore, clearAntinukeProtection, seedAntinukeProtection } from './protection.js';
 import { antinukeSettingsText, permissionNames, type RoleRef } from './report.js';
-import { type RestoreResult, restoreQuarantine } from './restore.js';
+import {
+  canRestoreSelf,
+  isHighestRoleAdmin,
+  type RestoreResult,
+  restoreQuarantine,
+} from './restore.js';
 import { antinukeRoleWrite } from './role-lock.js';
 import {
   type AntinukeSettings,
   antinukeSettings,
+  isQuarantined,
   pendingQuarantines,
   quarantinedUsers,
   quarantineRefusal,
@@ -126,11 +132,13 @@ function restoreRoleLines(guild: Guild, result: RestoreResult, inCard: boolean) 
 
 /**
  * Refreshes the guild and bot, then answers unless the caller owns the server or is an
- * administrator holding its highest role. Returns that fresh guild and bot member.
+ * administrator holding its highest role (`canRestoreSelf` decides for `selfRestore`). Returns that
+ * fresh guild and bot member.
  */
 async function authorizedAndBot(
-  interaction: ChatInputCommandInteraction,
   guild: Guild,
+  userId: string,
+  selfRestore: boolean,
   reply: Reply,
 ): Promise<{ guild: Guild; bot: GuildMember } | undefined> {
   const fresh = await guild.fetch().catch(() => undefined);
@@ -142,30 +150,118 @@ async function authorizedAndBot(
     return undefined;
   }
   const bot = await fresh.members
-    .fetch({ user: interaction.client.user.id, force: true })
+    .fetch({ user: guild.client.user.id, force: true })
     .catch(() => undefined);
   if (!bot) {
     await reply(accents.error, "I couldn't check my own permissions here. Try again.");
     return undefined;
   }
-  if (fresh.ownerId !== interaction.user.id) {
-    const member = await fresh.members
-      .fetch({ user: interaction.user.id, force: true })
-      .catch(() => undefined);
+  if (fresh.ownerId !== userId) {
+    const member = await fresh.members.fetch({ user: userId, force: true }).catch(() => undefined);
     if (!member) {
       await reply(accents.error, "I couldn't check your roles and permissions. Try again.");
       return undefined;
     }
-    const highestRoleAdmin =
-      fresh.roles.highest.id !== fresh.roles.everyone.id &&
-      member.roles.highest.id === fresh.roles.highest.id &&
-      member.permissions.has(PermissionFlagsBits.Administrator);
-    if (!highestRoleAdmin) {
+    // Ranking people needs all of them; without the full list, every role above them counts.
+    if (selfRestore && !canRestoreSelf(fresh, userId)) {
+      await fresh.members.fetch().catch(() => undefined);
+    }
+    const allowed = selfRestore ? canRestoreSelf(fresh, userId) : isHighestRoleAdmin(fresh, member);
+    if (!allowed) {
       await reply(accents.error, antinukeAccessDenied);
       return undefined;
     }
   }
   return { guild: fresh, bot };
+}
+
+/** Ends a quarantine the caller may end, and answers with what came back. */
+async function restore(
+  guild: Guild,
+  { actorId, userId }: { actorId: string; userId: string },
+  reply: Reply,
+) {
+  const self = actorId === userId;
+  const result = await restoreQuarantine(guild, userId, { self });
+  switch (result) {
+    case 'busy':
+      return reply(
+        accents.error,
+        `A quarantine or restore for <@${userId}> is still running. Try again once it finishes.`,
+      );
+    case 'none':
+      return reply(accents.error, `<@${userId}> isn't quarantined.`);
+    case 'owner-changed':
+      return reply(
+        accents.error,
+        'Server ownership changed. The restore stopped and the quarantine remains; earlier role writes may already have gone through.',
+      );
+    case 'access-lost':
+      return reply(
+        accents.error,
+        'You are no longer the highest administrator here. The restore stopped and the quarantine remains; earlier role writes may already have gone through.',
+      );
+    case 'unknown':
+      return reply(
+        accents.error,
+        `I couldn't read <@${userId}>'s roles. Nothing changed; try again.`,
+      );
+  }
+  // Trying again without getting anything back changes nothing, so it can't flood the owner.
+  if (!result.kept || result.added.length) {
+    void logMod(guild.id, { type: 'antinuke_restored', actorId, userId, ...result }, Date.now());
+    if (self && guild.ownerId !== userId) alertSelfRestore(guild, userId, result);
+  }
+  const lines = [
+    result.kept === 'stopped'
+      ? 'You are still quarantined: the server’s owner or your place as its highest administrator changed, so the restore stopped.'
+      : result.kept
+        ? "You are still quarantined: I couldn't give back a role that makes you the highest administrator. Fix what is listed below and try again, or ask the server owner."
+        : `<@${userId}> is no longer quarantined; their staff actions through Tincazz work again.`,
+  ];
+  if (!result.inServer) lines.push("They aren't in the server, so no roles were given back.");
+  const details = restoreRoleLines(guild, result, true);
+  if (!details.length && result.inServer) lines.push('No roles needed giving back.');
+  const text = [...lines, ...details].join('\n');
+  const accent = result.skipped.length ? accents.gold : accents.win;
+  if (text.length <= 3800) return reply(accent, text);
+  return reply(
+    accent,
+    [...lines, 'The role list and current permissions are attached.'].join('\n'),
+    new AttachmentBuilder(Buffer.from(restoreRoleLines(guild, result, false).join('\n')), {
+      name: 'antinuke-restore.txt',
+    }),
+  );
+}
+
+export const antinukePrefixHint =
+  '`?antinuke restore` ends your own quarantine. Everything else is in `/antinuke`.';
+
+/**
+ * `?antinuke restore`: ends the sender's own quarantine, nothing else. Discord hides `/antinuke`
+ * from anyone without Administrator, which is often what the quarantine took.
+ */
+export async function antinukePrefixCommand(message: Message, words: readonly string[]) {
+  const { guild } = message;
+  if (!guild) return;
+  if (words.length !== 1 || words[0]?.toLowerCase() !== 'restore') {
+    return message.reply(messageErrorReply(antinukePrefixHint));
+  }
+  const userId = message.author.id;
+  // Before any request to Discord: anyone can send this.
+  if (!isQuarantined(container.db, guild.id, userId)) {
+    return message.reply(messageErrorReply("You aren't quarantined."));
+  }
+  const reply: Reply = (accent, text, attachment) => {
+    const display = card(accent, text);
+    return message.reply({
+      ...cardReply(attachment ? withFiles(display, attachment) : display),
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+  };
+  const context = await authorizedAndBot(guild, userId, true, reply);
+  if (!context) return;
+  return restore(context.guild, { actorId: userId, userId }, reply);
 }
 
 /** `/antinuke`: every subcommand requires the owner or a highest-role administrator. */
@@ -176,17 +272,22 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
     return interaction.editReply(cardReply(attachment ? withFiles(display, attachment) : display));
   };
   if (!interaction.guild) return reply(accents.error, addBotText);
-  const context = await authorizedAndBot(interaction, interaction.guild, reply);
+  const actorId = interaction.user.id;
+  const sub = interaction.options.getSubcommand();
+  const selfRestore =
+    sub === 'restore' &&
+    interaction.options.getUser('user', true).id === actorId &&
+    isQuarantined(container.db, interaction.guild.id, actorId);
+  const context = await authorizedAndBot(interaction.guild, actorId, selfRestore, reply);
   if (!context) return;
   const { guild, bot } = context;
   const { db } = container;
-  const actorId = interaction.user.id;
   const now = Date.now();
   const health = () => antinukeHealth(guild, bot);
-  const sub = interaction.options.getSubcommand();
-  // A quarantined admin must not restore, untrust or switch off what quarantined them. The owner
-  // is never quarantined and can always act; `status` only reads.
-  if (sub !== 'status' && guild.ownerId !== actorId) {
+  // A quarantined admin who passed the access check may end their own quarantine, or a server whose
+  // owner is away could never lift it. Until then they change nothing else, other quarantines
+  // included. The owner can always act; `status` only reads.
+  if (sub !== 'status' && !selfRestore && guild.ownerId !== actorId) {
     const quarantined = quarantineRefusal(db, guild.id, actorId);
     if (quarantined) return reply(accents.error, quarantined);
   }
@@ -305,50 +406,12 @@ export async function antinukeCommand(interaction: ChatInputCommandInteraction) 
         text,
       );
     }
-    case 'restore': {
-      const user = interaction.options.getUser('user', true);
-      const result = await restoreQuarantine(guild, user.id);
-      if (result === 'busy') {
-        return reply(
-          accents.error,
-          `A quarantine or restore for <@${user.id}> is still running. Try again once it finishes.`,
-        );
-      }
-      if (result === 'none') return reply(accents.error, `<@${user.id}> isn't quarantined.`);
-      if (result === 'owner-changed') {
-        return reply(
-          accents.error,
-          'Server ownership changed. The restore stopped and the quarantine remains; earlier role writes may already have gone through.',
-        );
-      }
-      if (result === 'unknown') {
-        return reply(
-          accents.error,
-          `I couldn't read <@${user.id}>'s roles. Nothing changed; try again.`,
-        );
-      }
-      void logMod(
-        guild.id,
-        { type: 'antinuke_restored', actorId, userId: user.id, ...result },
-        now,
+    case 'restore':
+      return restore(
+        guild,
+        { actorId, userId: interaction.options.getUser('user', true).id },
+        reply,
       );
-      const lines = [
-        `<@${user.id}> is no longer quarantined; their staff actions through Tincazz work again.`,
-      ];
-      if (!result.inServer) lines.push("They aren't in the server, so no roles were given back.");
-      const details = restoreRoleLines(guild, result, true);
-      if (!details.length && result.inServer) lines.push('No roles needed giving back.');
-      const text = [...lines, ...details].join('\n');
-      const accent = result.skipped.length ? accents.gold : accents.win;
-      if (text.length <= 3800) return reply(accent, text);
-      return reply(
-        accent,
-        [...lines, 'The role list and current permissions are attached.'].join('\n'),
-        new AttachmentBuilder(Buffer.from(restoreRoleLines(guild, result, false).join('\n')), {
-          name: 'antinuke-restore.txt',
-        }),
-      );
-    }
     default:
       return reply(accents.error, 'Unknown subcommand.');
   }

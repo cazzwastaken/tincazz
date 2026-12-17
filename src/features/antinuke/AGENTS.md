@@ -41,6 +41,14 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
   member moderation commands, channel actions, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
-  `show`), `/setup`, `/eco`, `/giveaway` create and cancel, and `/antinuke` except `status`, so a
-  quarantined administrator cannot restore themselves. A new staff entry point calls it too.
+  `show`), `/setup`, `/eco`, `/giveaway` create and cancel, and `/antinuke` except `status` and
+  `restore` on themselves. A new staff entry point calls it too.
+- Self-restore is deliberate: without it, a quarantined top administrator is stuck when the owner is
+  away. `canRestoreSelf` (`restore.ts`) ranks them by the roles they hold plus the ones the quarantine
+  took since they last joined (a removed admin must not rejoin and reclaim them), ignoring managed
+  roles (the bot sits on top) and, once all members are cached, roles only bots hold. It is checked
+  again before every role write, the owner gets a DM, and the quarantine stays (`kept`) if a role
+  that gives them that standing could not be given back. `?antinuke restore` is the
+  same thing for someone who lost Administrator, from whom Discord hides `/antinuke`. Restoring
+  anyone else stays refused while quarantined.
 - Keep `test/antinuke-*.test.ts` passing, including the false-positive cases.

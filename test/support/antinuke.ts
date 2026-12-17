@@ -44,7 +44,8 @@ export function nukeMember(id: string, roles: NukeRole[], bits = 0n) {
   const everyone = nukeRole(guildId, 0);
   return {
     id,
-    user: { id, bot: false },
+    user: { id, bot: id === botId },
+    joinedTimestamp: 0 as number | null,
     roles: {
       cache,
       get highest() {
@@ -171,7 +172,11 @@ export function makeNukeWorld() {
     id: guildId,
     name: 'Nuke Test',
     available: true,
+    get memberCount() {
+      return members.size;
+    },
     ownerId: ownerId as string,
+    client: { user: { id: botId } },
     roles: {
       everyone,
       cache: roleCache,
@@ -184,7 +189,9 @@ export function makeNukeWorld() {
       },
     },
     members: {
-      fetch,
+      /** With no options, every member. */
+      fetch: async (options?: { user: string; force?: boolean }) =>
+        options ? fetch(options) : members,
       cache: members,
       removeRole: writes.removeRole,
       addRole: writes.addRole,

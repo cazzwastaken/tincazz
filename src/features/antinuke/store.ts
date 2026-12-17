@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, ne } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
   type AntinukeMode,
@@ -105,12 +105,13 @@ export function untrust(db: DbOrTx, guildId: string, userId: string): boolean {
 
 /** The reply to a quarantined member's staff action through the bot. */
 export const quarantinedStaffText =
-  'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs `/antinuke restore`.';
+  'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs `/antinuke restore`. If that is you, run it on yourself or send `?antinuke restore`.';
 
 /**
  * The refusal for a staff action by a member anti-nuke quarantined, or undefined. Every staff
- * entry point asks it (reads such as `/settings show` excepted), so a quarantine cannot be undone
- * or worked around through the bot.
+ * entry point asks it (reads such as `/settings show` excepted), so a quarantine cannot be worked
+ * around through the bot. The one exception is `/antinuke restore` on themselves, for someone who
+ * passes that command's access check.
  */
 export function quarantineRefusal(db: DbOrTx, guildId: string, userId: string): string | undefined {
   return isQuarantined(db, guildId, userId) ? quarantinedStaffText : undefined;
@@ -169,10 +170,15 @@ export function quarantineRoles(db: DbOrTx, guildId: string, userId: string): Qu
 }
 
 /**
- * Roles a quarantine took or may have taken from this member: nothing may give them back until the
- * owner restores them.
+ * Roles a quarantine took or may have taken from this member: nothing may give them back until
+ * `/antinuke restore`. With `since`, only those taken at or after that time.
  */
-export function heldBackRoleIds(db: DbOrTx, guildId: string, userId: string): Set<string> {
+export function heldBackRoleIds(
+  db: DbOrTx,
+  guildId: string,
+  userId: string,
+  since = 0,
+): Set<string> {
   const rows = db
     .select({ roleId: antinukeQuarantineRoles.roleId })
     .from(antinukeQuarantineRoles)
@@ -180,6 +186,23 @@ export function heldBackRoleIds(db: DbOrTx, guildId: string, userId: string): Se
       and(
         eq(antinukeQuarantineRoles.guildId, guildId),
         eq(antinukeQuarantineRoles.userId, userId),
+        inArray(antinukeQuarantineRoles.status, ['attempted', 'pending', 'removed', 'unknown']),
+        gte(antinukeQuarantineRoles.createdAt, since),
+      ),
+    )
+    .all();
+  return new Set(rows.map(({ roleId }) => roleId));
+}
+
+/** Roles quarantines took or may have taken from anyone else in the server. */
+export function heldBackFromOthers(db: DbOrTx, guildId: string, userId: string): Set<string> {
+  const rows = db
+    .selectDistinct({ roleId: antinukeQuarantineRoles.roleId })
+    .from(antinukeQuarantineRoles)
+    .where(
+      and(
+        eq(antinukeQuarantineRoles.guildId, guildId),
+        ne(antinukeQuarantineRoles.userId, userId),
         inArray(antinukeQuarantineRoles.status, ['attempted', 'pending', 'removed', 'unknown']),
       ),
     )

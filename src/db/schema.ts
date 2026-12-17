@@ -551,8 +551,8 @@ export const antinukeTrusted = sqliteTable(
 );
 
 /**
- * Someone anti-nuke quarantined: their staff actions through the bot are refused until the owner
- * runs `/antinuke restore`, even when none of their roles could be removed.
+ * Someone anti-nuke quarantined: their staff actions through the bot are refused until
+ * `/antinuke restore`, even when none of their roles could be removed.
  */
 export const antinukeQuarantines = sqliteTable(
   'antinuke_quarantines',

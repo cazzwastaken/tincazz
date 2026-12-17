@@ -13,6 +13,7 @@ import { accents, longCard, serverName } from '../ui/index.js';
 import { antinukeLimits, antinukeRestoreReason } from './config.js';
 import { antinukeHealth } from './health.js';
 import { namedRoles, type RoleRef } from './report.js';
+import type { RestoreResult } from './restore.js';
 import { antinukeSettings, heldBackRoleIds } from './store.js';
 
 /** Discord can send several role updates for one reorder. Only hierarchy waits for it to settle. */
@@ -88,6 +89,22 @@ function protectionAlert(guild: Guild, title: string, lines: string[]) {
   // Send immediately, not via the routine moderation event budget.
   void logMod(guild.id, { type: 'antinuke_protection', title, lines });
   void dmOwner(guild, title, lines);
+}
+
+/**
+ * Tells the owner that someone lifted their own quarantine, since the quarantine's DM said they
+ * were contained. The mod log gets its own card.
+ */
+export function alertSelfRestore(guild: Guild, userId: string, result: RestoreResult) {
+  const given = result.added.map((id) => ({ id, name: guild.roles.cache.get(id)?.name ?? '' }));
+  void dmOwner(guild, 'Anti-nuke: someone restored themselves', [
+    `**Who:** <@${userId}> · \`${userId}\`, as the highest administrator.`,
+    ...(given.length ? [`**Roles given back:** ${namedRoles(given)}.`] : []),
+    result.kept
+      ? 'It did not finish, so their quarantine stays open.'
+      : 'Their staff actions through Tincazz work again.',
+    "If you didn't expect this, their account may be compromised: kick or ban them now. Removing their roles is not enough while a quarantine is open, since they can restore themselves again.",
+  ]);
 }
 
 export function clearAntinukeProtection(guildId: string) {
