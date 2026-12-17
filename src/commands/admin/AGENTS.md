@@ -14,5 +14,6 @@
   channels.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.
 - `/antinuke`: server owner or highest-role administrators, hidden behind Administrator.
+  `?antinuke restore` only ends the sender's own quarantine.
 - `/giveaway create` (server-level and channel Manage Messages) and `/giveaway cancel` (same staff
   checks), plus `/giveaway list`.

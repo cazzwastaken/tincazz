@@ -979,9 +979,13 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
     case 'antinuke_restored':
       return build(
         accents.win,
-        'Anti-nuke: restored',
+        event.kept ? 'Anti-nuke: restore unfinished' : 'Anti-nuke: restored',
         [
-          `${mention(event.actorId)} lifted the quarantine of ${who(event.userId)}`,
+          event.actorId === event.userId
+            ? event.kept
+              ? `${who(event.userId)} started lifting their own quarantine; it stays open`
+              : `${who(event.userId)} lifted their own quarantine`
+            : `${mention(event.actorId)} lifted the quarantine of ${who(event.userId)}`,
           ...(!event.inServer
             ? ['They are no longer in the server, so no roles were given back.']
             : []),

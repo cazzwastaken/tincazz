@@ -1,10 +1,15 @@
-import { Command } from '@sapphire/framework';
+import { type Args, Command } from '@sapphire/framework';
 import {
   type ChatInputCommandInteraction,
+  type Message,
   PermissionFlagsBits,
   type SlashCommandUserOption,
 } from 'discord.js';
-import { antinukeCommand, antinukeLimits } from '../../features/antinuke/index.js';
+import {
+  antinukeCommand,
+  antinukeLimits,
+  antinukePrefixCommand,
+} from '../../features/antinuke/index.js';
 import { serverOnly } from '../../features/install/index.js';
 
 const user = (description: string) => (option: SlashCommandUserOption) =>
@@ -12,6 +17,7 @@ const user = (description: string) => (option: SlashCommandUserOption) =>
 
 /**
  * `/antinuke`: hidden behind Administrator by default; every subcommand checks access at run time.
+ * `?antinuke restore` only ends the sender's own quarantine.
  */
 export class AntinukeCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -87,6 +93,11 @@ export class AntinukeCommand extends Command {
             .addUserOption(user('Who was quarantined')),
         ),
     );
+  }
+
+  public override async messageRun(message: Message, args: Args) {
+    const words = (await args.repeatResult('string')).unwrapOr([]);
+    return antinukePrefixCommand(message, words);
   }
 
   public override chatInputRun(interaction: ChatInputCommandInteraction) {

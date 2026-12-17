@@ -765,3 +765,23 @@ it('shows how a timed ban changed, and what staff do when an automatic unban fai
   expect(blocked).toContain('<t:1800003600:f>');
   expect(blocked).toContain('/unban');
 });
+
+it('says when someone lifted their own quarantine', () => {
+  const card = (actorId: string) =>
+    json(
+      modLogCard(
+        {
+          type: 'antinuke_restored',
+          actorId,
+          userId: '1',
+          inServer: true,
+          added: [],
+          held: [],
+          skipped: [],
+        },
+        1000,
+      ),
+    );
+  expect(card('1')).toContain('lifted their own quarantine');
+  expect(card('2')).toContain('<@2> lifted the quarantine of <@1>');
+});

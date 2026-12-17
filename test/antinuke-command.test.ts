@@ -6,6 +6,7 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
@@ -13,6 +14,8 @@ import {
   antinukeAccessDenied,
   antinukeCommand,
   antinukeLimits,
+  antinukePrefixCommand,
+  antinukePrefixHint,
   antinukeSettings,
   beginQuarantine,
   isQuarantined,
@@ -127,15 +130,23 @@ describe('/antinuke access', () => {
     },
   );
 
-  it.each(['enable', 'disable', 'trust', 'untrust', 'restore'])(
-    'refuses %s from a highest-role administrator anti-nuke quarantined',
-    async (sub) => {
+  it.each([
+    ['enable', actorId],
+    ['disable', actorId],
+    ['trust', actorId],
+    ['untrust', actorId],
+    ['restore', otherId],
+  ])(
+    'refuses %s on %s from a highest-role administrator anti-nuke quarantined',
+    async (sub, targetId) => {
       beginQuarantine(container.db, { guildId, userId: actorId, roleIds: [], now: 1 });
-      const reply = await run(sub, { user: user(actorId) }, actorId);
+      beginQuarantine(container.db, { guildId, userId: otherId, roleIds: [], now: 1 });
+      const reply = await run(sub, { user: user(targetId) }, actorId);
       expect(reply).toContain('Anti-nuke quarantined you');
       expect(antinukeSettings(container.db, guildId).enabled).toBe(false);
       expect(isTrusted(container.db, guildId, actorId)).toBe(false);
       expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(isQuarantined(container.db, guildId, otherId)).toBe(true);
       expect(configEvents()).toEqual([]);
     },
   );
@@ -366,17 +377,288 @@ describe('/settings show', () => {
 });
 
 describe('/antinuke restore', () => {
-  it('lets the owner end a quarantine (the quarantined admin cannot end their own)', async () => {
-    quarantined();
-    expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
-      'Anti-nuke quarantined you',
+  it('lets a quarantined highest-role administrator end their own, after a real quarantine', async () => {
+    await run('enable');
+    await respondToNuke(
+      world.guild as never,
+      actorId,
+      thresholdBurst,
+      antinukeSettings(container.db, guildId),
     );
-    expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
-    expect(await run('restore', { user: user(actorId) }, ownerId)).toContain(
+    const { staff, mods } = world.roles;
+    expect(world.actor.roles.cache.has(staff.id)).toBe(false);
+    vi.mocked(logMod).mockClear();
+
+    expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
       'no longer quarantined',
     );
     expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    expect(world.actor.roles.cache.has(staff.id)).toBe(true);
+    expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+    expect(vi.mocked(logMod).mock.calls[0]?.[1]).toMatchObject({
+      type: 'antinuke_restored',
+      actorId,
+      userId: actorId,
+    });
+    expect(await run('trust', { user: user(actorId) }, actorId)).toContain('Trusted');
   });
+
+  describe('when the quarantine took the role that gave them Administrator', () => {
+    beforeEach(() => {
+      const { staff, high } = world.roles;
+      high.permissions.remove(PermissionFlagsBits.Administrator);
+      staff.permissions.add(PermissionFlagsBits.Administrator);
+      world.actor.permissions.remove(PermissionFlagsBits.Administrator);
+      quarantined();
+    });
+
+    it('lets them restore themselves, and nothing else', async () => {
+      beginQuarantine(container.db, { guildId, userId: otherId, roleIds: [], now: 1 });
+      for (const sub of ['enable', 'disable', 'trust', 'untrust', 'status', 'restore']) {
+        expect(await run(sub, { user: user(otherId) }, actorId)).toContain(antinukeAccessDenied);
+      }
+      expect(isQuarantined(container.db, guildId, otherId)).toBe(true);
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        'no longer quarantined',
+      );
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+    });
+
+    it('keeps the quarantine when Administrator cannot be given back, so they can try again', async () => {
+      world.addRole.mockRejectedValueOnce(apiError(50013, 403));
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        'You are still quarantined',
+      );
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(vi.mocked(logMod).mock.calls[0]?.[1]).toMatchObject({ kept: 'retry' });
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        'no longer quarantined',
+      );
+      expect(world.actor.roles.cache.has(world.roles.staff.id)).toBe(true);
+    });
+
+    it('stops giving roles back once they lose the highest role', async () => {
+      world.beforeRoleDispatch.mockImplementationOnce(async () => {
+        world.actor.roles.cache.delete(world.roles.high.id);
+      });
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        'You are no longer the highest administrator',
+      );
+      expect(world.addRole).not.toHaveBeenCalled();
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(logMod).not.toHaveBeenCalled();
+    });
+
+    it('refuses them once they no longer hold the highest role', async () => {
+      world.actor.roles.cache.delete(world.roles.high.id);
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        antinukeAccessDenied,
+      );
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(world.addRole).not.toHaveBeenCalled();
+    });
+
+    it('refuses them once that role no longer grants Administrator', async () => {
+      world.roles.staff.permissions.remove(PermissionFlagsBits.Administrator);
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        antinukeAccessDenied,
+      );
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    });
+  });
+
+  describe('when the bot sits above every staff role', () => {
+    const prefix = async (words: string[], userId: string = actorId) => {
+      const reply = vi.fn(async (_body: unknown) => undefined);
+      const message = { guild: world.guild, author: { id: userId }, reply };
+      await antinukePrefixCommand(message as never, words);
+      return JSON.stringify(reply.mock.calls);
+    };
+
+    beforeEach(async () => {
+      const { staff, high, managed } = world.roles;
+      world.guild.roles.cache.delete(high.id);
+      world.actor.roles.cache.delete(high.id);
+      world.actor.roles.cache.delete(managed.id);
+      staff.permissions.add(PermissionFlagsBits.Administrator);
+      await run('enable');
+      await respondToNuke(
+        world.guild as never,
+        actorId,
+        thresholdBurst,
+        antinukeSettings(container.db, guildId),
+      );
+      world.actor.permissions.remove(PermissionFlagsBits.Administrator);
+      expect(world.actor.roles.cache.has(staff.id)).toBe(false);
+      vi.mocked(logMod).mockClear();
+    });
+
+    it('lets the highest administrator restore themselves and DMs the owner', async () => {
+      expect(await prefix(['restore'])).toContain('no longer quarantined');
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+      expect(world.actor.roles.cache.has(world.roles.staff.id)).toBe(true);
+      const { send } = container.client.users;
+      await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const dm = JSON.stringify(vi.mocked(send).mock.calls);
+      expect(dm).toContain('someone restored themselves');
+      expect(dm).toContain(actorId);
+      expect(dm).toContain(ownerId);
+    });
+
+    it('works through the slash command too', async () => {
+      expect(await run('restore', { user: user(actorId) }, actorId)).toContain(
+        'no longer quarantined',
+      );
+    });
+
+    it('refuses a quarantined administrator below another staff role', async () => {
+      const higher = nukeRole('300000000000000011', 8);
+      world.guild.roles.cache.set(higher.id, higher);
+      world.other.roles.cache.set(higher.id, higher);
+      expect(await prefix(['restore'])).toContain(antinukeAccessDenied);
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    });
+
+    it('ignores a higher role only bots hold, once every member is known', async () => {
+      const bots = nukeRole('300000000000000011', 12);
+      world.guild.roles.cache.set(bots.id, bots);
+      world.bot.roles.cache.set(bots.id, bots);
+      const count = vi.spyOn(world.guild, 'memberCount', 'get').mockReturnValue(99);
+      expect(await prefix(['restore'])).toContain(antinukeAccessDenied);
+      count.mockRestore();
+      expect(await prefix(['restore'])).toContain('no longer quarantined');
+    });
+
+    it('still ranks them below someone else whose higher role a quarantine took', async () => {
+      const higher = nukeRole('300000000000000011', 8, PermissionFlagsBits.Administrator);
+      world.guild.roles.cache.set(higher.id, higher);
+      const key = { guildId, userId: otherId, roleId: higher.id };
+      beginQuarantine(container.db, { guildId, userId: otherId, roleIds: [higher.id], now: 1 });
+      setQuarantineRoleStatus(container.db, key, 'removed');
+      expect(await prefix(['restore'])).toContain(antinukeAccessDenied);
+    });
+
+    it('lets a new quarantine take back what an unfinished restore gave', async () => {
+      const { staff, mods } = world.roles;
+      world.addRole.mockImplementation(async ({ user: id, role }) => {
+        if (role === staff.id) throw apiError(50013, 403);
+        world.actor.roles.cache.set(mods.id, mods);
+        return id;
+      });
+      expect(await prefix(['restore'])).toContain('You are still quarantined');
+      expect(world.actor.roles.cache.has(mods.id)).toBe(true);
+      await respondToNuke(
+        world.guild as never,
+        actorId,
+        thresholdBurst,
+        antinukeSettings(container.db, guildId),
+      );
+      expect(world.actor.roles.cache.has(mods.id)).toBe(false);
+    });
+
+    it('does not alert again for a retry that gives nothing back', async () => {
+      world.roles.mods.position = 11;
+      world.roles.staff.position = 12;
+      expect(await prefix(['restore'])).toContain('You are still quarantined');
+      expect(logMod).not.toHaveBeenCalled();
+      expect(container.client.users.send).not.toHaveBeenCalled();
+    });
+
+    it('ends a quarantine whose Administrator can never come back', async () => {
+      container.db.$client.prepare("UPDATE antinuke_quarantine_roles SET status = 'pending'").run();
+      expect(await prefix(['restore'])).toContain('no longer quarantined');
+    });
+
+    it('keeps the quarantine while their highest role is missing, even with Administrator', async () => {
+      const { staff, mods } = world.roles;
+      mods.permissions.add(PermissionFlagsBits.Administrator);
+      world.other.roles.cache.set(staff.id, staff);
+      world.addRole.mockImplementation(async ({ user: id, role }) => {
+        if (role === staff.id) throw apiError(50013, 403);
+        world.actor.roles.cache.set(mods.id, mods);
+        return id;
+      });
+      expect(await prefix(['restore'])).toContain('You are still quarantined');
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    });
+
+    it('logs and DMs the owner when it stops after giving a role back', async () => {
+      const { staff, mods } = world.roles;
+      world.addRole.mockImplementationOnce(async ({ user: id }) => {
+        world.actor.roles.cache.set(staff.id, staff);
+        const higher = nukeRole('300000000000000011', 8);
+        world.guild.roles.cache.set(higher.id, higher);
+        world.other.roles.cache.set(higher.id, higher);
+        return id;
+      });
+      expect(await prefix(['restore'])).toContain('the restore stopped');
+      expect(world.actor.roles.cache.has(mods.id)).toBe(false);
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      expect(vi.mocked(logMod).mock.calls[0]?.[1]).toMatchObject({
+        kept: 'stopped',
+        added: [staff.id],
+      });
+      expect(container.client.users.send).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['rejoined', Date.now() + 60_000],
+      ['has an unknown join date', null],
+    ])('does not count the taken roles of someone who %s', async (_name, joined) => {
+      world.actor.joinedTimestamp = joined;
+      expect(await prefix(['restore'])).toContain(antinukeAccessDenied);
+      expect(world.addRole).not.toHaveBeenCalled();
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    });
+
+    it.each([[[]], [['disable']], [['restore', `<@${otherId}>`]]])(
+      'only answers a hint to ?antinuke %j',
+      async (words) => {
+        expect(await prefix(words)).toContain(antinukePrefixHint);
+        expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+      },
+    );
+
+    it('never acts on any other words', async () => {
+      world.guild.fetch.mockClear();
+      await fc.assert(
+        fc.asyncProperty(
+          fc
+            .array(fc.oneof(fc.constantFrom('restore', 'RESTORE', 'trust'), fc.string()))
+            .filter((words) => words.length !== 1 || words[0]?.toLowerCase() !== 'restore'),
+          async (words) => {
+            expect(await prefix(words)).toContain(antinukePrefixHint);
+          },
+        ),
+        { numRuns: 100 },
+      );
+      expect(world.guild.fetch).not.toHaveBeenCalled();
+      expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
+    });
+
+    it('refuses a plain member', async () => {
+      world.guild.fetch.mockClear();
+      expect(await prefix(['restore'], otherId)).toContain("You aren't quarantined");
+      expect(world.guild.fetch).not.toHaveBeenCalled();
+      beginQuarantine(container.db, { guildId, userId: otherId, roleIds: [], now: 1 });
+      expect(await prefix(['restore'], otherId)).toContain(antinukeAccessDenied);
+    });
+
+    it('ignores a DM', async () => {
+      const reply = vi.fn();
+      await antinukePrefixCommand({ guild: null, author: { id: actorId }, reply } as never, [
+        'restore',
+      ]);
+      expect(reply).not.toHaveBeenCalled();
+    });
+  });
+
+  it('lets an owner quarantined before they received the server restore themselves', async () => {
+    beginQuarantine(container.db, { guildId, userId: ownerId, roleIds: [], now: 1 });
+    expect(await run('restore', { user: user(ownerId) })).toContain('no longer quarantined');
+    expect(isQuarantined(container.db, guildId, ownerId)).toBe(false);
+  });
+
   function quarantined() {
     const { staff, mods, plain } = world.roles;
     const gone = nukeRole('300000000000000077', 2);

@@ -38,7 +38,9 @@ register in the test server. Do not run destructive drills against production me
       cards even after moving the appeals destination. Decision details must not go to a channel
       newly opened to `@everyone`.
 - [ ] **Anti-nuke.** Drill in `mode:alert` first, then in `quarantine`. Check that trusted users and
-      bots still trigger alerts but are not quarantined. Test role restore, regrant a held-back role,
+      bots still trigger alerts but are not quarantined. Test role restore, by the owner and by a
+      quarantined highest-role administrator on themselves (`?antinuke restore` once they lost
+      Administrator), regrant a held-back role,
       and separately reduce the bot's hierarchy or permissions. Inspect the mod log, status and owner
       DM. Remove the bot from the test guild to check the best-effort departure DM. A Discord outage
       must not be reported as removal. At the default **5 actions in 60 seconds**, a non-owner admin
