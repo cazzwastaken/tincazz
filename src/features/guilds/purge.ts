@@ -30,6 +30,11 @@ import {
   rolls,
   socialActions,
   spins,
+  ticketCategories,
+  ticketPanels,
+  ticketQuestions,
+  ticketStaffRoles,
+  tickets,
   wallets,
 } from '../../db/schema.js';
 
@@ -66,6 +71,11 @@ export const guildTables = [
   pendingScreenings,
   reminders,
   socialActions,
+  ticketPanels,
+  ticketCategories,
+  ticketStaffRoles,
+  ticketQuestions,
+  tickets,
   departedGuilds,
 ] as const;
 

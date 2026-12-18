@@ -86,6 +86,11 @@ describe('database', () => {
       'rolls',
       'social_actions',
       'spins',
+      'ticket_categories',
+      'ticket_panels',
+      'ticket_questions',
+      'ticket_staff_roles',
+      'tickets',
       'wallets',
     ]);
   });
