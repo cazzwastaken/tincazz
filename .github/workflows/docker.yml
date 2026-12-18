@@ -15,6 +15,11 @@ jobs:
   publish:
     needs: check
     runs-on: ubuntu-latest
+    # One publish per ref at a time, in push order: a slower older build must not take `latest`
+    # after a newer one, or the deploy would pull the older image.
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     # Only this job pushes to GHCR; the checks and the deploy get read access alone.
     permissions:
       contents: read
