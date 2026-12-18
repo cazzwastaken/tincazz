@@ -559,6 +559,7 @@ describe('frame-wise ops', () => {
       'boomerang',
       'jumble',
       'uncaption',
+      'boom',
     ];
     for (const effect of not) expect(frameWise({ kind: 'effect', effect })).toBe(false);
     for (const effect of not) expect(frameWise(pipe(`deepfry > ${effect} > invert`))).toBe(false);
@@ -613,6 +614,7 @@ describe('frame-wise ops', () => {
     ['rotate 45', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: 45 } }],
     ['rotate -30', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: -30 } }],
     ['rotate 90', { kind: 'effect', effect: 'rotate', value: { kind: 'integer', amount: 90 } }],
+    ['boom', { kind: 'effect', effect: 'boom' }],
   ] satisfies [string, ImageOperation][])(
     '%s draws only the frames it encodes',
     async (_name, op) => {
@@ -709,6 +711,7 @@ describe('size ladder', () => {
     'magik',
     'wave',
     'ripple',
+    'boom',
   ] as const)(
     '%s encodes no more pixels on a narrower rung',
     async (effect) => {
@@ -769,6 +772,7 @@ describe('size ladder', () => {
     ['reverse', { kind: 'effect', effect: 'reverse' }],
     ['jumble', { kind: 'effect', effect: 'jumble' }],
     ['boomerang', { kind: 'effect', effect: 'boomerang' }],
+    ['boom', { kind: 'effect', effect: 'boom' }],
     ['the pipe boomerang > deepfry', pipe('boomerang > deepfry')],
     ['the pipe reverse > spin > jumble', pipe('reverse > spin > jumble')],
     ['the pipe speed > speed > freeze', pipe('speed > speed > freeze')],

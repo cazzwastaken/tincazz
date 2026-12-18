@@ -140,6 +140,7 @@ describe('one step', () => {
     'spin',
     'magik',
     'rotate',
+    'boom',
   ] as const)(
     '%s decodes the frames the effect decodes from a long GIF',
     async (effect) => {

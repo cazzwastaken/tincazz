@@ -53,7 +53,7 @@ Rules and payouts: [games](docs/games.md).
 - `/avatar` (also `?av`): a user's avatar as a GIF, animated if the avatar is (also right-click a
   user > Apps > Avatar).
 - `/effect` (or `?<effect>`, e.g. `?deepfry`): one of the filter, mirror, colour, shape, warp
-  (`?swirl 10`, `?magik`), motion and GIF timing effects. `/effect` autocompletes the effect and
+  (`?swirl 10`, `?magik`), motion, overlay (`?boom`, an explosion reveal) and GIF timing effects. `/effect` autocompletes the effect and
   its value; see [effects](docs/effects.md).
 - `/pipe` (also `?pipe`, `?chain`): up to 5 effects chained in one image, each changing what the
   one before made (`?pipe deepfry > swirl 5 > speed`); `/pipe` completes the last effect as you

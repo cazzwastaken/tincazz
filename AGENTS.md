@@ -182,6 +182,8 @@ src/
 assets/fonts/     the OFL fonts for every drawn text (captions, quotes, templates, social cards),
                   each with its licence file
 assets/petpet/    the classic petpet hand sprite sheet `/petpet` draws, with a README on its source
+assets/effects/   the CC0 sprite sheets the Overlay effects (`boom`) play over an image, with a
+                  README giving each one's source and licence
 drizzle/          generated SQL migrations, committed and shipped in the image
 test/             Vitest tests (`test/support/` has shared helpers)
 docs/             player and staff guides: `games.md` (rules and payouts), `effects.md` (every
@@ -362,6 +364,8 @@ prose).
   redirect hop, default ports, size and time bounds. Never call `fetch` on a URL from a message or
   a search result anywhere else, and never loosen `isPublicIp` or `checkPageUrl`: the bot runs next
   to other services on the same host (SSRF).
+- Overlay sheets in `assets/effects/` must be CC0 (or as free), each listed with its source and
+  licence in that folder's README: never a clip lifted from a meme, film or stock site.
 - Fonts in `assets/fonts/` must be OFL (or similarly licensed) and committed with their licence
   file. The runtime image needs `fontconfig` and `assets/` (see the Dockerfile) to render captions,
   message screenshots, quotes, templates and social cards; production has no other fonts.
