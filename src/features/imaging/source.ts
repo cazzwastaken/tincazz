@@ -90,11 +90,14 @@ function pickEmbed(e: EmbedData): Allowed | null {
   );
 }
 
-/** Whether `url` sits inside a `||spoiler||` span of `content`. */
-function inSpoiler(content: string, url: string, normalised = false): boolean {
+/**
+ * Whether `url` sits inside a `||spoiler||` span of `content`, also written differently there (an
+ * upper-case host, `<>` around it): an embed's URL is Discord's normalised form of the link.
+ */
+function inSpoiler(content: string, url: string): boolean {
   for (const [, inner] of content.matchAll(/\|\|([\s\S]+?)\|\|/g)) {
     if (inner?.includes(url)) return true;
-    if (normalised && inner && extractUrls(inner).some((raw) => sameUrl(raw, url))) return true;
+    if (inner && extractUrls(inner).some((raw) => sameUrl(raw, url))) return true;
   }
   return false;
 }
@@ -131,8 +134,8 @@ function pickReplyLink(
     const check = pickEmbed(e);
     if (!check) continue;
     const spoiler =
-      (e.url !== null && inSpoiler(reply.content, e.url, skipSpoilers)) ||
-      (skipSpoilers && inSpoiler(reply.content, check.url.href, true));
+      (e.url !== null && inSpoiler(reply.content, e.url)) ||
+      inSpoiler(reply.content, check.url.href);
     if (!skipSpoilers || !spoiler) return found(check, e.url, spoiler);
   }
 

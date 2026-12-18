@@ -122,6 +122,15 @@ describe('spoiler images', () => {
     ).toBe(`error ${messages.spoiler}`);
   });
 
+  it('refuses an embed whose spoiler link is written differently from its URL', () => {
+    const embedded = message({
+      content: '||<https://TENOR.com/view/x-1>||',
+      embeds: [embed({ url: 'https://tenor.com/view/x-1', provider: 'Tenor', hasVideo: true })],
+    });
+    expect(summary(messageSource(embedded))).toBe(`error ${messages.spoiler}`);
+    expect(pickSource({ reply: embedded })).toEqual({ ok: false, message: messages.spoiler });
+  });
+
   it('screenshots text with a spoiler image and flags the image', () => {
     const source = messageSource(message({ content: 'look', attachments: [spoilerAttachment] }));
     expect(source).toMatchObject({ kind: 'screenshot', imageSpoiler: true });
