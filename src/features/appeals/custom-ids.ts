@@ -5,9 +5,10 @@
  * - `open`: the Appeal button in the ban DM;
  * - `form`: the form it opens, sent by the banned user;
  * - `accept` and `deny`: the staff buttons on the appeal card;
- * - `deny-form`: the optional reason form Deny opens.
+ * - `deny-form`: the optional reason form Deny opens;
+ * - `history`: the History button on the appeal card, naming the banned user.
  */
-export const appealIdKinds = ['open', 'form', 'accept', 'deny', 'deny-form'] as const;
+export const appealIdKinds = ['open', 'form', 'accept', 'deny', 'deny-form', 'history'] as const;
 export type AppealIdKind = (typeof appealIdKinds)[number];
 
 export interface AppealBanId {
@@ -23,7 +24,12 @@ type AppealStaffId = Omit<AppealBanId, 'interactionId'> & {
   publishToken?: string;
 };
 
-export type AppealId = AppealDmId | AppealStaffId;
+export type AppealHistoryId = Omit<AppealBanId, 'interactionId'> & {
+  kind: 'history';
+  userId: string;
+};
+
+export type AppealId = AppealDmId | AppealStaffId | AppealHistoryId;
 
 const prefix = 'ap';
 const codes: Record<AppealIdKind, string> = {
@@ -32,6 +38,7 @@ const codes: Record<AppealIdKind, string> = {
   accept: 'a',
   deny: 'd',
   'deny-form': 'r',
+  history: 'h',
 };
 const kinds = new Map(Object.entries(codes).map(([kind, code]) => [code, kind as AppealIdKind]));
 const snowflake = /^[1-9]\d{16,19}$/u;
@@ -44,13 +51,15 @@ const publishTokenPattern = /^tc-ap-[0-9a-f]{18}$/u;
 /** DM IDs bind to a direct ban snowflake or to the snowflake of its triggering warning. */
 export function encodeAppealId(id: AppealId): string {
   const base = `${prefix}:${codes[id.kind]}:${id.guildId}:${id.caseId}`;
+  if ('userId' in id) return `${base}:${id.userId}`;
   if ('interactionId' in id) return `${base}:${id.interactionId.replace('escalate:', 'e')}`;
   return id.publishToken ? `${base}:${id.publishToken}` : base;
 }
 
 type AcceptedId<K extends AppealIdKind> =
   | (K & AppealDmId['kind'] extends never ? never : AppealDmId)
-  | (K & AppealStaffId['kind'] extends never ? never : AppealStaffId);
+  | (K & AppealStaffId['kind'] extends never ? never : AppealStaffId)
+  | (K & AppealHistoryId['kind'] extends never ? never : AppealHistoryId);
 
 /** Decodes an appeal ID; undefined for anything else, including unbound legacy DM IDs. */
 export function decodeAppealId<K extends AppealIdKind>(
@@ -74,6 +83,9 @@ export function decodeAppealId(
       return { ...key, kind, interactionId: `escalate:${token.slice(1)}` };
     }
     return undefined;
+  }
+  if (kind === 'history') {
+    return token && snowflake.test(token) ? { ...key, kind, userId: token } : undefined;
   }
   if (token === undefined) return { ...key, kind };
   return kind !== 'deny-form' && publishTokenPattern.test(token)

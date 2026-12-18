@@ -1,6 +1,7 @@
 import { ChannelType, type GuildMember, PermissionFlagsBits, type Role } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import { auditReason, getCase, type ModerationCase } from '../moderation/cases.js';
+import { appealStatusText } from './cards.js';
 import { appealLimits, appealsChannelPermissions } from './config.js';
 import type { AppealBanId } from './custom-ids.js';
 import { type Appeal, appealsChannelId, banLiftedSince, getAppeal } from './store.js';
@@ -17,11 +18,14 @@ export const appealReplies = {
   banReplaced:
     "I couldn't match this button to your current ban. Ask the server's staff to review it.",
   serverGone: "I'm not in that server anymore, so I can't send your appeal.",
-  already: 'You already appealed this ban. Staff will decide on it.',
-  posting: 'Your appeal is saved. I’m still checking delivery; wait a few minutes and try again.',
+  already:
+    "You already appealed this ban, and it is with the server's staff. Press **Appeal** again later to check on it.",
+  posting:
+    'Your appeal is saved. I’m still checking delivery; wait a few minutes and press **Appeal** again.',
   postUncertain:
-    "Your appeal is saved, but I couldn't confirm delivery. Wait a few minutes and use the Appeal button again to check.",
-  deliveryUnknown: "I couldn't confirm delivery. Use the Appeal button again to check your appeal.",
+    "Your appeal is saved, but I couldn't confirm delivery. Wait a few minutes and press **Appeal** again to check.",
+  deliveryUnknown: "I couldn't confirm delivery. Press **Appeal** again to check your appeal.",
+  noAppeal: "I couldn't find your appeal anymore. Press **Appeal** again to write one.",
   recoveryUnavailable:
     "Your appeal is saved, but I couldn't check the original channel or card. Ask staff to restore my View Channel and Read Message History permissions before you retry. I won't send a duplicate.",
   recoveryIncomplete:
@@ -30,11 +34,10 @@ export const appealReplies = {
     "Your appeal is saved, but I don't know where it was originally sent. Ask staff to check for it manually; I won't send a duplicate.",
   repostFailed:
     "Your original appeal is saved, but I couldn't deliver it to the current appeals channel. Ask staff to check the channel, then try again.",
-  decided: 'Your appeal of this ban was already decided.',
   tooShort: `Write at least ${appealLimits.textMin} characters, so staff know why the ban should be lifted.`,
   postFailed:
     "I couldn't deliver your appeal to the server's staff right now. Try again later; your appeal was not saved.",
-  sent: "Your appeal was sent to the server's staff. You'll get a DM with their decision if I can still reach you.",
+  sent: "Your appeal was sent to the server's staff. You'll get a DM with their decision if I can still reach you; press **Appeal** again to check on it.",
 };
 
 /** A later Discord ban for this user must not be confused with the appealed one. */
@@ -42,13 +45,12 @@ export function matchesAppealedBan(entry: ModerationCase, reason: string | null)
   return reason === auditReason(entry);
 }
 
-/** Why this user can't appeal this ban case, or the case when they can. Database only. */
-export function appealableCase(
+/** The ban case an appeal ID names, when it is this user's Tincazz ban. Database only. */
+function appealedBan(
   db: DbOrTx,
   { guildId, caseId, interactionId }: AppealBanId,
   userId: string,
 ): { entry: ModerationCase } | { why: string } {
-  if (!appealsChannelId(db, guildId)) return { why: appealReplies.off };
   const entry = getCase(db, guildId, caseId);
   if (
     entry?.action !== 'ban' ||
@@ -58,38 +60,65 @@ export function appealableCase(
     return { why: appealReplies.notAppealable };
   }
   if (entry.targetId !== userId) return { why: appealReplies.notYours };
-  if (entry.status === 'pending') return { why: appealReplies.pending };
-  if (entry.status === 'failed') return { why: appealReplies.failed };
-  if (banLiftedSince(db, guildId, userId, caseId)) return { why: appealReplies.lifted };
   return { entry };
 }
 
-/** An existing open card may need recovery; only an active attempt or decision stops a retry. */
-function existingAppealProblem(appeal: Appeal | undefined, now: number): string | undefined {
-  if (!appeal) return undefined;
-  if (appeal.status !== 'open') return appealReplies.decided;
-  if (
-    appeal.messageId === null &&
-    appeal.publishAttemptAt !== null &&
-    appeal.publishAttemptAt > now - appealLimits.abandonedClaimMs
-  )
-    return appealReplies.posting;
+/** Why this ban can't take a new appeal: appeals are off, or the ban isn't (or is no longer) in place. */
+function newAppealProblem(db: DbOrTx, entry: ModerationCase): string | undefined {
+  if (!appealsChannelId(db, entry.guildId)) return appealReplies.off;
+  if (entry.status === 'pending') return appealReplies.pending;
+  if (entry.status === 'failed') return appealReplies.failed;
+  if (banLiftedSince(db, entry.guildId, entry.targetId, entry.id)) return appealReplies.lifted;
   return undefined;
 }
 
-/** Both checks a banned user's press or form must pass, from the database. */
+/** Why this user can't start an appeal of this ban case, or the case when they can. Database only. */
+export function appealableCase(
+  db: DbOrTx,
+  id: AppealBanId,
+  userId: string,
+): { entry: ModerationCase } | { why: string } {
+  const ban = appealedBan(db, id, userId);
+  if ('why' in ban) return ban;
+  const why = newAppealProblem(db, ban.entry);
+  return why ? { why } : ban;
+}
+
+/** The unban case an accepted appeal made, if any. */
+export const appealUnban = (db: DbOrTx, appeal: Appeal) =>
+  appeal.unbanCaseId === null ? undefined : getCase(db, appeal.guildId, appeal.unbanCaseId);
+
+/**
+ * Both checks a banned user's press or form must pass, from the database: their own ban, then
+ * either no appeal yet (one must be possible now) or their open appeal, which stays checkable (and
+ * its card recoverable) after appeals are turned off. A closed appeal answers with its outcome;
+ * only an active delivery attempt holds an open one back.
+ */
 export function appealProblem(
   db: DbOrTx,
   id: AppealBanId,
   userId: string,
   now: number,
-): { entry: ModerationCase; appeal?: Appeal } | { why: string } {
-  const target = appealableCase(db, id, userId);
-  if ('why' in target) return target;
+): { entry: ModerationCase; appeal?: Appeal } | { why: string; closed?: Appeal } {
+  const ban = appealedBan(db, id, userId);
+  if ('why' in ban) return ban;
   const appeal = getAppeal(db, id.guildId, id.caseId);
-  if (appeal && appeal.userId !== userId) return { why: appealReplies.notYours };
-  const why = existingAppealProblem(appeal, now);
-  return why ? { why } : { ...target, appeal };
+  if (!appeal) {
+    const why = newAppealProblem(db, ban.entry);
+    return why ? { why } : ban;
+  }
+  if (appeal.userId !== userId) return { why: appealReplies.notYours };
+  if (appeal.status !== 'open') {
+    return { why: appealStatusText(appeal, appealUnban(db, appeal)), closed: appeal };
+  }
+  if (
+    appeal.messageId === null &&
+    appeal.publishAttemptAt !== null &&
+    appeal.publishAttemptAt > now - appealLimits.abandonedClaimMs
+  )
+    return { why: appealReplies.posting };
+  if (banLiftedSince(db, id.guildId, userId, id.caseId)) return { why: appealReplies.lifted };
+  return { ...ban, appeal };
 }
 
 export interface AppealsChannelLike {

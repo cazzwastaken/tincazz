@@ -318,6 +318,11 @@ export class SettingsCommand extends Command {
                     .setDescription('A channel @everyone cannot read')
                     .setRequired(true)
                     .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+                )
+                .addRoleOption((o) =>
+                  o
+                    .setName('ping-role')
+                    .setDescription('A mentionable role pinged for each appeal'),
                 ),
             )
             .addSubcommand((sub) =>

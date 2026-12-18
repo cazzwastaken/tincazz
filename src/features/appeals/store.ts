@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNull, lt } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
   type AppealStatus,
@@ -21,15 +21,33 @@ export function appealsChannelId(db: DbOrTx, guildId: string): string | undefine
   return row?.channelId ?? undefined;
 }
 
-/** Sets (or clears, with undefined) the appeals channel and returns the previous one. */
+/** The role a new appeal card pings, if any. */
+export function appealsPingRoleId(db: DbOrTx, guildId: string): string | undefined {
+  const row = db
+    .select({ roleId: guildSettings.appealsPingRoleId })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.roleId ?? undefined;
+}
+
+/**
+ * Sets (or clears, with undefined) the appeals channel and returns the previous one. The ping role
+ * goes with it: `pingRoleId` when given, and none once appeals are off.
+ */
 export function setAppealsChannel(
   db: DbOrTx,
   guildId: string,
   channelId: string | undefined,
   now: number,
+  pingRoleId?: string,
 ): string | undefined {
   const previous = appealsChannelId(db, guildId);
-  const set = { appealsChannelId: channelId ?? null, updatedAt: now };
+  const set = {
+    appealsChannelId: channelId ?? null,
+    appealsPingRoleId: channelId === undefined ? null : (pingRoleId ?? null),
+    updatedAt: now,
+  };
   db.insert(guildSettings)
     .values({ guildId, ...set })
     .onConflictDoUpdate({ target: guildSettings.guildId, set })
@@ -45,11 +63,26 @@ export function clearAppealsChannelEverywhere(
 ): string[] {
   return db
     .update(guildSettings)
-    .set({ appealsChannelId: null, updatedAt: now })
+    .set({ appealsChannelId: null, appealsPingRoleId: null, updatedAt: now })
     .where(eq(guildSettings.appealsChannelId, channelId))
     .returning({ guildId: guildSettings.guildId })
     .all()
     .map(({ guildId }) => guildId);
+}
+
+/** Stops pinging a deleted role for new appeals; true when it was the ping role. */
+export function clearAppealsPingRoleIf(
+  db: DbOrTx,
+  guildId: string,
+  roleId: string,
+  now: number,
+): boolean {
+  const result = db
+    .update(guildSettings)
+    .set({ appealsPingRoleId: null, updatedAt: now })
+    .where(and(eq(guildSettings.guildId, guildId), eq(guildSettings.appealsPingRoleId, roleId)))
+    .run();
+  return result.changes > 0;
 }
 
 const key = (guildId: string, caseId: number) =>
@@ -74,12 +107,18 @@ export function isAppealsChannel(db: DbOrTx, guildId: string, channelId: string)
   );
 }
 
-/** Open appeals in a server, for `/settings show`. */
-export function countOpenAppeals(db: DbOrTx, guildId: string): number {
+/** Open appeals in a server (for `/settings show`), or only those posted in one channel. */
+export function countOpenAppeals(db: DbOrTx, guildId: string, channelId?: string): number {
   const row = db
     .select({ n: count() })
     .from(moderationAppeals)
-    .where(and(eq(moderationAppeals.guildId, guildId), eq(moderationAppeals.status, 'open')))
+    .where(
+      and(
+        eq(moderationAppeals.guildId, guildId),
+        eq(moderationAppeals.status, 'open'),
+        channelId === undefined ? undefined : eq(moderationAppeals.channelId, channelId),
+      ),
+    )
     .get();
   return row?.n ?? 0;
 }
@@ -209,6 +248,63 @@ export function decideAppeal(
     .get();
 }
 
+/**
+ * Closed because its ban was lifted another way (an unban case, a timed ban's end, an unban in
+ * Discord) rather than decided on its card: saved as accepted with nobody deciding, and with the
+ * lifting unban case when there is one.
+ */
+export function isLiftedAppeal(appeal: Appeal): boolean {
+  return appeal.status !== 'open' && appeal.decidedBy === null;
+}
+
+const lifted = (unbanCaseId: number | undefined, now: number) => ({
+  status: 'accepted' as const,
+  decidedBy: null,
+  decidedAt: now,
+  decisionReason: null,
+  unbanCaseId: unbanCaseId ?? null,
+});
+
+/**
+ * Closes a user's open appeals once their ban is lifted another way: those of bans older than the
+ * unban case, or every one when Discord says the user is no longer banned (no `unbanCaseId`).
+ */
+export function markAppealsLifted(
+  db: DbOrTx,
+  guildId: string,
+  userId: string,
+  { unbanCaseId, now }: { unbanCaseId?: number; now: number },
+): Appeal[] {
+  return db
+    .update(moderationAppeals)
+    .set(lifted(unbanCaseId, now))
+    .where(
+      and(
+        eq(moderationAppeals.guildId, guildId),
+        eq(moderationAppeals.userId, userId),
+        eq(moderationAppeals.status, 'open'),
+        unbanCaseId === undefined ? undefined : lt(moderationAppeals.caseId, unbanCaseId),
+      ),
+    )
+    .returning()
+    .all();
+}
+
+/** Closes one open appeal whose ban is already lifted, atomically like `decideAppeal`. */
+export function markAppealLifted(
+  db: DbOrTx,
+  guildId: string,
+  caseId: number,
+  { unbanCaseId, now }: { unbanCaseId?: number; now: number },
+): Appeal | undefined {
+  return db
+    .update(moderationAppeals)
+    .set(lifted(unbanCaseId, now))
+    .where(and(key(guildId, caseId), eq(moderationAppeals.status, 'open')))
+    .returning()
+    .get();
+}
+
 /** Saves what came of a decision: the unban case, whether the user got the DM. */
 export function noteAppealOutcome(
   db: DbOrTx,
@@ -228,29 +324,39 @@ export function noteAppealOutcome(
 }
 
 /**
- * Whether a newer applied case lifted this ban. An uncertain or pending unban proves nothing.
+ * The first newer applied unban case that lifted this ban, if any. An uncertain or pending unban
+ * proves nothing.
  */
+export function liftingUnbanId(
+  db: DbOrTx,
+  guildId: string,
+  userId: string,
+  caseId: number,
+): number | undefined {
+  return db
+    .select({ id: moderationCases.id })
+    .from(moderationCases)
+    .where(
+      and(
+        eq(moderationCases.guildId, guildId),
+        eq(moderationCases.targetId, userId),
+        gt(moderationCases.id, caseId),
+        eq(moderationCases.action, 'unban'),
+        eq(moderationCases.status, 'applied'),
+        isNull(moderationCases.importChannelId),
+      ),
+    )
+    .orderBy(asc(moderationCases.id))
+    .limit(1)
+    .get()?.id;
+}
+
+/** Whether a newer applied case lifted this ban (`liftingUnbanId`). */
 export function banLiftedSince(
   db: DbOrTx,
   guildId: string,
   userId: string,
   caseId: number,
 ): boolean {
-  return (
-    db
-      .select({ id: moderationCases.id })
-      .from(moderationCases)
-      .where(
-        and(
-          eq(moderationCases.guildId, guildId),
-          eq(moderationCases.targetId, userId),
-          gt(moderationCases.id, caseId),
-          eq(moderationCases.action, 'unban'),
-          eq(moderationCases.status, 'applied'),
-          isNull(moderationCases.importChannelId),
-        ),
-      )
-      .limit(1)
-      .get() !== undefined
-  );
+  return liftingUnbanId(db, guildId, userId, caseId) !== undefined;
 }

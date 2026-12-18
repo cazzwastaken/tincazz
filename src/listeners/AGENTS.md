@@ -3,7 +3,8 @@
 One file per listener, auto-loaded. Current groups:
 
 - Moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts` reads raw audit log events to forget
-  timed bans changed by hand).
+  timed bans changed by hand). `appeal-ban-remove.ts` closes the open ban appeals of a user unbanned
+  in Discord.
 - Member join, leave, screening and always-role restoration (the member join listener runs the
   gate's age kick first).
 - Channel and role delete cleanup, chat rewards.

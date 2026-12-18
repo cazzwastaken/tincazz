@@ -2,12 +2,11 @@ import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework
 import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
 import {
   type AppealDmId,
-  appealReplies,
   appealTextInputId,
   decodeAppealId,
   submitAppeal,
 } from '../features/appeals/index.js';
-import { accents, card, cardReply } from '../features/ui/index.js';
+import { card, cardReply } from '../features/ui/index.js';
 
 /**
  * The appeal form a banned user sends from their ban DM. Like the Appeal button it is a DM
@@ -32,8 +31,7 @@ export class AppealFormHandler extends InteractionHandler {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const raw = interaction.fields.getTextInputValue(appealTextInputId);
     const { client, db } = this.container;
-    const text = await submitAppeal(client, db, id, interaction.user.id, raw);
-    const accent = text === appealReplies.sent ? accents.win : accents.error;
-    return interaction.editReply(cardReply(card(accent, text)));
+    const sent = await submitAppeal(client, db, id, interaction.user, raw);
+    return interaction.editReply(cardReply(card(sent.accent, sent.text)));
   }
 }

@@ -11,25 +11,34 @@ import { type Db, openDatabase } from '../src/db/index.js';
 import {
   appealableCase,
   appealCard,
+  appealCaseLines,
   appealLimits,
   appealProblem,
   appealReplies,
+  appealStatusText,
   appealsChannelId,
   appealsChannelProblem,
+  appealsPingRoleId,
   attachAppealCard,
   claimAppeal,
   clearAppealsChannelEverywhere,
+  clearAppealsPingRoleIf,
   countOpenAppeals,
   decideAppeal,
   decodeAppealId,
   encodeAppealId,
   getAppeal,
+  isLiftedAppeal,
+  liftingUnbanId,
+  markAppealLifted,
+  markAppealsLifted,
   refuseAppealCard,
   retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
 import { plainText, staffText } from '../src/features/moderation/staff-text.js';
+import { markdownName } from '../src/features/ui/names.js';
 
 const guildId = '100000000000000001';
 const staffId = '100000000000000002';
@@ -95,6 +104,27 @@ describe('appeal custom IDs', () => {
     }
   });
 
+  it('round-trips the History button, which names the banned user', () => {
+    const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
+    fc.assert(
+      fc.property(snowflake, fc.integer({ min: 1, max: 999_999_999 }), snowflake, (g, c, u) => {
+        const id = { kind: 'history', guildId: g, caseId: c, userId: u } as const;
+        const encoded = encodeAppealId(id);
+        expect(encoded.length).toBeLessThanOrEqual(100);
+        expect(decodeAppealId(encoded, 'history')).toEqual(id);
+        expect(decodeAppealId(encoded, 'accept', 'deny', 'open', 'form')).toBeUndefined();
+      }),
+    );
+    for (const bad of [
+      `ap:h:${guildId}:1`,
+      `ap:h:${guildId}:1:abc`,
+      `ap:h:${guildId}:1:${userId}:x`,
+      `ap:h:${guildId}:1:e${userId}`,
+    ]) {
+      expect(decodeAppealId(bad, 'history'), bad).toBeUndefined();
+    }
+  });
+
   it('fuzz: never throws, and only decodes what it encodes', () => {
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
     const caseId = fc.integer({ min: 1, max: 999_999_999 });
@@ -144,6 +174,79 @@ describe('the appeals channel setting', () => {
     expect(clearAppealsChannelEverywhere(db, '70', t0)).toEqual([]);
     expect(clearAppealsChannelEverywhere(db, '71', t0)).toEqual([guildId]);
     expect(appealsChannelId(db, guildId)).toBeUndefined();
+  });
+});
+
+describe('the appeals ping role', () => {
+  it('goes with the channel, and is cleared with it or when its role is deleted', () => {
+    setAppealsChannel(db, guildId, '70', t0, '555');
+    expect(appealsPingRoleId(db, guildId)).toBe('555');
+    expect(clearAppealsPingRoleIf(db, guildId, '556', t0)).toBe(false);
+    expect(clearAppealsPingRoleIf(db, guildId, '555', t0)).toBe(true);
+    expect(appealsPingRoleId(db, guildId)).toBeUndefined();
+    setAppealsChannel(db, guildId, '70', t0, '555');
+    setAppealsChannel(db, guildId, '71', t0);
+    expect(appealsPingRoleId(db, guildId)).toBeUndefined();
+    setAppealsChannel(db, guildId, '71', t0, '555');
+    clearAppealsChannelEverywhere(db, '71', t0);
+    expect(appealsPingRoleId(db, guildId)).toBeUndefined();
+  });
+});
+
+describe('appeals of a lifted ban', () => {
+  it('closes the open appeals of earlier bans, naming the unban, and nothing else', () => {
+    const first = addCase('ban');
+    claim(first.caseId);
+    const unban = addCase('unban');
+    const later = addCase('ban');
+    claim(later.caseId);
+    const other = addCase('ban', 'applied', otherId);
+    claimAppeal(db, {
+      guildId,
+      caseId: other.caseId,
+      userId: otherId,
+      channelId: '71',
+      text: 'Please let me back',
+      now: t0,
+    });
+    expect(countOpenAppeals(db, guildId, '70')).toBe(2);
+    expect(countOpenAppeals(db, guildId, '71')).toBe(1);
+    expect(liftingUnbanId(db, guildId, userId, first.caseId)).toBe(unban.caseId);
+    expect(liftingUnbanId(db, guildId, userId, later.caseId)).toBeUndefined();
+
+    const closed = markAppealsLifted(db, guildId, userId, {
+      unbanCaseId: unban.caseId,
+      now: t0 + 5,
+    });
+    expect(closed).toMatchObject([
+      {
+        caseId: first.caseId,
+        status: 'accepted',
+        decidedBy: null,
+        decidedAt: t0 + 5,
+        unbanCaseId: unban.caseId,
+      },
+    ]);
+    expect(closed.every(isLiftedAppeal)).toBe(true);
+    // The user's button then says how it ended.
+    expect(appealProblem(db, first, userId, t0)).toMatchObject({
+      why: expect.stringContaining('This ban was lifted'),
+      closed: { caseId: first.caseId },
+    });
+    // Discord says they are no longer banned: every open appeal of theirs closes.
+    expect(markAppealsLifted(db, guildId, userId, { now: t0 + 6 })).toMatchObject([
+      { caseId: later.caseId, unbanCaseId: null },
+    ]);
+    expect(getAppeal(db, guildId, other.caseId)?.status).toBe('open');
+    // One appeal closes only while it is open, and then can't be decided.
+    expect(markAppealLifted(db, guildId, other.caseId, { now: t0 })).toMatchObject({
+      status: 'accepted',
+      decidedBy: null,
+    });
+    expect(markAppealLifted(db, guildId, other.caseId, { now: t0 })).toBeUndefined();
+    expect(
+      decideAppeal(db, guildId, other.caseId, { status: 'denied', actorId: staffId, now: t0 }),
+    ).toBeUndefined();
   });
 });
 
@@ -239,7 +342,10 @@ describe('appeal claims and decisions', () => {
     ).toBeUndefined();
     expect(getAppeal(db, guildId, caseId)?.status).toBe('denied');
     expect(countOpenAppeals(db, guildId)).toBe(0);
-    expect(appealProblem(db, ban, userId, t0)).toEqual({ why: appealReplies.decided });
+    expect(appealProblem(db, ban, userId, t0)).toMatchObject({
+      why: expect.stringContaining('Your appeal of this ban was denied'),
+      closed: { status: 'denied' },
+    });
   });
 });
 
@@ -305,41 +411,43 @@ describe('the appeal card', () => {
       .components.filter((component) => component.type === ComponentType.TextDisplay)
       .map((component) => component.content);
 
+  const ban = {
+    guildId,
+    id: 1,
+    interactionId: 'i',
+    actorId: staffId,
+    targetId: userId,
+    action: 'ban' as const,
+    reason: '*'.repeat(500),
+    status: 'applied' as const,
+    relatedCaseId: null,
+    createdAt: t0,
+    expiresAt: t0 + 1,
+    importChannelId: null,
+  };
+  const appeal = {
+    guildId,
+    caseId: 1,
+    userId,
+    text: plainText('*\n\n'.repeat(400), appealLimits.textMax),
+    status: 'open' as const,
+    channelId: '70',
+    messageId: 'm',
+    publishToken: null,
+    publishAttemptAt: null,
+    createdAt: t0,
+    decidedBy: null,
+    decidedAt: null,
+    decisionReason: null,
+    unbanCaseId: null,
+    userNotified: null,
+  };
+
   it('stays within Discord’s text limit whatever the appeal and reasons hold', () => {
-    const ban = {
-      guildId,
-      id: 1,
-      interactionId: 'i',
-      actorId: staffId,
-      targetId: userId,
-      action: 'ban' as const,
-      reason: '*'.repeat(500),
-      status: 'applied' as const,
-      relatedCaseId: null,
-      createdAt: t0,
-      expiresAt: t0 + 1,
-      importChannelId: null,
-    };
-    const appeal = {
-      guildId,
-      caseId: 1,
-      userId,
-      text: plainText('*\n\n'.repeat(400), appealLimits.textMax),
-      status: 'open' as const,
-      channelId: '70',
-      messageId: 'm',
-      publishToken: null,
-      publishAttemptAt: null,
-      createdAt: t0,
-      decidedBy: null,
-      decidedAt: null,
-      decisionReason: null,
-      unbanCaseId: null,
-      userNotified: null,
-    };
     const decided = {
       ...appeal,
-      text: plainText('\\\n'.repeat(appealLimits.textMax / 2), appealLimits.textMax),
+      // Every backtick takes two characters in the code block, so this one must be cut.
+      text: '`'.repeat(appealLimits.textMax),
       status: 'denied' as const,
       decidedBy: staffId,
       decidedAt: t0,
@@ -354,7 +462,7 @@ describe('the appeal card', () => {
     expect(details).toContain(`**User:** <@${userId}> (${userId})`);
     expect(details).toContain(`by <@${staffId}>, until`);
     expect(details).toContain(`**Ban reason:** ${staffText(ban.reason)}\n`);
-    expect(details).toMatch(/…$/u);
+    expect(details).toMatch(/…\n```$/u);
     expect(decision).toContain(`### ❌ Denied by <@${staffId}> (${staffId})`);
     expect(decision).toContain(`**Reason:** ${staffText(decided.decisionReason)}`);
     expect(decision).toContain("I couldn't DM the user the decision.");
@@ -364,12 +472,76 @@ describe('the appeal card', () => {
       const text = `${prefix}${'😀'.repeat(appealLimits.textMax - prefix.length)}`;
       const clipped = texts(appealCard({ ...decided, text }, ban));
       expect(clipped.join('').length).toBeLessThanOrEqual(4000);
-      expect(clipped[0]).toMatch(/😀…$/u);
+      expect(clipped[0]).toMatch(/😀…\n```$/u);
       expect(clipped[0]).not.toMatch(/[\uD800-\uDFFF]/u);
     }
     // A short appeal is shown whole.
     const short = texts(appealCard({ ...appeal, text: 'Sorry about that.' }, ban)).join('\n');
-    expect(short).toContain('> Sorry about that.');
+    expect(short).toContain('```\nSorry about that.\n```');
     expect(short).not.toContain('…');
+  });
+
+  it('fuzz: keeps the appeal inside its code block, whatever it holds', () => {
+    const unit = fc.constantFrom('`', 'a', '\n', '😀', '*', '<@&1>', '## ');
+    fc.assert(
+      fc.property(fc.string({ unit, maxLength: 2500 }), (raw) => {
+        const text = plainText(raw, appealLimits.textMax);
+        const displays = texts(appealCard({ ...appeal, text }, ban));
+        expect(displays.join('').length).toBeLessThanOrEqual(4000);
+        const details = displays[0] ?? '';
+        expect(details.match(/```/gu)).toHaveLength(2);
+        expect(details.endsWith('\n```')).toBe(true);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('pings the chosen role above the card, names the user and always offers History', () => {
+    const open = appealCard(appeal, ban, { username: 'some_user', pingRoleId: '555' });
+    const [ping, details] = texts(open);
+    expect(ping).toBe('<@&555>');
+    expect(details).toContain(`**User:** <@${userId}> · ${markdownName('some_user')} (${userId})`);
+    const history = encodeAppealId({ kind: 'history', guildId, caseId: 1, userId });
+    expect(JSON.stringify(open.toJSON())).toContain('ap:a:');
+    expect(JSON.stringify(open.toJSON())).toContain(history);
+    const lifted = appealCard(
+      { ...appeal, status: 'accepted', decidedAt: t0, unbanCaseId: 3 },
+      ban,
+    );
+    expect(texts(lifted)[1]).toBe(
+      `### 🔓 Closed <t:${t0 / 1000}:f>: the ban was lifted by case #3.`,
+    );
+    expect(JSON.stringify(lifted.toJSON())).not.toContain('ap:a:');
+    expect(JSON.stringify(lifted.toJSON())).toContain(history);
+  });
+
+  it('tells the user and /case how the appeal ended', () => {
+    const at = `<t:${t0 / 1000}:f>`;
+    const reason = 'Still *spamming*';
+    const denied = {
+      ...appeal,
+      status: 'denied' as const,
+      decidedBy: staffId,
+      decidedAt: t0,
+      decisionReason: reason,
+    };
+    expect(appealStatusText(denied, undefined)).toContain(
+      `denied ${at}.\n**Reason:** ${staffText(reason)}`,
+    );
+    expect(appealCaseLines(denied)).toEqual([
+      `**Appeal:** denied by <@${staffId}> ${at}`,
+      `**Denial reason:** ${staffText(reason)}`,
+    ]);
+    const lifted = { ...appeal, status: 'accepted' as const, decidedAt: t0 };
+    expect(appealStatusText(lifted, undefined)).toContain(
+      `This ban was lifted ${at}, so your appeal was closed.`,
+    );
+    expect(appealCaseLines(lifted)).toEqual([`**Appeal:** closed ${at}: the ban was lifted.`]);
+    expect(appealCaseLines(appeal)).toEqual([`**Appeal:** open since ${at}`]);
+    const accepted = { ...lifted, decidedBy: staffId, unbanCaseId: 2 };
+    expect(appealStatusText(accepted, undefined)).toContain("couldn't confirm the unban");
+    expect(appealCaseLines(accepted)).toEqual([
+      `**Appeal:** accepted by <@${staffId}> ${at} (unban case #2)`,
+    ]);
   });
 });

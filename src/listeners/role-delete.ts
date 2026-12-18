@@ -2,6 +2,7 @@ import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
 import { clearAiChatBypassRoleIf } from '../features/ai-chat/store.js';
 import { observeAntinukeProtection } from '../features/antinuke/index.js';
+import { clearAppealsPingRoleIf } from '../features/appeals/store.js';
 import {
   clearGatePanelsUsing,
   deleteGatePanel,
@@ -40,6 +41,14 @@ export class RoleDeleteListener extends Listener {
           setting: 'ai_chat_bypass_role',
           id: role.id,
           detail: 'role was deleted (AI chat answers only in its listed channels again)',
+        });
+      }
+      if (clearAppealsPingRoleIf(db, role.guild.id, role.id, Date.now())) {
+        void logConfig(role.guild.id, {
+          type: 'setting_auto_cleared',
+          setting: 'appeals_ping_role',
+          id: role.id,
+          detail: 'role was deleted (new ban appeals ping nobody)',
         });
       }
       if (removeAlwaysRole(db, role.guild.id, role.id)) {

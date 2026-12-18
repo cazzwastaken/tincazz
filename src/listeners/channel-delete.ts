@@ -1,7 +1,11 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { DMChannel, NonThreadGuildBasedChannel } from 'discord.js';
 import { removeAiChatChannelEverywhere } from '../features/ai-chat/store.js';
-import { clearAppealsChannelEverywhere } from '../features/appeals/index.js';
+import {
+  appealsDeletedDetail,
+  clearAppealsChannelEverywhere,
+  countOpenAppeals,
+} from '../features/appeals/index.js';
 import { clearGatePanelsUsing, gateClearedDetail } from '../features/gate/index.js';
 import {
   clearHallChannelEverywhere,
@@ -111,8 +115,7 @@ export class ChannelDeleteListener extends Listener {
           type: 'setting_auto_cleared',
           setting: 'appeals',
           id: channel.id,
-          detail:
-            'The appeals channel was deleted, so ban appeals are off and new ban DMs have no Appeal button. Turn them on again with `/settings appeals set`.',
+          detail: appealsDeletedDetail(countOpenAppeals(db, guildId, channel.id)),
         });
       }
       for (const guildId of clearedExempt) {

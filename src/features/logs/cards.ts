@@ -360,6 +360,7 @@ const clearedSettingLabels = {
   ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
+  appeals_ping_role: (id: string) => `Appeals ping role <@&${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
   appeals: (id: string) => `Appeals channel <#${id}>`,
 } as const;
@@ -649,7 +650,19 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         'Appeals on',
         [
           `${mention(event.actorId)} turned ban appeals on: appeals in <#${event.channelId}>, decided by members with Ban Members`,
+          ...(event.pingRoleId ? [`New appeals ping <@&${event.pingRoleId}>`] : []),
           ...(event.previousChannelId ? [`Previously <#${event.previousChannelId}>`] : []),
+        ],
+        now,
+      );
+    case 'appeals_blocked':
+      return build(
+        accents.error,
+        "Ban appeals can't get through",
+        [
+          "A banned user's appeal couldn't get through. They were told to try again later.",
+          event.problem,
+          '-# Posted once until an appeal goes through or `/settings appeals set` runs again.',
         ],
         now,
       );
@@ -1029,6 +1042,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         event.decision === 'accepted' ? 'Appeal accepted' : 'Appeal denied',
         [
           `${who(event.actorId)} ${event.decision} the appeal of ${who(event.userId)} against ban case #${event.banCaseId}${event.decision === 'accepted' ? '; the ban was already lifted, so nothing was undone' : ''}.`,
+          ...(event.reason ? [`**Reason:** ${staffText(event.reason)}`] : []),
           event.notified
             ? '-# The user was told by DM.'
             : "-# I couldn't DM the user the decision.",

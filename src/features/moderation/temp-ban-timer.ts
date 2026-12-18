@@ -8,6 +8,7 @@ import {
   RESTJSONErrorCodes,
   Routes,
 } from 'discord.js';
+import { closeLiftedAppeals } from '../appeals/lifted.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/index.js';
 import {
@@ -182,9 +183,10 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       banReason = (await guild.bans.fetch({ user: userId, force: true })).reason ?? null;
     } catch (error) {
       if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
-        // Lifted while nobody was watching: nothing left to do.
+        // Lifted while nobody was watching: nothing left to do but close its appeals.
         removeTempBan(db, guildId, userId, caseId);
         unblockTempBans(db, guildId, Date.now());
+        closeLiftedAppeals(db, guild, userId);
       } else if (error instanceof DiscordAPIError && error.status === 403) {
         blocked(current);
       } else {
@@ -272,6 +274,11 @@ async function liftTempBan(client: Client, row: TempBan): Promise<boolean> {
       logger.error(`Could not save moderation outcome for case ${guildId}/${entry.id}`);
     }
     if (!saved) outcome = { kind: 'unsaved', status };
+    if (saved?.status === 'applied') closeLiftedAppeals(db, guild, userId, saved.id);
+    else if (outcome?.kind === 'refused' && outcome.why === 'not-banned') {
+      // Lifted another way during the read, while this write held off the unban event.
+      closeLiftedAppeals(db, guild, userId);
+    }
     void logCase(saved ?? entry, { automatic: true, ...(outcome ? { outcome } : {}) });
     removeTempBan(db, guildId, userId, caseId);
     return !invalidated;

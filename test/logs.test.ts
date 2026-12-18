@@ -257,6 +257,23 @@ it('renders economy, configuration and moderation log details', () => {
       ['Appeals off', '<@9>', 'was <#70>', '2 open appeals'],
     ],
     [
+      { type: 'appeals_set', actorId: '9', channelId: '70', pingRoleId: '80' },
+      ['Appeals on', 'New appeals ping <@&80>'],
+    ],
+    [
+      { type: 'appeals_blocked', problem: 'Everyone can read <#70>.' },
+      ["Ban appeals can't get through", 'Everyone can read <#70>.'],
+    ],
+    [
+      {
+        type: 'setting_auto_cleared',
+        setting: 'appeals_ping_role',
+        id: '80',
+        detail: 'role was deleted (new ban appeals ping nobody)',
+      },
+      ['Appeals ping role <@&80>', 'new ban appeals ping nobody'],
+    ],
+    [
       {
         type: 'setting_auto_cleared',
         setting: 'appeals',
@@ -314,6 +331,18 @@ it('renders economy, configuration and moderation log details', () => {
         notified: false,
       },
       ['Appeal denied', 'denied the appeal of', 'ban case #2', "couldn't DM the user"],
+    ],
+    [
+      {
+        type: 'appeal_decided',
+        decision: 'denied',
+        userId: '1',
+        actorId: '9',
+        banCaseId: 2,
+        notified: true,
+        reason: 'Still spamming',
+      },
+      ['Appeal denied', '**Reason:** Still spamming'],
     ],
     [
       {

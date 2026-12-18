@@ -12,6 +12,7 @@ import type { Db, DbOrTx } from '../../db/index.js';
 import { countNukeAction } from '../antinuke/detect.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { withAppealButton } from '../appeals/cards.js';
+import { closeLiftedAppeals } from '../appeals/lifted.js';
 import { appealsChannelId } from '../appeals/store.js';
 import { moderationDmDefaults } from '../settings/store.js';
 import { previousReceipt, userText } from './case-views.js';
@@ -723,6 +724,7 @@ export async function writeCheckedMember(
     }
     if (action === 'unban' && settled?.status === 'applied') {
       bestEffort('forget a lifted timed ban', () => removeTempBan(db, guild.id, targetId));
+      closeLiftedAppeals(db, guild, targetId, settled.id);
     }
     entry = settled ?? entry;
     if (text) {

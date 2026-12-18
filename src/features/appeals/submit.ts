@@ -1,10 +1,11 @@
 import { container } from '@sapphire/framework';
-import type { Client, Guild } from 'discord.js';
+import { type Client, type Guild, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { banState } from '../moderation/member-write.js';
 import { plainText } from '../moderation/staff-text.js';
-import { cardReply } from '../ui/index.js';
+import { accents, cardReply } from '../ui/index.js';
+import { alertAppealsBlocked, clearAppealsBlocked } from './alerts.js';
 import { fetchCardChannel, findAppealCard, freshCardPermissions } from './card-history.js';
 import { appealCard } from './cards.js';
 import {
@@ -18,6 +19,7 @@ import type { AppealBanId } from './custom-ids.js';
 import {
   type Appeal,
   appealsChannelId,
+  appealsPingRoleId,
   attachAppealCard,
   claimAppeal,
   getAppeal,
@@ -28,18 +30,59 @@ import {
 // Don't take over a claim while this process is still waiting for its Discord send to finish.
 const submitting = new Set<string>();
 
-/** Cache and database only: the modal must be the first response to the button. */
-export function appealOpenProblem(
+/** A banned user's private answer, with its card color. */
+export interface AppealAnswer {
+  text: string;
+  accent: number;
+}
+
+/** Who is appealing: the user of the DM interaction. */
+export interface AppealUser {
+  id: string;
+  username?: string;
+}
+
+type Reply = string | { why: string; closed?: Appeal };
+
+/** Green once the appeal reached staff, the brand color while it waits, red when it can't go on. */
+function answer(reply: Reply): AppealAnswer {
+  if (typeof reply !== 'string') {
+    const accent = reply.closed?.status === 'accepted' ? accents.win : accents.error;
+    return { text: reply.why, accent };
+  }
+  if (reply === appealReplies.sent) return { text: reply, accent: accents.win };
+  if (reply === appealReplies.already || reply === appealReplies.posting) {
+    return { text: reply, accent: accents.brand };
+  }
+  return { text: reply, accent: accents.error };
+}
+
+/** What the Appeal button does. */
+export type AppealPress =
+  /** No appeal yet: open the form. */
+  | { kind: 'form' }
+  /** An open appeal: check on it, and post its card again if it went missing, with no form. */
+  | { kind: 'check' }
+  /** Answer at once: a refusal, or what came of this ban's appeal. */
+  | ({ kind: 'answer' } & AppealAnswer);
+
+/** Cache and database only: a form must be the first answer to the button. */
+export function appealPress(
   client: Client,
   db: Db,
   id: AppealBanId,
   userId: string,
   now = Date.now(),
-): string | undefined {
-  if (!client.guilds.cache.has(id.guildId)) return appealReplies.serverGone;
+): AppealPress {
   const problem = appealProblem(db, id, userId, now);
-  if ('why' in problem) return problem.why;
-  return submitting.has(id.interactionId) ? appealReplies.posting : undefined;
+  if ('why' in problem) return { kind: 'answer', ...answer(problem) };
+  if (!client.guilds.cache.has(id.guildId)) {
+    return { kind: 'answer', ...answer(appealReplies.serverGone) };
+  }
+  if (submitting.has(id.interactionId)) {
+    return { kind: 'answer', ...answer(appealReplies.posting) };
+  }
+  return problem.appeal ? { kind: 'check' } : { kind: 'form' };
 }
 
 /** Staff may attach the same publication while Discord is still returning its send receipt. */
@@ -57,10 +100,10 @@ async function deliverAppeal(
   guild: Guild,
   db: Db,
   id: AppealBanId,
-  userId: string,
+  user: AppealUser,
   raw: string,
   appeal?: Appeal,
-) {
+): Promise<Reply> {
   const { guildId, caseId } = id;
   const text = appeal?.text ?? plainText(raw, appealLimits.textMax);
   if (Array.from(text).length < appealLimits.textMin) return appealReplies.tooShort;
@@ -71,8 +114,8 @@ async function deliverAppeal(
     if (card === 'unknown') return appealReplies.recoveryUnavailable;
     if (card === 'incomplete') return appealReplies.recoveryIncomplete;
     if (card !== 'missing') {
-      const current = appealProblem(db, id, userId, Date.now());
-      if ('why' in current) return current.why;
+      const current = appealProblem(db, id, user.id, Date.now());
+      if ('why' in current) return current;
       if (appeal.messageId !== null) return appealReplies.already;
       return confirmAppealCard(db, appeal, card.messageId)
         ? appealReplies.sent
@@ -86,32 +129,55 @@ async function deliverAppeal(
   const [channel, permissions, state] = await Promise.all([
     fetchCardChannel(guild, channelId),
     freshCardPermissions(guild),
-    banState(guild, userId),
+    banState(guild, user.id),
   ]);
   // The modal and REST checks may span a settings change, data cleanup or a later unban.
-  const current = appealProblem(db, id, userId, Date.now());
-  if ('why' in current) return current.why;
-  if (state === 'unknown') return appealReplies.banUnknown;
+  const current = appealProblem(db, id, user.id, Date.now());
+  if ('why' in current) return current;
+  if (state === 'unknown') {
+    // Without Ban Members no appeal can ever be checked: staff must fix it, not the user.
+    if (permissions && !permissions.me.permissions.has(PermissionFlagsBits.BanMembers)) {
+      alertAppealsBlocked(
+        guildId,
+        'ban',
+        "I can't check a banned user's ban without **Ban Members**, so no appeal can be sent. Give it back to my role.",
+      );
+    }
+    return appealReplies.banUnknown;
+  }
   if (!state.banned) return appealReplies.notBanned;
   if (!matchesAppealedBan(current.entry, state.reason)) return appealReplies.banReplaced;
-  if (
-    appealsChannelId(db, guildId) !== channelId ||
-    typeof channel === 'string' ||
-    !permissions ||
-    appealsChannelProblem(channel, permissions.me, permissions.everyone)
-  )
+  if (appealsChannelId(db, guildId) !== channelId) return failed;
+  if (channel === 'missing') {
+    alertAppealsBlocked(
+      guildId,
+      'channel',
+      `The appeals channel <#${channelId}> no longer exists. Pick another with \`/settings appeals set\`.`,
+    );
     return failed;
+  }
+  if (channel === 'unknown' || !permissions) return failed;
+  const problem = appealsChannelProblem(channel, permissions.me, permissions.everyone);
+  if (problem) {
+    alertAppealsBlocked(guildId, 'channel', problem);
+    return failed;
+  }
 
   const now = Date.now();
   const pending = appeal
     ? retryAppealCard(db, appeal, channelId, now)
-    : claimAppeal(db, { guildId, caseId, userId, channelId, text, now });
+    : claimAppeal(db, { guildId, caseId, userId: user.id, channelId, text, now });
   if (!pending?.publishToken) return appealReplies.posting;
+  // The bot has no Mention Everyone: a ping role that stopped being mentionable (or was deleted)
+  // is left out, and the card is posted without a ping.
+  const roleId = appealsPingRoleId(db, guildId);
+  const pingRoleId = roleId && guild.roles.cache.get(roleId)?.mentionable ? roleId : undefined;
   let messageId: string;
   try {
     const sent = await channel.send({
-      ...cardReply(appealCard(pending, current.entry)),
-      allowedMentions: { parse: [] },
+      ...cardReply(appealCard(pending, current.entry, { username: user.username, pingRoleId })),
+      // Only the ping role staff chose may be mentioned.
+      allowedMentions: pingRoleId ? { parse: [], roles: [pingRoleId] } : { parse: [] },
       nonce: pending.publishToken,
       enforceNonce: true,
     });
@@ -121,6 +187,11 @@ async function deliverAppeal(
     container.logger.warn(`Could not post the appeal of case ${caseId} in ${guildId}`);
     if (classifyDiscordError(error) !== 'refused') return appealReplies.postUncertain;
     refuseAppealCard(db, pending, !appeal);
+    alertAppealsBlocked(
+      guildId,
+      'channel',
+      `Discord refused my post in <#${channelId}>. Check that I have View Channel, Send Messages and Read Message History there.`,
+    );
     return failed;
   }
   return confirmAppealCard(db, pending, messageId)
@@ -128,25 +199,33 @@ async function deliverAppeal(
     : appealReplies.postUncertain;
 }
 
-/** Check the exact ban and card again before any post, and keep uncertain sends recoverable. */
+/**
+ * Posts a new appeal (`raw`, the form's text) or checks on the user's open one (`raw` undefined:
+ * the Appeal button again), recovering its card when it went missing. The exact ban and card are
+ * checked again before any post, and uncertain sends stay recoverable.
+ */
 export async function submitAppeal(
   client: Client,
   db: Db,
   id: AppealBanId,
-  userId: string,
-  raw: string,
-): Promise<string> {
+  user: AppealUser,
+  raw: string | undefined,
+): Promise<AppealAnswer> {
   const guild = client.guilds.cache.get(id.guildId);
-  if (!guild) return appealReplies.serverGone;
-  const initial = appealProblem(db, id, userId, Date.now());
-  if ('why' in initial) return initial.why;
-  if (submitting.has(id.interactionId)) return appealReplies.posting;
+  if (!guild) return answer(appealReplies.serverGone);
+  const initial = appealProblem(db, id, user.id, Date.now());
+  if ('why' in initial) return answer(initial);
+  // A check never starts an appeal: the appeal it was for is gone.
+  if (raw === undefined && !initial.appeal) return answer(appealReplies.noAppeal);
+  if (submitting.has(id.interactionId)) return answer(appealReplies.posting);
   submitting.add(id.interactionId);
   try {
-    return await deliverAppeal(guild, db, id, userId, raw, initial.appeal);
+    const reply = await deliverAppeal(guild, db, id, user, raw ?? '', initial.appeal);
+    if (reply === appealReplies.sent) clearAppealsBlocked(id.guildId);
+    return answer(reply);
   } catch {
     container.logger.error(`Could not save appeal delivery for case ${id.caseId} in ${id.guildId}`);
-    return appealReplies.deliveryUnknown;
+    return answer(appealReplies.deliveryUnknown);
   } finally {
     submitting.delete(id.interactionId);
   }

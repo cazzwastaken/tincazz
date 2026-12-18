@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import {
   ChannelType,
   Collection,
+  Events,
   type MessageCreateOptions,
   MessageFlags,
   PermissionFlagsBits,
@@ -25,7 +26,9 @@ import {
 import { purgeGuild } from '../src/features/guilds/purge.js';
 import { auditReason, getCase } from '../src/features/moderation/cases.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
-import { setModerationDmDefaults } from '../src/features/settings/store.js';
+import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
+import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
+import { accents } from '../src/features/ui/index.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { apiError, makeModWorld, moderationCommand, modIds } from './support/moderation.js';
@@ -47,6 +50,7 @@ beforeAll(async () => {
 beforeEach(() => {
   container.db = openDatabase(':memory:');
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
+  container.appealAlerts = undefined;
   world = makeModWorld();
 });
 
@@ -345,6 +349,9 @@ describe('the Appeal button', () => {
       appealReplies.serverGone,
     );
     appealsWorld();
+    setAppealsChannel(container.db, guildId, undefined, 1);
+    expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(appealReplies.off);
+    setAppealsChannel(container.db, guildId, appealsId, 1);
     claimAppeal(container.db, {
       guildId,
       caseId,
@@ -356,8 +363,11 @@ describe('the Appeal button', () => {
     expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(
       appealReplies.posting,
     );
+    // An open appeal stays checkable once appeals are off.
     setAppealsChannel(container.db, guildId, undefined, 1);
-    expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(appealReplies.off);
+    expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(
+      appealReplies.posting,
+    );
   });
 
   it('cannot use an old button or open form for a new ban that reused its numeric case ID', async () => {
@@ -380,6 +390,120 @@ describe('the Appeal button', () => {
     );
     expect(send).not.toHaveBeenCalled();
     expect(await submit(replacementCase)).toContain(appealReplies.sent);
+  });
+});
+
+describe('pressing Appeal again', () => {
+  const pressOpen = (caseId: number) => press('appeal-open', appealButton(caseId));
+  const banRemoved = () =>
+    client.emit(Events.GuildBanRemove, { guild: world.guild, user: { id: targetId } } as never);
+
+  it('checks an open appeal, and posts its card again if it went missing', async () => {
+    const caseId = await banned();
+    const source = appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    const checked = await pressOpen(caseId);
+    expect(checked.showModal).not.toHaveBeenCalled();
+    expect(checked.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(json(checked.editReply.mock.calls[0])).toContain(appealReplies.already);
+    source.messages.clear();
+    expect(json((await pressOpen(caseId)).editReply.mock.calls[0])).toContain(appealReplies.sent);
+    expect(source.send).toHaveBeenCalledTimes(2);
+    expect(json(source.send.mock.calls[1])).toContain(text);
+    expect(getAppeal(container.db, guildId, caseId)).toMatchObject({
+      status: 'open',
+      messageId: source.messages.first()?.id,
+      text,
+    });
+  });
+
+  it('shows the decision, with a denial’s reason', async () => {
+    const caseId = await banned();
+    appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    decideAppeal(container.db, guildId, caseId, {
+      status: 'denied',
+      actorId,
+      reason: 'Still spamming',
+      now: Date.now(),
+    });
+    const pressed = await pressOpen(caseId);
+    expect(pressed.showModal).not.toHaveBeenCalled();
+    const shown = json(pressed.reply.mock.calls[0]);
+    expect(shown).toContain('Your appeal of this ban was denied');
+    expect(shown).toContain('**Reason:** Still spamming');
+    expect(shown).toContain(`"accent_color":${accents.error}`);
+    // A form left open answers the same.
+    expect(await submit(caseId)).toContain('Your appeal of this ban was denied');
+  });
+
+  it('pings the chosen role while it is mentionable, and nobody else', async () => {
+    const caseId = await banned();
+    const source = appealsWorld();
+    const role = { id: '555', mentionable: true };
+    Object.assign(Reflect.get(world.guild, 'roles'), { cache: new Map([[role.id, role]]) });
+    setAppealsChannel(container.db, guildId, appealsId, 1, role.id);
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    expect(source.send.mock.calls[0]?.[0]).toMatchObject({
+      allowedMentions: { parse: [], roles: [role.id] },
+    });
+    expect(json(source.send.mock.calls[0])).toContain('<@&555>');
+    role.mentionable = false;
+    source.messages.clear();
+    expect(json((await pressOpen(caseId)).editReply.mock.calls[0])).toContain(appealReplies.sent);
+    expect(source.send.mock.calls[1]?.[0]).toMatchObject({ allowedMentions: { parse: [] } });
+    expect(json(source.send.mock.calls[1])).not.toContain('<@&555>');
+  });
+
+  it('closes the appeal when staff lift the ban with /unban', async () => {
+    const caseId = await banned();
+    appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    world.members.delete(targetId);
+    expect(await mod('unban', { 'user-id': targetId, reason: 'Served' })).toContain('Unbanned');
+    expect(getAppeal(container.db, guildId, caseId)).toMatchObject({
+      status: 'accepted',
+      decidedBy: null,
+      unbanCaseId: 2,
+    });
+    const shown = json((await pressOpen(caseId)).reply.mock.calls[0]);
+    expect(shown).toContain('This ban was lifted');
+    expect(shown).toContain(`"accent_color":${accents.win}`);
+  });
+
+  it('closes the appeal when the ban is lifted in Discord, unless a Tincazz write is running', async () => {
+    const caseId = await banned();
+    appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    expect(lockMember(guildId, targetId)).toBe(true);
+    banRemoved();
+    expect(getAppeal(container.db, guildId, caseId)?.status).toBe('open');
+    unlockMember(guildId, targetId);
+    banRemoved();
+    await vi.waitFor(() =>
+      expect(getAppeal(container.db, guildId, caseId)).toMatchObject({
+        status: 'accepted',
+        decidedBy: null,
+        unbanCaseId: null,
+      }),
+    );
+  });
+
+  it('tells the config log once when appeals cannot get through, until one does', async () => {
+    const logSend = vi.fn(async (_message: unknown) => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send: logSend } as never);
+    setLogChannel(container.db, guildId, 'config', '50', 1);
+    const caseId = await banned();
+    appealsWorld({ everyoneCanView: true });
+    expect(await submit(caseId)).toContain(appealReplies.postFailed);
+    expect(await submit(caseId)).toContain(appealReplies.postFailed);
+    await vi.waitFor(() => expect(logSend).toHaveBeenCalledOnce());
+    expect(json(logSend.mock.calls[0])).toContain("Ban appeals can't get through");
+    expect(json(logSend.mock.calls[0])).toContain('Everyone can read');
+    appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    expect(container.appealAlerts?.size).toBe(0);
+    client.channels.cache.delete('50');
   });
 });
 

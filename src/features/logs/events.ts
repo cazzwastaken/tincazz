@@ -111,6 +111,7 @@ export type ConfigEvent =
         | 'ai_chat_bypass_role'
         | 'hall_of_fame'
         | 'hall_exempt'
+        | 'appeals_ping_role'
         | 'join_gate'
         | 'appeals';
       id: string;
@@ -136,9 +137,18 @@ export type ConfigEvent =
       roleId?: string;
       minAgeDays: number;
     }
-  | { type: 'appeals_set'; actorId: string; channelId: string; previousChannelId?: string }
+  | {
+      type: 'appeals_set';
+      actorId: string;
+      channelId: string;
+      previousChannelId?: string;
+      /** The role each new appeal pings. */
+      pingRoleId?: string;
+    }
   /** `open` appeals stay where they are and can still be decided. */
   | { type: 'appeals_cleared'; actorId: string; channelId: string; open: number }
+  /** A banned user's appeal couldn't get through for a reason staff must fix: once per problem. */
+  | { type: 'appeals_blocked'; problem: string }
   | { type: 'honeypot_set'; actorId: string; fromChannelId?: string; toChannelId: string }
   | { type: 'honeypot_cleared'; actorId: string; fromChannelId: string }
   /** Staff renamed the honeypot channel through Tincazz; scheduled renames stay quiet. */
@@ -308,6 +318,8 @@ export type ModEvent =
       banCaseId: number;
       /** Whether the user got the DM with the decision. */
       notified: boolean;
+      /** A denial's reason, as staff typed it. */
+      reason?: string;
     }
   /** A warning reached an escalation rule, but the rule could not apply. The warning stands. */
   | ({

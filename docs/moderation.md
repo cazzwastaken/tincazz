@@ -278,9 +278,16 @@ Appeals are off until an admin picks a staff-only channel with `/settings appeal
 (**Manage Server**). Tincazz refuses a channel `@everyone` can read or one used by a Verify panel,
 since an appeal shows the ban reason and what the banned user wrote. It needs **View Channel**,
 **Send Messages** and **Read Message History** there. Recovery uses the bot's existing **Message
-Content** intent to identify its appeal cards.
+Content** intent to identify its appeal cards. The optional `ping-role:` is pinged by each new
+appeal card; it must be a staff role with **Allow anyone to @mention this role** turned on (Tincazz
+has no Mention Everyone). If it later stops being mentionable, cards are posted without the ping;
+if it is deleted, the ping is cleared and the config log says so. Setting appeals again without
+`ping-role:` pings nobody.
 `/settings appeals clear` turns appeals off; both go to the config log, and deleting the channel
-turns appeals off too.
+turns appeals off too (the config log then counts the open appeals whose cards went with it).
+When a banned user's appeal can't get through for a reason staff must fix (the appeals channel is
+gone, public or refuses the bot's post, or the bot lost **Ban Members**), the config log gets one
+**Ban appeals can't get through** card, until an appeal goes through or appeals are set again.
 
 While appeals are on:
 
@@ -293,11 +300,17 @@ While appeals are on:
   that no later unban lifted, while appeals are still on. When the form is sent, the current
   Discord ban must match the original case's audit reason. Each ban case can be appealed once.
   Older buttons that don't identify the original ban can't be used; contact staff instead.
-  Invisible and control characters are removed, and the text is shown as plain text: no mention,
-  link or Markdown renders.
+  Invisible and control characters are removed, and the text is shown as typed in a code block:
+  no mention, link, heading or Markdown renders.
+- **Pressing the button again** shows where the appeal stands: still with staff (Tincazz checks
+  its card, and posts it again if the card or its channel is gone), accepted, denied with the
+  reason, or closed because the ban was lifted. This still works after appeals are turned off.
 - **The appeal is posted in the appeals channel** with **Accept and unban** and **Deny**. Both need
   **Ban Members**, checked again on every press, and staff that [anti-nuke](#anti-nuke)
-  quarantined are refused. The first decision wins; a second press says who decided first.
+  quarantined are refused. The first decision wins; a second press says who decided first. The
+  card names the user (mention, username and ID), and its **History** button shows staff who may
+  use `/history` the user's moderation history privately. `/case` on the ban shows the appeal's
+  status, who decided it and a denial's reason.
 - **Accept** unbans through a normal **Unban** case by the staff member who pressed it, related to
   the ban case, so the bot's own checks (Ban Members) apply and a refused or unconfirmed unban is
   never retried (the card says so; check the ban list). The decision and unban case are saved
@@ -305,7 +318,11 @@ While appeals are on:
   appeal without unbanning again, including if the member has rejoined. If Discord reports a
   different or unverifiable ban, check it manually; Tincazz won't lift it. Avoid replacing a ban
   while handling its appeal: Discord does not offer an atomic check-and-unban.
-- **Deny** asks for an optional reason, which the user sees.
+- **Deny** asks for an optional reason, which the user sees and the mod log records. If the ban
+  was already lifted, Deny closes the appeal instead, and nobody is told.
+- **Lifting the ban another way closes the appeal**: an `/unban` (or another accepted unban case),
+  a timed ban ending, or an unban made directly in Discord. The card shows **Closed: the ban was
+  lifted**, and the user isn't sent a decision.
 - **The user is told** the decision by DM when Discord lets the bot reach them (a banned user often
   shares no server with the bot any more, so it often can't), and the card says whether the DM
   arrived. An unconfirmed unban is not announced to the user.
