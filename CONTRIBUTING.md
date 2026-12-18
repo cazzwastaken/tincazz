@@ -29,7 +29,7 @@ to test with. Do not test against the production bot.
 
 1. Fork the repository and clone your fork.
 2. Create a test application and bot as described in
-   [Add it to your server](README.md#add-it-to-your-server), and invite it to a private test server.
+   [Run it yourself](README.md#run-it-yourself), and invite it to a private test server.
 3. Install and run:
 
    ```sh
@@ -67,7 +67,9 @@ The SQLite database is created under `./data/` on first start.
    through `syncedCard` in `src/features/ui/card-sync.ts`.
 10. Every command and context menu takes its install types and contexts from `everywhere` or
     `serverOnly` (`src/features/install/`), and handlers follow the rules in AGENTS.md "Discord and
-    Sapphire notes".
+    Sapphire notes". A feature that makes the bot use a new server permission adds it to
+    `botPermissions` (`src/features/install/permissions.ts`) and to the README's permission table
+    and invite integer; `test/bot-permissions.test.ts` checks they agree.
 11. A new table with a `guild_id` column is added to `guildTables`
     (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from.
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,

@@ -15,22 +15,12 @@ permission in the Developer Portal, a `.env` variable or a `docker-compose.yml` 
 automatic and do not roll back on their own. The **Server Members Intent** in particular must be
 enabled first: the bot always requests it and cannot log in without it.
 
-Bot permissions: the full list, feature by feature, is in the README's
-[Add it to your server](../README.md#add-it-to-your-server), and what each moderation command needs
-(staff and bot) is in [moderation permissions](moderation.md#permissions). Check it when a change
-adds a feature. In short:
-
-- **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
-  History** for cards, image commands, the Hall of Fame, giveaways and the log channels.
-- **Manage Roles** (with the bot's highest role above every role it gives or removes): the jackpot
-  role, auto-roles, always-roles, the join gate's verification role, `/role`, `/lock` and `/unlock`,
-  and anti-nuke's quarantine (above your staff roles too).
-- **Ban Members** (`/ban`, `/unban`, timed bans, escalation, accepted appeals, honeypot softbans),
-  **Kick Members** (`/kick`, escalation, the join gate's age kick), **Moderate Members**
-  (timeouts), **Manage Messages** (`/purge`, the honeypot) and **Manage Channels** (`/slowmode`,
-  renaming the honeypot).
-- **View Audit Log** for Discord-native kicks, bans and timeouts in the mod log and for anti-nuke,
-  and **Manage Server** only to receive AutoMod events for the mod log.
+Bot permissions: the invite link, its permission integer and what each permission is for are in
+the README's [Add it to your server](../README.md#add-it-to-your-server), built from
+`botPermissions` in `src/features/install/permissions.ts`. What each moderation command needs
+(staff and bot) is in [moderation permissions](moderation.md#permissions). When a change makes the
+bot use a new permission, servers that added it earlier must grant it (or open the new invite link
+again); `/setup` lists what each server is missing.
 
 After enabling anti-nuke, run `/antinuke status` to check its permissions and role hierarchy. Keep a
 mod log configured and allow DMs to reach the server owner. Protection changes are monitored only

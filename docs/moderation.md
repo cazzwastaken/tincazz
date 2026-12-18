@@ -6,11 +6,22 @@ softbans compromised accounts, has its own guide: [Honeypot](honeypot.md).
 
 ## Guided server setup
 
+When Tincazz joins a server, it welcomes it once with a short card in the server's system channel
+(where Discord announces new members), or by DM to the server owner when it can't post there or
+there is none. The card points to `/setup` and `/help` and lists the permissions the bot is
+missing, by the features they block. It pings nobody, comes a few seconds after the join (Discord
+gives the bot its role just after), and is not sent when the bot is added back within the 30 days
+a server's data is kept, nor for a server that added the bot while it was offline.
+
 Run `/setup` in the server with **Manage Server**. The card is private and only the person who
 opened it can use its controls. Opening it, picking a destination, pressing **Next**, or
 finishing does not change any settings.
 
-1. **Logs:** Choose **All logs** for one staff-only destination or choose each route separately.
+1. **Logs:** The page starts with the bot's own standing: the server-level permissions it is
+   missing, grouped by the features they block (with its invite link, which grants them again),
+   and where its role sits, since it only gives or removes roles below its own. Both are read again
+   each time the card changes, so a fix in **Server Settings > Roles** shows on the next press.
+   Choose **All logs** for one staff-only destination or choose each route separately.
    Pick a text or announcement channel, then press **Set … to this channel**. Tincazz posts a
    permission check there and confirms the change after saving it. It will not use the join gate
    or honeypot channel for logs. Use `/settings logs clear` to remove an existing destination.
@@ -22,6 +33,8 @@ finishing does not change any settings.
    to use. The pages do not turn anything on. You still set channel permissions in Discord
    yourself. Only the server owner or an administrator holding the server's highest role can manage
    anti-nuke with `/antinuke`.
+4. **Finish:** A summary of what is on, what still needs attention (missing bot permissions first,
+   then the problems `/settings show` lists, the first few of them) and the features not set up yet.
 
 Run `/setup` again any time. `/settings show` still lists the full settings and any problems.
 
@@ -504,6 +517,10 @@ staff permissions minimal and `/antinuke status` free of warnings.
 
 ## Permissions
 
+Every permission the bot uses, with its invite link and what each one is for, is in the README's
+[Add it to your server](../README.md#add-it-to-your-server); the first page of `/setup` shows which
+ones it lacks. This table is what each moderation action needs, from staff and from the bot.
+
 | Action                                 | Staff permission                                                   | Bot permission                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | Warn, revoke a warning, add a note     | A server moderation permission                                     | No Discord member mutation                                                             |
@@ -551,8 +568,9 @@ at runtime, so an admin can allow roles with only Kick Members, Ban Members or M
 they never replace the runtime permission and hierarchy checks in the table above. Prefix commands
 use those same runtime checks.
 
-Discord also limits which permission bits a bot can edit. If a lock is refused despite Manage
-Roles, check that the bot has the posting and thread permissions it needs to modify.
+Discord also limits which permission bits a bot can edit: it can only deny one it has itself. The
+invite link grants the posting and thread permissions a lock denies; if a lock is refused despite
+Manage Roles, check that the bot still has them.
 
 Use only the permissions you need, not Administrator. Keep the bot's highest role above the members
 it may moderate, and below roles it shouldn't be able to affect. Staff cannot use the bot to bypass

@@ -116,9 +116,11 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
 
 ### Server setup
 
-- `/setup`: a private guided setup for staff with Manage Server: log channels and message logging,
-  then the optional features and the bot permissions they need. See
-  [server setup](docs/moderation.md#guided-server-setup).
+- `/setup`: a private guided setup for staff with Manage Server. It starts with the bot
+  permissions Tincazz is missing and where its role sits, then sets log channels and message
+  logging, shows the optional features and the bot permissions they need, and ends with a summary of
+  what is on and what needs attention. A server that adds Tincazz gets a short welcome pointing to
+  it. See [server setup](docs/moderation.md#guided-server-setup).
 - `/settings`: the server's command prefix (`prefix set|clear`), three log channels (mod, config, economy), opt-in
   [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
   roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
@@ -196,52 +198,79 @@ otherwise touched.
 
 ## Add it to your server
 
-1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
-2. On the **Bot** tab, copy the token and enable the **Message Content** and **Server Members**
-   privileged intents. The bot cannot log in without Server Members.
-   For the user app, also enable **User Install** on the **Installation** tab with the
-   `applications.commands` scope. The Guild Install scopes stay `bot` and `applications.commands`.
-3. Invite it with the `bot` and `applications.commands` scopes and these permissions:
-   - **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
-     History** for its cards, the Hall of Fame and the log channels (giveaways need Add Reactions to post their
-     entry reaction);
-   - **Manage Roles** for the jackpot role, auto-roles, always-roles, the join gate's verification
-     role, `/role`, `/lock` and anti-nuke's quarantine;
-   - for the moderation suite: **Ban Members** (`/ban` and `/unban`, lifting timed bans, ban
-     escalation, accepted ban appeals, the honeypot), **Kick Members** (`/kick`, kick escalation, the join gate's age kick), **Moderate
-     Members** (`/timeout` and `/untimeout`, timeout escalation), **Manage
-     Messages** (`/purge`, the honeypot), **Manage Channels** (`/slowmode`, renaming the honeypot),
-     **View Audit Log** (cards for kicks, bans and timeouts made outside Tincazz, noticing a
-     timed ban lifted or replaced by hand, anti-nuke, and naming the moderator on a delete card
-     when someone else's message was deleted; a delete card without **Deleted by** can still be a
-     moderator's, since audit entries can be missing or late) and **Manage
-     Server** (only to receive AutoMod events for the mod log).
+For a server admin adding a Tincazz someone already runs. To run your own, start with
+[Run it yourself](#run-it-yourself).
 
-   Leave out the ones for features you won't use; `/settings show` lists the server-level
-   moderation permissions it is missing.
-   Keep its highest role above the jackpot, auto-roles, always-roles, the verification role and roles managed with `/role`. The `bot` scope is required for every
-   server feature. See [moderation permissions](docs/moderation.md#permissions) for staff tools.
-4. With Manage Server, run `/setup`. Start by setting log destinations (one staff-only channel
-   for all logs, or a separate channel for each), then choose whether to log message edits or
-   deletions. The optional pages show what is already set and which commands and bot permissions
-   you need. Run `/settings show` any time for more detail.
-5. Optional: upload the gamba reel emojis, once per application, on the Developer Portal's
-   **Emojis** tab, named `gamba4head`, `gambaCry`, `gambaGrr`, `gambaNails`, `gambaRaa`,
-   `gambaSpooked`, `python` and `cpp` (case is ignored). Restart the bot afterwards. Any that are
-   missing show as ordinary Unicode emojis and are listed in a startup warning.
+1. **Invite it** with **Manage Server**, using the invite link of whoever runs it:
+
+   ```text
+   https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applications.commands&permissions=1494917180662
+   ```
+
+   It adds the bot (the `bot` scope, needed for every server feature) and its slash commands
+   (`applications.commands`), with permission integer `1494917180662`: exactly these.
+
+   | Permission                   | Used for                                                                                                                                          |
+   | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **View Channels**            | Seeing channels: `?` commands, logs, panels and everything else it posts                                                                          |
+   | **Send Messages**            | Replies, logs, panels, giveaways, the Hall of Fame and AI chat answers                                                                            |
+   | **Send Messages in Threads** | The same in threads and tickets; `/lock` denies it                                                                                                |
+   | **Embed Links**              | AI chat answers (plain text without it)                                                                                                           |
+   | **Attach Files**             | Image results, Hall of Fame copies, uploads in message logs, ticket transcripts                                                                   |
+   | **Add Reactions**            | The giveaway entry reaction, the honeypot's 🍯 for staff, AI chat's busy reaction                                                                 |
+   | **Read Message History**     | Replying to messages, `/purge`, message logs, the Hall of Fame and giveaways                                                                      |
+   | **Manage Roles**             | The jackpot role, auto-roles, always-roles, the join gate's verification role, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine         |
+   | **Ban Members**              | `/ban` and `/unban`, timed bans, ban escalation, accepted ban appeals, honeypot softbans                                                          |
+   | **Kick Members**             | `/kick`, kick escalation, the join gate's age kick                                                                                                |
+   | **Moderate Members**         | `/timeout` and `/untimeout`, timeout escalation (Timeout Members in Discord's role settings)                                                      |
+   | **Manage Messages**          | `/purge` and the honeypot                                                                                                                         |
+   | **Manage Channels**          | `/slowmode`, renaming the honeypot, ticket channels                                                                                               |
+   | **Manage Threads**           | Locking and archiving ticket threads                                                                                                              |
+   | **Create Public Threads**    | Only so `/lock` can deny it                                                                                                                       |
+   | **Create Private Threads**   | Ticket threads; `/lock` denies it                                                                                                                 |
+   | **View Audit Log**           | Mod log cards for kicks, bans and timeouts made outside Tincazz, naming who deleted a message, noticing a timed ban lifted by hand, and anti-nuke |
+   | **Manage Server**            | Only to receive AutoMod events for the mod log                                                                                                    |
+
+   Untick the ones for features you won't use. Discord only lets a bot deny a permission in a
+   channel (as `/lock` does) when it has that permission itself.
+
+2. **Run `/setup`** with Manage Server. When Tincazz joins, it posts a short welcome in the
+   server's system channel (or DMs the owner when it can't post there) with any permission it is
+   missing. `/setup` starts with the same check, then sets the log destinations (one staff-only
+   channel for all logs, or one per log) and message logging, shows the optional features with the
+   command for each, and ends with a summary of what is on and what needs attention. See
+   [server setup](docs/moderation.md#guided-server-setup).
+3. **Optional:** keep Tincazz's highest role above the roles it gives or removes: the jackpot
+   role, auto-roles, always-roles, the verification role, roles you change with `/role`, and staff
+   roles anti-nuke may quarantine. Run `/settings show` any time for every setting and problem, and
+   see [moderation permissions](docs/moderation.md#permissions) for what each staff tool needs.
 
 ## Run it yourself
 
 Needs Node.js 24+ and [pnpm](https://pnpm.io).
 
-```sh
-pnpm install
-cp .env.example .env   # set DISCORD_TOKEN (and DEV_GUILD_ID for instant slash commands)
-pnpm dev
-```
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. On the **Bot** tab, copy the token and enable the **Message Content** and **Server Members**
+   privileged intents. The bot cannot log in without Server Members. For the user app, also
+   enable **User Install** on the **Installation** tab with the `applications.commands` scope. The
+   Guild Install scopes stay `bot` and `applications.commands`.
+3. Run it:
 
-Leave `DEV_GUILD_ID` empty in production so commands register globally. Set it to a test server's ID
-only while developing.
+   ```sh
+   pnpm install
+   cp .env.example .env   # set DISCORD_TOKEN (and DEV_GUILD_ID for instant slash commands)
+   pnpm dev
+   ```
+
+   Leave `DEV_GUILD_ID` empty in production so commands register globally. Set it to a test
+   server's ID only while developing.
+
+4. Invite it with the link in [Add it to your server](#add-it-to-your-server), with the
+   **Application ID** from the portal's **General Information** tab, then follow the steps there.
+5. Optional: upload the gamba reel emojis, once per application, on the Developer Portal's
+   **Emojis** tab, named `gamba4head`, `gambaCry`, `gambaGrr`, `gambaNails`, `gambaRaa`,
+   `gambaSpooked`, `python` and `cpp` (case is ignored). Restart the bot afterwards. Any that are
+   missing show as ordinary Unicode emojis and are listed in a startup warning.
 
 For Docker, a VPS and automatic deploys, see [docs/deploy.md](docs/deploy.md).
 
