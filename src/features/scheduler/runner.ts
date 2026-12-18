@@ -10,6 +10,14 @@ export interface Job {
   run(client: Client<true>, now: number): Promise<boolean>;
 }
 
+/**
+ * How long after its last run a job is due again. A minute of slack: an interval tick can fire a
+ * few milliseconds early, and without it that skips an hourly job for a whole hour. Kept small so
+ * a restart soon after a run does not run the job again.
+ */
+const earlyTickSlackMs = 60_000;
+const dueAfterMs = (job: Pick<Job, 'everyMs'>) => job.everyMs - earlyTickSlackMs;
+
 export function startJobs(client: Client<true>, jobs: readonly Job[]): () => void {
   const running = new Set<string>();
 
@@ -18,7 +26,7 @@ export function startJobs(client: Client<true>, jobs: readonly Job[]): () => voi
     running.add(job.name);
     try {
       const last = container.db.select().from(jobRuns).where(eq(jobRuns.name, job.name)).get();
-      if (last && now - last.lastRunAt < job.everyMs) return;
+      if (last && now - last.lastRunAt < dueAfterMs(job)) return;
       const done = await job.run(client, now);
       if (done) {
         container.db

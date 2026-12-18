@@ -40,7 +40,7 @@ const cards = () => send.mock.calls.map((call) => JSON.stringify(call[0]));
 
 describe('alwaysRoleJob', () => {
   it('is the hourly always-roles job', () => {
-    expect(alwaysRoleJob).toMatchObject({ name: 'always-roles', everyMs: 3_300_000 });
+    expect(alwaysRoleJob).toMatchObject({ name: 'always-roles', everyMs: 3_600_000 });
   });
 
   it('is not skipped by a tick that comes slightly early', async () => {
