@@ -1,7 +1,7 @@
 # AGENTS.md
 
-Guidance for AI coding agents and contributors working in this repository. Feature folders have
-their own AGENTS.md: read it before changing that feature.
+Guidance for AI coding agents and contributors working in this repository. Most feature folders
+have their own AGENTS.md: read it before changing that feature.
 
 ## Project
 
@@ -259,7 +259,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `gate:<user>:<joined at>`) and the same per-user guard as staff actions.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
   again/Double buttons), `/settings autorole`, always-role assignment, the join gate's Verify
-  button and `/role`. The bot's highest role must sit above every role it assigns or removes. Staff
+  button, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine. The bot's highest role must sit above every role it assigns or removes. Staff
   need Manage Roles to use `/role` and both Manage Roles and Manage Server to add an always-role.
 - **Join gate role**: it can never be an auto-role, always-role or the jackpot role (each side
   refuses the other). Details and its other permissions: `src/features/gate/AGENTS.md`.
@@ -271,7 +271,9 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `src/features/honeypot/AGENTS.md`, `src/features/halloffame/AGENTS.md` and
   `src/features/moderation/AGENTS.md`. Hall of Fame needs no new intent.
 - **`Partials.Message`** (`src/client.ts`) lets `messageDelete` and `messageDeleteBulk` include an
-  uncached honeypot card so it can be re-posted. Do not remove it.
+  uncached honeypot card so it can be re-posted, and **`Partials.GuildMember`** lets
+  `guildMemberRemove` fire for a member that was not cached (after a restart, say). Do not remove
+  either.
 - **Membership screening**: auto-roles wait until a member passes Discord's screening (and the join
   gate's age check). Pending joins persist until role assignment or departure, and the hourly job
   recovers completions missed while offline (`src/features/settings/AGENTS.md`).
@@ -294,7 +296,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `set`/`clear` for a single value and `add`/`remove` for a list. Deliberate exceptions, each
   changing one value of a feature that is already set up:
   - `halloffame exempt`/`unexempt` (`halloffame add` would read like `set`) and `halloffame threshold`
-  - `games reset`, `logs messages`, `moderation dm`
+  - `games reset`, `logs messages`, `moderation dm`, `gate age` and `import dyno`
   - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
   - `aichat prompt` (a form; submitting it empty clears)
   - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)

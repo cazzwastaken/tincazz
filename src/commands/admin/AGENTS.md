@@ -9,9 +9,10 @@
   optional settings and the commands that configure them.
 - `/settings` (Manage Server): config, mod and economy log channels, message logging, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
-  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
+  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt
-  channels.
+  channels; `show` lists every setting and its problems, and `import dyno` brings in legacy Dyno
+  moderation cases.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.
 - `/antinuke`: server owner or highest-role administrators, hidden behind Administrator.
   `?antinuke restore` only ends the sender's own quarantine.
