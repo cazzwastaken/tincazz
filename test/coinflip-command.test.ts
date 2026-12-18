@@ -17,6 +17,7 @@ import {
   closeChallengeCard,
   coinflip,
   flipAnimation,
+  memberNotFound,
   restoreChallengeCards,
   trackChallengeCard,
 } from '../src/features/coinflip/index.js';
@@ -65,12 +66,17 @@ describe('/coinflip', () => {
     syncBuiltinESMExports();
   });
 
-  async function run(subcommand: string, options: Record<string, unknown> = {}) {
+  async function run(
+    subcommand: string,
+    options: Record<string, unknown> = {},
+    absentMembers: string[] = [],
+  ) {
     const interaction = makeChatInput(client, {
       commandName: 'coinflip',
       userId: '1',
       subcommand,
       options,
+      absentMembers,
     });
     client.emit(Events.InteractionCreate, interaction as never);
     await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
@@ -160,6 +166,15 @@ describe('/coinflip', () => {
       expect(json(self.reply.mock.calls[0])).toContain(cannotChallengeSelf);
       const bot = await run('challenge', { opponent: makeUser('9', true) });
       expect(json(bot.reply.mock.calls[0])).toContain(cannotChallengeBot);
+    });
+
+    it('refuses an opponent who is not in the server, without pinging them', async () => {
+      const interaction = await run('challenge', { opponent: makeUser('3'), bet: '100' }, ['3']);
+
+      const [options] = interaction.reply.mock.calls[0] as unknown as [Record<string, unknown>];
+      expect(json(options)).toContain(memberNotFound);
+      expect(json(options)).not.toContain('cf:accept');
+      expect(options.allowedMentions).not.toMatchObject({ users: ['3'] });
     });
 
     it('refuses a bet above the balance', async () => {
