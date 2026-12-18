@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { container } from '@sapphire/framework';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+  defaultPrefix,
   guildPrefix,
   parsePrefix,
   prefixRules,
@@ -87,5 +89,26 @@ describe('the prefix store', () => {
     expect(guildPrefix(db, 'g2', '?')).toBe('?');
     expect(guildPrefix(db, null, '?')).toBe('?');
     expect(guildPrefix(undefined, 'g1', '?')).toBe('?');
+  });
+});
+
+describe('defaultPrefix', () => {
+  const original = container.client;
+  afterEach(() => {
+    container.client = original;
+  });
+
+  it('uses the client default: a string, the first of an array, or ? without one', () => {
+    const client = (defaultPrefix: unknown) => {
+      container.client = { options: { defaultPrefix } } as never;
+    };
+    client('!');
+    expect(defaultPrefix()).toBe('!');
+    client(['$', '!']);
+    expect(defaultPrefix()).toBe('$');
+    client(undefined);
+    expect(defaultPrefix()).toBe('?');
+    container.client = undefined as never;
+    expect(defaultPrefix()).toBe('?');
   });
 });

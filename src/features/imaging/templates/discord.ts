@@ -6,13 +6,13 @@ import type {
   Message,
   User,
 } from 'discord.js';
+import { serverPrefix } from '../../settings/prefix.js';
 import { errorReply } from '../../ui/index.js';
 import { commandRemainder } from '../args.js';
 import {
   authorAvatar,
   avatarUrl,
   canAttachFiles,
-  commandPrefix,
   interactionInputs,
   interactionMentionNames,
   messageInputs,
@@ -175,7 +175,7 @@ export async function runPrefixTemplate<A extends TemplateSourceArgs>(
   if (!(await canAttachFiles(message))) {
     return message.reply(prefixImageError(messages.noAttachFiles));
   }
-  const prefix = commandPrefix(message.client);
+  const prefix = serverPrefix(message.guildId);
   const usage = spec.usage(prefix);
   const parsed = spec.parse(
     commandRemainder(message.content, prefix, invoked),

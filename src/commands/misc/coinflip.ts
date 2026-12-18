@@ -36,6 +36,7 @@ import { getOrCreateWallet } from '../../features/economy/index.js';
 import { parseBet } from '../../features/gamba/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
@@ -125,7 +126,7 @@ export class CoinflipCommand extends Command {
     const surface = this.messageSurface(message);
     const parsed = parseFlipArgs(rest.split(/\s+/));
     if (parsed === undefined) {
-      return surface.error(flipUsage);
+      return surface.error(flipUsage(serverPrefix(message.guildId)));
     }
 
     try {

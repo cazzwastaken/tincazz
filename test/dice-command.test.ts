@@ -339,7 +339,7 @@ describe('/dice and ?dice', () => {
     it('?roll 10 20 replies with the usage', async () => {
       const message = await run('?roll 10 20');
 
-      expect(cardText(firstReply(message))).toBe(diceUsage);
+      expect(cardText(firstReply(message))).toBe(diceUsage('?'));
       expectErrorCard(firstReply(message));
       expect(rollRows()).toHaveLength(0);
     });

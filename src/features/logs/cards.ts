@@ -928,7 +928,8 @@ function withMessageFiles(
 
 const reminderVia = {
   slash: '/remind',
-  prefix: '?remind',
+  // The server's prefix can change later, so the card names the command, not what was typed.
+  prefix: 'the remind prefix command',
 } as const;
 
 /** What a moderator needs to judge text the bot will post later: who, where, when, and the text. */

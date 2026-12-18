@@ -57,7 +57,7 @@ export async function runMemberAction(
   if (typeof actor === 'string') return actor;
   // Viewing cases stays open; acting waits for the owner's `/antinuke restore`.
   if (action !== 'case' && action !== 'history' && isQuarantined(db, guild.id, actor.id)) {
-    return quarantinedStaffText;
+    return quarantinedStaffText(db, guild.id);
   }
   if (action === 'case') {
     const id = options.getInteger('id');

@@ -103,7 +103,7 @@ async function changeMember(
   const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
   if (isQuarantined(db, guild.id, interaction.user.id)) {
-    return refuse(interaction, quarantinedStaffText);
+    return refuse(interaction, quarantinedStaffText(db, guild.id));
   }
 
   const member = await guild.members.fetch({ user: userId, force: true }).catch(() => undefined);
@@ -151,7 +151,7 @@ async function changeEveryone(
   const caller = await fetchCaller(interaction, guild, manageRoles);
   if (!caller) return;
   if (isQuarantined(db, guild.id, interaction.user.id)) {
-    return refuse(interaction, quarantinedStaffText);
+    return refuse(interaction, quarantinedStaffText(db, guild.id));
   }
   const problem = problemWith(db, guild, role.id, caller, `${action}-all`);
   if (problem) return refuse(interaction, problem);

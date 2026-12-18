@@ -4,7 +4,6 @@ import {
   attachmentData,
   avatarUrl,
   canAttachFiles,
-  commandPrefix,
   type Fetcher,
   ImageJobs,
   interactionMentionNames,
@@ -465,16 +464,5 @@ describe('canAttachFiles', () => {
     expect(await canAttachFiles(message({ me: { id: '9' }, can: false }))).toBe(false);
     expect(await canAttachFiles(message({ me: { id: '9' }, sendable: false }))).toBe(false);
     expect(await canAttachFiles(message({ guild: false }))).toBe(false);
-  });
-});
-
-describe('commandPrefix', () => {
-  type C = Parameters<typeof commandPrefix>[0];
-  const client = (defaultPrefix: unknown) => cast<C>({ options: { defaultPrefix } });
-
-  it('uses a string, the first of an array, or falls back to ?', () => {
-    expect(commandPrefix(client('!'))).toBe('!');
-    expect(commandPrefix(client(['$', '!']))).toBe('$');
-    expect(commandPrefix(client(undefined))).toBe('?');
   });
 });

@@ -241,7 +241,7 @@ describe('?coinflip', () => {
     ])('%s is never a challenge and pings nobody', async (_name, content) => {
       const message = await run(content);
 
-      expectErrorCard(firstReply(message), flipUsage);
+      expectErrorCard(firstReply(message), flipUsage('?'));
       expect(message.fetch).not.toHaveBeenCalled();
       expect(flipRows()).toHaveLength(0);
     });
@@ -250,7 +250,7 @@ describe('?coinflip', () => {
   it('?cf 10 20 replies with the usage', async () => {
     const message = await run('?cf 10 20');
 
-    expectErrorCard(firstReply(message), flipUsage);
+    expectErrorCard(firstReply(message), flipUsage('?'));
     expect(flipRows()).toHaveLength(0);
   });
 });

@@ -3,7 +3,6 @@ import { ApplicationCommandType, type ChatInputCommandInteraction, type Message 
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   gifUsage,
   hasDirectSource,
@@ -21,6 +20,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 
 const operation = { kind: 'gif' } as const;
 
@@ -97,7 +97,7 @@ export class GifCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const parsed = parseGifArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );

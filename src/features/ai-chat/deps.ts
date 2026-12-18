@@ -1,4 +1,5 @@
 import type { Container } from '@sapphire/framework';
+import { guildPrefix } from '../settings/prefix.js';
 import { buildCommandSummary } from './commands.js';
 import type { AiChatDeps } from './respond.js';
 
@@ -14,7 +15,7 @@ export function createAiChatDeps(
   container: Container,
   botId: string | undefined = container.client.user?.id,
 ): AiChatDeps | undefined {
-  const { aiChat: runtime, db, logger, stores, client } = container;
+  const { aiChat: runtime, db, logger, stores } = container;
   if (!runtime || !botId) return undefined;
   const commands = stores.get('commands');
   if (summary?.store !== commands) {
@@ -38,7 +39,7 @@ export function createAiChatDeps(
     // Image commands leave a mention to AI chat (`mentionLeftToAiChat`): "@bot pet names?" is a question.
     yieldsMention: (word) =>
       (commands.get(word) ?? commands.aliases.get(word))?.category === 'image',
-    prefix: client.options.defaultPrefix,
+    prefix: (guildId) => guildPrefix(db, guildId),
     logger,
   };
 }

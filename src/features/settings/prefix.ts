@@ -52,7 +52,7 @@ export function parsePrefix(input: string, defaultPrefix: string): PrefixParse {
 
 /** The bot's default prefix (`COMMAND_PREFIX`) from the client options, or `?` without a client. */
 export function defaultPrefix(): string {
-  const configured = container.client?.options.defaultPrefix;
+  const configured = container.client?.options?.defaultPrefix;
   return (typeof configured === 'string' ? configured : configured?.[0]) ?? '?';
 }
 

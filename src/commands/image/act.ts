@@ -3,7 +3,6 @@ import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   limits,
   messages,
@@ -14,6 +13,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { botMissing, everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import {
   type ActionCounter,
   actionInfo,
@@ -135,7 +135,7 @@ export class ActCommand extends Command {
     ) {
       return;
     }
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const invoked = args.commandContext.commandName;
     const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
     if ('error' in parsed) return message.reply(prefixImageUsage(actUsage(prefix)));

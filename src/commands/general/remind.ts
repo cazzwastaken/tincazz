@@ -28,6 +28,7 @@ import {
   remindMessages,
   saveReminder,
 } from '../../features/reminders/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import {
   accents,
   card,
@@ -194,6 +195,7 @@ export class RemindCommand extends Command {
         channel && !channel.isDMBased() ? channel : null,
         interaction.inCachedGuild() ? interaction.member : null,
         guild.members.me,
+        serverPrefix(interaction.guildId),
       );
       if (problem) return interaction.reply(errorReply(problem.message));
     }
@@ -230,7 +232,7 @@ export class RemindCommand extends Command {
     // The raw text after the command: Sapphire's own `rest` drops quotes from the reminder text.
     const { commandPrefix, commandName } = args.commandContext;
     const rest = message.content.slice(commandPrefix.length).trimStart().slice(commandName.length);
-    const parsed = parseRemindPrefix(rest);
+    const parsed = parseRemindPrefix(rest, serverPrefix(message.guildId));
     const userId = message.author.id;
     switch (parsed.kind) {
       case 'error':
@@ -254,7 +256,12 @@ export class RemindCommand extends Command {
     });
     if ('error' in chosen) return message.reply(messageErrorReply(chosen.error));
     if (chosen.target === 'channel') {
-      const problem = channelProblem(message.channel, message.member, message.guild.members.me);
+      const problem = channelProblem(
+        message.channel,
+        message.member,
+        message.guild.members.me,
+        serverPrefix(message.guildId),
+      );
       if (problem) return message.reply(messageErrorReply(problem.message));
     }
 

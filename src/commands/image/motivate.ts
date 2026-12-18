@@ -3,7 +3,6 @@ import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   ImagingError,
   interactionInputs,
@@ -22,6 +21,7 @@ import {
   sanitizeTopBottom,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /** `/motivate` and `?motivate`: a demotivational poster with a title and an optional line. */
@@ -108,7 +108,7 @@ export class MotivateCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const parsed = parseTopBottomArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
       { requireTop: true },

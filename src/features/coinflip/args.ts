@@ -7,8 +7,9 @@ export interface FlipArgs {
   bet?: string;
 }
 
-export const flipUsage =
-  'Usage: `?cf [bet] [heads|tails]`, `?cf @member [bet] [side]`, `?cf open [bet] [side]`';
+/** The prefix form's usage, with the server's prefix. */
+export const flipUsage = (prefix: string) =>
+  `Usage: \`${prefix}cf [bet] [heads|tails]\`, \`${prefix}cf @member [bet] [side]\`, \`${prefix}cf open [bet] [side]\``;
 
 const mention = /^<@!?(\d{17,20})>$/;
 const bareId = /^\d{17,20}$/;

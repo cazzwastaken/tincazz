@@ -3,7 +3,6 @@ import { Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import { aiChatTakesMention } from '../../features/ai-chat/index.js';
 import {
-  commandPrefix,
   type HelpPage,
   helpClaimsMention,
   helpPage,
@@ -14,6 +13,7 @@ import {
   topicPages,
 } from '../../features/help/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { cardReply } from '../../features/ui/index.js';
 
 export class HelpCommand extends Command {
@@ -41,7 +41,9 @@ export class HelpCommand extends Command {
     const topic = interaction.options.getString('topic');
     const page: HelpPage = topic !== null && isHelpPage(topic) ? topic : 'home';
     return interaction.reply(
-      cardReply(helpPage(page, this.prefix(), interaction.user.id), { ephemeral: true }),
+      cardReply(helpPage(page, serverPrefix(interaction.guildId), interaction.user.id), {
+        ephemeral: true,
+      }),
     );
   }
 
@@ -57,11 +59,8 @@ export class HelpCommand extends Command {
       return;
     }
     const topic = (await args.pickResult('string')).unwrapOr(undefined);
-    return message.reply(cardReply(helpPage(parseTopic(topic), this.prefix(), message.author.id)));
-  }
-
-  /** The configured command prefix (`COMMAND_PREFIX`), as set on the client. */
-  private prefix(): string {
-    return commandPrefix(this.container.client.options.defaultPrefix);
+    return message.reply(
+      cardReply(helpPage(parseTopic(topic), serverPrefix(message.guildId), message.author.id)),
+    );
   }
 }

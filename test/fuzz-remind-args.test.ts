@@ -11,7 +11,7 @@ const hour = 3_600_000;
 
 describe('parseRemindPrefix examples', () => {
   it('reads a duration and text, in the channel by default', () => {
-    expect(parseRemindPrefix('2h stretch')).toEqual({
+    expect(parseRemindPrefix('2h stretch', '?')).toEqual({
       kind: 'set',
       where: 'channel',
       delayMs: 2 * hour,
@@ -20,19 +20,19 @@ describe('parseRemindPrefix examples', () => {
   });
 
   it('reads dm and here', () => {
-    expect(parseRemindPrefix('dm 1h30m read')).toEqual({
+    expect(parseRemindPrefix('dm 1h30m read', '?')).toEqual({
       kind: 'set',
       where: 'dm',
       delayMs: 5_400_000,
       text: 'read',
     });
-    expect(parseRemindPrefix('here 10m x')).toEqual({
+    expect(parseRemindPrefix('here 10m x', '?')).toEqual({
       kind: 'set',
       where: 'channel',
       delayMs: 600_000,
       text: 'x',
     });
-    expect(parseRemindPrefix('DM 2d 4h stretch')).toMatchObject({
+    expect(parseRemindPrefix('DM 2d 4h stretch', '?')).toMatchObject({
       kind: 'set',
       where: 'dm',
       delayMs: 52 * hour,
@@ -40,8 +40,8 @@ describe('parseRemindPrefix examples', () => {
   });
 
   it('reads list and cancel', () => {
-    expect(parseRemindPrefix('list')).toEqual({ kind: 'list' });
-    expect(parseRemindPrefix('cancel 12')).toEqual({ kind: 'cancel', id: 12 });
+    expect(parseRemindPrefix('list', '?')).toEqual({ kind: 'list' });
+    expect(parseRemindPrefix('cancel 12', '?')).toEqual({ kind: 'cancel', id: 12 });
   });
 
   it('refuses a bad id, missing text, an out of bounds duration and nothing at all', () => {
@@ -60,17 +60,20 @@ describe('parseRemindPrefix examples', () => {
       'stretch in 2h',
       `1h ${'a'.repeat(reminderLimits.maxTextLength + 1)}`,
     ]) {
-      expect(parseRemindPrefix(rest).kind, rest).toBe('error');
+      expect(parseRemindPrefix(rest, '?').kind, rest).toBe('error');
     }
-    expect(parseRemindPrefix('5m')).toEqual({ kind: 'error', message: remindMessages.noText });
-    expect(parseRemindPrefix('cancel abc')).toEqual({
+    expect(parseRemindPrefix('5m', '?')).toEqual({
       kind: 'error',
-      message: remindMessages.badId,
+      message: remindMessages.noText('?'),
+    });
+    expect(parseRemindPrefix('cancel abc', '?')).toEqual({
+      kind: 'error',
+      message: remindMessages.badId('?'),
     });
   });
 
   it('keeps a repeated unit in the text', () => {
-    expect(parseRemindPrefix('1h 1h x')).toEqual({
+    expect(parseRemindPrefix('1h 1h x', '?')).toEqual({
       kind: 'set',
       where: 'channel',
       delayMs: hour,
@@ -80,14 +83,14 @@ describe('parseRemindPrefix examples', () => {
 
   it('takes text of exactly the limit', () => {
     const text = 'a'.repeat(reminderLimits.maxTextLength);
-    expect(parseRemindPrefix(`1h ${text}`)).toMatchObject({ kind: 'set', text });
+    expect(parseRemindPrefix(`1h ${text}`, '?')).toMatchObject({ kind: 'set', text });
   });
 
   it('counts the text limit in code points, so an emoji is one character', () => {
     const emoji = '😀'.repeat(reminderLimits.maxTextLength);
     expect(emoji.length).toBe(2 * reminderLimits.maxTextLength);
-    expect(parseRemindPrefix(`1h ${emoji}`)).toMatchObject({ kind: 'set', text: emoji });
-    expect(parseRemindPrefix(`1h ${emoji}😀`)).toEqual({
+    expect(parseRemindPrefix(`1h ${emoji}`, '?')).toMatchObject({ kind: 'set', text: emoji });
+    expect(parseRemindPrefix(`1h ${emoji}😀`, '?')).toEqual({
       kind: 'error',
       message: remindMessages.textTooLong,
     });
@@ -108,7 +111,7 @@ describe('parseRemindPrefix properties', () => {
   it('never throws, and a parsed set is within bounds', () => {
     fc.assert(
       fc.property(rest, (input) => {
-        const parsed = parseRemindPrefix(input);
+        const parsed = parseRemindPrefix(input, '?');
         if (parsed.kind === 'set') {
           expect(parsed.delayMs).toBeGreaterThanOrEqual(reminderLimits.minDelayMs);
           expect(parsed.delayMs).toBeLessThanOrEqual(reminderLimits.maxDelayMs);

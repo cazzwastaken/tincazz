@@ -689,12 +689,6 @@ export async function canAttachFiles(message: Message): Promise<boolean> {
   );
 }
 
-/** The configured command prefix (`COMMAND_PREFIX`), as set on the client. */
-export function commandPrefix(client: Client): string {
-  const configured = client.options.defaultPrefix;
-  return (Array.isArray(configured) ? configured[0] : configured) ?? '?';
-}
-
 /**
  * Finishes a slash image command whose reply is already deferred (publicly): edits in the file, or
  * drops the public deferred reply and answers the error ephemerally. When `run` throws something

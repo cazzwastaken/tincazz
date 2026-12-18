@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ApplicationCommandRegistries,
+  container,
   LogLevel,
   RegisterBehavior,
   SapphireClient,
@@ -9,6 +10,7 @@ import {
 import { GatewayIntentBits, Partials } from 'discord.js';
 import type { Env } from './config/env.js';
 import { moderationRequest } from './features/moderation/rest.js';
+import { guildPrefix } from './features/settings/prefix.js';
 import { RedactingLogger } from './logger.js';
 
 const logLevels: Record<Env['LOG_LEVEL'], LogLevel> = {
@@ -27,6 +29,16 @@ export function createClient(env: Env) {
 
   const client = new SapphireClient({
     defaultPrefix: env.COMMAND_PREFIX,
+    // A server's own prefix (`/settings prefix`) replaces the default there; DMs use the default.
+    // Sapphire checks an @-mention of the bot before this, so mentions (and AI chat) are untouched.
+    fetchPrefix: (message) => {
+      try {
+        return guildPrefix(container.db, message.guildId, env.COMMAND_PREFIX);
+      } catch {
+        // No database yet (or one closing on shutdown): the default still runs commands.
+        return env.COMMAND_PREFIX;
+      }
+    },
     // Required for prefix commands: this loads the listeners that turn messages into command runs.
     loadMessageCommandListeners: true,
     // Redacts Discord request bodies and tokens from every logged error, the framework's too.
