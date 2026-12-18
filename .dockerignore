@@ -7,3 +7,8 @@ coverage
 .env.*
 !.env.example
 *.md
+data
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
