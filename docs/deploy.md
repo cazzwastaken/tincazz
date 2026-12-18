@@ -15,22 +15,22 @@ permission in the Developer Portal, a `.env` variable or a `docker-compose.yml` 
 automatic and do not roll back on their own. The **Server Members Intent** in particular must be
 enabled first: the bot always requests it and cannot log in without it.
 
-Bot permissions:
+Bot permissions: the full list, feature by feature, is in the README's
+[Add it to your server](../README.md#add-it-to-your-server), and what each moderation command needs
+(staff and bot) is in [moderation permissions](moderation.md#permissions). Check it when a change
+adds a feature. In short:
 
-- **Manage Roles**: gamba jackpot roles (`/settings jackpot`) and `/settings autorole`.
-- **Ban Members**: honeypot softbans and `/ban` or `/unban`.
-- **View Channel**, **Send Messages** and **Manage Messages** in the honeypot channel: to post and
-  re-post the warning card and delete what the guard blocks. **Manage Channels** there too, only to
-  rename it (`/settings honeypot rename` and `rotate`).
-
-- **View Channel**, **Send Messages**, **Read Message History** and **Add Reactions** in giveaway
-  channels.
-
-- **Kick Members**, **Moderate Members**, and channel-specific permissions: grant only the ones
-  needed for the [moderation features](moderation.md#permissions) staff use.
-- **View Audit Log**: for Discord-native kicks, bans, and timeouts in the moderation log, and for
-  anti-nuke to see bans, kicks and deletes. It isn't required to use the slash commands.
-- **Manage Roles** (and a role above your staff roles): for anti-nuke's quarantine.
+- **View Channels**, **Send Messages**, **Attach Files**, **Add Reactions** and **Read Message
+  History** for cards, image commands, the Hall of Fame, giveaways and the log channels.
+- **Manage Roles** (with the bot's highest role above every role it gives or removes): the jackpot
+  role, auto-roles, always-roles, the join gate's verification role, `/role`, `/lock` and `/unlock`,
+  and anti-nuke's quarantine (above your staff roles too).
+- **Ban Members** (`/ban`, `/unban`, timed bans, escalation, accepted appeals, honeypot softbans),
+  **Kick Members** (`/kick`, escalation, the join gate's age kick), **Moderate Members**
+  (timeouts), **Manage Messages** (`/purge`, the honeypot) and **Manage Channels** (`/slowmode`,
+  renaming the honeypot).
+- **View Audit Log** for Discord-native kicks, bans and timeouts in the mod log and for anti-nuke,
+  and **Manage Server** only to receive AutoMod events for the mod log.
 
 After enabling anti-nuke, run `/antinuke status` to check its permissions and role hierarchy. Keep a
 mod log configured and allow DMs to reach the server owner. Protection changes are monitored only
@@ -265,14 +265,16 @@ writable path in the container). The bot protects it in two ways, both into `/ap
 (consistent copies made with `VACUUM INTO`, so the WAL is included):
 
 - **Before a migration.** When a start has pending migrations on an existing database, the bot
-  writes `pre-migrate-<time>.db` first (the newest 5 are kept). If that snapshot cannot be
+  writes `pre-migrate-<time>.db` first (the newest 5 are kept, and each is deleted after 7 days
+  however few there are). If that snapshot cannot be
   written, for example because the disk is full, the bot **refuses to start** and the log says
   `Not migrating`. Free some space and restart; nothing was changed. This is what makes an
   automatic deploy of a bad migration recoverable.
 - **Daily.** The scheduler writes `daily-<time>.db` about once a day (the newest 7 are kept).
 
-Both live on the same volume as the database, so they do not survive losing the volume or the host.
-Copy them off the machine on a schedule, for example from the host's cron (replace the paths and
+Both live on the same volume as the database, so they do not survive losing the volume or the host,
+and a pre-migration snapshot is gone a week after its deploy: rolling back a migration older than
+that needs a copy kept elsewhere. Copy them off the machine on a schedule, for example from the host's cron (replace the paths and
 destination):
 
 ```sh
