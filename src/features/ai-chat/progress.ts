@@ -109,7 +109,4 @@ export function createProgress(io: {
 
 /** How a message reply is edited: a full edit payload, flags included (they can be cleared). */
 export const editMessageReply = (posted: unknown, options: ReplyOptions) =>
-  (posted as { edit(payload: unknown): Promise<unknown> }).edit({
-    ...editPayload(options),
-    flags: options.flags ?? 0,
-  });
+  (posted as { edit(payload: unknown): Promise<unknown> }).edit(editPayload(options));

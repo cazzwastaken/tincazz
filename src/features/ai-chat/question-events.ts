@@ -104,7 +104,7 @@ export async function answerEditedQuestion(
       ...readMessage(message),
       // The answer keeps its message, so the turn is recorded again under the same ID.
       reply: async (options: ReplyOptions) => {
-        await answer.edit({ ...editPayload(options), flags: options.flags ?? 0 });
+        await answer.edit(editPayload(options));
         return { id: turn.replyId };
       },
     },

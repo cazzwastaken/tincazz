@@ -111,7 +111,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same
   server and time to live. The answer is edited with `Message#edit` (not an interaction edit,
   which cannot clear `SuppressEmbeds`), and `editPayload` resets content, embeds, files,
-  attachments and components. `recordTurn` upserts, so a regenerated answer replaces its turn.
+  attachments and components and always sends the flags (`/explain`'s interaction edit relies on
+  it to keep a plain answer's link previews off). `recordTurn` upserts, so a regenerated answer replaces its turn.
 - `images.ts`: `messagePictures` picks a message's pictures (png/jpeg/webp/gif attachments, then
   link previews by their Discord proxy URL, then non-Lottie stickers), allowlisted hosts only
   (`imaging` `checkUrl`); up to three of the question's and the replied-to message's go to the

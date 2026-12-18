@@ -105,6 +105,8 @@ describe('/explain', () => {
     expect(sent.embeds).toEqual([]);
     expect(sent.files).toEqual([]);
     expect(sent.attachments).toEqual([]);
+    // A plain answer keeps link previews off, through the interaction edit too.
+    expect(sent.flags).toBe(MessageFlags.SuppressEmbeds);
     const body = sentBody();
     const user = body.messages.at(-1).content as string;
     expect(user).toContain('hola mundo');
