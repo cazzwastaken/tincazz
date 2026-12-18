@@ -103,7 +103,7 @@ describe('?leaderboard, ?lb and ?top', () => {
   it.each([
     ['?top dice', 'Dice net'],
     ['?lb JP', 'Jackpots'],
-    ['?leaderboard biggest-win', 'Biggest win'],
+    ['?leaderboard biggest-win', 'Biggest spin win'],
     ['?top cf', 'Coinflip net (vs bot)'],
     ['?top dice please', 'Dice net'],
   ])('%s picks a board', async (content, label) => {

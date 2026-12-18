@@ -72,7 +72,7 @@ describe('leaderboard components', () => {
     });
     await click(interaction);
     const update = json(interaction.update.mock.calls[0]);
-    expect(update).toContain('Leaderboard · Profit');
+    expect(update).toContain('Leaderboard · Gamba profit');
     expect(update).toContain('Nobody is on this board yet.');
   });
 
