@@ -105,7 +105,7 @@ src/
   healthcheck.ts  the Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
   logger.ts       `RedactingLogger`, the client logger: drops Discord request bodies and masks
-                  webhook/interaction tokens in every logged error, the framework's own included
+                  webhook/interaction tokens in every logged value, the framework's own included
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle), `openDatabase`, snapshots; details: db/AGENTS.md
   commands/       one file per command, grouped in folders by category

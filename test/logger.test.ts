@@ -72,6 +72,44 @@ describe('redactLogValue', () => {
     expect(shown).not.toContain(secret);
   });
 
+  it('masks tokens in a logged string and in strings inside plain objects and arrays', () => {
+    expect(redactLogValue('failed: /webhooks/12/plainToken/messages/1')).toBe(
+      'failed: /webhooks/12/:token/messages/1',
+    );
+    const shown = inspect(
+      redactLogValue({
+        route: '/interactions/34/objToken/callback',
+        list: ['/webhooks/5/arrToken'],
+      }),
+    );
+    expect(shown).not.toContain('objToken');
+    expect(shown).not.toContain('arrToken');
+    expect(shown).toContain('/interactions/34/:token/callback');
+  });
+
+  it('walks every own property of an error, not only its cause', () => {
+    const error = Object.assign(new Error('failed'), {
+      request: { url: '/webhooks/12/nestedToken/messages/@original' },
+      inner: apiError(),
+    });
+    const shown = inspect(redactLogValue(error), { depth: 6 });
+    expect(shown).not.toContain('nestedToken');
+    expect(shown).not.toContain(secret);
+    expect(error.request.url).toContain('nestedToken');
+  });
+
+  it('cuts a cycle instead of leading back to the unredacted original', () => {
+    const loop: Record<string, unknown> = { url: '/webhooks/1/loopToken' };
+    loop.self = loop;
+    const error = Object.assign(new Error('cyclic'), { loop });
+    error.cause = error;
+    const copy = redactLogValue(loop) as Record<string, unknown>;
+    expect(copy.self).toBe('[Circular]');
+    expect(inspect(copy, { depth: 10 })).not.toContain('loopToken');
+    expect(inspect(redactLogValue(error), { depth: 10 })).not.toContain('loopToken');
+    expect(loop.self).toBe(loop);
+  });
+
   it('keeps an own __proto__ key as a key', () => {
     const value = JSON.parse('{"__proto__": false}') as object;
     expect(redactLogValue(value)).toBe(value);
