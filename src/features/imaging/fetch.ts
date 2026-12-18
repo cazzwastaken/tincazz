@@ -143,7 +143,8 @@ async function run(check: Allowed, fetcher: Fetcher, signal: AbortSignal): Promi
 
 /**
  * Downloads an allowlisted image (resolving a Tenor page to its og:image first). Failures are
- * `ImagingError`s with user-safe messages; an abort of the caller's own signal is rethrown as is.
+ * `ImagingError`s with user-safe messages (running out of time is told apart from other failures);
+ * an abort of the caller's own signal is rethrown as is.
  */
 export async function downloadImage(
   check: Allowed,
@@ -156,7 +157,7 @@ export async function downloadImage(
   } catch (error) {
     if (error instanceof ImagingError) throw error;
     if (options.signal?.aborted) throw error;
-    throw new ImagingError(messages.download);
+    throw new ImagingError(timeout.aborted ? messages.downloadTimeout : messages.download);
   }
 }
 
