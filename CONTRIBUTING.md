@@ -130,6 +130,8 @@ Explain the reasoning (and the numbers) in the pull request.
   widen it to arbitrary hosts (SSRF). AI chat opens pages only through `fetchPage` in
   `src/features/ai-chat/pages.ts`, which refuses non-public addresses; never fetch a URL from a
   message or a search result any other way.
+- Add overlay sprite sheets to `assets/effects/` only if they are CC0 (or as free), with their
+  source and licence in that folder's README; never a clip lifted from a meme, film or stock site.
 - Add fonts to `assets/fonts/` only if they are OFL (or similarly licensed), with their licence
   file. Production has no other fonts: the runtime image needs `fontconfig` and `assets/` to render
   captions, message screenshots, quotes, templates and social cards.
