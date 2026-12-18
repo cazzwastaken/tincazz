@@ -75,6 +75,15 @@ export type ConfigEvent =
     }
   | { type: 'jackpot_role_set'; actorId: string; roleId: string; previousRoleId?: string }
   | { type: 'jackpot_role_cleared'; actorId: string; roleId: string }
+  /** The server's prefix for prefix commands; `previous` is absent when it was the default. */
+  | {
+      type: 'prefix_set';
+      actorId: string;
+      prefix: string;
+      previous?: string;
+      defaultPrefix: string;
+    }
+  | { type: 'prefix_cleared'; actorId: string; previous: string; defaultPrefix: string }
   | { type: 'game_channel_allowed' | 'game_channel_removed'; actorId: string; channelId: string }
   | { type: 'game_channels_reset'; actorId: string }
   | { type: 'ai_chat_toggled'; actorId: string; enabled: boolean }

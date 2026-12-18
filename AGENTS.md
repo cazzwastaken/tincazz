@@ -65,6 +65,10 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Add a social action (`/act`): see `src/features/social/AGENTS.md` and `docs/social.md`.
 - Add a help topic: see `src/features/help/AGENTS.md`.
 - Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
+- Show or parse the command prefix: `serverPrefix(guildId)` (`src/features/settings/prefix.ts`),
+  never `client.options.defaultPrefix` or a hard-coded `?`: `COMMAND_PREFIX` is only the default,
+  and each server can replace it with `/settings prefix set` (resolved by `fetchPrefix` in
+  `src/client.ts`). A prefix command's arguments start after `args.commandContext.commandPrefix`.
 - Add a DB column or table: `src/db/schema.ts` (a table with `guild_id` also goes in `guildTables`,
   `src/features/guilds/purge.ts`), then `pnpm db:generate --name <change>`, commit `drizzle/` with it.
 - Change Hall of Fame rules: see `src/features/halloffame/AGENTS.md`.
@@ -168,7 +172,8 @@ src/
                   to DM), the daily prune job; details: reminders/AGENTS.md
     roles/        always-roles, `/role`; details: roles/AGENTS.md
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
-    settings/     per-guild settings store and `/settings show`; details: settings/AGENTS.md
+    settings/     per-guild settings store (the command prefix included: `prefix.ts`,
+                  `serverPrefix`) and `/settings show`; details: settings/AGENTS.md
     setup/        the private `/setup` card; details: setup/AGENTS.md
     social/       `/ship` (stable love percentage, couple name, verdict card) and `/act` (hug,
                   slap, bonk...: animated two-avatar GIFs from declarative scenes, counted per

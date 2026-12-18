@@ -7,6 +7,7 @@ import {
   type SlashCommandBuilder,
 } from 'discord.js';
 import { serverOnly } from '../install/index.js';
+import { serverPrefix } from '../settings/prefix.js';
 import { accents, card } from '../ui/index.js';
 import { modChannelCommand } from './channel-command.js';
 import {
@@ -69,26 +70,27 @@ export abstract class ModerationCommand extends Command {
     if (spec.kind === 'member') {
       const action = spec.action as MemberAction;
       const parsed = parsePrefixMember(action, raw);
-      if (!parsed.ok) return message.reply(usageCard(parsed.error, spec.usage));
+      if (!parsed.ok) return message.reply(usageCard(parsed.error, spec.usage, message));
       const guild = message.guild;
-      if (!guild) return message.reply(usageCard('Run this command in a server.', spec.usage));
+      if (!guild)
+        return message.reply(usageCard('Run this command in a server.', spec.usage, message));
       const options = await prefixMemberOptions(guild, action, parsed.value);
-      if (!options.ok) return message.reply(usageCard(options.error, spec.usage));
+      if (!options.ok) return message.reply(usageCard(options.error, spec.usage, message));
       return runMemberPrefix(message, this.container.db, action, options.value, parsed.value);
     }
     const action = spec.action as ChannelCommandAction;
     const parsed = parsePrefixChannel(action, raw);
-    if (!parsed.ok) return message.reply(usageCard(parsed.error, spec.usage));
+    if (!parsed.ok) return message.reply(usageCard(parsed.error, spec.usage, message));
     if (!message.guild)
-      return message.reply(usageCard('Run this command in a server.', spec.usage));
+      return message.reply(usageCard('Run this command in a server.', spec.usage, message));
     return runChannelPrefix(message, this.container.db, action, parsed.value);
   }
 }
 
 /** The usage a prefix command answers with when its arguments do not make sense. */
-function usageCard(error: string, usage: string): MessageReplyOptions {
+function usageCard(error: string, usage: string, message: Message): MessageReplyOptions {
   return {
-    components: [card(accents.error, error, usage)],
+    components: [card(accents.error, error, `Usage: \`${serverPrefix(message.guildId)}${usage}\``)],
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   };

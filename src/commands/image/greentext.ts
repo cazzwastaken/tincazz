@@ -4,7 +4,6 @@ import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   attachmentData,
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   limits,
   linkedMessage,
@@ -17,6 +16,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 
 export class GreentextCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -122,7 +122,7 @@ export class GreentextCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const { text, url } = parseImageTextArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );

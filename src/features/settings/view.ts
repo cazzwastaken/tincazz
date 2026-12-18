@@ -37,6 +37,7 @@ import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from
 import type { SettingsView } from './cards.js';
 import { logChannelProblem } from './channels.js';
 import { areGameChannelsRestricted, gameChannels } from './game-channels.js';
+import { defaultPrefix, storedPrefix } from './prefix.js';
 import {
   autoRoles,
   jackpotRoleId,
@@ -107,6 +108,7 @@ export function buildSettingsView(
     return { roleId, problem: assignProblem(facts, bot) ?? dangerous };
   });
   const jackpotRole = jackpotRoleId(db, guildId);
+  const customPrefix = storedPrefix(db, guildId);
   const jackpotRoleObject = jackpotRole ? guild?.roles.cache.get(jackpotRole) : undefined;
   const pot = honeypot(db, guildId);
   const potNaming = honeypotNaming(db, guildId);
@@ -190,6 +192,10 @@ export function buildSettingsView(
       threshold: hall.threshold,
       exempt: hallExemptChannels(db, guildId),
       problem: hallProblem,
+    },
+    prefix: {
+      ...(customPrefix ? { custom: customPrefix } : {}),
+      default: defaultPrefix(),
     },
     jackpotRole: {
       roleId: jackpotRole,

@@ -34,6 +34,7 @@ import {
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import { logMod } from '../src/features/logs/send.js';
+import { setStoredPrefix } from '../src/features/settings/prefix.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
@@ -468,6 +469,18 @@ describe('AI chat listener', () => {
     await emit(second);
     expect(second.reply).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves a follow-up with the server's own prefix to the command, not the default", async () => {
+    setStoredPrefix(container.db, '2', '!', 1);
+    setRuntime({ limits: createLimits(0, 20) });
+    await emit(makeMessage(ask, { reply: vi.fn(async () => ({ id: 'r1' })) }));
+    fetchMock.mockClear();
+    await emit(makeMessage('!gamba 100', { reference: { messageId: 'r1' } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    // `?` is not this server's prefix, so `?gamba` is a follow-up question.
+    await emit(makeMessage('?gamba 100', { reference: { messageId: 'r1' } }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('answers a follow-up that only starts with the prefix character', async () => {

@@ -8,6 +8,7 @@ import {
   antinukeTrusted,
   guildSettings,
 } from '../../db/schema.js';
+import { guildPrefix } from '../settings/prefix.js';
 import { antinukeLimits } from './config.js';
 
 export interface AntinukeSettings {
@@ -103,9 +104,14 @@ export function untrust(db: DbOrTx, guildId: string, userId: string): boolean {
   return result.changes > 0;
 }
 
-/** The reply to a quarantined member's staff action through the bot. */
-export const quarantinedStaffText =
-  'Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs `/antinuke restore`. If that is you, run it on yourself or send `?antinuke restore`.';
+/** The reply to a quarantined member's staff action through the bot, with the server's prefix. */
+export const quarantinedText = (prefix: string) =>
+  `Anti-nuke quarantined you, so your staff actions through Tincazz are refused until the server owner or an administrator holding its highest role runs \`/antinuke restore\`. If that is you, run it on yourself or send \`${prefix}antinuke restore\`.`;
+
+/** `quarantinedText` for a server: it names the prefix that rescues a quarantined admin there. */
+export function quarantinedStaffText(db: DbOrTx, guildId: string): string {
+  return quarantinedText(guildPrefix(db, guildId));
+}
 
 /**
  * The refusal for a staff action by a member anti-nuke quarantined, or undefined. Every staff
@@ -114,7 +120,7 @@ export const quarantinedStaffText =
  * passes that command's access check.
  */
 export function quarantineRefusal(db: DbOrTx, guildId: string, userId: string): string | undefined {
-  return isQuarantined(db, guildId, userId) ? quarantinedStaffText : undefined;
+  return isQuarantined(db, guildId, userId) ? quarantinedStaffText(db, guildId) : undefined;
 }
 
 export function isQuarantined(db: DbOrTx, guildId: string, userId: string): boolean {

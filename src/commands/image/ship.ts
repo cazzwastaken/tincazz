@@ -3,7 +3,6 @@ import { ApplicationCommandType, type ChatInputCommandInteraction, type Message 
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   limits,
   messages,
@@ -14,6 +13,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import {
   authorParty,
   type Party,
@@ -99,7 +99,7 @@ export class ShipCommand extends Command {
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const parsed = parseUserArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
       2,

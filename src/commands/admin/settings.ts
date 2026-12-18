@@ -101,6 +101,8 @@ import {
   updateLogDestination,
   updateMessageLogging,
 } from '../../features/settings/log-settings.js';
+import { defaultPrefix, prefixRules } from '../../features/settings/prefix.js';
+import { prefixClearCommand, prefixSetCommand } from '../../features/settings/prefix-command.js';
 import {
   addAutoRole,
   jackpotRoleId,
@@ -358,6 +360,28 @@ export class SettingsCommand extends Command {
                 .setName('remove')
                 .setDescription('Stop enforcing a role (members keep it)')
                 .addRoleOption(roleOption),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('prefix')
+            .setDescription(`What prefix commands start with here (default: ${defaultPrefix()})`)
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription('Use another prefix for prefix commands in this server')
+                .addStringOption((o) =>
+                  o
+                    .setName('prefix')
+                    .setDescription(
+                      'Like ! or t! (letters, digits and symbols, ending in a symbol)',
+                    )
+                    .setRequired(true)
+                    .setMaxLength(prefixRules.maxLength + 10),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub.setName('clear').setDescription('Go back to the default prefix'),
             ),
         )
         .addSubcommandGroup((group) =>
@@ -645,6 +669,12 @@ export class SettingsCommand extends Command {
       const deps = { db: this.container.db };
       if (sub === 'add') return alwaysRoleAddCommand(interaction, deps);
       if (sub === 'remove') return alwaysRoleRemoveCommand(interaction, deps);
+    }
+    if (group === 'prefix' && sub === 'set') {
+      return prefixSetCommand(interaction, this.container.db);
+    }
+    if (group === 'prefix' && sub === 'clear') {
+      return prefixClearCommand(interaction, this.container.db);
     }
     if (group === 'jackpot' && sub === 'set') return this.jackpotSet(interaction);
     if (group === 'jackpot' && sub === 'clear') return this.jackpotClear(interaction);

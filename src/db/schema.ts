@@ -258,6 +258,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   antinukeMode: text('antinuke_mode', { enum: antinukeModes }).notNull().default('quarantine'),
   /** Where ban appeals are posted for staff; null means appeals are off. */
   appealsChannelId: text('appeals_channel_id'),
+  /** The server's own prefix for prefix commands; null means the bot's default (`COMMAND_PREFIX`). */
+  commandPrefix: text('command_prefix'),
   updatedAt: integer('updated_at').notNull(),
 });
 

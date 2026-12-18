@@ -3,7 +3,6 @@ import type { AutocompleteInteraction, ChatInputCommandInteraction, Message } fr
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   effectChoices,
   effectNames,
@@ -24,6 +23,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /**
@@ -123,7 +123,7 @@ export class EffectCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const invoked = args.commandContext.commandName;
     const alias = invoked.toLowerCase();
     const parsed = parseEffectArgs(

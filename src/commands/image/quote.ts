@@ -3,7 +3,6 @@ import { ApplicationCommandType, type ChatInputCommandInteraction, type Message 
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   defaultQuoteTheme,
   isQuoteThemeName,
@@ -24,6 +23,7 @@ import {
   replyWithQuote,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
@@ -130,7 +130,7 @@ export class QuoteCommand extends Command {
     ) {
       return;
     }
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }

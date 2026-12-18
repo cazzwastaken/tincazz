@@ -258,6 +258,14 @@ deploying this version no jackpot role is awarded until staff run `/settings jac
 server (with a role the bot's highest role sits above, and Manage Roles granted).
 Jackpots still pay the pot; only the role is skipped until it is set.
 
+### Server prefix
+
+`COMMAND_PREFIX` is now the default prefix rather than the only one: staff with Manage Server can
+replace it in their server with `/settings prefix set` (and go back with `/settings prefix clear`),
+stored in `guild_settings.command_prefix` by migration `0047_guild-prefix`. DMs and servers that
+never set one keep `COMMAND_PREFIX`, so nothing changes until a server opts in. Slash commands and
+`@Tincazz` mentions work whatever the prefix.
+
 ## Backups
 
 The SQLite database lives on the `tincazz-data` Docker volume, mounted at `/app/data` (the only

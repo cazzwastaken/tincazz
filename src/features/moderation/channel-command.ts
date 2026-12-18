@@ -105,7 +105,7 @@ function checkChannelAction(
   targetId: string,
   type: ChannelAction['type'],
 ): ModerationChannel | string {
-  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText(db, guild.id);
   const actor = guild.members.cache.get(actorId);
   const bot = guild.members.me;
   if (!guild.available || !actor || !bot) return 'I could not verify the channel and permissions.';
@@ -149,7 +149,7 @@ async function authorizeChannelAction(
   targetId: string,
   type: ChannelAction['type'],
 ): Promise<AuthorizedChannel | string> {
-  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText;
+  if (isQuarantined(db, guild.id, actorId)) return quarantinedStaffText(db, guild.id);
   try {
     await refreshChannelContext(guild, actorId, originId, targetId);
   } catch {

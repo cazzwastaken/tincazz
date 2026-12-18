@@ -6,7 +6,9 @@ export interface DiceArgs {
   call: DiceCall;
 }
 
-export const diceUsage = 'Usage: `?dice [bet] [high|low|seven|doubles|=2…12]`';
+/** The prefix form's usage, with the server's prefix. */
+export const diceUsage = (prefix: string) =>
+  `Usage: \`${prefix}dice [bet] [high|low|seven|doubles|=2…12]\``;
 
 const keywords: Readonly<Record<string, DiceCall>> = {
   high: { kind: 'high' },

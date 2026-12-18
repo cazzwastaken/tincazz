@@ -3,7 +3,6 @@ import type { AutocompleteInteraction, ChatInputCommandInteraction, Message } fr
 import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   interactionInputs,
   limits,
@@ -22,6 +21,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /** The longest `effects` text `/pipe` takes: five long labels with values and separators fit. */
@@ -109,7 +109,7 @@ export class PipeCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const parsed = parsePipeArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );

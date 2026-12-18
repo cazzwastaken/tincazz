@@ -330,6 +330,13 @@
       "when": 1797282489187,
       "tag": "0046_social-actions",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797625665720,
+      "tag": "0047_guild-prefix",
+      "breakpoints": true
     }
   ]
 }

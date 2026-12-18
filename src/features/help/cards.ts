@@ -65,7 +65,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`, \`/remind\` (personal reminders, also \`${prefix}remind\`). Admins: \`/setup\` (private guided setup), \`/settings\` (log channels, auto-roles, always-roles, jackpot role, game channels, AI chat, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`, \`/remind\` (personal reminders, also \`${prefix}remind\`). Admins: \`/setup\` (private guided setup), \`/settings\` (prefix, log channels, auto-roles, always-roles, jackpot role, game channels, AI chat, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }
@@ -353,7 +353,7 @@ function gambaPage(prefix: string): Page {
         `It starts at ${coins(pot.seed)}. Bets over ${coins(pot.contributionAbove)} add ${pot.contributionPercent}% to it, and coinflip and dice feed it too.`,
         `Bets under ${coins(pot.fullShareBet)} win a proportional share of it; the rest stays for the next player.`,
       ].join('\n'),
-      `-# \`/gamba\` results have **Spin again**, which repeats your bet, and **Double**, which doubles it when you can afford twice the bet and it stays within ${coins(wager.maxBet)}. A press updates that card with the new result, and you can press as fast as you like. The \`?gamba\` reply has no buttons.`,
+      `-# \`/gamba\` results have **Spin again**, which repeats your bet, and **Double**, which doubles it when you can afford twice the bet and it stays within ${coins(wager.maxBet)}. A press updates that card with the new result, and you can press as fast as you like. The \`${prefix}gamba\` reply has no buttons.`,
     ],
   };
 }
@@ -490,11 +490,13 @@ function hallOfFamePage(): Page {
   };
 }
 
-function moderationPage(): Page {
+function moderationPage(prefix: string): Page {
   return {
     title: '# 🛡️ Moderation',
     body: [
-      '### Members\n`/warn`, `/timeout` (e.g. `30m`, `12h` or `2w`, up to 28 days), `/untimeout`, `/kick`, `/ban`, and `/unban` check permissions and role hierarchy, and each has a `?` form beside it. Bans keep messages unless you pick a `delete-hours` choice (1, 24 or 168 hours). `/ban duration:7d` (up to ' +
+      '### Members\n`/warn`, `/timeout` (e.g. `30m`, `12h` or `2w`, up to 28 days), `/untimeout`, `/kick`, `/ban`, and `/unban` check permissions and role hierarchy, and each has a `' +
+        prefix +
+        '` form too. Bans keep messages unless you pick a `delete-hours` choice (1, 24 or 168 hours). `/ban duration:7d` (up to ' +
         durationText(moderationDurations.ban.maxMs) +
         ') sets an automatic end; `/ban` again changes or removes it. An existing ban given an end stays in place if Tincazz can’t check Discord’s audit log (**View Audit Log**). Use `notify:false` to skip a member’s DM or `include-reason:false` to omit its reason; `/settings moderation dm` changes the defaults.',
       '### Cases\n`/case` and `/history` reply privately to staff; history shows who acted and why, with Older and Newer buttons. Use `/note` for an internal record (`/warn` and `/note` also take a `user-id` for someone who left) or `/revoke-warning` to correct a warning without erasing history. Right-click a user > **Apps** > **Mod history** opens the same private history.',
@@ -503,7 +505,7 @@ function moderationPage(): Page {
       '### Ban appeals\nOff until set up. `/settings appeals set channel:#appeals` needs a private channel, separate from the Verify panel, and Read Message History. Every ban DM then carries the **Appeal** button and is sent by default. Each ban can be appealed once from its DM; retry there to check uncertain delivery. Staff with Ban Members choose **Accept and unban** or **Deny**. The first decision wins.',
       '### Channels\n`/purge count:50` requires confirmation (`author` limits it to one person). A bulk purge reports how many messages were submitted for deletion, not how many Discord deleted. Use `/slowmode` (e.g. `10s`, `5m` or `off`), `/lock`, and `/unlock` in a text channel. A lock only denies `@everyone`; the reply says how many roles or members can still post.',
       `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a **Verify** button that gives a role. It can't have moderator permissions, even in channel overwrites, or be an auto-role, always-role or jackpot role. Set channel access yourself, and give the role to existing members with \`/role add-all\`. \`/settings gate age days:7\` kicks younger accounts with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` only blocks Verify, which \`kick\` also does; \`days:0\` is off). Auto-roles and always-roles wait for the age decision, retried hourly if Discord couldn't check the join before opening a case. Bursts go to the mod log. \`/settings gate clear\` turns it off.`,
-      `### Anti-nuke\nOwner/top-role admin: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking their staff commands. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` ends one (yourself: \`?antinuke restore\`).`,
+      `### Anti-nuke\nOwner/top-role admin: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking their staff commands. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` ends one (yourself: \`${prefix}antinuke restore\`).`,
       '### Setup and logs\nWith Manage Server, run `/setup` for private setup. `/settings logs set` sets the **mod**, **config** and **economy** channels (`type:all` shares one). `/settings logs messages` shows coverage and opts in to message logs. Content mode includes text, original links and available attachments.',
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],

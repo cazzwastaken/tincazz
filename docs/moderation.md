@@ -25,6 +25,18 @@ finishing does not change any settings.
 
 Run `/setup` again any time. `/settings show` still lists the full settings and any problems.
 
+### Command prefix
+
+Prefix commands start with `?` unless your server picks its own: `/settings prefix set prefix:!`
+(Manage Server) makes `!warn`, `!help` and the rest work there, and `?` stops running them. A
+prefix is 1 to 5 letters, digits and the symbols `! $ % & ( ) + , - . : ; = ? [ ] ^ { }`, with no
+spaces, and it ends in a symbol (`!`, `t!`, `$$`), so it never clashes with slash commands,
+mentions, channels or formatting and never turns a word into a command. `/settings prefix clear`
+(or setting `?` again) goes back to the default. Changing it is slash only, so a forgotten prefix
+can't lock you out; `@Tincazz help` and `/help` always work and show the prefix in use. Changes go
+to the config log. A quarantined staff member's anti-nuke rescue (`?antinuke restore`) uses the
+server's prefix too.
+
 ## Set up the logs
 
 Set your destinations with `/setup`, or with **Manage Server** run `/settings logs set` for
@@ -58,7 +70,7 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 | `/slowmode`              | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                       |
 | `/lock`, `/unlock`       | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Roles and members that the channel's own permissions allow to send messages or use threads, and anyone with Administrator, can still post: the reply says how many, so you can remove those allows. This is not a server lockdown.                                                                                                                               |
 
-Every staff command also works as a `?` command: `?warn <user> <reason>`, `?kick <user> [reason]`,
+Every staff command also works as a `?` command (or with [your server's prefix](#command-prefix)): `?warn <user> <reason>`, `?kick <user> [reason]`,
 `?ban <user> [reason] [--duration 7d] [--delete-hours 24]`, `?unban <user-id> [reason]`,
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
 `?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,

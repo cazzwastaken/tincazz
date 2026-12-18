@@ -193,7 +193,7 @@ function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteracti
 async function authorize(db: Db, guild: Guild, userId: string): Promise<GuildMember | string> {
   const actor = await authorizeModerator(guild, userId, 'unban');
   if (typeof actor === 'string') return actor;
-  if (isQuarantined(db, guild.id, actor.id)) return quarantinedStaffText;
+  if (isQuarantined(db, guild.id, actor.id)) return quarantinedStaffText(db, guild.id);
   return actor;
 }
 
@@ -368,7 +368,7 @@ export async function denyAppealButton(
     return tellStaff(interaction, decisionReplies.noPermission);
   }
   if (isQuarantined(db, id.guildId, interaction.user.id)) {
-    return tellStaff(interaction, quarantinedStaffText);
+    return tellStaff(interaction, quarantinedStaffText(db, id.guildId));
   }
   const appeal = staffCard(db, interaction, id);
   if (typeof appeal === 'string') return tellStaff(interaction, appeal);
