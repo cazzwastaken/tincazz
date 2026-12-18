@@ -932,21 +932,21 @@ export class SettingsCommand extends Command {
     const problem = honeypotChannelProblem(channel, me);
     if (problem) return interaction.reply(errorReply(problem));
 
+    // Re-posting or posting the card can wait on a rate limit past the three seconds an
+    // interaction gets to answer, so answer privately first and edit the result in.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const answer = (accent: number, text: string) =>
+      interaction.editReply(cardReply(card(accent, text)));
     const current = honeypot(db, guildId);
     if (current.channelId === channel.id) {
       // Through ensureCard so the re-post is serialized with the other card refreshes.
       const result = await ensureCard(guildId);
       if (result === 'reposted') {
-        return interaction.reply(
-          cardReply(card(accents.brand, honeypotReposted(channel.id)), { ephemeral: true }),
-        );
+        return answer(accents.brand, honeypotReposted(channel.id));
       }
-      return interaction.reply(
-        errorReply(
-          result === 'failed'
-            ? honeypotCardCheckFailed(channel.id)
-            : honeypotAlreadySet(channel.id),
-        ),
+      return answer(
+        accents.error,
+        result === 'failed' ? honeypotCardCheckFailed(channel.id) : honeypotAlreadySet(channel.id),
       );
     }
 
@@ -957,13 +957,13 @@ export class SettingsCommand extends Command {
       );
     } catch (error) {
       this.container.logger.warn(`Could not post the honeypot card in ${channel.id}`, error);
-      return interaction.reply(errorReply(honeypotPostFailed(channel.id)));
+      return answer(accents.error, honeypotPostFailed(channel.id));
     }
 
     const finalConflict = honeypotConflict(db, guildId, channel.id);
     if (finalConflict) {
       void deleteCard(channel.id, sent.id);
-      return interaction.reply(errorReply(finalConflict));
+      return answer(accents.error, finalConflict);
     }
 
     const now = Date.now();
@@ -985,14 +985,9 @@ export class SettingsCommand extends Command {
       now,
     );
     const setText = honeypotSetReply(channel.id);
-    await interaction.reply(
-      cardReply(
-        card(
-          accents.brand,
-          wasRotating && previous.channelId ? `${setText} ${honeypotRotationStopped}` : setText,
-        ),
-        { ephemeral: true },
-      ),
+    await answer(
+      accents.brand,
+      wasRotating && previous.channelId ? `${setText} ${honeypotRotationStopped}` : setText,
     );
   }
 

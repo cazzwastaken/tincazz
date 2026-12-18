@@ -132,7 +132,11 @@ async function run(
   const [reply] = (interaction.reply.mock.calls[0] ??
     interaction.editReply.mock.calls[0]) as unknown as [{ flags: number }];
   const [defer] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [{ flags: number }?];
-  return { text: JSON.stringify(reply), flags: reply.flags | (defer?.flags ?? 0) };
+  return {
+    text: JSON.stringify(reply),
+    flags: reply.flags | (defer?.flags ?? 0),
+    deferred: defer !== undefined && interaction.reply.mock.calls.length === 0,
+  };
 }
 
 describe('/settings and anti-nuke quarantine', () => {
@@ -777,6 +781,8 @@ describe('/settings honeypot', () => {
     const result = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
     expect(result.text).toContain('Set the honeypot to <#70>.');
     expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
+    // Deferred before the card is posted, which can wait on a rate limit past 3 s.
+    expect(result.deferred).toBe(true);
     const posted = JSON.stringify(channel.send.mock.calls[0]);
     expect(posted).toContain('DO NOT SEND MESSAGES IN THIS CHANNEL');
     expect(posted).toContain('🍯 Kicks: 0');
