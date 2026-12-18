@@ -7,7 +7,14 @@ One file per listener, auto-loaded. Current groups:
   in Discord.
 - Member join, leave, screening and always-role restoration (the member join listener runs the
   gate's age kick first).
-- Channel and role delete cleanup, chat rewards.
+- Channel and role delete cleanup (ticket panels, transcript channel, ticket parents and staff
+  roles included), chat rewards.
+- Tickets: a member's message in an open ticket keeps it from auto-closing (`ticket-activity.ts`,
+  one map lookup per message), the panel re-post after a single or bulk delete
+  (`ticket-panel-delete.ts`, `ticket-panel-bulk-delete.ts`), and a deleted ticket thread closing
+  its ticket from the raw event (`ticket-thread-delete.ts`, so an uncached thread counts). The
+  member leave listener closes a leaver's open tickets, and ready starts tickets
+  (`startTickets`: stale opens dropped, activity tracking rebuilt, panels checked).
 - Anti-nuke: audit log entries counted and held-back roles watched (`antinuke-audit-log.ts`), and
   protection re-checked when the bot's own member or any role changes (`antinuke-member-update.ts`,
   `antinuke-role-update.ts`); see `src/features/antinuke/AGENTS.md`.

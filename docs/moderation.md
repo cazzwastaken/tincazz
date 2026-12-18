@@ -2,7 +2,8 @@
 
 Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
 moderation commands only work in a server that has installed the bot. The honeypot channel, which
-softbans compromised accounts, has its own guide: [Honeypot](honeypot.md).
+softbans compromised accounts, has its own guide: [Honeypot](honeypot.md), and so do support
+tickets: [Tickets](tickets.md).
 
 ## Guided server setup
 

@@ -32,9 +32,17 @@ import { quoteThemeNames, quoteThemes } from '../imaging/quote-themes.js';
 import { templateText } from '../imaging/templates/args.js';
 import { frameStyles } from '../imaging/templates/frame.js';
 import { watermarkStyles } from '../imaging/templates/watermark.js';
+import { botPermissions } from '../install/permissions.js';
 import { escalationLimits } from '../moderation/escalation-rules.js';
 import { reminderLimits } from '../reminders/config.js';
 import { actionNames } from '../social/actions.js';
+import {
+  manageChannels,
+  panelPermissions,
+  threadPermissions,
+  ticketAccess,
+  ticketLimits,
+} from '../tickets/config.js';
 import { accents, coins } from '../ui/index.js';
 import { encodeHelpMenuId, encodeHelpPageId } from './custom-ids.js';
 import { type HelpPage, topicInfo, topicPages } from './topics.js';
@@ -59,8 +67,7 @@ function home(prefix: string): Page {
   return {
     title: '# 📖 Tincazz help',
     body: [
-      `Pick a topic below to dive in. Prefix commands use \`${prefix}\`, and every game also works as a slash command.`,
-      'Games, coins and server tools need Tincazz added to the server. Images, `/ship`, `/act`, `/help` and `/ping` also work as a user app.',
+      `Pick a topic below to dive in. Prefix commands use \`${prefix}\`, and every game also works as a slash command.\nGames, coins and server tools need Tincazz added to the server. Images, \`/ship\`, \`/act\`, \`/help\` and \`/ping\` also work as a user app.`,
       ...topicPages.map(
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
@@ -94,6 +101,10 @@ function homeSummary(page: Exclude<HelpPage, 'home'>, prefix: string): string {
       return 'A message enough people react to is kept in the Hall of Fame channel';
     case 'reminders':
       return 'Get a reminder in a channel or by DM, once or repeating';
+    case 'tickets':
+      return 'Talk to the staff in a private ticket opened from a panel';
+    case 'setup':
+      return 'What admins run first: `/setup`, `/settings show` and the bot permissions';
     case 'moderation':
       return 'Staff actions, case history, channel controls, and logs';
     case 'aichat':
@@ -490,6 +501,65 @@ function hallOfFamePage(): Page {
   };
 }
 
+function ticketsPage(): Page {
+  const { maxPanels, maxCategories, maxStaffRoles, maxQuestions } = ticketLimits;
+  const threadNeeds = andList([...panelPermissions, ...threadPermissions].map(([, name]) => name));
+  const channelNeeds = andList(ticketAccess.map(([, name]) => name));
+  return {
+    title: '# 🎫 Tickets',
+    body: [
+      [
+        '### Open one',
+        'Press a button (or pick from the menu) on a ticket panel. Some ticket types ask a few questions first. Your ticket is a private thread or channel only you and the staff see, and the reply links it. Each server sets how many you may have open at once (1 by default).',
+        '`/ticket close [reason]` or the **Close** button closes it. You then get a DM with the transcript: everything said in the ticket.',
+      ].join('\n'),
+      [
+        '### Staff',
+        `Staff of a ticket have one of its type's staff roles, or Manage Server. **Claim** (or \`/ticket claim\`) takes it on; \`/ticket unclaim\` hands it back (the claimer or Manage Server). \`/ticket add user\` and \`/ticket remove user\` let a member in or out, and \`/ticket rename name\` renames it (Discord allows two renames every 10 minutes). What staff do is said in the ticket for everyone in it.`,
+      ].join('\n'),
+      [
+        '### Set up (Manage Server)',
+        '`/tickets setup channel:#support staff-role:@Staff` posts a **Support** panel with one **Open a ticket** button in one step (the Tickets page of `/setup` does the same). `mode:` picks private threads in the panel’s channel (the default) or private channels.',
+        `\`/tickets panel create\`, \`edit\`, \`delete\` and \`list\`: up to ${maxPanels} panels, with buttons or a menu. \`/tickets category add\`: up to ${maxCategories} ticket types a panel, each with up to ${maxStaffRoles} staff roles (\`role-add\`), an emoji, a welcome text, a staff ping, and a \`parent\` category for channels. \`/tickets question add\`: up to ${maxQuestions} questions before it opens.`,
+        `\`/tickets config transcripts channel:\` posts each closed ticket's transcript in a staff-only channel (one \`@everyone\` can read is refused). \`limit count:\` allows 1 to ${ticketLimits.maxOpenPerMember} open tickets a member. \`autoclose hours:\` closes tickets after that many hours without a member's message (up to ${ticketLimits.maxAutoCloseHours}, 0 is off).`,
+      ].join('\n'),
+      [
+        '### What the bot needs',
+        `Threads: ${threadNeeds} in the panel's channel. Channels: ${channelNeeds} server-wide, and those plus ${manageChannels[1]} in the category they open in. New tickets ping a staff role only if anyone may mention it. \`/settings show\` lists what is wrong.`,
+      ].join('\n'),
+      "-# Deleting a ticket's thread or channel closes it, without a transcript. A member who leaves has their open tickets closed.",
+    ],
+  };
+}
+
+function setupPage(prefix: string): Page {
+  return {
+    title: '# 🧭 Setup',
+    body: [
+      [
+        '### When Tincazz joins',
+        "It posts one welcome card in the server's system channel (or DMs the owner when it can't), with the permissions it is missing and a pointer to `/setup`. It pings nobody.",
+      ].join('\n'),
+      [
+        '### `/setup`',
+        'With Manage Server, run `/setup` for a private guided setup only you can use. Opening it and moving between pages change nothing; only its apply buttons do.',
+        "1. **Logs:** first the bot's missing permissions, by what they block, and where its role sits. Then pick the **mod**, **config** and **economy** log channels (one for all, or each its own).",
+        '2. **Message logging:** off, deleted messages, or edits and deletions with their text (mod log only).',
+        '3. **Optional pages:** each feature with its state and the command that sets it up. Turn on **ban appeals** (a private channel and an optional ping role) and create a **ticket panel** (a channel, a staff role, threads or channels) right in the card.',
+        '4. **Finish:** what is on, what needs attention, and what is not set up yet.',
+      ].join('\n'),
+      [
+        '### Settings',
+        `\`/settings show\` lists every setting by section, with problems first. \`/settings prefix set\` changes the prefix (here \`${prefix}\`); slash commands stay the same.`,
+      ].join('\n'),
+      [
+        '### Permissions',
+        `The invite link asks for exactly the ${botPermissions.length} permissions Tincazz uses; untick the ones for features you won't use. Keep the bot's role above every role it gives or removes. \`/setup\` shows what is missing and what it blocks.`,
+      ].join('\n'),
+    ],
+  };
+}
+
 function moderationPage(prefix: string): Page {
   return {
     title: '# 🛡️ Moderation',
@@ -506,7 +576,7 @@ function moderationPage(prefix: string): Page {
       '### Channels\n`/purge count:50` requires confirmation (`author` limits it to one person). A bulk purge reports how many messages were submitted for deletion, not how many Discord deleted. Use `/slowmode` (e.g. `10s`, `5m` or `off`), `/lock`, and `/unlock` in a text channel. A lock only denies `@everyone`; the reply says how many roles or members can still post.',
       `### Join gate\nOff until set up. \`/settings gate set channel:#verify role:@Member\` posts a **Verify** button that gives a role. It can't have moderator permissions, even in channel overwrites, or be an auto-role, always-role or jackpot role. Set channel access yourself, and give the role to existing members with \`/role add-all\`. \`/settings gate age days:7\` kicks younger accounts with a DM (up to ${gateLimits.maxAgeDays} days; \`action:block\` only blocks Verify, which \`kick\` also does; \`days:0\` is off). Auto-roles and always-roles wait for the age decision, retried hourly if Discord couldn't check the join before opening a case. Bursts go to the mod log. \`/settings gate clear\` turns it off.`,
       `### Anti-nuke\nOwner/top-role admin: \`/antinuke enable\`. Bans, kicks, prunes and channel or role deletes count per actor. The default of ${antinukeLimits.defaultThreshold} in ${antinukeLimits.defaultWindowSeconds} seconds can quarantine even a non-owner admin stopping a raid, removing moderator roles below the bot and blocking their staff commands. \`mode:alert\` and \`trust\` only alert. The owner and mod log get alerts for access losses and audited role regrants while online. \`status\` flags pending removals; \`restore\` ends one (yourself: \`${prefix}antinuke restore\`).`,
-      '### Setup and logs\nWith Manage Server, run `/setup` for private setup. `/settings logs set` sets the **mod**, **config** and **economy** channels (`type:all` shares one). `/settings logs messages` shows coverage and opts in to message logs. Content mode includes text, original links and available attachments.',
+      `### Logs\n\`/settings logs set\` sets the **mod**, **config** and **economy** channels (\`type:all\` shares one), or use \`${prefix}help setup\`. \`/settings logs messages\` shows coverage and opts in to message logs. Content mode includes text, original links and available attachments.`,
       '-# For raid prevention, keep Discord AutoMod and Safety Setup enabled. See the moderation guide before replacing existing security bots.',
     ],
   };
@@ -553,6 +623,8 @@ const builders: Record<HelpPage, (prefix: string) => Page> = {
   giveaways: giveawaysPage,
   halloffame: hallOfFamePage,
   reminders: remindersPage,
+  tickets: ticketsPage,
+  setup: setupPage,
   moderation: moderationPage,
   aichat: aiChatPage,
 };

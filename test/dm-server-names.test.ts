@@ -16,6 +16,7 @@ import { honeypotDm, honeypotExemptDm } from '../src/features/honeypot/index.js'
 import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper.js';
 import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
 import { welcomeCard } from '../src/features/setup/index.js';
+import { ticketClosedDm } from '../src/features/tickets/cards.js';
 import { markdownName, serverName } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { liveMarkup } from './support/markdown.js';
@@ -86,6 +87,8 @@ const builders: Record<string, (server: string) => string> = {
   'log tamper bulk alert': (server) => shown(bulkAlertCard(tamperFacts(server), 1, [])),
   'setup welcome to the owner': (server) =>
     shown(welcomeCard({ permissions: { has: () => false }, roleAtBottom: true }, '1', server)),
+  'ticket closed': (server) =>
+    shown(ticketClosedDm(server, { id: 3, closeReason: 'Solved.' }, 'Support', 'ticket-3.txt')),
 };
 
 describe('server names in DMs', () => {

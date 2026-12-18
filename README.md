@@ -118,14 +118,15 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
 
 - `/setup`: a private guided setup for staff with Manage Server. It starts with the bot
   permissions Tincazz is missing and where its role sits, then sets log channels and message
-  logging, shows the optional features and the bot permissions they need, and ends with a summary of
-  what is on and what needs attention. A server that adds Tincazz gets a short welcome pointing to
-  it. See [server setup](docs/moderation.md#guided-server-setup).
+  logging, shows the optional features and the bot permissions they need, turns on ban appeals and
+  creates a ticket panel right in the card, and ends with a summary of what is on and what needs
+  attention. A server that adds Tincazz gets a short welcome pointing to it. See
+  [server setup](docs/moderation.md#guided-server-setup).
 - `/settings`: the server's command prefix (`prefix set|clear`), three log channels (mod, config, economy), opt-in
   [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
   roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
-  honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke included,
-  with any problems first.
+  honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke and tickets
+  included, with any problems first.
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed (Manage Server and Manage Roles); `remove` stops
   enforcement and leaves existing assignments in place.
@@ -135,6 +136,19 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
   limited to roles without moderator permissions: the moderation permissions, plus Manage
   Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
   `/role add` and `remove` need you to hold any of those the role grants.
+
+### Support tickets
+
+Private conversations between a member and the staff; see [tickets](docs/tickets.md).
+
+- `/tickets setup channel:#support staff-role:@Staff` turns them on in one step: a panel whose
+  button opens a private thread (or, with `mode:`, a private channel) that only the member and that
+  role see. `/tickets` (Manage Server) adds panels with buttons or a menu, ticket types with their
+  own staff roles, welcome text and intake questions, a staff-only transcript channel, a per-member
+  limit and auto-close for quiet tickets.
+- `/ticket` inside a ticket: staff claim, add or remove a member, rename it, and staff or the member
+  close it. A closed ticket leaves a text transcript in the transcript channel and in a DM to the
+  member who opened it; a thread is locked and archived, a channel deleted.
 
 ### Moderation
 
@@ -175,7 +189,7 @@ Tincazz can be added to a server or to your own Discord account.
 
 | Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                                                       |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, tickets, moderation, honeypot, join gate, `/setup`, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                        |
 | **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/pipe`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/hand`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping`, `/remind` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message, Remind me and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
@@ -238,7 +252,8 @@ For a server admin adding a Tincazz someone already runs. To run your own, start
    server's system channel (or DMs the owner when it can't post there) with any permission it is
    missing. `/setup` starts with the same check, then sets the log destinations (one staff-only
    channel for all logs, or one per log) and message logging, shows the optional features with the
-   command for each, and ends with a summary of what is on and what needs attention. See
+   command for each (ban appeals and a ticket panel can be turned on in the card), and ends with a
+   summary of what is on and what needs attention. See
    [server setup](docs/moderation.md#guided-server-setup).
 3. **Optional:** keep Tincazz's highest role above the roles it gives or removes: the jackpot
    role, auto-roles, always-roles, the verification role, roles you change with `/role`, and staff

@@ -75,7 +75,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change moderation: see `src/features/moderation/AGENTS.md` and `src/commands/admin/AGENTS.md`.
 - Change AI chat (prompt, model, prices, budget): see `src/features/ai-chat/AGENTS.md`.
 - Change the join gate: see `src/features/gate/AGENTS.md`.
-- Change tickets: see `src/features/tickets/AGENTS.md`.
+- Change tickets: see `src/features/tickets/AGENTS.md` and `docs/tickets.md`.
 - Change the honeypot: see `src/features/honeypot/AGENTS.md` and `docs/honeypot.md`.
 - Change ban appeals: see `src/features/appeals/AGENTS.md`.
 - Change anti-nuke: see `src/features/antinuke/AGENTS.md`.
@@ -118,14 +118,15 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle), `openDatabase`, snapshots; details: db/AGENTS.md
   commands/       one file per command, grouped in folders by category
-    admin/        staff moderation, /setup, /settings, /role, /antinuke, /giveaway;
-                  details: admin/AGENTS.md
+    admin/        staff moderation, /setup, /settings, /role, /antinuke, /giveaway, /tickets
+                  (ticket panels, types, questions and settings); details: admin/AGENTS.md
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`,
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
                   `/remind` / `?remind` (set, list, cancel; `?remind list` only points to the
-                  private `/remind list`; the "Remind me" message context menu) and `/explain`
-                  (AI chat, slash only)
+                  private `/remind list`; the "Remind me" message context menu), `/explain`
+                  (AI chat, slash only) and `/ticket` (close, claim, unclaim, add, remove, rename
+                  inside a ticket; everyone sees it, it checks at runtime)
     image/        bubble, caption, quote, greentext, gif, avatar, effect (and each effect name as
                   an alias), pipe (effects chained), motivate, meme, petpet, hand, ship, act, and the
                   avatar templates triggered, wanted, jail, rip, watermark (each style an alias)
@@ -204,8 +205,8 @@ test/             Vitest tests (`test/support/` has shared helpers)
 docs/             player and staff guides: `games.md` (rules and payouts), `effects.md` (every
                   image effect), `templates.md` (avatar templates), `quotes.md`, `social.md`,
                   `giveaways.md`, `halloffame.md`, `reminders.md`, `ai-chat.md`, `moderation.md`,
-                  `honeypot.md`; `moderation-live-test.md` (manual checklist before a moderation
-                  rollout) and `deploy.md` (operator guide)
+                  `honeypot.md`, `tickets.md`; `moderation-live-test.md` (manual checklist before a
+                  moderation rollout) and `deploy.md` (operator guide)
 .github/          CI, image publishing, Dependabot, issue forms, PR template and CODEOWNERS
 ```
 

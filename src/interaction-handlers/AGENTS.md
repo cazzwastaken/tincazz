@@ -7,6 +7,9 @@ Confirm/Cancel buttons, the `/history` Older/Newer buttons, the message log's Ge
 (`message-log-user.ts`), the join gate Verify button, the ban
 appeal button and form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and
 the appeal card's Accept and Deny buttons, Deny form and History button (`appeal-history.ts`),
+the ticket panel's buttons and menu (`ticket-open.ts`, `ticket-menu.ts`), its intake form
+(`ticket-form.ts`), a ticket's Claim, Unclaim and Close buttons (`ticket-controls.ts`) and close
+reason form (`ticket-close-form.ts`), all thin over `features/tickets/interactions.ts`,
 the AI chat prompt form
 (`ai-chat-prompt-modal.ts`) and answer buttons (`ai-chat-answer-buttons.ts`), the quote Next and
 Surprise me buttons (`quote-restyle.ts`: only the quote's maker; a server handler, since it fetches
