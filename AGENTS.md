@@ -80,6 +80,10 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change anti-nuke: see `src/features/antinuke/AGENTS.md`.
 - Add a log event: see `src/features/logs/AGENTS.md` (pick the route `logConfig`, `logMod` or
   `logEconomy`; emit after the transaction).
+- Make the bot use a new server permission: `botPermissions` in
+  `src/features/install/permissions.ts` (with the setup areas it blocks), the README's "Add it to
+  your server" table and invite integer (`test/bot-permissions.test.ts`), and, for a moderation
+  tool, `moderation/permissions.ts` under the same name.
 - Add a listener or handler: one file in `src/listeners/` or `src/interaction-handlers/`
   (auto-loaded); a server component or modal handler extends `ServerInteractionHandler` (a utility
   one is in `utilityHandlers`, one used from a DM in `dmHandlers`).
@@ -160,7 +164,8 @@ src/
                   details: honeypot/AGENTS.md
     imaging/      image commands' logic, URL allowlist, avatar templates (`templates/`);
                   details: imaging/AGENTS.md
-    install/      install types, utility lists, handler base class; details: install/AGENTS.md
+    install/      install types, utility lists, handler base class, the bot's permission list and
+                  invite link (`permissions.ts`); details: install/AGENTS.md
     logs/         log routes, events and cards; details: logs/AGENTS.md
     members/      departed-member tracking: hidden from boards and ranks, a daily reconcile of each
                   server and purge after a 30 day grace period
@@ -174,7 +179,8 @@ src/
     scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
     settings/     per-guild settings store (the command prefix included: `prefix.ts`,
                   `serverPrefix`) and `/settings show`; details: settings/AGENTS.md
-    setup/        the private `/setup` card; details: setup/AGENTS.md
+    setup/        the private `/setup` card (missing bot permissions first, a summary at the end)
+                  and the welcome card for a newly joined server; details: setup/AGENTS.md
     social/       `/ship` (stable love percentage, couple name, verdict card) and `/act` (hug,
                   slap, bonk...: animated two-avatar GIFs from declarative scenes, counted per
                   server in `social_actions`, `/act stats`); details: social/AGENTS.md
@@ -311,7 +317,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   A new setting gets a line, naming the command that changes it, in a `settingsSections` section
   (`features/settings/cards.ts`), and its problems in that section's `problems` so the overview
   lists them first. Keep `test/settings-card.test.ts`'s maximal configuration under 4000
-  characters per section.
+  characters per section. A line outside the logs section also gets a `groupDetails` entry
+  (`features/setup/cards.ts`) for its `/setup` page; `test/setup-cards.test.ts` checks it.
 - Read configuration only through `parseEnv` in `src/config/env.ts`. Add new variables to the zod
   schema **and** to `.env.example` in the same commit. Do not read `process.env` elsewhere.
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and

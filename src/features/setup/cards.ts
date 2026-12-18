@@ -11,6 +11,7 @@ import {
 import type { Db } from '../../db/index.js';
 import { messageLogsModes } from '../../db/schema.js';
 import { gateAgeText } from '../gate/cards.js';
+import { missingBotPermissions } from '../install/permissions.js';
 import {
   messageLogsChoiceNames,
   messageLogsLabels,
@@ -23,7 +24,7 @@ import {
   messageLogCoverageText,
 } from '../settings/log-settings.js';
 import { buildSettingsView } from '../settings/view.js';
-import { accents, card } from '../ui/index.js';
+import { accents, card, longCard } from '../ui/index.js';
 import {
   encodeSetupId,
   type SetupGroup,
@@ -32,6 +33,7 @@ import {
   setupPages,
   setupRoutes,
 } from './custom-ids.js';
+import { type BotStanding, botStanding, permissionLines } from './preflight.js';
 
 export const setupNeedsManageServer = 'You need the Manage Server permission to use `/setup`.';
 export const setupNeedsServer = 'Run `/setup` in a server where Tincazz is available.';
@@ -84,6 +86,7 @@ function logsCard(
   view: SettingsView,
   origin: SetupOrigin,
   draft: SetupState['draft'],
+  preflight: string[],
   notice?: LogSettingsResult,
 ) {
   const route = draft?.route ?? 'all';
@@ -96,6 +99,7 @@ function logsCard(
   );
   const text = [
     '## Setup · 1. Logs',
+    ...preflight,
     ...(['mod', 'config', 'economy'] as const).map((kind) => {
       const log = view.logs[kind];
       return `**${logRoutes[kind].label}:** ${log.channelId ? `<#${log.channelId}>` : 'not set'} — ${logRoutes[kind].description}${log.problem ? ` ⚠️ ${log.problem}` : ''}`;
@@ -174,7 +178,11 @@ interface SetupDetail {
   warnings?: (string | undefined)[];
 }
 
-function groupDetails(view: SettingsView, group: SetupGroup): Record<string, SetupDetail> {
+/**
+ * What each optional page says about a feature, keyed by the command of its `/settings show` line
+ * (`settingsSections`); `test/setup-cards.test.ts` checks every line has one.
+ */
+export function groupDetails(view: SettingsView, group: SetupGroup): Record<string, SetupDetail> {
   const missing = view.moderation.missingPermissions;
   const roles = missing?.some(({ name }) => name === 'Manage Roles');
   const bans = missing?.some(({ name }) => name === 'Ban Members');
@@ -182,6 +190,10 @@ function groupDetails(view: SettingsView, group: SetupGroup): Record<string, Set
   switch (group) {
     case 'moderation':
       return {
+        '/settings logs messages': {
+          description:
+            'Log deleted messages, and optionally edits with their text, in the mod log. The Message logging page sets it.',
+        },
         '/settings moderation dm': {
           description: 'Choose whether punished members get a DM and see the reason.',
         },
@@ -270,6 +282,17 @@ function groupDetails(view: SettingsView, group: SetupGroup): Record<string, Set
           description: 'Restrict which channels can play the bot’s games.',
           command: '`/settings games add` or `/settings games reset`',
         },
+        '/settings aichat set': {
+          description:
+            'Answer questions when someone @-mentions the bot or uses `/explain`. Limit it to channels, or give it instructions or a role it always answers.',
+          command: '`/settings aichat set`, then `add`, `prompt` or `bypass`',
+          warnings: [
+            view.aiChat.available ? undefined : 'This bot has no API key, so AI chat never answers',
+            view.aiChat.bypassRole?.problem
+              ? `Bypass role <@&${view.aiChat.bypassRole.roleId}>: ${view.aiChat.bypassRole.problem}`
+              : undefined,
+          ],
+        },
         '/settings halloffame set': {
           description:
             'Showcase messages that get enough reactions. Exempt channels you never want copied.',
@@ -302,8 +325,11 @@ function optionalCard(
   const missing = view.moderation.missingPermissions;
   for (const { name, state, command } of spec?.features(view) ?? []) {
     const detail = details[command];
-    if (!detail) continue;
-    text.push(...featureLine(name, state, command, detail));
+    text.push(
+      ...(detail
+        ? featureLine(name, state, command, detail)
+        : [`**${name}:** ${state}`, `-# \`${command}\``]),
+    );
     if (command === '/settings gate set') {
       text.push(
         ...featureLine('Account age', gateAgeText(view.gate), '/settings gate age', {
@@ -372,6 +398,50 @@ function optionalCard(
   );
 }
 
+/** Problems the finish page lists before pointing at `/settings show` for the rest. */
+const finishProblemsShown = 5;
+
+/** The last page: what is on, what still needs attention and what to do next. */
+function finishCard(view: SettingsView, { permissions }: BotStanding) {
+  const features = settingsSections.flatMap((section) => section.features(view));
+  const on = features.filter((feature) => feature.on);
+  const off = features.filter((feature) => !feature.on);
+  const missing = permissions ? missingBotPermissions(permissions) : [];
+  const attention = [
+    ...(permissions ? [] : ["I couldn't read my own permissions in this server"]),
+    ...(missing.length > 0
+      ? [
+          `Missing bot permissions: ${missing.map(({ name }) => `**${name}**`).join(', ')}. The first page of \`/setup\` shows what they block`,
+        ]
+      : []),
+    ...settingsSections.flatMap((section) => section.problems(view)),
+  ];
+  const lines = [
+    '## Setup complete',
+    "### What's on",
+    ...(on.length > 0 ? on.map(({ name, state }) => `🟢 **${name}:** ${state}`) : ['Nothing yet.']),
+  ];
+  if (attention.length > 0) {
+    lines.push(
+      '### Needs attention',
+      ...attention.slice(0, finishProblemsShown).map((problem) => `⚠️ ${problem}`),
+    );
+    if (attention.length > finishProblemsShown) {
+      lines.push(`-# And ${attention.length - finishProblemsShown} more in \`/settings show\`.`);
+    }
+  }
+  lines.push('### Next steps');
+  if (off.length > 0) {
+    lines.push(
+      `**Not set up yet:** ${off.map(({ name }) => name).join(', ')}. Each \`/setup\` page names the command that sets it up.`,
+    );
+  }
+  lines.push(
+    'Run `/setup` again any time to review or change your choices. `/settings show` lists every setting, and `/help` every command.',
+  );
+  return longCard(attention.length > 0 ? accents.gold : accents.brand, lines.join('\n'));
+}
+
 /** The one private setup card, assembled from the server's current settings. */
 export function setupCard(
   db: Db,
@@ -380,17 +450,21 @@ export function setupCard(
   { page, draft }: SetupState,
   notice?: LogSettingsResult,
 ): ContainerBuilder {
-  if (page === 'done')
-    return card(
-      accents.brand,
-      '## Setup complete\nRun `/setup` again any time to review or change your choices. Use `/settings show` to check what needs attention.',
-    );
   const view = buildSettingsView(db, guild, guild.id, {
-    includeCoverage: page === 'messages' && !notice?.ok,
+    // The finish page lists the same problems as `/settings show`.
+    includeCoverage: page === 'done' || (page === 'messages' && !notice?.ok),
   });
+  // Bot permissions and role position are read again on every render.
+  if (page === 'done') return finishCard(view, botStanding(guild, guild.members.me));
   const body =
     page === 'logs'
-      ? logsCard(view, origin, draft, notice)
+      ? logsCard(
+          view,
+          origin,
+          draft,
+          permissionLines(botStanding(guild, guild.members.me), guild.client.application.id),
+          notice,
+        )
       : page === 'messages'
         ? messagesCard(view, origin, notice)
         : optionalCard(view, origin, page, notice);

@@ -13,7 +13,9 @@ One file per listener, auto-loaded. Current groups:
 - The honeypot trigger and card re-post after a single or bulk delete (`honeypot.ts`,
   `honeypot-card-delete.ts`, `honeypot-card-bulk-delete.ts`).
 - The join gate panel re-post (`gate-panel-delete.ts`, `gate-panel-bulk-delete.ts`).
-- Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`).
+- Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`). `guild-return.ts`
+  also schedules the setup welcome (`features/setup/welcome.ts`) for a server joined while
+  running (`guildCreate`, never `guildAvailable`) that was not marked as departed.
 - A generic ephemeral reply when a command or handler throws, and replies when a precondition
   denies a command, such as a cooldown.
 - Giveaway reaction refreshes and deletion handling.
