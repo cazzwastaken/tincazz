@@ -14,7 +14,8 @@ work as a user app, in DMs and in servers that have not added the bot.
 ## What it does
 
 Type `/help` (or `?help`) in Discord for a paged guide with the live numbers. Most commands also
-work with the `?` prefix, such as `?gamba 100` or `?caption hello`.
+work with the `?` prefix, such as `?gamba 100` or `?caption hello`. Staff can pick another prefix
+for their server with `/settings prefix set` (`/help` always shows the one in use).
 
 ### Games
 
@@ -118,7 +119,7 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
 - `/setup`: a private guided setup for staff with Manage Server: log channels and message logging,
   then the optional features and the bot permissions they need. See
   [server setup](docs/moderation.md#guided-server-setup).
-- `/settings`: three log channels (mod, config, economy), opt-in
+- `/settings`: the server's command prefix (`prefix set|clear`), three log channels (mod, config, economy), opt-in
   [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
   roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
   honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke included,

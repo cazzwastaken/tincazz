@@ -7,7 +7,8 @@
   `src/features/moderation/` (see its AGENTS.md).
 - `/setup`: private guided setup for Manage Server: log destinations, message logging, then
   optional settings and the commands that configure them.
-- `/settings` (Manage Server): config, mod and economy log channels, message logging, moderation
+- `/settings` (Manage Server): the server's command prefix (`prefix set|clear`, slash only so a
+  bad prefix can't lock staff out), config, mod and economy log channels, message logging, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt
