@@ -39,7 +39,8 @@ export interface SettledSpin {
 
 /**
  * Settles one spin. Bet and funds errors propagate before anything is written; the jackpot role is
- * assigned only after the spin has committed.
+ * assigned only after the spin has committed. It sends no log: commands and buttons use
+ * `settleLoggedSpin`.
  */
 export async function settleSpin(
   db: Db,
@@ -66,6 +67,23 @@ export async function settleSpin(
   return { played, jackpotRoleId: roleId, roleAssigned };
 }
 
+/**
+ * Settles one spin and sends its economy log line, before any reply: every path (`/gamba`,
+ * `?gamba`, the buttons) logs a jackpot even when its reply then fails.
+ */
+export async function settleLoggedSpin(
+  db: Db,
+  request: SpinRequest,
+  now: number,
+  options: SpinOptions,
+): Promise<SettledSpin> {
+  const settled = await settleSpin(db, request, now, options);
+  // Fire and forget, after the commit: a slow or broken log channel never delays or fails a spin.
+  const event = spinLogEvent(request.userId, settled.played, settled.roleAssigned);
+  if (event) void logEconomy(request.guildId, event);
+  return settled;
+}
+
 /** Settles one spin and builds its v2 card messages. */
 export async function spin(
   db: Db,
@@ -77,11 +95,8 @@ export async function spin(
     played,
     roleAssigned,
     jackpotRoleId: roleId,
-  } = await settleSpin(db, request, now, options);
+  } = await settleLoggedSpin(db, request, now, options);
   const { userId } = request;
-  // Fire and forget, after the commit: a slow or broken log channel never delays or fails a spin.
-  const event = spinLogEvent(userId, played, roleAssigned);
-  if (event) void logEconomy(request.guildId, event);
   const { result } = played.evaluation;
   const card = wagerCard(userId, played);
   const announced = result === 'triple' || result === 'jackpot';
