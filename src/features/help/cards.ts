@@ -322,6 +322,7 @@ function coinsPage(prefix: string): Page {
         `\`/stats\` (or \`${prefix}stats\`, \`${prefix}rank\`, \`${prefix}profile\`, with a mention for someone else's): your profile and recent plays`,
         'Right-click a user, then **Apps**, then **Balance** or **Stats**, to see theirs.',
         `\`/leaderboard\` (or \`${prefix}top\`, \`${prefix}lb\`, \`${prefix}leaderboard\`, then a board such as \`dice\` or \`jackpots\`): the richest players and more boards`,
+        'Staff with Manage Server: `/eco give` or `/eco take` changes a member’s coins, with a reason.',
       ].join('\n'),
     ],
   };
