@@ -466,6 +466,19 @@ describe('canAttachFiles', () => {
     expect(await canAttachFiles(message({ me: { id: '9' }, sendable: false }))).toBe(false);
     expect(await canAttachFiles(message({ guild: false }))).toBe(false);
   });
+
+  it('is false, not a rejection, when fetching its own member fails', async () => {
+    const failing = cast<M>({
+      guild: {
+        members: {
+          me: null,
+          fetchMe: async () => Promise.reject(new Error('Service Unavailable')),
+        },
+      },
+      channel: { isSendable: () => true, permissionsFor: () => ({ has: () => true }) },
+    });
+    await expect(canAttachFiles(failing)).resolves.toBe(false);
+  });
 });
 
 describe('commandPrefix', () => {
