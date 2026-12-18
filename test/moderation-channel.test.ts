@@ -665,6 +665,18 @@ describe('channel moderation purge', () => {
     await h.run('slowmode', { duration: '5' });
     expect(h.origin.channel.rateLimitPerUser).toBe(5);
   });
+
+  it('keeps the busy channels on the container, shared by every copy of the module', async () => {
+    const h = setup();
+    // A set another copy of the module put there is the one this copy reads.
+    container.moderationBusyChannels = new Set(['23']);
+    try {
+      expect((await h.run('slowmode', { duration: '5' })).text).toContain('in progress');
+    } finally {
+      container.moderationBusyChannels = undefined;
+    }
+    expect(h.origin.channel.rateLimitPerUser).toBe(0);
+  });
 });
 
 describe('channel moderation slowmode', () => {
