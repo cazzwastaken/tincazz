@@ -256,6 +256,10 @@ function groupDetails(view: SettingsView, group: SetupGroup): Record<string, Set
     }
     case 'community':
       return {
+        '/settings prefix set': {
+          description: 'Change what prefix commands start with here. Slash commands stay the same.',
+          command: '`/settings prefix set` or `/settings prefix clear`',
+        },
         '/settings jackpot set': {
           description: 'Award a role to Gamba jackpot winners.',
           warnings: [

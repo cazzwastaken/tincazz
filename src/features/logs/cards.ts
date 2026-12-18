@@ -542,6 +542,25 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [`${mention(event.actorId)} cleared the jackpot role (was <@&${event.roleId}>)`],
         now,
       );
+    case 'prefix_set':
+      return build(
+        accents.brand,
+        'Command prefix set',
+        [
+          `${mention(event.actorId)} set the prefix for prefix commands to \`${event.prefix}\``,
+          `Previously \`${event.previous ?? event.defaultPrefix}\`${event.previous ? '' : ' (the default)'}`,
+        ],
+        now,
+      );
+    case 'prefix_cleared':
+      return build(
+        accents.brand,
+        'Command prefix reset',
+        [
+          `${mention(event.actorId)} reset the prefix for prefix commands to the default \`${event.defaultPrefix}\` (was \`${event.previous}\`)`,
+        ],
+        now,
+      );
     case 'game_channel_allowed':
     case 'game_channel_removed': {
       const allowed = event.type === 'game_channel_allowed';

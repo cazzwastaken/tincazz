@@ -70,6 +70,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       reachGaps: ['View Channel', 'Send Messages', 'Attach Files'],
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
+    prefix: { custom: '[{]^!', default: '?????' },
     antinuke: {
       settings: { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
       problems: antinukeProblems(
@@ -141,6 +142,7 @@ function emptyView(): SettingsView {
     honeypot: { kicks: 0, rotation: 'off' },
     gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
+    prefix: { default: '?' },
     antinuke: {
       settings: { enabled: false, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
       problems: [],
