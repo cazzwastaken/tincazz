@@ -18,6 +18,19 @@ describe('parseEnv', () => {
     expect(env.DATABASE_PATH).toBe('./data/tincazz.db');
   });
 
+  it('defaults an empty prefix and log level instead of refusing to start', () => {
+    const env = parseEnv({ DISCORD_TOKEN: 'abc', COMMAND_PREFIX: '', LOG_LEVEL: '' });
+    expect(env.COMMAND_PREFIX).toBe('?');
+    expect(env.LOG_LEVEL).toBe('info');
+  });
+
+  it('trims the prefix and rejects one made only of spaces', () => {
+    expect(parseEnv({ DISCORD_TOKEN: 'abc', COMMAND_PREFIX: ' ! ' }).COMMAND_PREFIX).toBe('!');
+    expect(() => parseEnv({ DISCORD_TOKEN: 'abc', COMMAND_PREFIX: '   ' })).toThrow(
+      /COMMAND_PREFIX/,
+    );
+  });
+
   it('accepts a guild ID', () => {
     expect(
       parseEnv({ DISCORD_TOKEN: 'abc', DEV_GUILD_ID: '123456789012345678' }).DEV_GUILD_ID,

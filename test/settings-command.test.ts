@@ -46,6 +46,7 @@ import {
   gameChannelDenied,
   gameChannels,
 } from '../src/features/settings/game-channels.js';
+import { setStoredPrefix, storedPrefix } from '../src/features/settings/prefix.js';
 import {
   addAutoRole,
   autoRoles,
@@ -132,7 +133,11 @@ async function run(
   const [reply] = (interaction.reply.mock.calls[0] ??
     interaction.editReply.mock.calls[0]) as unknown as [{ flags: number }];
   const [defer] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [{ flags: number }?];
-  return { text: JSON.stringify(reply), flags: reply.flags | (defer?.flags ?? 0) };
+  return {
+    text: JSON.stringify(reply),
+    flags: reply.flags | (defer?.flags ?? 0),
+    deferred: defer !== undefined && interaction.reply.mock.calls.length === 0,
+  };
 }
 
 describe('/settings and anti-nuke quarantine', () => {
@@ -422,6 +427,85 @@ function guildWithBot(botHighest = 8, roleIds: string[] = []) {
     },
   };
 }
+
+describe('/settings prefix', () => {
+  it('sets a server prefix, logs it and answers privately', async () => {
+    const log = logAt('config', '60');
+    const result = await run('prefix', 'set', { prefix: ' t! ' });
+    expect(result.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    expect(result.text).toContain('Prefix commands here now start with `t!`');
+    expect(result.text).toContain('`?` no longer runs them');
+    expect(storedPrefix(container.db, '2')).toBe('t!');
+    expect(log.send).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(log.send.mock.calls);
+    expect(logged).toContain('set the prefix for prefix commands to `t!`');
+    expect(logged).toContain('Previously `?` (the default)');
+  });
+
+  it('refuses a bad prefix, explaining the rule, and stores nothing', async () => {
+    for (const prefix of ['/', '@!', 'tc', '!!!!!!', '! !']) {
+      const result = await run('prefix', 'set', { prefix });
+      expect(result.text, prefix).toContain('A prefix is 1 to 5 characters');
+      expect(result.flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+    }
+    expect(storedPrefix(container.db, '2')).toBeUndefined();
+  });
+
+  it('says so when the prefix is already in use', async () => {
+    const unset = await run('prefix', 'set', { prefix: '?' });
+    expect(unset.text).toContain('Prefix commands here already use `?`.');
+    await run('prefix', 'set', { prefix: '!' });
+    const again = await run('prefix', 'set', { prefix: '!' });
+    expect(again.text).toContain('Prefix commands here already use `!`.');
+  });
+
+  it('clears back to the default, also when the default is set, and logs it', async () => {
+    const log = logAt('config', '60');
+    const unset = await run('prefix', 'clear');
+    expect(unset.text).toContain('This server already uses the default prefix `?`.');
+    await run('prefix', 'set', { prefix: '!' });
+    const cleared = await run('prefix', 'clear');
+    expect(cleared.text).toContain('use the default `?` again');
+    expect(storedPrefix(container.db, '2')).toBeUndefined();
+    await run('prefix', 'set', { prefix: '$' });
+    const viaDefault = await run('prefix', 'set', { prefix: '?' });
+    expect(viaDefault.text).toContain('use the default `?` again');
+    expect(storedPrefix(container.db, '2')).toBeUndefined();
+    const logged = JSON.stringify(log.send.mock.calls);
+    expect(logged).toContain('reset the prefix for prefix commands to the default `?` (was `!`)');
+    expect(logged).toContain('(was `$`)');
+    expect(log.send).toHaveBeenCalledTimes(4);
+  });
+
+  it('refuses a quarantined staff member and members without Manage Server', async () => {
+    const denied = await run(
+      'prefix',
+      'set',
+      { prefix: '!' },
+      { permissions: PermissionFlagsBits.SendMessages },
+    );
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    beginQuarantine(container.db, { guildId: '2', userId: '9', roleIds: [], now: 1 });
+    const quarantined = await run('prefix', 'set', { prefix: '!' });
+    expect(quarantined.text).toContain('Anti-nuke quarantined you');
+    expect(quarantined.text).toContain('send `?antinuke restore`');
+    expect(storedPrefix(container.db, '2')).toBeUndefined();
+  });
+
+  it('names the server prefix in the quarantine refusal', async () => {
+    setStoredPrefix(container.db, '2', '!', 1);
+    beginQuarantine(container.db, { guildId: '2', userId: '9', roleIds: [], now: 1 });
+    const quarantined = await run('prefix', 'clear');
+    expect(quarantined.text).toContain('send `!antinuke restore`');
+    expect(storedPrefix(container.db, '2')).toBe('!');
+  });
+
+  it('shows the prefix in /settings show', async () => {
+    setStoredPrefix(container.db, '2', 't!', 1);
+    const shown = await run(undefined, 'show', { section: 'community' });
+    expect(shown.text).toContain('**Command prefix:** `t!` (default `?`)');
+  });
+});
 
 describe('/settings jackpot', () => {
   it('sets the jackpot role', async () => {
@@ -777,6 +861,8 @@ describe('/settings honeypot', () => {
     const result = await run('honeypot', 'set', { channel }, { guild: honeypotGuild() });
     expect(result.text).toContain('Set the honeypot to <#70>.');
     expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
+    // Deferred before the card is posted, which can wait on a rate limit past 3 s.
+    expect(result.deferred).toBe(true);
     const posted = JSON.stringify(channel.send.mock.calls[0]);
     expect(posted).toContain('DO NOT SEND MESSAGES IN THIS CHANNEL');
     expect(posted).toContain('🍯 Kicks: 0');
@@ -1452,6 +1538,7 @@ describe('/settings show names only real commands', () => {
         kickProblem: 'x',
       },
       jackpotRole: { roleId: '6', problem: 'x' },
+      prefix: { custom: '!', default: '?' },
       antinuke: {
         settings: { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
         problems: ['x'],

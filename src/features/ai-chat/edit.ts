@@ -4,7 +4,9 @@ import type { ReplyOptions } from './respond.js';
 /**
  * A reply as the payload of an edit. An edit only changes what it names, so the parts a plain
  * answer, an embed answer and an attached answer do not share are reset explicitly: no leftover
- * embed under a new text, no old file beside a new answer.
+ * embed under a new text, no old file beside a new answer. The flags are always sent too, so a plain
+ * answer keeps its "no link previews" flag (an interaction edit included) and an embed answer
+ * clears it.
  */
 export function editPayload(options: ReplyOptions) {
   return {
@@ -14,6 +16,7 @@ export function editPayload(options: ReplyOptions) {
     attachments: [],
     components: options.components ?? [],
     allowedMentions: options.allowedMentions,
+    flags: options.flags ?? 0,
   };
 }
 

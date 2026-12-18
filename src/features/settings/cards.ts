@@ -67,6 +67,8 @@ export interface SettingsView {
     quarantined: number;
   };
   jackpotRole: { roleId?: string; problem?: string };
+  /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
+  prefix: { custom?: string; default: string };
   hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
   moderation: {
     dm: ModerationDmDefaults;
@@ -553,8 +555,14 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'community',
     label: 'Games and community',
-    description: 'The jackpot role, game channels, AI chat and the Hall of Fame',
+    description: 'The prefix, jackpot role, game channels, AI chat and the Hall of Fame',
     features: (view) => [
+      {
+        on: view.prefix.custom !== undefined,
+        name: 'Command prefix',
+        state: `\`${view.prefix.custom ?? view.prefix.default}\`${view.prefix.custom ? '' : ' (default)'}`,
+        command: '/settings prefix set',
+      },
       {
         on: Boolean(view.jackpotRole.roleId),
         name: 'Jackpot role',
@@ -628,6 +636,7 @@ export const settingsSections: readonly SectionSpec[] = [
           : channelList(hall.exempt, Math.min(exemptShown, channelsShown));
       const { roleId: jackpot, problem: jackpotProblem } = view.jackpotRole;
       return [
+        `**Command prefix:** ${view.prefix.custom ? `\`${view.prefix.custom}\` (default \`${view.prefix.default}\`)` : `\`${view.prefix.default}\` (the default)`}${cmd('/settings prefix set')}`,
         `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
         `**Game channels:** ${gamesState(view, channelsShown)}`,
         '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',

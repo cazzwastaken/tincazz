@@ -24,6 +24,7 @@ import {
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
+import { prefixRules } from '../src/features/settings/prefix.js';
 import { actionNames } from '../src/features/social/actions.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
@@ -74,11 +75,15 @@ describe('help pages', () => {
     }
   });
 
-  it('stays within Discord limits', () => {
-    for (const name of helpPages) {
+  it('stays within Discord limits, with the default and the longest server prefix', () => {
+    const longest = '!'.repeat(prefixRules.maxLength);
+    for (const [name, prefix] of helpPages.flatMap((name) => [
+      [name, '?'] as const,
+      [name, longest] as const,
+    ])) {
       let count = 0;
       let chars = 0;
-      walk(helpPage(name, '?', '1').toJSON() as unknown as Node, (node) => {
+      walk(helpPage(name, prefix, '1').toJSON() as unknown as Node, (node) => {
         count++;
         chars += node.content?.length ?? 0;
         if (node.type === ComponentType.TextDisplay) {
@@ -90,7 +95,7 @@ describe('help pages', () => {
         }
       });
       expect(count, name).toBeLessThanOrEqual(40);
-      expect(chars, name).toBeLessThanOrEqual(4000);
+      expect(chars, `${name} with ${prefix}`).toBeLessThanOrEqual(4000);
     }
   });
 
@@ -138,7 +143,7 @@ describe('help pages', () => {
     const text = page('aichat');
     expect(text).toContain('@-mention me');
     expect(text).toContain(`cut at ${aiChat.maxQuestionChars} characters`);
-    expect(text).toContain(`${aiChat.globalPerMinute} a minute`);
+    expect(text).toContain(`${aiChat.globalPerMinute} questions a minute`);
     expect(text).toContain('/settings aichat set');
     expect(page('home')).toContain('AI chat');
     for (const word of ['ai', 'ask', 'chat', 'aichat']) expect(parseTopic(word)).toBe('aichat');

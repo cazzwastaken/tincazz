@@ -1,6 +1,8 @@
 # settings: per-guild settings and /settings show
 
-Per-guild settings store: log channels, auto-roles, game channels (unrestricted by default; once
+Per-guild settings store: the command prefix (`prefix.ts`: `parsePrefix`, the store and
+`serverPrefix`, a leaf module every feature may import; `/settings prefix` in `prefix-command.ts`),
+log channels, auto-roles, game channels (unrestricted by default; once
 restricted, an empty list pauses games until an admin allows a channel or resets the restriction;
 `gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
 `/settings show`: `view.ts` builds the view, `cards.ts` holds the section registry (overview with

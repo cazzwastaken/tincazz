@@ -8,7 +8,7 @@ import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { addGameChannel } from '../src/features/settings/game-channels.js';
-import { setJackpotRole } from '../src/features/settings/store.js';
+import { setJackpotRole, setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
@@ -249,6 +249,24 @@ describe('gamba', () => {
 
       expect(json(message.spinReply.mock.calls[0])).toContain("couldn't assign the role");
       expect(findWallet(container.db, '2', '1')?.balance).toBeGreaterThan(1_000);
+    });
+
+    it('logs a jackpot before replying, so a failed reply still leaves the log', async () => {
+      const send = vi.fn(async () => ({}));
+      client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+      setLogChannel(container.db, '2', 'economy', '50', 1);
+      mockRandomInt(20);
+      const message = await run('?gamba', {
+        reply: vi.fn(async () => Promise.reject(new Error('Unknown Channel'))),
+      });
+      try {
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1), { timeout: 2000 });
+        expect(send.mock.invocationCallOrder[0]).toBeLessThan(
+          message.reply.mock.invocationCallOrder[0] as number,
+        );
+      } finally {
+        client.channels.cache.delete('50');
+      }
     });
 
     it('jackpot with no cached member', async () => {

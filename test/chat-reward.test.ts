@@ -5,6 +5,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
+import { setStoredPrefix } from '../src/features/settings/prefix.js';
 import { testEnv } from './support/env.js';
 
 let client: ReturnType<typeof createClient>;
@@ -73,4 +74,15 @@ it('pays nothing in the honeypot channel', async () => {
   );
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(findWallet(container.db, '2', '1')).toBeUndefined();
+});
+
+it("skips the server's own prefix and rewards the default there", async () => {
+  setStoredPrefix(container.db, '2', '!', 1);
+  client.emit(Events.MessageCreate, makeMessage('!ping') as never);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(findWallet(container.db, '2', '1')).toBeUndefined();
+  client.emit(Events.MessageCreate, makeMessage('?not a command here') as never);
+  await vi.waitFor(() => expect(findWallet(container.db, '2', '1')?.balance).toBe(1_005), {
+    timeout: 2000,
+  });
 });

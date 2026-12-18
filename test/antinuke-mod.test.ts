@@ -11,7 +11,7 @@ import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   endQuarantine,
   isQuarantined,
-  quarantinedStaffText,
+  quarantinedText,
   setAntinukeSettings,
   trust,
 } from '../src/features/antinuke/index.js';
@@ -227,9 +227,9 @@ describe('staff actions through the bot', () => {
     await vi.waitFor(() => expect(owner.send).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(isQuarantined(container.db, guildId, actorId)).toBe(true));
     const bans = world.banById.mock.calls.length;
-    expect(await banById()).toBe(quarantinedStaffText);
+    expect(await banById()).toBe(quarantinedText('?'));
     expect(await run('warn', { user: makeUser(newMember()), reason: 'x' })).toBe(
-      quarantinedStaffText,
+      quarantinedText('?'),
     );
     expect(world.banById).toHaveBeenCalledTimes(bans);
     expect(await run('case', { id: 1 })).toContain('Case #1');

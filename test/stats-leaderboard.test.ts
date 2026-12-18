@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
-import { coinsRank } from '../src/features/economy/index.js';
 import {
   isLeaderboardCategory,
   leaderboardPage,
@@ -70,7 +69,6 @@ describe('leaderboardPage', () => {
     ]);
     expect(leaderboardRank(db, '2', 'coins', '9')?.rank).toBe(1);
     expect(leaderboardRank(db, '2', 'coins', '10')?.rank).toBe(2);
-    expect(leaderboardRank(db, '2', 'coins', '10')?.rank).toBe(coinsRank(db, '2', '10'));
   });
 
   it('ranks profit as won minus wagered and hides zero or negative', () => {
@@ -172,7 +170,14 @@ describe('departed members', () => {
     addWallet('1', 100);
     addWallet('3', 50);
     db.update(wallets).set({ departedAt: 5 }).where(eq(wallets.userId, '1')).run();
-    expect(coinsRank(db, '2', '1')).toBeUndefined();
-    expect(coinsRank(db, '2', '3')).toBe(1);
+    expect(leaderboardRank(db, '2', 'coins', '1')).toBeUndefined();
+    expect(leaderboardRank(db, '2', 'coins', '3')?.rank).toBe(1);
+  });
+
+  it('leaves an empty wallet unranked, as on the board', () => {
+    addWallet('1', 100);
+    addWallet('3', 0);
+    expect(leaderboardRank(db, '2', 'coins', '3')).toBeUndefined();
+    expect(leaderboardRank(db, '2', 'coins', '1')?.rank).toBe(1);
   });
 });

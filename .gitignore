@@ -3,6 +3,13 @@ dist/
 coverage/
 *.log
 
+# Local database, its backups and the heartbeat (DATABASE_PATH defaults to ./data/)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
 # Secrets: never commit real env files, only .env.example
 .env
 .env.*

@@ -117,3 +117,20 @@ Under the result, only the player who rolled can use:
   balance cannot cover it or the bet is already at the maximum.
 - **Change call** is a menu of the 14 calls with their odds. It only changes the `Next:` call on the
   card; nothing is rolled or charged until Roll again or Double is pressed.
+
+## Leaderboards
+
+`/leaderboard` (or `?top`, `?lb`, `?leaderboard`, then a board) ranks the players of one server.
+A board lists only players above 0, and members who left are hidden. Ties go to the older account.
+
+| Board                 | Counts                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| Coins                 | the current balance (the default board)                                                     |
+| Biggest spin win      | the most a single gamba spin paid, pot included                                             |
+| Jackpots              | gamba jackpots hit                                                                          |
+| Gamba profit          | gamba winnings minus gamba bets                                                             |
+| Spins                 | gamba spins played                                                                          |
+| Coinflip net (vs bot) | coinflip winnings minus bets, against the bot only (flips between players only trade coins) |
+| Dice net              | dice winnings minus bets                                                                    |
+
+`/balance` and `/stats` show the same coins rank; an empty wallet has none.

@@ -61,8 +61,24 @@ describe('repo invariants', () => {
 
   it('lists every src/features folder in the AGENTS.md layout', () => {
     const agents = read('AGENTS.md');
+    const layout = agents.slice(agents.indexOf('## Layout'));
+    const block = layout.slice(
+      layout.indexOf('```'),
+      layout.indexOf('```', layout.indexOf('```') + 3),
+    );
+    const lines = block.split('\n');
+    const start = lines.findIndex((line) => /^ {2}features\/\s/.test(line));
+    expect(start, 'could not find features/ in the Layout block of AGENTS.md').toBeGreaterThan(-1);
+    const end = lines.findIndex((line, index) => index > start && /^ {2}\S/.test(line));
+    // Each folder on its own line, right under features/: not a mention in another entry's text.
+    const listed = new Set(
+      lines
+        .slice(start + 1, end === -1 ? undefined : end)
+        .map((line) => /^ {4}([\w-]+)\/\s/.exec(line)?.[1])
+        .filter((name) => name !== undefined),
+    );
     const missing = readdirSync(join(root, 'src/features'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !agents.includes(`${entry.name}/`))
+      .filter((entry) => entry.isDirectory() && !listed.has(entry.name))
       .map((entry) => entry.name);
     expect(
       missing,
@@ -92,12 +108,22 @@ describe('repo invariants', () => {
 
   it('only points at docs and nested AGENTS.md files that exist', () => {
     const missing: string[] = [];
-    for (const doc of ['AGENTS.md', 'README.md', 'CONTRIBUTING.md']) {
+    const docs = [
+      'AGENTS.md',
+      'README.md',
+      'CONTRIBUTING.md',
+      ...readdirSync(join(root, 'docs'))
+        .filter((name) => name.endsWith('.md'))
+        .map((name) => `docs/${name}`),
+      ...srcFiles.filter((file) => file.endsWith('/AGENTS.md')),
+    ];
+    for (const doc of docs) {
       const text = read(doc);
       const refs = new Set<string>();
+      // A Markdown link is relative to its file; the backticked paths are from the repo root.
       for (const m of text.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
         const target = m[1] as string;
-        if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) refs.add(target);
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) refs.add(join(dirname(doc), target));
       }
       for (const m of text.matchAll(/`(docs\/[\w./-]+\.md)`/g)) refs.add(m[1] as string);
       for (const m of text.matchAll(/(src\/[\w./-]*AGENTS\.md)/g)) refs.add(m[1] as string);
@@ -129,5 +155,19 @@ describe('repo invariants', () => {
       notPieces,
       'Sapphire auto-loads every .ts here and rejects a file without a piece class export. Put helpers in src/features/<name>/.',
     ).toEqual([]);
+  });
+
+  it('keeps the migration journal in order', () => {
+    const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
+      entries: { idx: number; when: number; tag: string }[];
+    };
+    const msg =
+      'drizzle/meta/_journal.json must list migrations with sequential idx and strictly increasing when: the migrator applies only entries newer than the last one it ran, so an older `when` merged after a newer one is silently skipped in production. Regenerate the migration after rebasing.';
+    let previous = 0;
+    journal.entries.forEach((entry, i) => {
+      expect(entry.idx, msg).toBe(i);
+      expect(entry.when, `${msg} (${entry.tag})`).toBeGreaterThan(previous);
+      previous = entry.when;
+    });
   });
 });

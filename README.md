@@ -14,7 +14,8 @@ work as a user app, in DMs and in servers that have not added the bot.
 ## What it does
 
 Type `/help` (or `?help`) in Discord for a paged guide with the live numbers. Most commands also
-work with the `?` prefix, such as `?gamba 100` or `?caption hello`.
+work with the `?` prefix, such as `?gamba 100` or `?caption hello`. Staff can pick another prefix
+for their server with `/settings prefix set` (`/help` always shows the one in use).
 
 ### Games
 
@@ -43,7 +44,7 @@ Rules and payouts: [games](docs/games.md).
 - `/caption`: add a white caption bar above an image, GIF, avatar or a whole message (reply to it,
   paste its link, or right-click > Apps > Caption message).
 - `/quote`: turn a member's message into a mock inspirational quote GIF with their avatar and name
-  (reply to it, paste its link, or right-click > Apps > Quote message), in one of 8 themes, with
+  (reply to it, paste its link, or right-click > Apps > Quote message), in one of 9 themes, with
   restyle buttons, or with the replies that led to it as one conversation card. See
   [quotes](docs/quotes.md).
 - `/greentext` (also `?gt`): an anonymous 4chan-style post as a GIF, from your avatar, an image, or
@@ -118,7 +119,7 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
 - `/setup`: a private guided setup for staff with Manage Server: log channels and message logging,
   then the optional features and the bot permissions they need. See
   [server setup](docs/moderation.md#guided-server-setup).
-- `/settings`: three log channels (mod, config, economy), opt-in
+- `/settings`: the server's command prefix (`prefix set|clear`), three log channels (mod, config, economy), opt-in
   [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
   roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
   honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke included,
@@ -170,10 +171,10 @@ Staff tools, logs and protection; see [moderation](docs/moderation.md).
 
 Tincazz can be added to a server or to your own Discord account.
 
-| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                                 |
-| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/pipe`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/hand`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, honeypot, join gate, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                                                       |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/pipe`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/hand`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping`, `/remind` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message, Remind me and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
   `applications.commands` gets a private reply asking an admin to add Tincazz.

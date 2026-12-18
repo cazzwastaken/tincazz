@@ -7,8 +7,11 @@ const envSchema = z.object({
   DISCORD_TOKEN: z
     .string({ error: 'DISCORD_TOKEN is required' })
     .min(1, 'DISCORD_TOKEN is required'),
-  COMMAND_PREFIX: z.string().min(1).default('?'),
-  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  COMMAND_PREFIX: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('?')),
+  LOG_LEVEL: z.preprocess(
+    emptyAsUnset,
+    z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  ),
   DATABASE_PATH: z.preprocess(emptyAsUnset, z.string().min(1).default('./data/tincazz.db')),
   DEV_GUILD_ID: z.preprocess(
     emptyAsUnset,

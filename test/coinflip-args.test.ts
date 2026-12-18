@@ -60,7 +60,7 @@ describe('parseFlipArgs', () => {
   });
 
   it('has a usage line that names the three forms', () => {
-    expect(flipUsage).toBe(
+    expect(flipUsage('?')).toBe(
       'Usage: `?cf [bet] [heads|tails]`, `?cf @member [bet] [side]`, `?cf open [bet] [side]`',
     );
   });

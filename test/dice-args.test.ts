@@ -92,6 +92,6 @@ describe('parseDiceArgs', () => {
   });
 
   it('has a usage string naming the calls', () => {
-    expect(diceUsage).toBe('Usage: `?dice [bet] [high|low|seven|doubles|=2…12]`');
+    expect(diceUsage('?')).toBe('Usage: `?dice [bet] [high|low|seven|doubles|=2…12]`');
   });
 });

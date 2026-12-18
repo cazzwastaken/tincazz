@@ -11,6 +11,7 @@ import {
   remindMessages,
   saveReminder,
 } from '../features/reminders/index.js';
+import { serverPrefix } from '../features/settings/prefix.js';
 import { cardReply, errorReply } from '../features/ui/index.js';
 
 /** An optional text input's value; '' when Discord leaves an unfilled one out. */
@@ -72,6 +73,7 @@ export class ReminderModalHandler extends InteractionHandler {
         channel && !channel.isDMBased() ? channel : null,
         interaction.inCachedGuild() ? interaction.member : null,
         guild.members.me,
+        serverPrefix(interaction.guildId),
       );
       if (problem) {
         chosen = { target: 'dm', guildId: null, channelId: null };

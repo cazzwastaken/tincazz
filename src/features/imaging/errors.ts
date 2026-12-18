@@ -11,6 +11,7 @@ export const messages = {
   notImage: "That doesn't look like a GIF, PNG, JPEG or WebP image.",
   tooLarge: 'That file is too big (over 25 MB).',
   download: "I couldn't download that image.",
+  downloadTimeout: 'That image took too long to download.',
   tooManyPixels: 'That image is too large to work with.',
   outputTooBig: 'The result is too big even after shrinking.',
   captionTooLong: 'That caption is too long for this image.',

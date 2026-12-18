@@ -237,6 +237,18 @@ it('renders economy, configuration and moderation log details', () => {
       ['Join gate cleared', 'panel in <#70> giving <@&10>', 'The age check is off too'],
     ],
     [
+      { type: 'prefix_set', actorId: '9', prefix: '!', defaultPrefix: '?' },
+      ['Command prefix set', '<@9>', 'to `!`', 'Previously `?` (the default)'],
+    ],
+    [
+      { type: 'prefix_set', actorId: '9', prefix: 't!', previous: '!', defaultPrefix: '?' },
+      ['Command prefix set', 'to `t!`', 'Previously `!`'],
+    ],
+    [
+      { type: 'prefix_cleared', actorId: '9', previous: 't!', defaultPrefix: '?' },
+      ['Command prefix reset', '<@9>', 'the default `?` (was `t!`)'],
+    ],
+    [
       { type: 'appeals_set', actorId: '9', channelId: '70', previousChannelId: '69' },
       ['Appeals on', '<@9>', 'appeals in <#70>', 'Previously <#69>'],
     ],

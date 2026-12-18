@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { wallets } from '../../db/schema.js';
 import { startingBalance } from './config.js';
@@ -30,30 +30,4 @@ export function getOrCreateWallet(
     credit(tx, { guildId, userId, amount: startingBalance, reason: 'start', now });
     return findWallet(tx, guildId, userId) as Wallet;
   });
-}
-
-/** 1 + wallets with a higher balance, or an equal balance and a smaller numeric user id. */
-export function coinsRank(db: DbOrTx, guildId: string, userId: string): number | undefined {
-  const wallet = findWallet(db, guildId, userId);
-  if (!wallet || wallet.departedAt !== null) {
-    return undefined;
-  }
-  const ahead = db
-    .select({ count: sql<number>`count(*)` })
-    .from(wallets)
-    .where(
-      and(
-        eq(wallets.guildId, guildId),
-        isNull(wallets.departedAt),
-        or(
-          gt(wallets.balance, wallet.balance),
-          and(
-            eq(wallets.balance, wallet.balance),
-            sql`cast(${wallets.userId} as integer) < cast(${userId} as integer)`,
-          ),
-        ),
-      ),
-    )
-    .get();
-  return 1 + (ahead?.count ?? 0);
 }

@@ -397,7 +397,7 @@ function staffWriteProblem(
   const problem = moderatorProblem(actor, action) ?? botProblem(bot, action);
   if (problem) return problem;
   const { db, guild } = context;
-  if (isQuarantined(db, guild.id, context.actor.id)) return quarantinedStaffText;
+  if (isQuarantined(db, guild.id, context.actor.id)) return quarantinedStaffText(db, guild.id);
   const protectedTarget = protectedTargetProblem(context, targetId);
   if (protectedTarget) return protectedTarget;
   if (target === undefined) return "I couldn't verify whether that user is in this server.";

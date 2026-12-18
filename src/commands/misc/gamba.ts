@@ -6,14 +6,12 @@ import {
   formatGambaFollowUp,
   formatGambaReply,
   type JackpotMember,
-  settleSpin,
+  settleLoggedSpin,
   showSpin,
   spin,
   spinErrorText,
 } from '../../features/gamba/index.js';
 import { serverOnly } from '../../features/install/index.js';
-import { spinLogEvent } from '../../features/logs/economy.js';
-import { logEconomy } from '../../features/logs/send.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
 import { errorReply, messageErrorReply } from '../../features/ui/index.js';
 
@@ -53,7 +51,7 @@ export class GambaCommand extends Command {
     const userId = message.author.id;
     return runAnimatedGame({
       settle: () =>
-        settleSpin(
+        settleLoggedSpin(
           this.container.db,
           { guildId: message.guildId as string, userId, bet },
           Date.now(),
@@ -68,8 +66,6 @@ export class GambaCommand extends Command {
           // The player may delete the command before the result is ready: post it anyway.
           failIfNotExists: false,
         });
-        const event = spinLogEvent(userId, played, roleAssigned);
-        if (event) void logEconomy(message.guildId as string, event);
         const followUp = formatGambaFollowUp(
           message.author.toString(),
           played,

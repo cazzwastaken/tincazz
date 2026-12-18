@@ -12,9 +12,9 @@ export type LeaderboardCategory = (typeof leaderboardCategories)[number];
 
 export const categoryLabels: Record<LeaderboardCategory, string> = {
   coins: 'Coins',
-  'biggest-win': 'Biggest win',
+  'biggest-win': 'Biggest spin win',
   jackpots: 'Jackpots',
-  profit: 'Profit',
+  profit: 'Gamba profit',
   spins: 'Spins',
   coinflip: 'Coinflip net (vs bot)',
   dice: 'Dice net',

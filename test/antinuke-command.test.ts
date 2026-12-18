@@ -614,7 +614,7 @@ describe('/antinuke restore', () => {
     it.each([[[]], [['disable']], [['restore', `<@${otherId}>`]]])(
       'only answers a hint to ?antinuke %j',
       async (words) => {
-        expect(await prefix(words)).toContain(antinukePrefixHint);
+        expect(await prefix(words)).toContain(antinukePrefixHint('?'));
         expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
       },
     );
@@ -627,7 +627,7 @@ describe('/antinuke restore', () => {
             .array(fc.oneof(fc.constantFrom('restore', 'RESTORE', 'trust'), fc.string()))
             .filter((words) => words.length !== 1 || words[0]?.toLowerCase() !== 'restore'),
           async (words) => {
-            expect(await prefix(words)).toContain(antinukePrefixHint);
+            expect(await prefix(words)).toContain(antinukePrefixHint('?'));
           },
         ),
         { numRuns: 100 },

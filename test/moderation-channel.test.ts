@@ -17,11 +17,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
-import {
-  beginQuarantine,
-  endQuarantine,
-  quarantinedStaffText,
-} from '../src/features/antinuke/store.js';
+import { beginQuarantine, endQuarantine, quarantinedText } from '../src/features/antinuke/store.js';
 import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
 import {
@@ -313,10 +309,10 @@ describe('channel moderation authority', () => {
     const prompt = await h.run('purge', { count: 2 });
     beginQuarantine(db, { guildId, userId: actorId, roleIds: [], now: 1 });
     const pressed = await h.press(prompt.id, 'confirm');
-    expect(pressed.text).toContain(quarantinedStaffText);
+    expect(pressed.text).toContain(quarantinedText('?'));
     expect(pressed.text).toContain('Nothing was deleted');
     expect(h.origin.post).not.toHaveBeenCalled();
-    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedStaffText);
+    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedText('?'));
     expect(h.origin.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).all()).toEqual([]);
     endQuarantine(db, guildId, actorId);
@@ -331,7 +327,7 @@ describe('channel moderation authority', () => {
       return undefined;
     });
 
-    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedStaffText);
+    expect((await h.run('slowmode', { duration: '15' })).text).toBe(quarantinedText('?'));
     expect(h.origin.channel.rateLimitPerUser).toBe(0);
     expect(db.select().from(moderationCases).all()).toEqual([]);
   });
@@ -471,7 +467,7 @@ describe('channel moderation purge', () => {
   });
 
   it.each([
-    ['quarantine', quarantinedStaffText],
+    ['quarantine', quarantinedText('?')],
     ['permission loss', 'You need View Channel, Read Message History and Manage Messages'],
   ] as const)('refuses purge after %s during the candidate scan', async (change, reason) => {
     const h = setup();
@@ -510,7 +506,7 @@ describe('channel moderation purge', () => {
     });
 
     const { text } = await h.purge({ count: 2 });
-    expect(text).toContain(quarantinedStaffText);
+    expect(text).toContain(quarantinedText('?'));
     expect(transport).not.toHaveBeenCalled();
     expect(isOwnDelete('23', '31')).toBe(false);
     expect(db.select().from(moderationCases).all()).toMatchObject([{ status: 'failed' }]);
@@ -664,6 +660,18 @@ describe('channel moderation purge', () => {
     }
     await h.run('slowmode', { duration: '5' });
     expect(h.origin.channel.rateLimitPerUser).toBe(5);
+  });
+
+  it('keeps the busy channels on the container, shared by every copy of the module', async () => {
+    const h = setup();
+    // A set another copy of the module put there is the one this copy reads.
+    container.moderationBusyChannels = new Set(['23']);
+    try {
+      expect((await h.run('slowmode', { duration: '5' })).text).toContain('in progress');
+    } finally {
+      container.moderationBusyChannels = undefined;
+    }
+    expect(h.origin.channel.rateLimitPerUser).toBe(0);
   });
 });
 

@@ -29,7 +29,7 @@ export interface ModerationCommandSpec {
   description: string;
   /** The default member permissions: who sees the command at all. */
   permissions: bigint;
-  /** The prefix usage, shown when the arguments do not make sense. */
+  /** The prefix form after the prefix (`warn <user> <reason>`), shown when its arguments do not make sense. */
   usage: string;
   /** Whether this command acts on a member or on a channel. */
   kind: 'member' | 'channel';
@@ -95,7 +95,7 @@ export const memberCommandSpecs = {
     name: 'warn',
     description: 'Record a warning, for a member or someone who left (no DM then)',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?warn <user> <reason>`',
+    usage: 'warn <user> <reason>',
     kind: 'member',
     action: 'warn',
     options: (builder) => {
@@ -111,7 +111,7 @@ export const memberCommandSpecs = {
     name: 'revoke-warning',
     description: 'Revoke a warning without erasing either record',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?revoke-warning <case> [reason]`',
+    usage: 'revoke-warning <case> [reason]',
     kind: 'member',
     action: 'revoke-warning',
     options: (builder) => {
@@ -124,7 +124,7 @@ export const memberCommandSpecs = {
     name: 'note',
     description: 'Add a private staff note to a user’s history, even after they left',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?note <user> <text>`',
+    usage: 'note <user> <text>',
     kind: 'member',
     action: 'note',
     options: (builder) => {
@@ -144,7 +144,7 @@ export const memberCommandSpecs = {
     name: 'kick',
     description: 'Kick a member (Kick Members)',
     permissions: PermissionFlagsBits.KickMembers,
-    usage: 'Usage: `?kick <user> [reason]`',
+    usage: 'kick <user> [reason]',
     kind: 'member',
     action: 'kick',
     options: (builder) => {
@@ -159,7 +159,7 @@ export const memberCommandSpecs = {
     name: 'ban',
     description: 'Ban a user by selection or ID (Ban Members)',
     permissions: PermissionFlagsBits.BanMembers,
-    usage: 'Usage: `?ban <user> [reason] [--duration 7d] [--delete-hours 24]`',
+    usage: 'ban <user> [reason] [--duration 7d] [--delete-hours 24]',
     kind: 'member',
     action: 'ban',
     options: (builder) => {
@@ -189,7 +189,7 @@ export const memberCommandSpecs = {
     name: 'unban',
     description: 'Lift a ban, by user ID (Ban Members)',
     permissions: PermissionFlagsBits.BanMembers,
-    usage: 'Usage: `?unban <user-id> [reason]`',
+    usage: 'unban <user-id> [reason]',
     kind: 'member',
     action: 'unban',
     options: (builder) => {
@@ -200,7 +200,7 @@ export const memberCommandSpecs = {
     name: 'timeout',
     description: 'Time out a member for up to 28 days (Moderate Members)',
     permissions: PermissionFlagsBits.ModerateMembers,
-    usage: 'Usage: `?timeout <user> <duration> [reason]`',
+    usage: 'timeout <user> <duration> [reason]',
     kind: 'member',
     action: 'timeout',
     options: (builder) => {
@@ -222,7 +222,7 @@ export const memberCommandSpecs = {
     name: 'untimeout',
     description: 'Remove a member’s timeout (Moderate Members)',
     permissions: PermissionFlagsBits.ModerateMembers,
-    usage: 'Usage: `?untimeout <user> [reason]`',
+    usage: 'untimeout <user> [reason]',
     kind: 'member',
     action: 'untimeout',
     options: (builder) => {
@@ -233,7 +233,7 @@ export const memberCommandSpecs = {
     name: 'case',
     description: 'Privately read one case from this server, note text included',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?case <case>`',
+    usage: 'case <case>',
     kind: 'member',
     action: 'case',
     options: (builder) => {
@@ -244,7 +244,7 @@ export const memberCommandSpecs = {
     name: 'history',
     description: 'Privately browse a user’s cases, newest first, even after they left',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?history <user> [--active-warnings]`',
+    usage: 'history <user> [--active-warnings]',
     kind: 'member',
     action: 'history',
     options: (builder) => {
@@ -266,7 +266,7 @@ export const channelCommandSpecs = {
     name: 'purge',
     description: 'Check recent messages and delete them after you confirm (Manage Messages)',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'Usage: `?purge <count> [reason] [--author <user>]`',
+    usage: 'purge <count> [reason] [--author <user>]',
     kind: 'channel',
     action: 'purge',
     options: (builder) => {
@@ -294,7 +294,7 @@ export const channelCommandSpecs = {
     name: 'slowmode',
     description: 'Set slowmode in a text channel (Manage Channels)',
     permissions: PermissionFlagsBits.ManageChannels,
-    usage: 'Usage: `?slowmode <duration> [reason]`',
+    usage: 'slowmode <duration> [reason]',
     kind: 'channel',
     action: 'slowmode',
     options: (builder) => {
@@ -314,7 +314,7 @@ export const channelCommandSpecs = {
     name: 'lock',
     description: 'Deny sending and thread permissions for @everyone (Manage Roles)',
     permissions: PermissionFlagsBits.ManageRoles,
-    usage: 'Usage: `?lock [reason]`',
+    usage: 'lock [reason]',
     kind: 'channel',
     action: 'lock',
     options: (builder) => {
@@ -325,7 +325,7 @@ export const channelCommandSpecs = {
     name: 'unlock',
     description: 'Restore the saved @everyone permissions (Manage Roles)',
     permissions: PermissionFlagsBits.ManageRoles,
-    usage: 'Usage: `?unlock [reason]`',
+    usage: 'unlock [reason]',
     kind: 'channel',
     action: 'unlock',
     options: (builder) => {

@@ -163,11 +163,11 @@ describe('downloadImage', () => {
     expect(await message(downloadImage(media(), { fetch }))).toBe(messages.download);
   });
 
-  it('maps its own timeout to a download error', async () => {
+  it('maps its own timeout to a timeout error, not a generic download one', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
     try {
       const result = await message(downloadImage(media(), { fetch: hangingFetch() }));
-      expect(result).toBe(messages.download);
+      expect(result).toBe(messages.downloadTimeout);
       expect(timeout).toHaveBeenCalledWith(limits.downloadTimeoutMs);
     } finally {
       timeout.mockRestore();

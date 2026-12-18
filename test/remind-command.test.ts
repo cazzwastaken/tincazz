@@ -179,7 +179,7 @@ describe('?remind', () => {
 
   it('answers an error card and stores nothing for bad input', async () => {
     const reply = await send('?remind 5m', '13');
-    expect(cardText(reply)).toBe(remindMessages.noText);
+    expect(cardText(reply)).toBe(remindMessages.noText('?'));
     expect(rows('13')).toEqual([]);
   });
 
@@ -232,9 +232,9 @@ describe('/remind set', () => {
     const botBlocked = slash('set', '25', { in: '30m', text: 'x' }, 'server', {
       channel: channelStub(denied),
     });
-    expect(cardText(await run(botBlocked))).toBe(remindMessages.botCannotPost);
+    expect(cardText(await run(botBlocked))).toBe(remindMessages.botCannotPost('?'));
     const timedOut = slash('set', '25', { in: '30m', text: 'x' }, 'server', { timedOut: true });
-    expect(cardText(await run(timedOut))).toBe(remindMessages.youCannotPost);
+    expect(cardText(await run(timedOut))).toBe(remindMessages.youCannotPost('?'));
     expect(rows('25')).toEqual([]);
   });
 

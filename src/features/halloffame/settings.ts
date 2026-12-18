@@ -5,6 +5,7 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type GuildMember,
+  MessageFlags,
   PermissionFlagsBits,
   type PermissionsBitField,
 } from 'discord.js';
@@ -157,13 +158,15 @@ export async function hallSetCommand(
   const problem = hallChannelProblem(channel, me);
   if (problem) return interaction.reply(errorReply(problem));
 
+  // The intro post can wait on a rate limit past the three seconds an interaction gets to answer.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let sent: { id: string };
   try {
     sent = await channel.send(cardReply(hallIntroCard(channel.id, threshold, interaction.user.id)));
   } catch (error) {
     deps.logger.warn(`Could not confirm the Hall of Fame channel ${channel.id}`, error);
-    return interaction.reply(
-      errorReply(`I couldn't post in <#${channel.id}>, so nothing changed.`),
+    return interaction.editReply(
+      cardReply(card(accents.error, `I couldn't post in <#${channel.id}>, so nothing changed.`)),
     );
   }
 
@@ -174,7 +177,7 @@ export async function hallSetCommand(
       : undefined;
   if (conflict) {
     void deleteSyncedCard(channel.id, sent.id, 'Hall of Fame intro');
-    return interaction.reply(errorReply(conflict));
+    return interaction.editReply(cardReply(card(accents.error, conflict)));
   }
 
   const now = Date.now();
@@ -198,9 +201,12 @@ export async function hallSetCommand(
     now,
   );
   const moved = previous.channelId ? ` Posts already in <#${previous.channelId}> stay there.` : '';
-  await interaction.reply(
-    ephemeral(
-      `Set the Hall of Fame to <#${channel.id}>: a message needs ${peopleLabel(threshold)} to be posted there.${moved} ${notRetroactive}`,
+  await interaction.editReply(
+    cardReply(
+      card(
+        accents.brand,
+        `Set the Hall of Fame to <#${channel.id}>: a message needs ${peopleLabel(threshold)} to be posted there.${moved} ${notRetroactive}`,
+      ),
     ),
   );
 }

@@ -139,8 +139,8 @@ describe('modLogCard reminder_created', () => {
     expect(JSON.stringify(modLogCard({ ...event, via: 'slash' }, 1)).includes('/remind')).toBe(
       true,
     );
-    expect(JSON.stringify(modLogCard({ ...event, via: 'prefix' }, 1)).includes('?remind')).toBe(
-      true,
-    );
+    expect(
+      JSON.stringify(modLogCard({ ...event, via: 'prefix' }, 1)).includes('remind prefix command'),
+    ).toBe(true);
   });
 });

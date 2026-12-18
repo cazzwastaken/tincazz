@@ -7,7 +7,6 @@ import {
   avatarUrl,
   avatarUsage,
   canAttachFiles,
-  commandPrefix,
   commandRemainder,
   limits,
   messages,
@@ -20,6 +19,7 @@ import {
   replyWithImage,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const avatarMenu = 'Avatar';
@@ -90,7 +90,7 @@ export class AvatarCommand extends Command {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
 
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     const parsed = parseAvatarArgs(
       commandRemainder(message.content, prefix, args.commandContext.commandName),
     );

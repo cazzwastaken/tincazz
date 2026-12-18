@@ -11,8 +11,8 @@ import { errorReply } from '../../features/ui/index.js';
 
 /**
  * `/explain message:<link or ID>`: asks the AI about a message in this channel. A slash command
- * rather than a message context menu because Discord allows only five of those per app and the
- * image commands use them all. It has no prefix form, so "@bot explain this code" is still a
+ * rather than a message context menu: Discord allows 15 of those per app, and each one crowds the
+ * Apps menu of every message. It has no prefix form, so "@bot explain this code" is still a
  * question for the AI (only commands with a `messageRun` count as commands after a mention).
  */
 export class ExplainCommand extends Command {

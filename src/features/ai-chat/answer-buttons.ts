@@ -48,7 +48,7 @@ export async function answerAgain(
     ...(original?.stickers ? { stickers: original.stickers } : {}),
     reply: (options) =>
       // A message edit, not an interaction one: it can also clear a "no link embeds" flag.
-      posted.edit({ ...editPayload(options), flags: options.flags ?? 0 } as never),
+      posted.edit(editPayload(options) as never),
   });
   const outcome = await answerMention(message, deps, {
     question: action === 'redo' ? turn.question : aiChat.shorterQuestion,

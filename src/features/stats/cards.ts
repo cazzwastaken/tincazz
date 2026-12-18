@@ -69,7 +69,9 @@ export function profileCard(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent('## Stats'),
       new TextDisplayBuilder().setContent(
-        `<@${userId}> · **${coins(profile.balance)}** coins · rank #${profile.rank}`,
+        `<@${userId}> · **${coins(profile.balance)}** coins · ${
+          profile.rank === undefined ? 'unranked' : `rank #${profile.rank}`
+        }`,
       ),
     )
     .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl));

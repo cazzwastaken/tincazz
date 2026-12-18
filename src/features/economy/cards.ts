@@ -21,7 +21,11 @@ export const ecoNeedsManageServer = 'You need the Manage Server permission to us
 
 export const ecoNeedsReason = 'Give a reason for the adjustment.';
 
-export function balanceCard(userId: string, wallet: { balance: number; rank: number } | undefined) {
+/** `rank` is unset for an empty wallet: the coins board only ranks a balance above 0. */
+export function balanceCard(
+  userId: string,
+  wallet: { balance: number; rank: number | undefined } | undefined,
+) {
   if (!wallet) {
     return card(accents.brand, '## Balance', `<@${userId}> hasn't played yet.`);
   }
@@ -29,7 +33,7 @@ export function balanceCard(userId: string, wallet: { balance: number; rank: num
     accents.brand,
     '## Balance',
     `<@${userId}> has **${coins(wallet.balance)}** coins`,
-    `-# Rank #${wallet.rank} by coins`,
+    wallet.rank === undefined ? '-# Not ranked by coins' : `-# Rank #${wallet.rank} by coins`,
   );
 }
 

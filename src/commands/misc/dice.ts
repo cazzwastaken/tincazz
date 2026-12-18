@@ -20,6 +20,7 @@ import {
 } from '../../features/dice/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { gameChannelDenied } from '../../features/settings/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The `on` choices: the label and the call code it stands for. */
@@ -77,7 +78,7 @@ export class DiceCommand extends Command {
     const surface = messageSurface(message);
     const parsed = parseDiceArgs(rest.split(/\s+/));
     if (parsed === undefined) {
-      return surface.error(diceUsage);
+      return surface.error(diceUsage(serverPrefix(message.guildId)));
     }
     return this.roll(surface, parsed.bet, parsed.call);
   }

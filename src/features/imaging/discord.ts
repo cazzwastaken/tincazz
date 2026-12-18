@@ -677,9 +677,13 @@ export function prefixImageFailure(result: { error: string | null }, usage: stri
   return result.error ? prefixImageError(result.error) : prefixImageUsage(usage);
 }
 
-/** Whether the bot may attach files in the channel of a prefix message (fetches itself if uncached). */
+/**
+ * Whether the bot may attach files in the channel of a prefix message (fetches itself if uncached;
+ * a failed fetch reads as no).
+ */
 export async function canAttachFiles(message: Message): Promise<boolean> {
-  const me = message.guild?.members.me ?? (await message.guild?.members.fetchMe());
+  const me =
+    message.guild?.members.me ?? (await message.guild?.members.fetchMe().catch(() => null));
   return Boolean(
     me &&
       message.guild &&
@@ -687,12 +691,6 @@ export async function canAttachFiles(message: Message): Promise<boolean> {
       'permissionsFor' in message.channel &&
       message.channel.permissionsFor(me)?.has(PermissionFlagsBits.AttachFiles),
   );
-}
-
-/** The configured command prefix (`COMMAND_PREFIX`), as set on the client. */
-export function commandPrefix(client: Client): string {
-  const configured = client.options.defaultPrefix;
-  return (Array.isArray(configured) ? configured[0] : configured) ?? '?';
 }
 
 /**

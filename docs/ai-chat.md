@@ -44,7 +44,7 @@ read text and code files attached to a question (see "Attachments").
   press them. Regenerate asks the same question again from the same earlier turns; Shorter asks the
   model to shorten that answer. Both edit the answer in place, count like a new question for the
   per-user wait, and keep the old answer (with a private note) if the new one fails. They stop
-  working when the conversation is past its 6 hours.
+  working once that answer is more than 6 hours old.
 - **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
   "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
   turned that on with `/settings aichat context`. See "Channel context" below.
@@ -64,7 +64,8 @@ read text and code files attached to a question (see "Attachments").
   it. When the operator enabled web search, a question that names a source or asks about something
   recent is searched first and the top pages are opened and read, a link in a question is opened too, and the model can also ask for a search itself when it does not know something (the query is written by the model and may draw on the earlier turns of the conversation); the top results go to the model too; the query is sent to the bot's own search service (SearXNG), which asks public search engines.
   Staff turning AI chat on are choosing to send their members' questions there.
-- One question per 10 seconds each, and about 20 a minute across every server. A question held
+- One question per 10 seconds each, and about 20 questions a minute across every server (a retry
+  or a web search does not count again). A question held
   back by a limit gets no reply: the bot reacts with ⏳ instead, at most once a minute per person
   (only with Add Reactions).
 - A daily budget is shared by every server. When it runs out the bot says so once, then stays

@@ -28,6 +28,7 @@ export {
   type SettledSpin,
   type SpinMessages,
   type SpinRequest,
+  settleLoggedSpin,
   settleSpin,
   spin,
 } from './spin.js';

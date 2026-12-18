@@ -98,6 +98,15 @@ async function run(
   });
   client.emit(Events.InteractionCreate, interaction as never);
   await wait(100);
+  // A command that posts first defers privately and then edits its answer in.
+  const [deferred] = (interaction.deferReply.mock.calls[0] ?? []) as unknown as [
+    { flags: number }?,
+  ];
+  if (deferred) {
+    expect(interaction.reply).not.toHaveBeenCalled();
+    const [edit] = interaction.editReply.mock.calls[0] as unknown as [unknown];
+    return { text: JSON.stringify(edit), flags: deferred.flags };
+  }
   const [reply] = interaction.reply.mock.calls[0] as unknown as [{ flags: number }];
   return { text: JSON.stringify(reply), flags: reply.flags };
 }

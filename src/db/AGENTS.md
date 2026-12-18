@@ -4,3 +4,9 @@ The Drizzle schema (`schema.ts`) and `openDatabase`, exposed as `container.db`. 
 the `VACUUM INTO` snapshots (`pre-migrate-*` before a migration, which refuses to start when it
 cannot be written, `daily-*` from the scheduler) and their pruning. Rules for changing the schema
 are in the root "Database".
+
+A migration generated on a branch must stay the newest one in `drizzle/meta/_journal.json` when it
+merges: the migrator applies only entries whose `when` is newer than the last one it ran, so an
+older one merged after a newer one is silently skipped. When `main` gained a migration since yours,
+delete yours and run `pnpm db:generate` again after rebasing. `test/repo-invariants.test.ts`
+checks the order.

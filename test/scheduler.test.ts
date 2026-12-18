@@ -64,6 +64,50 @@ describe('scheduler', () => {
     stop();
   });
 
+  it('runs an hourly job on a tick that comes a few milliseconds early', async () => {
+    container.db
+      .insert(jobRuns)
+      .values({ name: 'a', lastRunAt: Date.now() - hour + 1 })
+      .run();
+    const run = vi.fn(async () => true);
+    const stop = startJobs(client, [{ name: 'a', everyMs: hour, run }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('does not run an hourly job again soon after a restart', async () => {
+    container.db
+      .insert(jobRuns)
+      .values({ name: 'a', lastRunAt: Date.now() - 40 * 60_000 })
+      .run();
+    const run = vi.fn(async () => true);
+    const stop = startJobs(client, [{ name: 'a', everyMs: hour, run }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('runs a daily job a few milliseconds early but not hours early', async () => {
+    container.db
+      .insert(jobRuns)
+      .values([
+        { name: 'early', lastRunAt: Date.now() - day + 1 },
+        { name: 'recent', lastRunAt: Date.now() - day + 2 * hour },
+      ])
+      .run();
+    const early = vi.fn(async () => true);
+    const recent = vi.fn(async () => true);
+    const stop = startJobs(client, [
+      { name: 'early', everyMs: day, run: early },
+      { name: 'recent', everyMs: day, run: recent },
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(early).toHaveBeenCalledTimes(1);
+    expect(recent).not.toHaveBeenCalled();
+    stop();
+  });
+
   it('retries a failed run on the next tick', async () => {
     const run = vi.fn<Job['run']>().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const stop = startJobs(client, [{ name: 'a', everyMs: day, run }]);

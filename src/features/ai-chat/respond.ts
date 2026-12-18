@@ -174,8 +174,8 @@ export interface AiChatDeps {
   yieldsMention?(word: string): boolean;
   /** The bot's own commands as a prompt block (`buildCommandSummary`), so it can explain itself. */
   commandSummary?: string;
-  /** The prefix of prefix commands: a follow-up that starts with it is a command, not a question. */
-  prefix?: string | readonly string[] | null;
+  /** A server's prefix for prefix commands: a follow-up that starts with it is a command, not a question. */
+  prefix?(guildId: string): string;
   logger: { warn(message: string): void; error(message: string): void };
   now?: () => number;
 }
@@ -436,14 +436,12 @@ function plainFallback(title: string | undefined, body: string): string {
 }
 
 /** Whether a message is a prefix command the framework runs ("?gamba 100", not "? why"). */
-function isPrefixCommand(content: string, deps: AiChatDeps): boolean {
-  const prefixes = typeof deps.prefix === 'string' ? [deps.prefix] : [...(deps.prefix ?? [])];
+function isPrefixCommand(content: string, guildId: string, deps: AiChatDeps): boolean {
+  const prefix = deps.prefix?.(guildId);
   const text = content.trimStart();
-  return prefixes.some((prefix) => {
-    if (prefix === '' || !text.startsWith(prefix)) return false;
-    const word = /^\S+/.exec(text.slice(prefix.length))?.[0];
-    return word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()));
-  });
+  if (!prefix || !text.startsWith(prefix)) return false;
+  const word = /^\S+/.exec(text.slice(prefix.length))?.[0];
+  return word !== undefined && (deps.isCommand(word) || deps.isCommand(word.toLowerCase()));
 }
 
 /** Whether the message has any attachment at all. */
@@ -472,7 +470,7 @@ function questionOf(
   }
   if (parentId === null || !message.guildId) return undefined;
   if (!isTurn(deps.db, parentId, { guildId: message.guildId, now: at })) return undefined;
-  if (isPrefixCommand(message.content, deps)) return undefined;
+  if (isPrefixCommand(message.content, message.guildId, deps)) return undefined;
   const text = truncateChars(message.content.trim(), aiChat.maxQuestionChars).trimEnd();
   return text === '' ? undefined : text;
 }

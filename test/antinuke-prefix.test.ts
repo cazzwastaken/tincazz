@@ -68,7 +68,7 @@ it('?antinuke restore lifts the quarantine that took the sender’s Administrato
 it.each(['?antinuke', '?antinuke disable', '?antinuke restore <@200000000000000005>'])(
   '%s only answers what the prefix form does',
   async (content) => {
-    expect((await send(content)).text).toContain(antinukePrefixHint);
+    expect((await send(content)).text).toContain(antinukePrefixHint('?'));
     expect(isQuarantined(container.db, guildId, actorId)).toBe(true);
   },
 );

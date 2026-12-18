@@ -13,7 +13,6 @@ import {
   canAttachFiles,
   captionModalTextId,
   captionUsage,
-  commandPrefix,
   commandRemainder,
   encodeCaptionModalId,
   hasDirectSource,
@@ -39,6 +38,7 @@ import {
   stashCaptionTarget,
 } from '../../features/imaging/index.js';
 import { everywhere } from '../../features/install/index.js';
+import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
@@ -168,7 +168,7 @@ export class CaptionCommand extends Command {
     ) {
       return;
     }
-    const prefix = commandPrefix(this.container.client);
+    const prefix = serverPrefix(message.guildId);
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }

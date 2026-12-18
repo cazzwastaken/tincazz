@@ -3,7 +3,7 @@
 Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome. This guide covers
 how to get set up and what a pull request needs to be merged. [AGENTS.md](AGENTS.md) holds the
 full conventions (layout, where to change things, database, Discord quirks, economy rules) and
-applies to humans as much as to AI agents. Each feature folder in `src/features/` has its own
+applies to humans as much as to AI agents. Most feature folders in `src/features/` have their own
 AGENTS.md with that feature's rules; read it before changing the feature. Game rules for players are in
 [docs/games.md](docs/games.md), and the operator guide is [docs/deploy.md](docs/deploy.md).
 
@@ -59,7 +59,7 @@ The SQLite database is created under `./data/` on first start.
 8. Games run through the shared animation flow (`runAnimatedGame`) and settle in one transaction
    with `settleStake`; do not hand-roll the bet and payout ledger steps (AGENTS.md "Where to
    change things" and `src/features/animation/AGENTS.md`).
-9. Guild specifics (log channels, auto-roles, the jackpot role, game channels, AI chat, the
+9. Guild specifics (the command prefix, log channels, auto-roles, the jackpot role, game channels, AI chat, the
    honeypot, the Hall of Fame channel and its exemptions) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and
@@ -120,7 +120,10 @@ The economy is balanced deliberately. Changes here get extra review:
 - Dice payouts (`returnBps` in `src/features/dice/config.ts`) return 99%.
   `test/dice-evaluate.test.ts` fails if the return leaves 98.5–99.5%.
 - A new coin faucet needs its own ledger reason, a claim function in `src/features/economy/` that
-  writes in one transaction, and coverage in `test/fuzz-economy.test.ts`.
+  writes in one transaction, and coverage in `test/fuzz-economy.test.ts` (an op, and its cooldown
+  or rate check in `expectCooldownsHeld`).
+- Cashback stays under every game's edge per coin staked: a refund on losses alone would pay
+  high-variance betting. `test/economy-cashback.test.ts` checks it against dice, coinflip and gamba.
 
 Explain the reasoning (and the numbers) in the pull request.
 

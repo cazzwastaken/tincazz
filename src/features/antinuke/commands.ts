@@ -10,6 +10,7 @@ import {
 import type { AntinukeMode } from '../../db/schema.js';
 import { addBotText } from '../install/index.js';
 import { logConfig, logMod } from '../logs/send.js';
+import { serverPrefix } from '../settings/prefix.js';
 import { accents, card, cardReply, messageErrorReply, withFiles } from '../ui/index.js';
 import { antinukeLimits, antinukePermissions } from './config.js';
 import { nukeTracker } from './detect.js';
@@ -234,8 +235,9 @@ async function restore(
   );
 }
 
-export const antinukePrefixHint =
-  '`?antinuke restore` ends your own quarantine. Everything else is in `/antinuke`.';
+/** What the prefix form does, with the server's prefix. */
+export const antinukePrefixHint = (prefix: string) =>
+  `\`${prefix}antinuke restore\` ends your own quarantine. Everything else is in \`/antinuke\`.`;
 
 /**
  * `?antinuke restore`: ends the sender's own quarantine, nothing else. Discord hides `/antinuke`
@@ -245,7 +247,7 @@ export async function antinukePrefixCommand(message: Message, words: readonly st
   const { guild } = message;
   if (!guild) return;
   if (words.length !== 1 || words[0]?.toLowerCase() !== 'restore') {
-    return message.reply(messageErrorReply(antinukePrefixHint));
+    return message.reply(messageErrorReply(antinukePrefixHint(serverPrefix(guild.id))));
   }
   const userId = message.author.id;
   // Before any request to Discord: anyone can send this.

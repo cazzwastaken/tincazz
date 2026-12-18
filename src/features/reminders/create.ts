@@ -12,18 +12,19 @@ export interface ChannelProblem {
   message: string;
 }
 
-/** What blocks a channel reminder at creation; null when it can be posted. */
+/** What blocks a channel reminder at creation; null when it can be posted. `prefix` is the server's. */
 export function channelProblem(
   channel: GuildBasedChannel | null,
   owner: GuildMember | null,
   me: GuildMember | null,
+  prefix: string,
 ): ChannelProblem | null {
-  const bot = { kind: 'bot', message: remindMessages.botCannotPost } as const;
+  const bot = { kind: 'bot', message: remindMessages.botCannotPost(prefix) } as const;
   // An uncached channel or bot member could not be posted in at delivery either.
   if (!channel || !me) return bot;
   const blocker = channelBlocker(channel, owner, me);
   if (blocker === 'bot') return bot;
-  if (blocker === 'owner') return { kind: 'owner', message: remindMessages.youCannotPost };
+  if (blocker === 'owner') return { kind: 'owner', message: remindMessages.youCannotPost(prefix) };
   return null;
 }
 

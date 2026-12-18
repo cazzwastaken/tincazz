@@ -70,7 +70,7 @@ export const aiChat = {
   /** The bot's own commands, listed in the system message. */
   commands: {
     intro:
-      'The commands of this bot, which people use as slash commands (many also work with the ? prefix). Use these names and descriptions when someone asks what the bot can do or how to do something with it, and do not invent commands that are not listed:',
+      'The commands of this bot, which people use as slash commands (many also work as prefix commands, with a prefix each server can change; /help shows it). Use these names and descriptions when someone asks what the bot can do or how to do something with it, and do not invent commands that are not listed:',
     /** Characters of the list kept; the rest of the commands are left out. */
     maxChars: 4_000,
   },

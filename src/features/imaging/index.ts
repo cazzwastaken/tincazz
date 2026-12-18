@@ -53,7 +53,6 @@ export {
   avatarUrl,
   canAttachFiles,
   canReadHistory,
-  commandPrefix,
   type InteractionContext,
   interactionInputs,
   interactionMentionNames,
