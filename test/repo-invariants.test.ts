@@ -130,4 +130,18 @@ describe('repo invariants', () => {
       'Sapphire auto-loads every .ts here and rejects a file without a piece class export. Put helpers in src/features/<name>/.',
     ).toEqual([]);
   });
+
+  it('keeps the migration journal in order', () => {
+    const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
+      entries: { idx: number; when: number; tag: string }[];
+    };
+    const msg =
+      'drizzle/meta/_journal.json must list migrations with sequential idx and strictly increasing when: the migrator applies only entries newer than the last one it ran, so an older `when` merged after a newer one is silently skipped in production. Regenerate the migration after rebasing.';
+    let previous = 0;
+    journal.entries.forEach((entry, i) => {
+      expect(entry.idx, msg).toBe(i);
+      expect(entry.when, `${msg} (${entry.tag})`).toBeGreaterThan(previous);
+      previous = entry.when;
+    });
+  });
 });
