@@ -12,7 +12,6 @@ import {
   claimBailout,
   claimCollect,
   claimDaily,
-  coinsRank,
   collect,
   EconomyError,
   findWallet,
@@ -363,7 +362,6 @@ function expectInvariants(db: Db): void {
       'a departed wallet is off the board',
     ).toBe(false);
     expect(leaderboardRank(db, guildId, 'coins', userId)).toBeUndefined();
-    expect(coinsRank(db, guildId, userId)).toBeUndefined();
   }
   for (const wallet of db.select().from(wallets).all()) {
     expect(Number.isSafeInteger(wallet.balance)).toBe(true);
@@ -585,7 +583,6 @@ describe('economy fuzz', () => {
             const wallet = getOrCreateWallet(db, guildId, userId, 1);
             expect(wallet).toMatchObject({ guildId, userId, balance: startingBalance });
             expect(findWallet(db, guildId, userId)).toEqual(wallet);
-            expect(coinsRank(db, guildId, userId)).toBeGreaterThanOrEqual(1);
             expect(leaderboardRank(db, guildId, 'coins', userId)?.value).toBe(startingBalance);
             const board = leaderboardPage(db, guildId, 'coins', 0);
             expect(board.rows).toEqual([{ userId, value: startingBalance, rank: 1 }]);

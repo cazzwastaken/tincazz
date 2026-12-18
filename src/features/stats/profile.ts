@@ -1,11 +1,13 @@
 import { and, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { playerStats } from '../../db/schema.js';
-import { coinsRank, findWallet, utcDay } from '../economy/index.js';
+import { findWallet, utcDay } from '../economy/index.js';
+import { leaderboardRank } from './leaderboard.js';
 
 export interface PlayerProfile {
   balance: number;
-  rank: number;
+  /** The coins board rank; unset for an empty wallet (the board ranks only a balance above 0). */
+  rank: number | undefined;
   dailyStreak: number;
   spins: number;
   wins: number;
@@ -24,7 +26,7 @@ export interface PlayerProfile {
   rollWon: number;
 }
 
-/** Undefined without a wallet. A missing `player_stats` row reads as zeros. */
+/** Undefined without a wallet or after leaving. A missing `player_stats` row reads as zeros. */
 export function playerProfile(
   db: DbOrTx,
   guildId: string,
@@ -32,10 +34,10 @@ export function playerProfile(
   now: number,
 ): PlayerProfile | undefined {
   const wallet = findWallet(db, guildId, userId);
-  const rank = coinsRank(db, guildId, userId);
-  if (!wallet || rank === undefined) {
+  if (!wallet || wallet.departedAt !== null) {
     return undefined;
   }
+  const rank = leaderboardRank(db, guildId, 'coins', userId)?.rank;
   const stats = db
     .select()
     .from(playerStats)

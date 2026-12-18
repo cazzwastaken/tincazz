@@ -54,6 +54,12 @@ describe('profileCard', () => {
     }
   });
 
+  it('shows an empty wallet as unranked', () => {
+    expect(
+      json(profileCard('1', 'https://cdn/a.png', { ...profile, balance: 0, rank: undefined })),
+    ).toContain('<@1> · **0** coins · unranked');
+  });
+
   it('omits the recent block when there are no recent plays', () => {
     expect(json(profileCard('1', 'https://cdn/a.png', profile))).not.toContain('### Recent');
     expect(json(profileCard('1', 'https://cdn/a.png', profile, []))).not.toContain('### Recent');

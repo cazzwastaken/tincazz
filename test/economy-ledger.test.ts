@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { ledger, wallets } from '../src/db/schema.js';
 import {
-  coinsRank,
   credit,
   debit,
   findWallet,
@@ -118,24 +117,5 @@ describe('credit and debit', () => {
       }
     }
     expectLedgerConsistent(db);
-  });
-});
-
-describe('coinsRank', () => {
-  it('ranks by balance', () => {
-    for (const id of ['1', '2', '3']) getOrCreateWallet(db, guildId, id, 0);
-    credit(db, { guildId, userId: '1', amount: 500, reason: 'daily', now: 1 });
-    expect([1, 2, 3].map((id) => coinsRank(db, guildId, String(id)))).toEqual([1, 2, 3]);
-  });
-
-  it('breaks ties by numeric user id', () => {
-    getOrCreateWallet(db, guildId, '10', 0);
-    getOrCreateWallet(db, guildId, '9', 0);
-    expect(coinsRank(db, guildId, '9')).toBe(1);
-    expect(coinsRank(db, guildId, '10')).toBe(2);
-  });
-
-  it('is undefined for an unknown user', () => {
-    expect(coinsRank(db, guildId, '1')).toBeUndefined();
   });
 });

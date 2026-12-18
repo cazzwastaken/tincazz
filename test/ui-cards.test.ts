@@ -124,6 +124,14 @@ describe('balanceCard', () => {
     ]);
   });
 
+  it('shows an empty wallet as not ranked', () => {
+    expect(texts(balanceCard('1', { balance: 0, rank: undefined }))).toEqual([
+      '## Balance',
+      '<@1> has **0** coins',
+      '-# Not ranked by coins',
+    ]);
+  });
+
   it('says so when there is no wallet', () => {
     expect(texts(balanceCard('1', undefined))).toEqual(['## Balance', "<@1> hasn't played yet."]);
   });

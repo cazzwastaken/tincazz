@@ -8,11 +8,11 @@ import {
 import {
   balanceCard,
   botsHaveNoWallets,
-  coinsRank,
   findWallet,
   getOrCreateWallet,
 } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
+import { leaderboardRank } from '../../features/stats/index.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
@@ -75,8 +75,14 @@ export class BalanceCommand extends Command {
       target.id === caller.id
         ? getOrCreateWallet(db, guildId, target.id, Date.now())
         : findWallet(db, guildId, target.id);
-    const rank = wallet ? coinsRank(db, guildId, target.id) : undefined;
-    const summary = wallet && rank !== undefined ? { balance: wallet.balance, rank } : undefined;
+    // A departed member's wallet reads as never played; an empty one is shown, unranked.
+    const summary =
+      wallet && wallet.departedAt === null
+        ? {
+            balance: wallet.balance,
+            rank: leaderboardRank(db, guildId, 'coins', target.id)?.rank,
+          }
+        : undefined;
     return cardReply(balanceCard(target.id, summary));
   }
 }

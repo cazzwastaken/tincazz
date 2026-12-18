@@ -1,13 +1,10 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
+import { wallets } from '../src/db/schema.js';
 import { settleBotFlip } from '../src/features/coinflip/index.js';
 import { settleRoll } from '../src/features/dice/index.js';
-import {
-  claimDaily,
-  coinsRank,
-  findWallet,
-  getOrCreateWallet,
-} from '../src/features/economy/index.js';
+import { claimDaily, debit, findWallet, getOrCreateWallet } from '../src/features/economy/index.js';
 import { playWager } from '../src/features/gamba/play.js';
 import { playerProfile } from '../src/features/stats/index.js';
 
@@ -65,7 +62,7 @@ describe('playerProfile', () => {
       wagered: 110,
       won: 100,
       balance: findWallet(db, '2', '1')?.balance,
-      rank: coinsRank(db, '2', '1'),
+      rank: 1,
     });
   });
 
@@ -87,6 +84,18 @@ describe('playerProfile', () => {
       rollWagered: 100,
       rollWon: 238,
     });
+  });
+
+  it('shows an empty wallet without a rank, as the coins board does', () => {
+    getOrCreateWallet(db, '2', '1', 0);
+    debit(db, { guildId: '2', userId: '1', amount: 1000, reason: 'bet', now: 1 });
+    expect(playerProfile(db, '2', '1', 1)).toMatchObject({ balance: 0, rank: undefined });
+  });
+
+  it('is undefined after the player left', () => {
+    getOrCreateWallet(db, '2', '1', 0);
+    db.update(wallets).set({ departedAt: 5 }).where(eq(wallets.userId, '1')).run();
+    expect(playerProfile(db, '2', '1', 10)).toBeUndefined();
   });
 
   it('keeps the daily streak through the next day and drops it after', () => {
