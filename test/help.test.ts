@@ -138,7 +138,7 @@ describe('help pages', () => {
     const text = page('aichat');
     expect(text).toContain('@-mention me');
     expect(text).toContain(`cut at ${aiChat.maxQuestionChars} characters`);
-    expect(text).toContain(`${aiChat.globalPerMinute} a minute`);
+    expect(text).toContain(`${aiChat.globalPerMinute} questions a minute`);
     expect(text).toContain('/settings aichat set');
     expect(page('home')).toContain('AI chat');
     for (const word of ['ai', 'ask', 'chat', 'aichat']) expect(parseTopic(word)).toBe('aichat');
