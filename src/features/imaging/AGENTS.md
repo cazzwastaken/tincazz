@@ -365,9 +365,12 @@ the engine, `playOverlay`, and one declarative `OverlayScene` per effect (`boomS
 it covers the page (`cover`, in page long sides, centred), the intro's length and frames, how long
 a still holds the clean picture, and an optional black `revealAt` and `flash`.
 
-- Output: the intro (the sheet played through once, sampled to the frames it gets, over the first
-  page), then the picture: a still's clean page held `holdMs` (looping forever), or the animation
-  with its own delays and loop count, sampled to the frames left. The intro takes at most
+- Output: the intro is the sheet played through once, sampled to the frames it gets, over the first
+  page. A still is its clean page held `holdMs`, then the intro, looping forever: the clean page
+  comes first because thinning (`halveFrames` on the last rung, `sampleFrames` after a pipe step)
+  keeps each group's first page, so a clean page at the end could be dropped and leave the GIF on
+  the fire (and Discord shows the first frame when GIFs do not play). An animation is the intro,
+  then its own frames with their delays and loop count, sampled to the frames left. The intro takes at most
   `introFrames`, all but one frame of a still's budget and half of an animation's, so a slideshow
   gets the same short intro (no long black frame) and a 512 x 2048 still gets 6 frames and its
   hold. `sampling.frames` (`overlaySourceFrames`) tells the decode how many source frames that

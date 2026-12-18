@@ -6,8 +6,10 @@ import {
   budgetFrames,
   type Frames,
   flashAlpha,
+  halveFrames,
   overlayIntroFrames,
   overlaySourceFrames,
+  sampleFrames,
   sheetFrame,
 } from '../src/features/imaging/index.js';
 
@@ -86,26 +88,44 @@ describe('boom timeline', () => {
 });
 
 describe('boom', () => {
-  it('turns a still into the reveal, holding the untouched image at the end', async () => {
+  it('turns a still into the reveal, the untouched image held first', async () => {
     const src = strip(64, 48);
     const out = await applyEffect(src, 'boom');
     expect(out.pages).toBe(boomScene.introFrames + 1);
     expect(out.width).toBe(64);
     expect(out.pageHeight).toBe(48);
     expect(out.loop).toBe(0);
-    expect(out.delay.at(-1)).toBe(boomScene.holdMs);
-    expect(out.delay.slice(0, -1).reduce((a, b) => a + b, 0)).toBe(boomScene.introMs);
-    expect(page(out, out.pages - 1).equals(page(src, 0))).toBe(true);
-    // The first frame is the spark on black: dark corners, a bright middle.
-    const first = page(out, 0);
-    const at = (x: number, y: number) => first[(y * 64 + x) * 4] ?? 0;
+    expect(out.delay[0]).toBe(boomScene.holdMs);
+    expect(out.delay.slice(1).reduce((a, b) => a + b, 0)).toBe(boomScene.introMs);
+    expect(page(out, 0).equals(page(src, 0))).toBe(true);
+    // The intro opens on the spark on black: dark corners, a bright middle.
+    const spark = page(out, 1);
+    const at = (x: number, y: number) => spark[(y * 64 + x) * 4] ?? 0;
     expect(at(0, 0)).toBeLessThan(40);
     expect(at(32, 24)).toBeGreaterThan(at(0, 0));
     // The flash frames are bright all over.
-    const flash = page(out, Math.ceil(boomScene.introFrames * 0.25));
+    const flash = page(out, 1 + Math.ceil(boomScene.introFrames * 0.25));
     let sum = 0;
     for (let i = 0; i < flash.length; i += 4) sum += flash[i] ?? 0;
     expect(sum / (flash.length / 4)).toBeGreaterThan(180);
+  });
+
+  it('keeps the clean image when the ladder or a pipe thins the frames', async () => {
+    const src = strip(64, 48);
+    // 512 x 1800 fits 8 frames: an even count, which `halveFrames` pairs up.
+    const tall = await applyEffect(strip(16, 12), 'boom', { budget: { frames: 8 } });
+    expect(tall.pages).toBe(8);
+    const out = await applyEffect(src, 'boom');
+    for (const thinned of [
+      halveFrames(out),
+      halveFrames(tall),
+      sampleFrames(out, 5),
+      sampleFrames(out, 2),
+    ]) {
+      const clean = thinned.width === 64 ? page(src, 0) : page(strip(16, 12), 0);
+      expect(page(thinned, 0).equals(clean)).toBe(true);
+      expect(thinned.delay[0]).toBeGreaterThanOrEqual(boomScene.holdMs);
+    }
   });
 
   it('is the same every time', async () => {
@@ -118,8 +138,8 @@ describe('boom', () => {
   it('covers a transparent image in black before the reveal and gives its transparency back', async () => {
     const src = strip(32, 32, 1, 0, 0);
     const out = await applyEffect(src, 'boom');
-    expect(alphaOf(page(out, 0)).every((a) => a === 255)).toBe(true);
-    expect(alphaOf(page(out, out.pages - 1)).every((a) => a === 0)).toBe(true);
+    expect(alphaOf(page(out, 1)).every((a) => a === 255)).toBe(true);
+    expect(alphaOf(page(out, 0)).every((a) => a === 0)).toBe(true);
   });
 
   it('plays an animation after the intro with its own frames, delays and loop count', async () => {
@@ -147,7 +167,7 @@ describe('boom', () => {
     );
     const tall = await applyEffect(strip(512, 2048), 'boom');
     expect(tall.pages).toBe(budgetFrames(512 * 2048));
-    expect(tall.delay.at(-1)).toBe(boomScene.holdMs);
+    expect(tall.delay[0]).toBe(boomScene.holdMs);
     const small = await applyEffect(strip(512, 512, 40, 40), 'boom', { budget: { frames: 4 } });
     expect(small.pages).toBe(4);
   }, 30_000);

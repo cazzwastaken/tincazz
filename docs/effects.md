@@ -115,8 +115,8 @@ away: about half of each side at 5, three quarters at 10.
 ## Overlay
 
 Found animations played over the picture, like a green screen clip in a video editor. A still
-becomes the clip, then the picture held for a few seconds before it loops; on a GIF the clip plays
-first (over its first frame), then the GIF itself. A long GIF gives the clip about a dozen of the
+shows the picture for a few seconds, then the clip, in a loop; on a GIF the clip plays first (over
+its first frame), then the GIF itself. A long GIF gives the clip about a dozen of the
 frames it keeps (fewer on a tall one, never more than half).
 
 | Effect | What it does                                                                                                                                            |

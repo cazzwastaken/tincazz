@@ -29,9 +29,9 @@ export interface OverlaySheet {
 
 /**
  * How an overlay plays. The scene is an intro of a few frames over the image (the sheet played
- * through once, sampled to the frames it gets), then the image itself: a still holds its clean
- * last frame for `holdMs`, an animation plays on after the intro. Positions in the intro (`q`) run
- * from 0 at its first frame towards 1 at the image.
+ * through once, sampled to the frames it gets) and the image itself: a still holds its clean frame
+ * for `holdMs` before the intro, an animation plays on after it (`playOverlay`). Positions in the
+ * intro (`q`) run from 0 at its first frame towards 1 at the image.
  */
 export interface OverlayScene {
   sheet: OverlaySheet;
@@ -41,7 +41,7 @@ export interface OverlayScene {
   introMs: number;
   /** the intro's frames when the budget allows */
   introFrames: number;
-  /** how long a still holds the clean image after the intro */
+  /** how long a still holds the clean image (its first frame, before the intro) */
   holdMs: number;
   /** the image is opaque black under the overlay until this point (a reveal), if set */
   revealAt?: number;
@@ -196,9 +196,13 @@ async function introFrame(
 }
 
 /**
- * Plays `scene` over `frames`: its intro over the first page, then a still's clean image held for
- * `holdMs` (looping forever) or the animation, sampled to the frames left in the budget, with its
- * own delays and loop count. The output never has more frames than `budget` allows for the page.
+ * Plays `scene` over `frames`. A still shows its clean image for `holdMs`, then the intro, looping
+ * forever: the clean frame comes first because thinning a strip (`halveFrames`, `sampleFrames`)
+ * keeps the first page of each group, so a last one could be dropped and leave the GIF on the fire,
+ * and Discord shows the first frame when GIFs do not play. An animation plays the intro, then its
+ * own frames sampled to what is left of the budget, with their delays and its loop count (a GIF
+ * that plays once ends on its own last frame). The output never has more frames than `budget`
+ * allows for the page.
  */
 export async function playOverlay(
   frames: Frames,
@@ -210,21 +214,28 @@ export async function playOverlay(
   const animated = frames.pages > 1;
   const fit = budgetFrames(width * pageHeight, budget);
   const intro = overlayIntroFrames(scene, fit, animated);
-  const after = animated
+  const plan = animated
     ? samplePlan(frames, Math.min(frames.pages, fit - intro))
     : { source: [0], delay: [scene.holdMs] };
-  const count = intro + after.source.length;
+  // Where the intro sits in the output: after a still's hold, before an animation's own frames.
+  const introStart = animated ? 0 : plan.source.length;
+  const count = intro + plan.source.length;
   const data = await renderPages(frames, count, signal, async (index) => {
-    if (index >= intro) return Buffer.from(pageOf(frames, after.source[index - intro] ?? 0));
+    const k = index - introStart;
+    if (k < 0 || k >= intro) {
+      // A source page: a still's hold, or the animation's (`k - intro` of the plan).
+      return Buffer.from(pageOf(frames, plan.source[k < 0 ? index : k - intro] ?? 0));
+    }
     await takeTurn();
     signal?.throwIfAborted();
-    return introFrame(scene, pageOf(frames, 0), width, pageHeight, index / intro);
+    return introFrame(scene, pageOf(frames, 0), width, pageHeight, k / intro);
   });
+  const introDelay = spreadDelay(scene.introMs, intro);
   return {
     ...frames,
     data,
     pages: count,
-    delay: [...spreadDelay(scene.introMs, intro), ...after.delay],
+    delay: animated ? [...introDelay, ...plan.delay] : [...plan.delay, ...introDelay],
     loop: animated ? frames.loop : 0,
   };
 }
