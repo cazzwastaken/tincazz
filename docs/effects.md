@@ -112,6 +112,17 @@ away: about half of each side at 5, three quarters at 10.
 | `slide`  | Scrolls it sideways in an endless loop.                               |
 | `fade`   | Fades it to black and back.                                           |
 
+## Overlay
+
+Found animations played over the picture, like a green screen clip in a video editor. A still
+becomes the clip, then the picture held for a few seconds before it loops; on a GIF the clip plays
+first (over its first frame), then the GIF itself. A long GIF gives the clip about a dozen of the
+frames it keeps (fewer on a tall one, never more than half).
+
+| Effect | What it does                                                                                                                                            |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boom` | The explosion reveal: a spark on black grows into a fireball that whites out the screen, and the picture appears through the fire as it burns to smoke. |
+
 ## GIF timing
 
 These need a GIF and keep its size. `boomerang` needs at least 3 frames and `jumble` at least 4
@@ -140,6 +151,7 @@ same places as for `/effect`: an attachment, a link, a user's avatar or a reply.
 | `?pipe zoom > glitch > tint blue`  | A still zoomed into, glitching, all in blue.             |
 | `?pipe bulge 8 > spin > boomerang` | A swelling, spinning photo that plays forwards and back. |
 | `?pipe reverse > speed > speed`    | A GIF played backwards, faster still.                    |
+| `?pipe deepfry > boom`             | A deep-fried picture blown up into view.                 |
 
 - Each step is an effect with its value, written as for `/effect` (`swirl 5`, `tint #ff8800`,
   `hue -30`); leave the value out for the default. Its label works too (`Hue shift 90`).

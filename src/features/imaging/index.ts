@@ -229,6 +229,15 @@ export {
   motivatePhotoWidth,
 } from './motivate.js';
 export {
+  boomScene,
+  flashAlpha,
+  type OverlayScene,
+  type OverlaySheet,
+  overlayIntroFrames,
+  overlaySourceFrames,
+  sheetFrame,
+} from './overlay-effects.js';
+export {
   avatarDisc,
   type DrawnResult,
   type DrawnStep,

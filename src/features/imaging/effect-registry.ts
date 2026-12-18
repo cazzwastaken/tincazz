@@ -24,6 +24,7 @@ import { dither, glitch, sharpen, vignette } from './filter-effects.js';
 import { type FrameBudget, type Frames, fullBudget } from './frames.js';
 import { magik } from './magik.js';
 import { bounce, fade, slide, zoom } from './motion-effects.js';
+import { boom, boomScene, overlaySourceFrames } from './overlay-effects.js';
 import { hflip, rotate, rotatedPagePixels, squish, stretch, tile, vflip } from './shape-effects.js';
 import { boomerang, boomerangSourceFrames, jumble } from './timing-effects.js';
 import { tint } from './tint.js';
@@ -37,6 +38,7 @@ export const effectFamilies = {
   shape: 'Shape',
   warp: 'Warp',
   motion: 'Motion',
+  overlay: 'Overlay',
   timing: 'GIF timing',
 } as const;
 
@@ -498,6 +500,17 @@ const registry = {
     description: 'Fade it to black and back.',
     family: 'motion',
     apply: (frames, { signal, budget }) => fade(frames, signal, budget),
+  }),
+
+  // overlay
+  boom: defineEffect({
+    label: 'Boom (explosion reveal)',
+    description:
+      'Blow it up: a fireball whites out the screen and the picture appears from the fire.',
+    family: 'overlay',
+    // Its intro frames come before the animation, which keeps the rest of the frames that fit.
+    sampling: { frames: (fit) => overlaySourceFrames(boomScene, fit) },
+    apply: (frames, { signal, budget }) => boom(frames, signal, budget),
   }),
 
   // timing
