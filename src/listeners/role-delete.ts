@@ -11,6 +11,7 @@ import {
 import { logConfig } from '../features/logs/send.js';
 import { removeAlwaysRole } from '../features/roles/index.js';
 import { clearJackpotRoleIf, removeRoleEverywhere } from '../features/settings/store.js';
+import { ticketRoleDeleted } from '../features/tickets/index.js';
 
 const labels = {
   member: 'members',
@@ -75,6 +76,7 @@ export class RoleDeleteListener extends Listener {
           detail: gateClearedDetail('role', previous),
         });
       }
+      ticketRoleDeleted(db, role.guild.id, role.id);
       const removed = removeRoleEverywhere(db, role.guild.id, role.id);
       if (removed.length === 0) return;
       const label = removed.length > 1 ? labels.both : labels[removed[0] as 'member' | 'bot'];

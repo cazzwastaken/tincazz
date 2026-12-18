@@ -8,6 +8,7 @@ import type { EscalationRule, EscalationSkip } from '../moderation/escalation-ru
 import type { MessageLogFile } from '../moderation/message-attachments.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
+import type { TicketConfigChange } from '../tickets/log-text.js';
 import type { LogKind } from './config.js';
 
 interface MessageLogEvidence {
@@ -44,6 +45,7 @@ export type EconomyEvent =
     };
 
 export type ConfigEvent =
+  | { type: 'tickets_changed'; actorId: string; change: TicketConfigChange }
   | {
       type: 'antinuke_enabled';
       actorId: string;
@@ -107,6 +109,10 @@ export type ConfigEvent =
         | 'log_channel'
         | 'honeypot'
         | 'game_channel'
+        | 'ticket_panel'
+        | 'ticket_transcripts'
+        | 'ticket_parent'
+        | 'ticket_staff_role'
         | 'ai_chat_channel'
         | 'ai_chat_bypass_role'
         | 'hall_of_fame'

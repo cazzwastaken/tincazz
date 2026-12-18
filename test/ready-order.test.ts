@@ -52,6 +52,10 @@ vi.mock('../src/features/presence/index.js', () => ({ startPresence: record('sta
 vi.mock('../src/features/roles/index.js', () => ({ alwaysRoleJob: {} }));
 vi.mock('../src/features/scheduler/index.js', () => ({ startJobs: record('startJobs') }));
 vi.mock('../src/features/settings/screening.js', () => ({ screeningJob: {} }));
+vi.mock('../src/features/tickets/index.js', () => ({
+  startTickets: record('startTickets', Promise.resolve()),
+  ticketAutoCloseJob: {},
+}));
 
 beforeEach(() => {
   order.length = 0;

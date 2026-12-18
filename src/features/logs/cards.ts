@@ -23,6 +23,7 @@ import {
 } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
 import { staffText } from '../moderation/staff-text.js';
+import { ticketChangeText } from '../tickets/log-text.js';
 import { accents, card, coins, discordTime, markdownName } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
@@ -356,6 +357,10 @@ const clearedSettingLabels = {
   log_channel: (id: string) => `Log channel <#${id}>`,
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
   game_channel: (id: string) => `Game channel <#${id}>`,
+  ticket_panel: (id: string) => `Ticket panel channel <#${id}>`,
+  ticket_transcripts: (id: string) => `Ticket transcript channel <#${id}>`,
+  ticket_parent: (id: string) => `Ticket channel category <#${id}>`,
+  ticket_staff_role: (id: string) => `Ticket staff role <@&${id}>`,
   ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
   ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
@@ -432,6 +437,10 @@ const dmDefaults = ({ notify, includeReason }: { notify: boolean; includeReason:
 
 export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
+    case 'tickets_changed': {
+      const { title, lines } = ticketChangeText(event.change, mention(event.actorId));
+      return build(accents.brand, title, lines, now);
+    }
     case 'antinuke_enabled':
       return build(
         accents.brand,

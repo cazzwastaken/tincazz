@@ -65,7 +65,7 @@ function home(prefix: string): Page {
         (page) =>
           `### ${topicInfo[page].emoji} ${topicInfo[page].label}\n${homeSummary(page, prefix)}`,
       ),
-      `-# Also: \`/ping\`, \`/help\`, \`/remind\` (personal reminders, also \`${prefix}remind\`). Admins: \`/setup\` (private guided setup), \`/settings\` (prefix, log channels, auto-roles, always-roles, jackpot role, game channels, AI chat, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
+      `-# Also: \`/ping\`, \`/help\`, \`/remind\` (personal reminders, also \`${prefix}remind\`). Members: \`/ticket\` (close or handle the ticket you are in). Admins: \`/setup\` (private guided setup), \`/tickets\` (support ticket panels), \`/settings\` (prefix, log channels, auto-roles, always-roles, jackpot role, game channels, AI chat, honeypot, join gate, Hall of Fame), \`/role\` (Manage Roles) and \`/eco\`.`,
     ],
   };
 }

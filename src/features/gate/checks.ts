@@ -18,6 +18,7 @@ import {
   type RoleFacts,
 } from '../settings/autorole.js';
 import { autoRoles, jackpotRoleId, logChannelId } from '../settings/store.js';
+import { ticketChannelTaken } from '../tickets/store.js';
 import {
   gateChannelPermissions,
   gateOverwriteNames,
@@ -149,5 +150,5 @@ export function gateChannelConflict(
   if (isAppealsChannel(db, guildId, channelId)) {
     return `<#${channelId}> is used for ban appeals, so it can't hold the verification panel.`;
   }
-  return undefined;
+  return ticketChannelTaken(db, guildId, channelId, 'the verification channel');
 }

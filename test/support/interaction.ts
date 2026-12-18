@@ -131,6 +131,7 @@ export function makeButton(
     isChannelSelectMenu: () => false,
     isMessageComponent: () => true,
     isButton: () => true,
+    isAnySelectMenu: () => false,
     isRepliable: () => true,
     id: '42',
     customId,

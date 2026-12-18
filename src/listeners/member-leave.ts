@@ -4,6 +4,7 @@ import { logEconomy } from '../features/logs/send.js';
 import { members } from '../features/members/config.js';
 import { markDeparted } from '../features/members/departures.js';
 import { forgetScreening } from '../features/settings/screening-store.js';
+import { ticketOpenerLeft } from '../features/tickets/index.js';
 
 export class MemberLeaveListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
@@ -14,6 +15,7 @@ export class MemberLeaveListener extends Listener {
     try {
       forgetScreening(member.guild.id, member.user.id, member.joinedTimestamp ?? undefined);
       if (member.user.bot) return;
+      void ticketOpenerLeft(this.container.db, member.guild, member.user.id);
       const now = Date.now();
       const wallet = markDeparted(this.container.db, member.guild.id, member.user.id, now);
       if (wallet) {

@@ -12,6 +12,7 @@ import {
   sendLog,
 } from '../logs/index.js';
 import { type MessageLogCoverage, messageLogCoverage } from '../moderation/message-audience.js';
+import { isTicketPanelChannel, ticketPanelTaken } from '../tickets/store.js';
 import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { logChannelAlreadySet, messageLogsLabels } from './cards.js';
@@ -84,7 +85,9 @@ export async function updateLogDestination(
       ? honeypotTaken(id, 'a log channel')
       : isGateChannel(db, guildId, id)
         ? gateChannelTaken(id, 'a log channel')
-        : undefined;
+        : isTicketPanelChannel(db, guildId, id)
+          ? ticketPanelTaken(id, 'a log channel')
+          : undefined;
   const blocked = conflict();
   if (blocked) return refused(blocked);
 

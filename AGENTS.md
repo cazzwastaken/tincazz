@@ -75,6 +75,7 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change moderation: see `src/features/moderation/AGENTS.md` and `src/commands/admin/AGENTS.md`.
 - Change AI chat (prompt, model, prices, budget): see `src/features/ai-chat/AGENTS.md`.
 - Change the join gate: see `src/features/gate/AGENTS.md`.
+- Change tickets: see `src/features/tickets/AGENTS.md`.
 - Change the honeypot: see `src/features/honeypot/AGENTS.md` and `docs/honeypot.md`.
 - Change ban appeals: see `src/features/appeals/AGENTS.md`.
 - Change anti-nuke: see `src/features/antinuke/AGENTS.md`.
@@ -185,6 +186,9 @@ src/
                   slap, bonk...: animated two-avatar GIFs from declarative scenes, counted per
                   server in `social_actions`, `/act stats`); details: social/AGENTS.md
     stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
+    tickets/      support tickets: `/tickets` panels, ticket types, staff roles, intake forms
+                  and settings, `/ticket` actions, private threads or channels, transcripts,
+                  auto-close; details: tickets/AGENTS.md
     ui/           shared Components V2 card helpers, `card-sync.ts`, `names.ts` (`markdownName`,
                   `serverName` for a server name in a DM); details: ui/AGENTS.md
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands in a server without the bot
