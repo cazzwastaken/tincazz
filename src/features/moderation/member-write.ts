@@ -209,6 +209,8 @@ type DiscordCaseResult = {
   saved: ModerationCase | undefined;
   text?: string;
   expiryCanceled?: boolean;
+  /** Discord refused the write because the user is not banned (Unknown Ban). */
+  notBanned?: boolean;
 };
 
 async function applyDiscordCase(
@@ -232,6 +234,7 @@ async function applyDiscordCase(
     silent ? Promise.resolve() : logCaseCard(...args);
   let status: DiscordCaseResult['status'] = 'applied';
   let refusal = 'Discord rejected the action.';
+  let notBanned = false;
   if (skipped) {
     status = 'failed';
     refusal = skipped;
@@ -247,6 +250,7 @@ async function applyDiscordCase(
         status = 'failed';
         if (error.code === RESTJSONErrorCodes.UnknownBan) {
           refusal = 'Discord says this user is not banned.';
+          notBanned = true;
         }
         if (error.code === RESTJSONErrorCodes.UnknownMember) refusal = notMember;
         if (
@@ -290,6 +294,7 @@ async function applyDiscordCase(
     return {
       status,
       saved,
+      notBanned,
       text: `I couldn't save the result of case #${entry.id}. Check Discord’s audit log before trying again.`,
     };
   }
@@ -303,7 +308,7 @@ async function applyDiscordCase(
           : { kind: 'refused', why: 'denied' },
       });
     }
-    return { status, saved, text: `${refusal} Case #${entry.id} (**failed**).` };
+    return { status, saved, notBanned, text: `${refusal} Case #${entry.id} (**failed**).` };
   }
   if (status === 'unknown') {
     // The bot's own audit entries are ignored, so this card is the only trace in the mod log.
@@ -725,6 +730,9 @@ export async function writeCheckedMember(
     if (action === 'unban' && settled?.status === 'applied') {
       bestEffort('forget a lifted timed ban', () => removeTempBan(db, guild.id, targetId));
       closeLiftedAppeals(db, guild, targetId, settled.id);
+    } else if (action === 'unban' && result.notBanned) {
+      // Lifted another way (in Discord, say) while this write held off the unban event.
+      closeLiftedAppeals(db, guild, targetId);
     }
     entry = settled ?? entry;
     if (text) {

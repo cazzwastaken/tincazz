@@ -71,12 +71,13 @@ export async function applyAppealsChannel(
     (pingRoleId === null ? undefined : pingRoleProblem(guild, pingRoleId));
   if (problem) return { ok: false, reason: problem };
   const ping = pingRoleId ?? undefined;
+  // Running it again, even unchanged, re-arms the config log alert (its card says so).
+  clearAppealsBlocked(guild.id);
   if (appealsChannelId(db, guild.id) === channelId && appealsPingRoleId(db, guild.id) === ping) {
     const pinging = ping ? ` and ping <@&${ping}>` : '';
     return { ok: false, reason: `Appeals already go to <#${channelId}>${pinging}.` };
   }
   const previous = setAppealsChannel(db, guild.id, channelId, now, ping);
-  clearAppealsBlocked(guild.id);
   void logConfig(
     guild.id,
     {

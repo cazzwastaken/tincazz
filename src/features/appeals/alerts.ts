@@ -19,13 +19,16 @@ const alerted = () => {
 
 /**
  * Tells the config log that a banned user's appeal couldn't get through for a reason staff must
- * fix, once per problem until an appeal goes through or the setting changes. Fire-and-forget.
+ * fix, once per problem until an appeal goes through or the setting changes. Fire-and-forget; an
+ * alert that was not posted (no config log, or the send failed) is tried again next time.
  */
 export function alertAppealsBlocked(guildId: string, block: AppealBlock, problem: string): void {
   const key = `${guildId}:${block}`;
   if (alerted().has(key)) return;
   alerted().add(key);
-  void logConfig(guildId, { type: 'appeals_blocked', problem });
+  void logConfig(guildId, { type: 'appeals_blocked', problem }).then((posted) => {
+    if (!posted) alerted().delete(key);
+  });
 }
 
 /** An appeal went through or staff changed the setting: the next problem is told again. */

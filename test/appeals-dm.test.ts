@@ -360,9 +360,10 @@ describe('the Appeal button', () => {
       text,
       now: Date.now(),
     });
-    expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(
-      appealReplies.posting,
-    );
+    const posting = json((await press('appeal-open', id)).reply.mock.calls[0]);
+    expect(posting).toContain(appealReplies.posting);
+    // Waiting, not an error.
+    expect(posting).toContain(`"accent_color":${accents.brand}`);
     // An open appeal stays checkable once appeals are off.
     setAppealsChannel(container.db, guildId, undefined, 1);
     expect(json((await press('appeal-open', id)).reply.mock.calls[0])).toContain(
@@ -471,22 +472,47 @@ describe('pressing Appeal again', () => {
     expect(shown).toContain(`"accent_color":${accents.win}`);
   });
 
-  it('closes the appeal when the ban is lifted in Discord, unless a Tincazz write is running', async () => {
+  it('closes the appeal when the ban is lifted in Discord, once a running Tincazz action ends', async () => {
     const caseId = await banned();
     appealsWorld();
     expect(await submit(caseId)).toContain(appealReplies.sent);
-    expect(lockMember(guildId, targetId)).toBe(true);
-    banRemoved();
-    expect(getAppeal(container.db, guildId, caseId)?.status).toBe('open');
-    unlockMember(guildId, targetId);
-    banRemoved();
-    await vi.waitFor(() =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // A /warn (not an unban) holds the lock when Discord's one unban event arrives.
+      expect(lockMember(guildId, targetId)).toBe(true);
+      banRemoved();
+      expect(getAppeal(container.db, guildId, caseId)?.status).toBe('open');
+      vi.advanceTimersByTime(appealLimits.banRemovedRetryMs);
+      expect(getAppeal(container.db, guildId, caseId)?.status).toBe('open');
+      unlockMember(guildId, targetId);
+      vi.advanceTimersByTime(appealLimits.banRemovedRetryMs);
       expect(getAppeal(container.db, guildId, caseId)).toMatchObject({
         status: 'accepted',
         decidedBy: null,
         unbanCaseId: null,
-      }),
-    );
+      });
+    } finally {
+      unlockMember(guildId, targetId);
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up on an unban event after a bounded number of tries', async () => {
+    const caseId = await banned();
+    appealsWorld();
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      expect(lockMember(guildId, targetId)).toBe(true);
+      banRemoved();
+      vi.advanceTimersByTime(appealLimits.banRemovedTries * appealLimits.banRemovedRetryMs);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(container.logger.warn).toHaveBeenCalledWith(expect.stringContaining('busy'));
+      expect(getAppeal(container.db, guildId, caseId)?.status).toBe('open');
+    } finally {
+      unlockMember(guildId, targetId);
+      vi.useRealTimers();
+    }
   });
 
   it('tells the config log once when appeals cannot get through, until one does', async () => {
@@ -503,6 +529,24 @@ describe('pressing Appeal again', () => {
     appealsWorld();
     expect(await submit(caseId)).toContain(appealReplies.sent);
     expect(container.appealAlerts?.size).toBe(0);
+    client.channels.cache.delete('50');
+  });
+
+  it('tells the config log again when its first alert was not posted', async () => {
+    const logSend = vi.fn(async (_message: unknown): Promise<unknown> => {
+      throw new Error('Missing Access');
+    });
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send: logSend } as never);
+    setLogChannel(container.db, guildId, 'config', '50', 1);
+    const caseId = await banned();
+    appealsWorld({ everyoneCanView: true });
+    expect(await submit(caseId)).toContain(appealReplies.postFailed);
+    await vi.waitFor(() => expect(container.appealAlerts?.size).toBe(0));
+    logSend.mockImplementation(async () => ({}));
+    expect(await submit(caseId)).toContain(appealReplies.postFailed);
+    await vi.waitFor(() => expect(logSend).toHaveBeenCalledTimes(2));
+    expect(json(logSend.mock.calls[1])).toContain("Ban appeals can't get through");
+    await vi.waitFor(() => expect(container.appealAlerts?.size).toBe(1));
     client.channels.cache.delete('50');
   });
 });

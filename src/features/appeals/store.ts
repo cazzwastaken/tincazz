@@ -162,10 +162,13 @@ export function claimAppeal(
     .get();
 }
 
-function sameOpenCard(appeal: Appeal) {
+/** The same appeal and card generation, still open (or, `lifted`, closed by its ban's lift). */
+function sameCard(appeal: Appeal, lifted = false) {
   return and(
     key(appeal.guildId, appeal.caseId),
-    eq(moderationAppeals.status, 'open'),
+    lifted
+      ? and(eq(moderationAppeals.status, 'accepted'), isNull(moderationAppeals.decidedBy))
+      : eq(moderationAppeals.status, 'open'),
     eq(moderationAppeals.userId, appeal.userId),
     eq(moderationAppeals.createdAt, appeal.createdAt),
     appeal.channelId === null
@@ -190,28 +193,37 @@ export function retryAppealCard(
   return db
     .update(moderationAppeals)
     .set(publication(channelId, now))
-    .where(sameOpenCard(appeal))
+    .where(sameCard(appeal))
     .returning()
     .get();
 }
 
-/** Attaches a sent or recovered message only to the pending generation it belongs to. */
+/**
+ * Attaches a sent or recovered message only to the pending generation it belongs to: an open
+ * appeal, or one its ban's lift closed before the card's receipt was saved (so the card can still
+ * be shown closed).
+ */
 export function attachAppealCard(db: DbOrTx, appeal: Appeal, messageId: string): boolean {
   if (appeal.messageId !== null || appeal.publishToken === null) return false;
-  return (
-    db.update(moderationAppeals).set({ messageId }).where(sameOpenCard(appeal)).run().changes > 0
-  );
+  const lifted = isLiftedAppeal(appeal);
+  if (appeal.status !== 'open' && !lifted) return false;
+  const attached = db
+    .update(moderationAppeals)
+    .set({ messageId })
+    .where(sameCard(appeal, lifted))
+    .run();
+  return attached.changes > 0;
 }
 
 /** Only a confirmed refusal releases a new claim. A replacement refusal retains the appeal. */
 export function refuseAppealCard(db: DbOrTx, appeal: Appeal, first: boolean): void {
   if (appeal.messageId !== null || appeal.publishToken === null) return;
   if (first) {
-    db.delete(moderationAppeals).where(sameOpenCard(appeal)).run();
+    db.delete(moderationAppeals).where(sameCard(appeal)).run();
   } else {
     db.update(moderationAppeals)
       .set({ publishToken: null, publishAttemptAt: null })
-      .where(sameOpenCard(appeal))
+      .where(sameCard(appeal))
       .run();
   }
 }

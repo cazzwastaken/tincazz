@@ -145,7 +145,9 @@ function staffCard(db: Db, interaction: ButtonInteraction | ModalSubmitInteracti
   const token = 'publishToken' in id ? id.publishToken : undefined;
   if (token !== undefined && token !== appeal.publishToken) return decisionReplies.gone;
   if (appeal.messageId === null) {
-    // Discord delivered the card, but the send did not return or its receipt was not saved.
+    // Discord delivered the card, but the send did not return or its receipt was not saved. The
+    // appeal may since have been closed by its ban's lift: the card is still bound, so the press
+    // reports that and refreshes it.
     if (
       (id.kind !== 'accept' && id.kind !== 'deny') ||
       !token ||

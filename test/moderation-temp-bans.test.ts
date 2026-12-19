@@ -37,7 +37,7 @@ import {
 
 vi.mock('../src/features/logs/send.js', () => ({
   logMod: vi.fn(async () => undefined),
-  logConfig: vi.fn(async () => undefined),
+  logConfig: vi.fn(async () => true),
   logEconomy: vi.fn(async () => undefined),
   sendLog: vi.fn(async () => true),
 }));

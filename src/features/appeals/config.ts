@@ -16,6 +16,12 @@ export const appealLimits = {
   historyClockSkewMs: 60_000,
   /** How long a DM to the user may take before it counts as not delivered. */
   dmTimeoutMs: 3_000,
+  /**
+   * An unban made in Discord while a Tincazz action holds that member's lock is checked again
+   * this many times, this far apart, since Discord sends the event only once.
+   */
+  banRemovedTries: 5,
+  banRemovedRetryMs: 2_000,
 };
 
 /** What the bot needs in the appeals channel to post and update appeal cards. */

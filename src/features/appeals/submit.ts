@@ -6,12 +6,18 @@ import { banState } from '../moderation/member-write.js';
 import { plainText } from '../moderation/staff-text.js';
 import { accents, cardReply } from '../ui/index.js';
 import { alertAppealsBlocked, clearAppealsBlocked } from './alerts.js';
-import { fetchCardChannel, findAppealCard, freshCardPermissions } from './card-history.js';
-import { appealCard } from './cards.js';
+import {
+  fetchCardChannel,
+  findAppealCard,
+  freshCardPermissions,
+  refreshAppealCard,
+} from './card-history.js';
+import { appealCard, appealStatusText } from './cards.js';
 import {
   appealProblem,
   appealReplies,
   appealsChannelProblem,
+  appealUnban,
   matchesAppealedBan,
 } from './checks.js';
 import { appealLimits } from './config.js';
@@ -23,6 +29,7 @@ import {
   attachAppealCard,
   claimAppeal,
   getAppeal,
+  isLiftedAppeal,
   refuseAppealCard,
   retryAppealCard,
 } from './store.js';
@@ -47,7 +54,8 @@ type Reply = string | { why: string; closed?: Appeal };
 /** Green once the appeal reached staff, the brand color while it waits, red when it can't go on. */
 function answer(reply: Reply): AppealAnswer {
   if (typeof reply !== 'string') {
-    const accent = reply.closed?.status === 'accepted' ? accents.win : accents.error;
+    if (!reply.closed) return answer(reply.why);
+    const accent = reply.closed.status === 'accepted' ? accents.win : accents.error;
     return { text: reply.why, accent };
   }
   if (reply === appealReplies.sent) return { text: reply, accent: accents.win };
@@ -85,15 +93,32 @@ export function appealPress(
   return problem.appeal ? { kind: 'check' } : { kind: 'form' };
 }
 
-/** Staff may attach the same publication while Discord is still returning its send receipt. */
-function confirmAppealCard(db: Db, appeal: Appeal, messageId: string): boolean {
-  if (attachAppealCard(db, appeal, messageId)) return true;
+/**
+ * Saves the sent card on its appeal, the saved appeal, or undefined when the card belongs to no
+ * appeal. Staff may attach the same publication while Discord is still returning its send receipt,
+ * and the ban's lift may close the appeal meanwhile: its card is still attached.
+ */
+function confirmAppealCard(db: Db, appeal: Appeal, messageId: string): Appeal | undefined {
+  if (attachAppealCard(db, appeal, messageId)) return { ...appeal, messageId };
   const saved = getAppeal(db, appeal.guildId, appeal.caseId);
-  return (
-    saved?.messageId === messageId &&
-    saved.channelId === appeal.channelId &&
-    saved.publishToken === appeal.publishToken
-  );
+  if (
+    !saved ||
+    saved.channelId !== appeal.channelId ||
+    saved.publishToken !== appeal.publishToken
+  ) {
+    return undefined;
+  }
+  if (saved.messageId === null && attachAppealCard(db, saved, messageId)) {
+    return { ...saved, messageId };
+  }
+  return saved.messageId === messageId ? saved : undefined;
+}
+
+/** A card that reached staff: sent, or (the ban was lifted meanwhile) shown closed, with why. */
+function confirmed(db: Db, guild: Guild, saved: Appeal): Reply {
+  if (!isLiftedAppeal(saved)) return appealReplies.sent;
+  void refreshAppealCard(db, guild, saved);
+  return { why: appealStatusText(saved, appealUnban(db, saved)), closed: saved };
 }
 
 async function deliverAppeal(
@@ -117,9 +142,8 @@ async function deliverAppeal(
       const current = appealProblem(db, id, user.id, Date.now());
       if ('why' in current) return current;
       if (appeal.messageId !== null) return appealReplies.already;
-      return confirmAppealCard(db, appeal, card.messageId)
-        ? appealReplies.sent
-        : appealReplies.posting;
+      const saved = confirmAppealCard(db, appeal, card.messageId);
+      return saved ? confirmed(db, guild, saved) : appealReplies.posting;
     }
   }
 
@@ -194,9 +218,8 @@ async function deliverAppeal(
     );
     return failed;
   }
-  return confirmAppealCard(db, pending, messageId)
-    ? appealReplies.sent
-    : appealReplies.postUncertain;
+  const saved = confirmAppealCard(db, pending, messageId);
+  return saved ? confirmed(db, guild, saved) : appealReplies.postUncertain;
 }
 
 /**

@@ -3,6 +3,7 @@ import type { Guild } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { lockMember, unlockMember } from '../moderation/member-locks.js';
 import { refreshAppealCard } from './card-history.js';
+import { appealLimits } from './config.js';
 import { type Appeal, markAppealsLifted } from './store.js';
 
 /**
@@ -28,12 +29,24 @@ export function closeLiftedAppeals(
 }
 
 /**
- * Discord says the user is no longer banned (`guildBanRemove`). A Tincazz action for them still
- * running (an unban, a timed ban's end) closes their appeals itself, naming its case, so this one
- * skips them then.
+ * Discord says the user is no longer banned (`guildBanRemove`). While a Tincazz action for them is
+ * still running, this waits for it, a few times: an applied unban closes the appeals itself,
+ * naming its case (only open appeals are closed, so that stays), and any other end (an unban left
+ * unconfirmed, a refused one, an unrelated `/warn`) still needs this event, which Discord never
+ * sends again.
  */
-export function appealBanRemoved(db: Db, guild: Guild, userId: string): void {
-  if (!lockMember(guild.id, userId)) return;
+export function appealBanRemoved(db: Db, guild: Guild, userId: string, attempt = 1): void {
+  if (!lockMember(guild.id, userId)) {
+    if (attempt >= appealLimits.banRemovedTries) {
+      container.logger.warn(`Could not close the appeals of a lifted ban in ${guild.id}: busy`);
+      return;
+    }
+    setTimeout(
+      () => appealBanRemoved(db, guild, userId, attempt + 1),
+      appealLimits.banRemovedRetryMs,
+    ).unref();
+    return;
+  }
   try {
     closeLiftedAppeals(db, guild, userId);
   } finally {
