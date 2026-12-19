@@ -24,8 +24,10 @@ import {
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
+import { botPermissions } from '../src/features/install/permissions.js';
 import { prefixRules } from '../src/features/settings/prefix.js';
 import { actionNames } from '../src/features/social/actions.js';
+import { ticketLimits } from '../src/features/tickets/config.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -151,9 +153,66 @@ describe('help pages', () => {
 
   it('points admins to the private setup and documents anti-nuke access', () => {
     expect(page('home')).toContain('`/setup` (private guided setup)');
-    const text = page('moderation');
-    expect(text).toContain('With Manage Server, run `/setup`');
+    expect(page('setup')).toContain('With Manage Server, run `/setup`');
+    const text = page('moderation', '!');
+    expect(text).toContain('`!help setup`');
     expect(text).toContain('Owner/top-role admin');
+  });
+
+  it('walks admins through the welcome, /setup and the permissions', () => {
+    const text = page('setup', '!');
+    expect(text).toContain('welcome card');
+    expect(text).toContain('system channel');
+    for (const step of [
+      '**Logs:**',
+      '**Message logging:**',
+      '**Optional pages:**',
+      '**Finish:**',
+    ]) {
+      expect(text).toContain(step);
+    }
+    expect(text).toContain('**ban appeals**');
+    expect(text).toContain('**ticket panel**');
+    expect(text).toContain('/settings show');
+    expect(text).toContain('(here `!`)');
+    expect(text).toContain(`exactly the ${botPermissions.length} permissions`);
+    for (const alias of ['setup', 'settings', 'invite', 'permissions', 'prefix']) {
+      expect(parseTopic(alias)).toBe('setup');
+    }
+  });
+
+  it('documents tickets from their limits and permission lists', () => {
+    const text = page('tickets');
+    for (const command of [
+      '/tickets setup channel:#support staff-role:@Staff',
+      '/tickets panel create',
+      '/tickets category add',
+      '/tickets question add',
+      '/tickets config transcripts',
+      '/ticket close',
+      '/ticket claim',
+      '/ticket unclaim',
+      '/ticket add user',
+      '/ticket remove user',
+      '/ticket rename name',
+    ]) {
+      expect(text).toContain(command);
+    }
+    expect(text).toContain(`up to ${ticketLimits.maxPanels} panels`);
+    expect(text).toContain(`up to ${ticketLimits.maxCategories} ticket types`);
+    expect(text).toContain(`up to ${ticketLimits.maxStaffRoles} staff roles`);
+    expect(text).toContain(`up to ${ticketLimits.maxQuestions} questions`);
+    expect(text).toContain(`1 to ${ticketLimits.maxOpenPerMember} open tickets`);
+    expect(text).toContain(`up to ${ticketLimits.maxAutoCloseHours}, 0 is off`);
+    expect(text).toContain('Create Private Threads');
+    expect(text).toContain('Manage Threads');
+    expect(text).toContain('Manage Channels');
+    // The member gets the transcript too, so the page says so.
+    expect(text).toContain('DM with the transcript');
+    expect(page('home')).toContain('Tickets');
+    for (const alias of ['ticket', 'tickets', 'support', 'transcript', 'transcripts']) {
+      expect(parseTopic(alias)).toBe('tickets');
+    }
   });
 
   it('explains timed bans from the duration bounds', () => {
@@ -411,6 +470,10 @@ describe('parseTopic', () => {
       ['appeals', 'moderation'],
       ['/appeal', 'moderation'],
       ['?verify', 'moderation'],
+      ['/ticket', 'tickets'],
+      ['Support', 'tickets'],
+      ['?setup', 'setup'],
+      ['settings', 'setup'],
       ['nope', 'home'],
       ['constructor', 'home'],
       ['__proto__', 'home'],

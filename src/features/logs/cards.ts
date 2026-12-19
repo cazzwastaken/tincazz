@@ -23,6 +23,7 @@ import {
 } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
 import { staffText } from '../moderation/staff-text.js';
+import { ticketChangeText } from '../tickets/log-text.js';
 import { accents, card, coins, discordTime, markdownName } from '../ui/index.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
@@ -356,10 +357,15 @@ const clearedSettingLabels = {
   log_channel: (id: string) => `Log channel <#${id}>`,
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
   game_channel: (id: string) => `Game channel <#${id}>`,
+  ticket_panel: (id: string) => `Ticket panel channel <#${id}>`,
+  ticket_transcripts: (id: string) => `Ticket transcript channel <#${id}>`,
+  ticket_parent: (id: string) => `Ticket channel category <#${id}>`,
+  ticket_staff_role: (id: string) => `Ticket staff role <@&${id}>`,
   ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
   ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
   hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
+  appeals_ping_role: (id: string) => `Appeals ping role <@&${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
   appeals: (id: string) => `Appeals channel <#${id}>`,
 } as const;
@@ -431,6 +437,10 @@ const dmDefaults = ({ notify, includeReason }: { notify: boolean; includeReason:
 
 export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder {
   switch (event.type) {
+    case 'tickets_changed': {
+      const { title, lines } = ticketChangeText(event.change, mention(event.actorId));
+      return build(accents.brand, title, lines, now);
+    }
     case 'antinuke_enabled':
       return build(
         accents.brand,
@@ -649,7 +659,19 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         'Appeals on',
         [
           `${mention(event.actorId)} turned ban appeals on: appeals in <#${event.channelId}>, decided by members with Ban Members`,
+          ...(event.pingRoleId ? [`New appeals ping <@&${event.pingRoleId}>`] : []),
           ...(event.previousChannelId ? [`Previously <#${event.previousChannelId}>`] : []),
+        ],
+        now,
+      );
+    case 'appeals_blocked':
+      return build(
+        accents.error,
+        "Ban appeals can't get through",
+        [
+          "A banned user's appeal couldn't get through. They were told to try again later.",
+          event.problem,
+          '-# Posted once until an appeal goes through or `/settings appeals set` runs again.',
         ],
         now,
       );
@@ -1029,6 +1051,7 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         event.decision === 'accepted' ? 'Appeal accepted' : 'Appeal denied',
         [
           `${who(event.actorId)} ${event.decision} the appeal of ${who(event.userId)} against ban case #${event.banCaseId}${event.decision === 'accepted' ? '; the ban was already lifted, so nothing was undone' : ''}.`,
+          ...(event.reason ? [`**Reason:** ${staffText(event.reason)}`] : []),
           event.notified
             ? '-# The user was told by DM.'
             : "-# I couldn't DM the user the decision.",

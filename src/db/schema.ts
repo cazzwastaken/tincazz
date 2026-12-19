@@ -258,6 +258,14 @@ export const guildSettings = sqliteTable('guild_settings', {
   antinukeMode: text('antinuke_mode', { enum: antinukeModes }).notNull().default('quarantine'),
   /** Where ban appeals are posted for staff; null means appeals are off. */
   appealsChannelId: text('appeals_channel_id'),
+  /** A role pinged when a new appeal is posted; null means no ping. */
+  appealsPingRoleId: text('appeals_ping_role_id'),
+  /** Where closed tickets' transcripts are posted for staff; null means no transcripts. */
+  ticketTranscriptChannelId: text('ticket_transcript_channel_id'),
+  /** How many tickets one member may have open at once in this server. */
+  ticketMaxOpen: integer('ticket_max_open').notNull().default(1),
+  /** Open tickets with no message for this many hours are closed; null means never. */
+  ticketAutoCloseHours: integer('ticket_auto_close_hours'),
   /** The server's own prefix for prefix commands; null means the bot's default (`COMMAND_PREFIX`). */
   commandPrefix: text('command_prefix'),
   updatedAt: integer('updated_at').notNull(),
@@ -629,6 +637,136 @@ export const moderationAppeals = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.guildId, table.caseId] }),
     index('moderation_appeals_status_idx').on(table.guildId, table.status),
+  ],
+);
+
+export const ticketPanelStyles = ['buttons', 'menu'] as const;
+export type TicketPanelStyle = (typeof ticketPanelStyles)[number];
+
+/**
+ * A ticket panel: a card staff post in a channel, with one button (or menu option) per ticket
+ * category. `id` is numbered per server. The message is re-posted when deleted.
+ */
+export const ticketPanels = sqliteTable(
+  'ticket_panels',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    channelId: text('channel_id').notNull(),
+    /** The posted panel; null until it is first posted. */
+    messageId: text('message_id'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    style: text('style', { enum: ticketPanelStyles }).notNull().default('buttons'),
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.id] })],
+);
+
+export const ticketModes = ['thread', 'channel'] as const;
+export type TicketMode = (typeof ticketModes)[number];
+
+/**
+ * A kind of ticket offered on a panel ("Support", "Report a member"...): how its tickets open
+ * (a private thread in the panel's channel, or a channel under `parentId`), its intake questions
+ * and staff roles. `id` is numbered per server.
+ */
+export const ticketCategories = sqliteTable(
+  'ticket_categories',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    panelId: integer('panel_id').notNull(),
+    /** Order on the panel, lowest first. */
+    position: integer('position').notNull(),
+    label: text('label').notNull(),
+    emoji: text('emoji'),
+    description: text('description'),
+    mode: text('mode', { enum: ticketModes }).notNull().default('thread'),
+    /** The Discord category new ticket channels go under (channel mode); null means none. */
+    parentId: text('parent_id'),
+    /** Staff-written text shown at the top of each new ticket. */
+    welcome: text('welcome'),
+    /** Whether a new ticket pings the category's staff roles. */
+    pingStaff: integer('ping_staff', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.id] }),
+    index('ticket_categories_panel_idx').on(table.guildId, table.panelId),
+  ],
+);
+
+/** The roles that staff a ticket category: they see its tickets and can claim and close them. */
+export const ticketStaffRoles = sqliteTable(
+  'ticket_staff_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    categoryId: integer('category_id').notNull(),
+    roleId: text('role_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.categoryId, table.roleId] })],
+);
+
+export const ticketQuestionStyles = ['short', 'paragraph'] as const;
+export type TicketQuestionStyle = (typeof ticketQuestionStyles)[number];
+
+/** A category's intake form: up to five questions asked before its ticket opens. */
+export const ticketQuestions = sqliteTable(
+  'ticket_questions',
+  {
+    guildId: text('guild_id').notNull(),
+    categoryId: integer('category_id').notNull(),
+    /** Order in the form, lowest first. */
+    position: integer('position').notNull(),
+    label: text('label').notNull(),
+    placeholder: text('placeholder'),
+    style: text('style', { enum: ticketQuestionStyles }).notNull().default('paragraph'),
+    required: integer('required', { mode: 'boolean' }).notNull().default(true),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.categoryId, table.position] })],
+);
+
+export const ticketStatuses = ['opening', 'open', 'closed'] as const;
+export type TicketStatus = (typeof ticketStatuses)[number];
+
+/**
+ * One ticket. The row is the claim, inserted (`opening`) before its thread or channel is created,
+ * and `creation_id` (the opening interaction's ID) makes a retried open create one ticket. `id` is
+ * numbered per server. `category_id` may name a category deleted since.
+ */
+export const tickets = sqliteTable(
+  'tickets',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    categoryId: integer('category_id').notNull(),
+    openerId: text('opener_id').notNull(),
+    mode: text('mode', { enum: ticketModes }).notNull(),
+    /** The ticket's thread or channel; null until it is created. */
+    channelId: text('channel_id'),
+    /** The ticket's first message, with its staff controls. */
+    headerMessageId: text('header_message_id'),
+    status: text('status', { enum: ticketStatuses }).notNull(),
+    creationId: text('creation_id').notNull().unique(),
+    /** The intake form's answers as JSON (`[{ question, answer }]`), sanitised and bounded. */
+    answers: text('answers').notNull().default('[]'),
+    claimedBy: text('claimed_by'),
+    createdAt: integer('created_at').notNull(),
+    /** The last message in the ticket, for closing inactive tickets. */
+    lastActivityAt: integer('last_activity_at').notNull(),
+    closedAt: integer('closed_at'),
+    closedBy: text('closed_by'),
+    closeReason: text('close_reason'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.id] }),
+    index('tickets_opener_idx').on(table.guildId, table.openerId, table.status),
+    index('tickets_channel_idx').on(table.channelId),
+    index('tickets_activity_idx').on(table.status, table.lastActivityAt),
   ],
 );
 

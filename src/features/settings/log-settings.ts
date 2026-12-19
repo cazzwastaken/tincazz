@@ -12,6 +12,7 @@ import {
   sendLog,
 } from '../logs/index.js';
 import { type MessageLogCoverage, messageLogCoverage } from '../moderation/message-audience.js';
+import { isTicketPanelChannel, ticketPanelTaken } from '../tickets/store.js';
 import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { logChannelAlreadySet, messageLogsLabels } from './cards.js';
@@ -23,7 +24,8 @@ export type LogSettingsResult =
   | { ok: true; text: string }
   | { ok: false; text: string; unauthorized?: true };
 
-interface Context {
+/** Who is changing settings, and how to read the server again, for `authorizedGuild`. */
+export interface SettingsWriteContext {
   db: Db;
   actorId: string;
   getGuild: () => Guild | null;
@@ -41,8 +43,15 @@ export function resolveLogDestination(guild: Guild | null, id: string) {
     return channel;
 }
 
-/** Refresh role membership, plus the guild's owner and role definitions, before a write. */
-async function authorizedGuild({ getGuild, actorId, manageServerText }: Context) {
+/**
+ * Refresh role membership, plus the guild's owner and role definitions, before a write: the guild
+ * when the actor still has Manage Server, otherwise the refusal to show.
+ */
+export async function authorizedGuild({
+  getGuild,
+  actorId,
+  manageServerText,
+}: SettingsWriteContext): Promise<Guild | string> {
   const guild = getGuild();
   const cannotVerify = "I couldn't check your server permissions. No settings changed.";
   if (!guild?.available) return cannotVerify;
@@ -67,7 +76,7 @@ function listText(items: LogKind[]): string {
 
 /** Post a provisional notice before setting the requested log routes in one transaction. */
 export async function updateLogDestination(
-  context: Context,
+  context: SettingsWriteContext,
   route: LogRoute,
   channelId: string,
   warn: (message: string) => void,
@@ -84,7 +93,9 @@ export async function updateLogDestination(
       ? honeypotTaken(id, 'a log channel')
       : isGateChannel(db, guildId, id)
         ? gateChannelTaken(id, 'a log channel')
-        : undefined;
+        : isTicketPanelChannel(db, guildId, id)
+          ? ticketPanelTaken(id, 'a log channel')
+          : undefined;
   const blocked = conflict();
   if (blocked) return refused(blocked);
 
@@ -199,7 +210,7 @@ export function messageLogCoverageText(modLog: string | undefined, coverage?: Me
 
 /** Change message logging deliberately, preserving its audit route and audience checks. */
 export async function updateMessageLogging(
-  context: Context,
+  context: SettingsWriteContext,
   value: string | null | undefined,
 ): Promise<LogSettingsResult> {
   const mode = messageLogsModes.find((choice) => choice === value);

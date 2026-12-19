@@ -20,6 +20,7 @@ import { guildSettings } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { setGateAge, setJoinGate } from '../src/features/gate/store.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
+import { botPermissionBits, inviteUrl } from '../src/features/install/index.js';
 import {
   addAutoRole,
   logChannelId,
@@ -64,6 +65,7 @@ function fakeGuild(
     id: guildId,
     available: true,
     ownerId: '123',
+    client: { application: { id: appId } },
     actorPermissions,
     fetch: vi.fn(async () => undefined),
     channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) },
@@ -170,6 +172,7 @@ async function press(
     isButton: () => button,
     isStringSelectMenu: () => !button && action !== 'channel',
     isChannelSelectMenu: () => action === 'channel',
+    isRoleSelectMenu: () => false,
     isAnySelectMenu: () => !button,
     values,
     deferUpdate,
@@ -228,6 +231,7 @@ describe('/setup', () => {
     const { card } = await open(guild);
     expect(card.flags & MessageFlags.Ephemeral).toBeTruthy();
     expect(JSON.stringify(card)).toContain('Setup · 1. Logs');
+    expect(JSON.stringify(card)).toContain('I have every permission Tincazz uses');
     const selected = await selectChannel(guild, card, '50');
     expect(JSON.stringify(selected)).toContain('Set all logs to this channel');
     expect(rows()).toEqual([]);
@@ -235,7 +239,11 @@ describe('/setup', () => {
     expect(next.deferUpdate).toHaveBeenCalledOnce();
     expect(JSON.stringify(next.card)).toContain('**Current mode:** off');
     const finished = await press(guild, customId(next.card, 'page', 'done'));
-    expect(JSON.stringify(finished.card)).toContain('Setup complete');
+    const summary = JSON.stringify(finished.card);
+    expect(summary).toContain('Setup complete');
+    expect(summary).toContain('🟢 **Moderation DMs:** on, with the reason');
+    expect(summary).toContain('**Not set up yet:** Logs, Message logging');
+    expect(summary).not.toContain('Needs attention');
     expect(controls(finished.card)).toEqual([]);
     expect(JSON.stringify((await open(guild)).card)).toContain('**Mod log:** not set');
     expect(rows()).toEqual([]);
@@ -482,6 +490,28 @@ describe('/setup', () => {
     expect(config.send).toHaveBeenCalledTimes(3);
   });
 
+  it('starts with the bot permissions it lacks, read again on every render', async () => {
+    const guild = fakeGuild([], botPermissionBits & ~PermissionFlagsBits.BanMembers);
+    const { card } = await open(guild);
+    const first = JSON.stringify(card);
+    expect(first).toContain('⚠️ **Moderation:** Ban Members');
+    expect(first).toContain('⚠️ **Protection:** Ban Members');
+    expect(first).not.toContain('**Members and roles:**');
+    expect(first).toContain(inviteUrl(appId));
+    const messages = await press(guild, customId(card, 'page', 'messages'));
+    const done = JSON.stringify((await press(guild, customId(messages.card, 'page', 'done'))).card);
+    expect(done).toContain('Needs attention');
+    expect(done).toContain('Missing bot permissions: **Ban Members**');
+
+    guild.members.me.permissions = new PermissionsBitField(botPermissionBits);
+    const again = JSON.stringify(
+      (await press(guild, customId(messages.card, 'page', 'logs'))).card,
+    );
+    expect(again).toContain('I have every permission Tincazz uses');
+    expect(again).not.toContain(inviteUrl(appId));
+    expect(rows()).toEqual([]);
+  });
+
   it('shows optional settings and permission blockers without configuring them', async () => {
     const guild = fakeGuild([], 0n);
     setGateAge(container.db, guildId, 7, 'kick', 1);
@@ -493,7 +523,9 @@ describe('/setup', () => {
     const text = JSON.stringify(moderation.card);
     expect(text).toContain('**Moderation DMs:** on, with the reason');
     expect(text).toContain('**Ban appeals:** off');
-    expect(text).toContain('**Ban Members** is needed to accept and unban');
+    expect(text).toContain(
+      '**Ban Members** is needed to check bans, so no appeal gets through without it',
+    );
     expect(text).toContain('/settings escalation add');
     expect(text).toContain('/ban duration');
     expect(text).toContain('**Moderate Members** blocks');
@@ -523,6 +555,9 @@ describe('/setup', () => {
     expect(community).toContain('**Games:** every channel');
     expect(community).toContain('/settings halloffame set');
     expect(community).toContain('**Manage Roles** is needed to award the role');
+    expect(community).toContain('**AI chat:** off');
+    expect(community).toContain('`/settings aichat set`');
+    expect(community).toContain('This bot has no API key, so AI chat never answers');
     expect(rows()).toEqual(before);
   });
 });

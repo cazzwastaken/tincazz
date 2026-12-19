@@ -8,7 +8,7 @@ const needs = [
   [
     PermissionFlagsBits.BanMembers,
     'Ban Members',
-    '`/ban` and `/unban`, lifting timed bans, ban escalation, the honeypot',
+    '`/ban` and `/unban`, lifting timed bans, ban escalation, the honeypot, ban appeals',
     'action',
   ],
   [PermissionFlagsBits.KickMembers, 'Kick Members', '`/kick`, kick escalation', 'action'],

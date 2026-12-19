@@ -8,7 +8,12 @@ import {
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
-import { appealsChannelId, claimAppeal, setAppealsChannel } from '../src/features/appeals/index.js';
+import {
+  appealsChannelId,
+  appealsPingRoleId,
+  claimAppeal,
+  setAppealsChannel,
+} from '../src/features/appeals/index.js';
 import { setJoinGate } from '../src/features/gate/store.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
@@ -75,10 +80,39 @@ describe('/settings appeals set', () => {
     expect(text).toContain('Appeal');
     expect(logs()).toContain('Appeals on');
     expect(await run('set', { channel: appealsChannel('70') })).toContain('already go to <#70>');
+    claimAppeal(container.db, {
+      guildId,
+      caseId: 1,
+      userId: '5',
+      channelId: '70',
+      text: 'x',
+      now: 1,
+    });
     expect(await run('set', { channel: appealsChannel('71') })).toContain(
-      'Open appeals stay in <#70>',
+      '1 open appeal stays in <#70> and can still be decided there',
     );
     expect(logs()).toContain('Previously <#70>');
+  });
+
+  it('pings a mentionable staff role, and refuses one it cannot ping', async () => {
+    const role = world.roles.get('10');
+    if (!role) throw new Error('No role 10');
+    const set = (pingRole?: unknown) =>
+      run('set', { channel: appealsChannel('70'), ...(pingRole ? { 'ping-role': pingRole } : {}) });
+    expect(await set(role)).toContain('Allow anyone to @mention this role');
+    expect(appealsChannelId(container.db, guildId)).toBeUndefined();
+    Object.assign(role, { mentionable: true });
+    expect(await set(role)).toContain('Each new appeal pings <@&10>');
+    expect(appealsPingRoleId(container.db, guildId)).toBe('10');
+    expect(logs()).toContain('New appeals ping <@&10>');
+    expect(await set(role)).toContain('already go to <#70> and ping <@&10>');
+    // Set again without one: nobody is pinged.
+    expect(await set()).toContain('Ban appeals are on');
+    expect(appealsPingRoleId(container.db, guildId)).toBeUndefined();
+    expect(await set({ id: guildId })).toContain('not @everyone');
+    Object.assign(role, { managed: true });
+    expect(await set(role)).toContain('bot or integration');
+    expect(appealsPingRoleId(container.db, guildId)).toBeUndefined();
   });
 
   it('refuses a channel everyone can read, or one the bot cannot post in', async () => {
@@ -124,7 +158,7 @@ describe('/settings appeals clear', () => {
     });
     const text = await run('clear');
     expect(text).toContain('Ban appeals are off');
-    expect(text).toContain('1 open appeal in <#70> can still be accepted or denied');
+    expect(text).toContain('1 open appeal can still be accepted or denied where it was posted');
     expect(appealsChannelId(container.db, guildId)).toBeUndefined();
     expect(logs()).toContain('Appeals off');
   });

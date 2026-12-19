@@ -8,6 +8,8 @@ import {
   MessageFlags,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { appealCaseLines } from '../appeals/cards.js';
+import { getAppeal } from '../appeals/store.js';
 import { accents, card } from '../ui/index.js';
 import {
   type HistoryCursor,
@@ -125,6 +127,8 @@ export function showCase(db: Db, entry: ModerationCase): PrivateCaseView {
         );
       }
     }
+    const appeal = getAppeal(db, entry.guildId, entry.id);
+    if (appeal) details.push(...appealCaseLines(appeal));
   }
   const texts = [
     `## Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}`,

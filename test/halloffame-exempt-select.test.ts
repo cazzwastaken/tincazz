@@ -62,6 +62,7 @@ function select(
   return Object.assign(makeSelect(client, { customId, userId, values }), {
     isStringSelectMenu: () => false,
     isChannelSelectMenu: () => true,
+    isRoleSelectMenu: () => false,
     memberPermissions: new PermissionsBitField(permissions),
     channels: new Map(
       values.map((id) => [

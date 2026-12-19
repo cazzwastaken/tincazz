@@ -2,15 +2,27 @@
 
 Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
 moderation commands only work in a server that has installed the bot. The honeypot channel, which
-softbans compromised accounts, has its own guide: [Honeypot](honeypot.md).
+softbans compromised accounts, has its own guide: [Honeypot](honeypot.md), and so do support
+tickets: [Tickets](tickets.md).
 
 ## Guided server setup
+
+When Tincazz joins a server, it welcomes it once with a short card in the server's system channel
+(where Discord announces new members), or by DM to the server owner when it can't post there or
+there is none. The card points to `/setup` and `/help` and lists the permissions the bot is
+missing, by the features they block. It pings nobody, comes a few seconds after the join (Discord
+gives the bot its role just after), and is not sent when the bot is added back within the 30 days
+a server's data is kept, nor for a server that added the bot while it was offline.
 
 Run `/setup` in the server with **Manage Server**. The card is private and only the person who
 opened it can use its controls. Opening it, picking a destination, pressing **Next**, or
 finishing does not change any settings.
 
-1. **Logs:** Choose **All logs** for one staff-only destination or choose each route separately.
+1. **Logs:** The page starts with the bot's own standing: the server-level permissions it is
+   missing, grouped by the features they block (with its invite link, which grants them again),
+   and where its role sits, since it only gives or removes roles below its own. Both are read again
+   each time the card changes, so a fix in **Server Settings > Roles** shows on the next press.
+   Choose **All logs** for one staff-only destination or choose each route separately.
    Pick a text or announcement channel, then press **Set … to this channel**. Tincazz posts a
    permission check there and confirms the change after saving it. It will not use the join gate
    or honeypot channel for logs. Use `/settings logs clear` to remove an existing destination.
@@ -22,6 +34,8 @@ finishing does not change any settings.
    to use. The pages do not turn anything on. You still set channel permissions in Discord
    yourself. Only the server owner or an administrator holding the server's highest role can manage
    anti-nuke with `/antinuke`.
+4. **Finish:** A summary of what is on, what still needs attention (missing bot permissions first,
+   then the problems `/settings show` lists, the first few of them) and the features not set up yet.
 
 Run `/setup` again any time. `/settings show` still lists the full settings and any problems.
 
@@ -265,9 +279,16 @@ Appeals are off until an admin picks a staff-only channel with `/settings appeal
 (**Manage Server**). Tincazz refuses a channel `@everyone` can read or one used by a Verify panel,
 since an appeal shows the ban reason and what the banned user wrote. It needs **View Channel**,
 **Send Messages** and **Read Message History** there. Recovery uses the bot's existing **Message
-Content** intent to identify its appeal cards.
+Content** intent to identify its appeal cards. The optional `ping-role:` is pinged by each new
+appeal card; it must be a staff role with **Allow anyone to @mention this role** turned on (Tincazz
+has no Mention Everyone). If it later stops being mentionable, cards are posted without the ping;
+if it is deleted, the ping is cleared and the config log says so. Setting appeals again without
+`ping-role:` pings nobody.
 `/settings appeals clear` turns appeals off; both go to the config log, and deleting the channel
-turns appeals off too.
+turns appeals off too (the config log then counts the open appeals whose cards went with it).
+When a banned user's appeal can't get through for a reason staff must fix (the appeals channel is
+gone, public or refuses the bot's post, or the bot lost **Ban Members**), the config log gets one
+**Ban appeals can't get through** card, until an appeal goes through or appeals are set again.
 
 While appeals are on:
 
@@ -280,11 +301,17 @@ While appeals are on:
   that no later unban lifted, while appeals are still on. When the form is sent, the current
   Discord ban must match the original case's audit reason. Each ban case can be appealed once.
   Older buttons that don't identify the original ban can't be used; contact staff instead.
-  Invisible and control characters are removed, and the text is shown as plain text: no mention,
-  link or Markdown renders.
+  Invisible and control characters are removed, and the text is shown as typed in a code block:
+  no mention, link, heading or Markdown renders.
+- **Pressing the button again** shows where the appeal stands: still with staff (Tincazz checks
+  its card, and posts it again if the card or its channel is gone), accepted, denied with the
+  reason, or closed because the ban was lifted. This still works after appeals are turned off.
 - **The appeal is posted in the appeals channel** with **Accept and unban** and **Deny**. Both need
   **Ban Members**, checked again on every press, and staff that [anti-nuke](#anti-nuke)
-  quarantined are refused. The first decision wins; a second press says who decided first.
+  quarantined are refused. The first decision wins; a second press says who decided first. The
+  card names the user (mention, username and ID), and its **History** button shows staff who may
+  use `/history` the user's moderation history privately. `/case` on the ban shows the appeal's
+  status, who decided it and a denial's reason.
 - **Accept** unbans through a normal **Unban** case by the staff member who pressed it, related to
   the ban case, so the bot's own checks (Ban Members) apply and a refused or unconfirmed unban is
   never retried (the card says so; check the ban list). The decision and unban case are saved
@@ -292,7 +319,11 @@ While appeals are on:
   appeal without unbanning again, including if the member has rejoined. If Discord reports a
   different or unverifiable ban, check it manually; Tincazz won't lift it. Avoid replacing a ban
   while handling its appeal: Discord does not offer an atomic check-and-unban.
-- **Deny** asks for an optional reason, which the user sees.
+- **Deny** asks for an optional reason, which the user sees and the mod log records. If the ban
+  was already lifted, Deny closes the appeal instead, and nobody is told.
+- **Lifting the ban another way closes the appeal**: an `/unban` (or another accepted unban case),
+  a timed ban ending, or an unban made directly in Discord. The card shows **Closed: the ban was
+  lifted**, and the user isn't sent a decision.
 - **The user is told** the decision by DM when Discord lets the bot reach them (a banned user often
   shares no server with the bot any more, so it often can't), and the card says whether the DM
   arrived. An unconfirmed unban is not announced to the user.
@@ -504,6 +535,10 @@ staff permissions minimal and `/antinuke status` free of warnings.
 
 ## Permissions
 
+Every permission the bot uses, with its invite link and what each one is for, is in the README's
+[Add it to your server](../README.md#add-it-to-your-server); the first page of `/setup` shows which
+ones it lacks. This table is what each moderation action needs, from staff and from the bot.
+
 | Action                                 | Staff permission                                                   | Bot permission                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | Warn, revoke a warning, add a note     | A server moderation permission                                     | No Discord member mutation                                                             |
@@ -551,8 +586,9 @@ at runtime, so an admin can allow roles with only Kick Members, Ban Members or M
 they never replace the runtime permission and hierarchy checks in the table above. Prefix commands
 use those same runtime checks.
 
-Discord also limits which permission bits a bot can edit. If a lock is refused despite Manage
-Roles, check that the bot has the posting and thread permissions it needs to modify.
+Discord also limits which permission bits a bot can edit: it can only deny one it has itself. The
+invite link grants the posting and thread permissions a lock denies; if a lock is refused despite
+Manage Roles, check that the bot still has them.
 
 Use only the permissions you need, not Administrator. Keep the bot's highest role above the members
 it may moderate, and below roles it shouldn't be able to affect. Staff cannot use the bot to bypass

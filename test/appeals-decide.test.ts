@@ -15,6 +15,7 @@ import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
   type AppealId,
   acceptAppeal,
+  appealHistory,
   attachAppealCard,
   claimAppeal,
   decideAppeal,
@@ -22,6 +23,7 @@ import {
   denyAppealButton,
   encodeAppealId,
   getAppeal,
+  markAppealsLifted,
   retryAppealCard,
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
@@ -43,7 +45,7 @@ import { apiError, makeModWorld, member, modIds } from './support/moderation.js'
 
 vi.mock('../src/features/logs/send.js', () => ({
   logMod: vi.fn(async () => undefined),
-  logConfig: vi.fn(async () => undefined),
+  logConfig: vi.fn(async () => true),
   logEconomy: vi.fn(async () => undefined),
   sendLog: vi.fn(async () => true),
 }));
@@ -208,6 +210,51 @@ const accept = (userId: string = actorId, bits = PermissionFlagsBits.BanMembers)
 const denyForm = (userId: string = actorId) => press('appeal-deny-form', 'deny-form', userId);
 const staffReply = (interaction: ReturnType<typeof staffInteraction>) =>
   json(interaction.followUp.mock.calls.at(-1) ?? interaction.reply.mock.calls.at(-1));
+
+describe('Deny and History', () => {
+  it('puts the denial reason in the mod log', async () => {
+    await denyForm();
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('denied');
+    expect(modEvents()).toEqual([
+      expect.objectContaining({
+        type: 'appeal_decided',
+        decision: 'denied',
+        reason: 'Not convincing <@&1>',
+      }),
+    ]);
+  });
+
+  it('closes the appeal instead of denying it when the ban was already lifted', async () => {
+    world.fetchBan.mockRejectedValue(apiError(RESTJSONErrorCodes.UnknownBan, 404));
+    const pressed = await denyForm();
+    expect(json(pressed.editReply.mock.calls[0])).toContain('Nothing to deny');
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      status: 'accepted',
+      decidedBy: null,
+      unbanCaseId: null,
+    });
+    expect(userSend).not.toHaveBeenCalled();
+    expect(modEvents()).toEqual([]);
+    expect(json(cardEdit.mock.calls.at(-1))).toContain('Closed');
+    expect(json((await denyForm(otherStaffId)).editReply.mock.calls[0])).toContain(
+      'That appeal is closed: the ban was lifted.',
+    );
+  });
+
+  it('shows the banned user’s history privately to staff', async () => {
+    const id = { kind: 'history', guildId, caseId: 1, userId: targetId } as const;
+    const interaction = staffInteraction(encodeAppealId(id));
+    const handler = client.stores.get('interaction-handlers').get('appeal-history');
+    expect((await handler?.parse(interaction as never))?.isSome()).toBe(true);
+    await appealHistory(interaction as never, container.db, id);
+    expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(json(interaction.editReply.mock.calls[0])).toContain('#1');
+    world.actor.permissions = new PermissionsBitField(0n);
+    const refused = staffInteraction(encodeAppealId(id));
+    await appealHistory(refused as never, container.db, id);
+    expect(json(refused.editReply.mock.calls[0])).not.toContain('#1');
+  });
+});
 
 describe('Accept', () => {
   it('unbans once through a reserved case, tells the user and updates the card', async () => {
@@ -377,6 +424,27 @@ describe('Accept', () => {
       status: 'accepted',
     });
     expect(world.unban).toHaveBeenCalledOnce();
+  });
+
+  it('binds a delivered card to an appeal its lift closed, and shows it closed', async () => {
+    const saved = getAppeal(container.db, guildId, 1);
+    if (!saved) throw new Error('Missing test appeal');
+    const pending = retryAppealCard(container.db, saved, appealsId, 20);
+    if (!pending?.publishToken) throw new Error('No pending publication');
+    expect(markAppealsLifted(container.db, guildId, targetId, { now: 21 })).toHaveLength(1);
+    const id = { kind: 'accept' as const, guildId, caseId: 1, publishToken: pending.publishToken };
+    const source = staffInteraction(encodeAppealId(id));
+    source.message.id = 'delivered';
+    await acceptAppeal(source as never, container.db, id);
+    expect(getAppeal(container.db, guildId, 1)).toMatchObject({
+      messageId: 'delivered',
+      status: 'accepted',
+      decidedBy: null,
+    });
+    expect(staffReply(source)).toContain('That appeal is closed');
+    expect(cardEdit.mock.calls.at(-1)?.[0]).toBe('delivered');
+    expect(json(cardEdit.mock.calls.at(-1))).toContain('Closed');
+    expect(world.unban).not.toHaveBeenCalled();
   });
 
   it('leaves a replacement Discord ban in place even without a later Tincazz case', async () => {

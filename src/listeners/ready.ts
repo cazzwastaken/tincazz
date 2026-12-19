@@ -23,6 +23,7 @@ import { createReminderPruneJob, startReminderTimer } from '../features/reminder
 import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
 import { screeningJob } from '../features/settings/screening.js';
+import { startTickets, ticketAutoCloseJob } from '../features/tickets/index.js';
 
 export class ReadyListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
@@ -63,12 +64,14 @@ export class ReadyListener extends Listener {
       createAiChatPruneJob(),
       createReminderPruneJob(),
       createHoneypotRotationJob(),
+      ticketAutoCloseJob,
     ]);
     restoreChallengeCards(client);
     startGiveaways(client);
     startHallOfFame(client);
     void ensureAllCards();
     void gatePanel.ensureAll();
+    void startTickets(this.container.db);
     void logRecoveredCases(recovered);
     void loadGambaEmojis(async () => (await client.application.emojis.fetch()).values());
   }

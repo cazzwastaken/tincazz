@@ -3,17 +3,27 @@
 One file per listener, auto-loaded. Current groups:
 
 - Moderation signals (`mod-*.ts`; `mod-temp-ban-events.ts` reads raw audit log events to forget
-  timed bans changed by hand).
+  timed bans changed by hand). `appeal-ban-remove.ts` closes the open ban appeals of a user unbanned
+  in Discord.
 - Member join, leave, screening and always-role restoration (the member join listener runs the
   gate's age kick first).
-- Channel and role delete cleanup, chat rewards.
+- Channel and role delete cleanup (ticket panels, transcript channel, ticket parents and staff
+  roles included), chat rewards.
+- Tickets: a member's message in an open ticket keeps it from auto-closing (`ticket-activity.ts`,
+  one map lookup per message), the panel re-post after a single or bulk delete
+  (`ticket-panel-delete.ts`, `ticket-panel-bulk-delete.ts`), and a deleted ticket thread closing
+  its ticket from the raw event (`ticket-thread-delete.ts`, so an uncached thread counts). The
+  member leave listener closes a leaver's open tickets, and ready starts tickets
+  (`startTickets`: stale opens dropped, activity tracking rebuilt, panels checked).
 - Anti-nuke: audit log entries counted and held-back roles watched (`antinuke-audit-log.ts`), and
   protection re-checked when the bot's own member or any role changes (`antinuke-member-update.ts`,
   `antinuke-role-update.ts`); see `src/features/antinuke/AGENTS.md`.
 - The honeypot trigger and card re-post after a single or bulk delete (`honeypot.ts`,
   `honeypot-card-delete.ts`, `honeypot-card-bulk-delete.ts`).
 - The join gate panel re-post (`gate-panel-delete.ts`, `gate-panel-bulk-delete.ts`).
-- Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`).
+- Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`). `guild-return.ts`
+  also schedules the setup welcome (`features/setup/welcome.ts`) for a server joined while
+  running (`guildCreate`, never `guildAvailable`) that was not marked as departed.
 - A generic ephemeral reply when a command or handler throws, and replies when a precondition
   denies a command, such as a cooldown.
 - Giveaway reaction refreshes and deletion handling.

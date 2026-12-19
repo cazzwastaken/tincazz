@@ -2,6 +2,7 @@ import { Events, Listener } from '@sapphire/framework';
 import type { Role } from 'discord.js';
 import { clearAiChatBypassRoleIf } from '../features/ai-chat/store.js';
 import { observeAntinukeProtection } from '../features/antinuke/index.js';
+import { clearAppealsPingRoleIf } from '../features/appeals/store.js';
 import {
   clearGatePanelsUsing,
   deleteGatePanel,
@@ -10,6 +11,7 @@ import {
 import { logConfig } from '../features/logs/send.js';
 import { removeAlwaysRole } from '../features/roles/index.js';
 import { clearJackpotRoleIf, removeRoleEverywhere } from '../features/settings/store.js';
+import { ticketRoleDeleted } from '../features/tickets/index.js';
 
 const labels = {
   member: 'members',
@@ -42,6 +44,14 @@ export class RoleDeleteListener extends Listener {
           detail: 'role was deleted (AI chat answers only in its listed channels again)',
         });
       }
+      if (clearAppealsPingRoleIf(db, role.guild.id, role.id, Date.now())) {
+        void logConfig(role.guild.id, {
+          type: 'setting_auto_cleared',
+          setting: 'appeals_ping_role',
+          id: role.id,
+          detail: 'role was deleted (new ban appeals ping nobody)',
+        });
+      }
       if (removeAlwaysRole(db, role.guild.id, role.id)) {
         void logConfig(role.guild.id, {
           type: 'setting_auto_cleared',
@@ -66,6 +76,7 @@ export class RoleDeleteListener extends Listener {
           detail: gateClearedDetail('role', previous),
         });
       }
+      ticketRoleDeleted(db, role.guild.id, role.id);
       const removed = removeRoleEverywhere(db, role.guild.id, role.id);
       if (removed.length === 0) return;
       const label = removed.length > 1 ? labels.both : labels[removed[0] as 'member' | 'bot'];

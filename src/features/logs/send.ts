@@ -61,10 +61,6 @@ export function logMod(guildId: string, event: ModEvent, now = Date.now()): Prom
   return deliver(guildId, 'mod', () => modLogCard(event, now));
 }
 
-export async function logConfig(
-  guildId: string,
-  event: ConfigEvent,
-  now = Date.now(),
-): Promise<void> {
-  await deliver(guildId, 'config', () => configLogCard(event, now));
+export function logConfig(guildId: string, event: ConfigEvent, now = Date.now()): Promise<boolean> {
+  return deliver(guildId, 'config', () => configLogCard(event, now));
 }

@@ -4,12 +4,20 @@ import {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
-import type { AutoRoleTarget, GateAgeAction, HoneypotRotation } from '../../db/schema.js';
+import type {
+  AutoRoleTarget,
+  GateAgeAction,
+  HoneypotRotation,
+  TicketMode,
+  TicketPanelStyle,
+} from '../../db/schema.js';
 import { antinukeSettingsText } from '../antinuke/report.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
 import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
+import { staffText } from '../moderation/staff-text.js';
+import { ticketModeText } from '../tickets/log-text.js';
 import { accents, card, discordTime } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
 import type { MessageLogsMode, ModerationDmDefaults } from './store.js';
@@ -78,10 +86,39 @@ export interface SettingsView {
     missingPermissions?: { name: string; blocks: string; kind: 'action' | 'log' }[];
     /** Timed bans waiting for Tincazz to lift them. */
     timedBans: number;
-    /** Ban appeals: the channel (off without one), the open count and why it can't work. */
-    appeals: { channelId?: string; open: number; problem?: string };
+    /**
+     * Ban appeals: the channel (off without one), the open count and why it can't work, and the
+     * role each new appeal pings with why it can't.
+     */
+    appeals: {
+      channelId?: string;
+      open: number;
+      problem?: string;
+      pingRoleId?: string;
+      pingProblem?: string;
+    };
     /** Warning escalation rules, fewest warnings first. */
     escalation: EscalationRule[];
+  };
+  tickets: {
+    /** Each panel, oldest first, with its ticket types in panel order. */
+    panels: {
+      title: string;
+      channelId: string;
+      style: TicketPanelStyle;
+      types: { label: string; mode: TicketMode; staffRoleIds: string[]; questions: number }[];
+    }[];
+    /** Where closed tickets' transcripts go; none: they leave no transcript. */
+    transcriptChannelId?: string;
+    maxOpen: number;
+    /** Hours without a message before an open ticket closes; none: never. */
+    autoCloseHours?: number;
+    /** Open tickets in the server. */
+    open: number;
+    /** What stops tickets working, each naming the command that fixes it. */
+    problems: string[];
+    /** Server-level permissions tickets use that the bot lacks; undefined when unreadable. */
+    missingPermissions?: string[];
   };
 }
 
@@ -116,7 +153,8 @@ const dmText = ({ notify, includeReason }: ModerationDmDefaults) =>
 
 interface Layout {
   compact: boolean;
-  channelsShown: number;
+  /** How many entries a long list (channels, roles, ticket panels) names before a count. */
+  listShown: number;
 }
 
 const joinNames = (names: string[]) =>
@@ -126,14 +164,15 @@ const cmd = (text: string) => ` · \`${text}\``;
 const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-function channelList(ids: string[], shown: number): string {
+/** The first `shown` mentions, then how many more; only the count when none is shown. */
+function mentionList(ids: string[], shown: number, kind: 'channel' | 'role'): string {
   const listed = ids
     .slice(0, shown)
-    .map((id) => `<#${id}>`)
+    .map((id) => (kind === 'channel' ? `<#${id}>` : `<@&${id}>`))
     .join(', ');
   const more = ids.length - Math.min(shown, ids.length);
   if (more === 0) return listed;
-  return listed ? `${listed} and ${more} more` : `${more} channels`;
+  return listed ? `${listed} and ${more} more` : count(more, kind);
 }
 
 const logLabels: Record<LogKind, string> = {
@@ -165,7 +204,7 @@ function gamesState(view: SettingsView, shown: number) {
   const allowed = view.gameChannels;
   if (!allowed) return 'every channel';
   if (allowed.length === 0) return 'none: games are paused';
-  return channelList(allowed, shown);
+  return mentionList(allowed, shown, 'channel');
 }
 
 const listText = (parts: string[]) =>
@@ -309,6 +348,17 @@ export const settingsSections: readonly SectionSpec[] = [
           `Ban appeals can't be posted in <#${appeals.channelId}>: ${appeals.problem}${cmd('/settings appeals set')}`,
         );
       }
+      // Each appeal's ban check needs Ban Members, so none gets through without it.
+      if (appeals.channelId && missingPermissions?.some(({ name }) => name === 'Ban Members')) {
+        problems.push(
+          "Ban appeals are on, but without **Ban Members** I can't check a ban, so no appeal gets through: grant it to my role",
+        );
+      }
+      if (appeals.channelId && appeals.pingRoleId && appeals.pingProblem) {
+        problems.push(
+          `Ban appeals ping <@&${appeals.pingRoleId}>: ${appeals.pingProblem}${cmd('/settings appeals set')}`,
+        );
+      }
       const { timedBans } = view.moderation;
       if (timedBans > 0 && missingPermissions?.some(({ name }) => name === 'Ban Members')) {
         problems.push(
@@ -363,7 +413,14 @@ export const settingsSections: readonly SectionSpec[] = [
       );
       const { appeals } = view.moderation;
       lines.push(
-        `**Ban appeals:** ${appeals.channelId ? `in <#${appeals.channelId}>, ${appeals.open.toLocaleString('en-US')} open${warn(appeals.problem)}` : 'off'}${cmd('/settings appeals set` or `clear')}`,
+        `**Ban appeals:** ${appeals.channelId ? `in <#${appeals.channelId}>, ${appeals.open.toLocaleString('en-US')} open${warn(appeals.problem)}${cannotLift ? " ⚠️ I can't check bans without **Ban Members**, so no appeal gets through" : ''}` : 'off'}${cmd('/settings appeals set` or `clear')}`,
+      );
+      if (appeals.channelId) {
+        lines.push(
+          `**Appeal pings:** ${appeals.pingRoleId ? `<@&${appeals.pingRoleId}>${warn(appeals.pingProblem)}` : 'nobody'}${cmd('/settings appeals set` with `ping-role')}`,
+        );
+      }
+      lines.push(
         appeals.channelId
           ? '-# Ban DMs are sent by default and carry an Appeal button; members with Ban Members accept or deny each appeal once.'
           : '-# Once on, ban DMs carry an Appeal button and appeals are posted in a staff-only channel.',
@@ -628,19 +685,19 @@ export const settingsSections: readonly SectionSpec[] = [
       }
       return problems;
     },
-    lines: (view, { channelsShown }) => {
+    lines: (view, { listShown }) => {
       const hall = view.hallOfFame;
       const exempt =
         hall.exempt.length === 0
           ? 'none'
-          : channelList(hall.exempt, Math.min(exemptShown, channelsShown));
+          : mentionList(hall.exempt, Math.min(exemptShown, listShown), 'channel');
       const { roleId: jackpot, problem: jackpotProblem } = view.jackpotRole;
       return [
         `**Command prefix:** ${view.prefix.custom ? `\`${view.prefix.custom}\` (default \`${view.prefix.default}\`)` : `\`${view.prefix.default}\` (the default)`}${cmd('/settings prefix set')}`,
         `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
-        `**Game channels:** ${gamesState(view, channelsShown)}`,
+        `**Game channels:** ${gamesState(view, listShown)}`,
         '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
-        `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : channelList(view.aiChat.channels, channelsShown)}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,
+        `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : mentionList(view.aiChat.channels, listShown, 'channel')}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,
         '-# `/settings aichat add` or `remove` limits it to channels; with none listed it answers in every channel.',
         `**AI chat instructions:** ${view.aiChat.promptLength > 0 ? `set (${view.aiChat.promptLength} characters)` : 'not set (the bot answers with its defaults only)'}${cmd('/settings aichat prompt')}`,
         `**AI chat bypass role:** ${view.aiChat.bypassRole ? `<@&${view.aiChat.bypassRole.roleId}> (answered in every channel)${warn(view.aiChat.bypassRole.problem)}` : 'not set'}${cmd('/settings aichat bypass')}`,
@@ -651,14 +708,91 @@ export const settingsSections: readonly SectionSpec[] = [
       ];
     },
   },
+  {
+    id: 'tickets',
+    label: 'Tickets',
+    description: 'Ticket panels, their ticket types, transcripts and limits',
+    features: ({ tickets: { panels, open } }) => [
+      {
+        on: panels.length > 0,
+        name: 'Tickets',
+        state:
+          panels.length === 0
+            ? 'off'
+            : `${count(panels.length, 'panel')}, ${count(
+                panels.reduce((sum, panel) => sum + panel.types.length, 0),
+                'ticket type',
+              )}, ${open.toLocaleString('en-US')} open`,
+        command: '/tickets setup',
+      },
+    ],
+    problems: ({ tickets: { problems } }) =>
+      problems.length <= 2
+        ? problems
+        : [
+            ...problems.slice(0, 1),
+            `${count(problems.length - 1, 'more ticket problem')}: open **Tickets**`,
+          ],
+    lines: ({ tickets }, { compact, listShown }) => {
+      const { panels, problems } = tickets;
+      // A compact section keeps a few problems and the panels in view; the rest show as they're fixed.
+      const problemsShown = compact ? Math.max(3, Math.min(listShown, 8)) : problems.length;
+      const lines = problems.slice(0, problemsShown).map((problem) => `⚠️ ${problem}`);
+      if (problems.length > problemsShown) {
+        lines.push(`-# ⚠️ And ${count(problems.length - problemsShown, 'more problem')}.`);
+      }
+      if (panels.length === 0) {
+        lines.push(
+          `**Tickets:** off${cmd('/tickets setup')}`,
+          '-# It posts a panel members open private tickets from, handled by a staff role you choose. The **Tickets** page of `/setup` can create one too.',
+        );
+      }
+      const shown = compact ? panels.slice(0, listShown) : panels;
+      for (const panel of shown) {
+        lines.push(
+          `**Panel ${staffText(panel.title)}:** <#${panel.channelId}> · ${panel.style} · ${count(panel.types.length, 'ticket type')}${cmd('/tickets panel edit')}`,
+        );
+        if (compact) continue;
+        for (const type of panel.types) {
+          lines.push(
+            `- **${staffText(type.label)}:** ${ticketModeText[type.mode]} · ${type.staffRoleIds.length > 0 ? mentionList(type.staffRoleIds, type.staffRoleIds.length, 'role') : 'no staff role'} · ${type.questions > 0 ? count(type.questions, 'question') : 'no form'}`,
+          );
+        }
+      }
+      if (shown.length < panels.length) {
+        lines.push(`-# And ${count(panels.length - shown.length, 'more panel')}.`);
+      }
+      if (compact && panels.length > 0) {
+        const types = panels.flatMap((panel) => panel.types);
+        const threads = types.filter((type) => type.mode === 'thread').length;
+        const roles = [...new Set(types.flatMap((type) => type.staffRoleIds))];
+        lines.push(
+          `**Ticket types:** ${count(types.length, 'ticket type')}: ${threads.toLocaleString('en-US')} in private threads, ${(types.length - threads).toLocaleString('en-US')} in private channels`,
+          `**Staff roles:** ${roles.length > 0 ? mentionList(roles, listShown, 'role') : 'none'}`,
+        );
+      }
+      if (panels.length > 0) {
+        lines.push(
+          '-# `/tickets category add`, `edit` or `role-add` change the ticket types and who handles them; `/tickets question add` gives one a form. `/tickets panel list` shows every panel.',
+        );
+      }
+      lines.push(
+        `**Transcripts:** ${tickets.transcriptChannelId ? `<#${tickets.transcriptChannelId}>` : 'off (closed tickets leave no transcript)'}${cmd('/tickets config transcripts')}`,
+        `**Open tickets per member:** ${tickets.maxOpen.toLocaleString('en-US')}${cmd('/tickets config limit')}`,
+        `**Auto-close:** ${tickets.autoCloseHours ? `after ${count(tickets.autoCloseHours, 'hour')} without a message` : 'off'}${cmd('/tickets config autoclose')}`,
+        `**Open tickets:** ${tickets.open.toLocaleString('en-US')}`,
+      );
+      return lines;
+    },
+  },
 ];
 
 const layouts: Layout[] = [
-  { compact: false, channelsShown: Number.POSITIVE_INFINITY },
-  { compact: true, channelsShown: Number.POSITIVE_INFINITY },
-  { compact: true, channelsShown: 10 },
-  { compact: true, channelsShown: 5 },
-  { compact: true, channelsShown: 0 },
+  { compact: false, listShown: Number.POSITIVE_INFINITY },
+  { compact: true, listShown: Number.POSITIVE_INFINITY },
+  { compact: true, listShown: 10 },
+  { compact: true, listShown: 5 },
+  { compact: true, listShown: 0 },
 ];
 
 /** The fullest layout that fits; the last one fits any configuration within the list limits. */
@@ -679,7 +813,8 @@ function unconfigured(view: SettingsView): boolean {
     !view.gate.channelId &&
     view.gate.minAgeDays === 0 &&
     !view.hallOfFame.channelId &&
-    view.autoRoles.member.length + view.autoRoles.bot.length + view.alwaysRoles.length === 0
+    view.autoRoles.member.length + view.autoRoles.bot.length + view.alwaysRoles.length === 0 &&
+    view.tickets.panels.length === 0
   );
 }
 
