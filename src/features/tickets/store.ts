@@ -720,38 +720,20 @@ export function closeTicketsInChannel(
     .all();
 }
 
-/**
- * The open thread tickets of the panels in `channelId`: their threads are that channel's, unless
- * the panel moved there after they opened.
- */
-export function openThreadTicketsOfPanelsIn(db: DbOrTx, channelId: string): Ticket[] {
+/** The server's open thread tickets, whatever their panel or ticket type became. */
+export function openThreadTickets(db: DbOrTx, guildId: string): Ticket[] {
   return db
-    .select({ ticket: tickets })
+    .select()
     .from(tickets)
-    .innerJoin(
-      ticketCategories,
-      and(
-        eq(ticketCategories.guildId, tickets.guildId),
-        eq(ticketCategories.id, tickets.categoryId),
-      ),
-    )
-    .innerJoin(
-      ticketPanels,
-      and(
-        eq(ticketPanels.guildId, ticketCategories.guildId),
-        eq(ticketPanels.id, ticketCategories.panelId),
-      ),
-    )
     .where(
       and(
-        eq(ticketPanels.channelId, channelId),
+        eq(tickets.guildId, guildId),
         eq(tickets.mode, 'thread'),
         eq(tickets.status, 'open'),
         isNotNull(tickets.channelId),
       ),
     )
-    .all()
-    .map(({ ticket }) => ticket);
+    .all();
 }
 
 /** Claims an unclaimed open ticket; the claimed row, or undefined when it can't be. */

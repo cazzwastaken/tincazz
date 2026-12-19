@@ -18,7 +18,7 @@ import {
   getTicket,
   getTicketCategory,
   markTicketOpen,
-  openThreadTicketsOfPanelsIn,
+  openThreadTickets,
   releaseTicket,
   removeTicketCategory,
   removeTicketQuestion,
@@ -374,24 +374,28 @@ describe('ticket type parts', () => {
     expect(getTicket(db, guildA, later.id)?.status).toBe('open');
   });
 
-  it("finds a deleted channel's panels and their open thread tickets in every server", () => {
+  it("finds a server's open thread tickets, and a deleted channel's panels in every server", () => {
     const db = testDatabase();
     const channelId = '300000000000000009';
     const here = type(db, panel(db, guildA, channelId).id);
     const there = type(db, panel(db, guildB, channelId).id, guildB);
     const elsewhere = type(db, panel(db, guildA, '300000000000000002').id);
     const thread = openOne(db, { categoryId: here.id });
-    const otherServer = openOne(db, { guildId: guildB, categoryId: there.id });
+    const otherPanel = openOne(db, { categoryId: elsewhere.id, openerId: 'other panel' });
+    // Its ticket type is gone, but its thread may still be.
+    const orphan = openOne(db, { categoryId: 99, openerId: 'orphan' });
+    openOne(db, { guildId: guildB, categoryId: there.id });
     openOne(db, { categoryId: here.id, openerId: 'channel ticket', mode: 'channel' });
-    openOne(db, { categoryId: elsewhere.id, openerId: 'other panel' });
     const closed = openOne(db, { categoryId: here.id, openerId: 'closed one' });
     closeTicketRow(db, guildA, closed.id, { closedBy: null, reason: null }, 1);
+    // Still opening: it has no thread yet.
+    reserveTicket(db, opening({ openerId: 'opening' }), 10, 1_000);
 
     expect(
-      openThreadTicketsOfPanelsIn(db, channelId)
-        .map(({ guildId, id }) => `${guildId}:${id}`)
-        .sort(),
-    ).toEqual([`${guildA}:${thread.id}`, `${guildB}:${otherServer.id}`].sort());
+      openThreadTickets(db, guildA)
+        .map(({ id }) => id)
+        .sort((a, b) => a - b),
+    ).toEqual([thread.id, otherPanel.id, orphan.id]);
     expect(
       deleteTicketPanelsIn(db, channelId)
         .map(({ guildId }) => guildId)

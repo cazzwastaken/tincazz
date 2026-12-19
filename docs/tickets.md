@@ -220,15 +220,16 @@ after a while, so save any file you need before closing.
 
 ## When things are deleted
 
-| What                                     | What happens                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| The panel's card                         | Posted again in the same channel.                                                           |
-| The panel's channel                      | The panel is deleted with its ticket types; the config log says so. Open tickets stay open. |
-| A ticket's thread or channel             | The ticket is closed, without a transcript.                                                 |
-| A staff role                             | It is no longer staff of any ticket type; the config log names the types.                   |
-| The `parent` category of channel tickets | New channels open at the top of the channel list; the config log says so.                   |
-| The transcript channel                   | Transcripts stop until you pick a channel again; the config log says so.                    |
-| The member who opened a ticket leaves    | Their open tickets close ("The member left the server"), with transcripts.                  |
+| What                                     | What happens                                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| The panel's card                         | Posted again in the same channel.                                                              |
+| The panel's channel                      | The panel is deleted with its ticket types; the config log says so. Ticket channels stay open. |
+| A ticket's thread or channel             | The ticket is closed, without a transcript.                                                    |
+| A channel holding ticket threads         | Its threads go with it, so their tickets close, without a transcript.                          |
+| A staff role                             | It is no longer staff of any ticket type; the config log names the types.                      |
+| The `parent` category of channel tickets | New channels open at the top of the channel list; the config log says so.                      |
+| The transcript channel                   | Transcripts stop until you pick a channel again; the config log says so.                       |
+| The member who opened a ticket leaves    | Their open tickets close ("The member left the server"), with transcripts.                     |
 
 A ticket that was halfway open when the bot restarted is dropped and no longer counts against the
 member's limit. When Tincazz leaves a server, its tickets and panels are deleted with the rest of
