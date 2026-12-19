@@ -350,6 +350,58 @@ describe('deletes', () => {
     } as never);
   }
 
+  it('closes at startup the tickets whose thread or channel was deleted while offline', async () => {
+    setTicketMaxOpen(db, ids.guild, 5, 1);
+    const kept = await openFrom(seedPanel(db));
+    const goneThread = await openFrom(seedPanel(db));
+    const goneChannel = await openFrom(seedPanel(db, { category: { mode: 'channel' } }));
+    const hidden = await openFrom(seedPanel(db));
+    // Deleted with no event (the bot was offline), and gone from the cache after a restart.
+    for (const ticket of [goneThread, goneChannel]) {
+      world.channels.delete(ticket.channelId ?? '');
+      client.channels.cache.delete(ticket.channelId ?? '');
+    }
+    // Archived (out of the cache) but still there, and one the bot merely can't read.
+    client.channels.cache.delete(kept.channelId ?? '');
+    client.channels.cache.delete(hidden.channelId ?? '');
+    const fetch = discordHas();
+    fetch.mockImplementation(async (id: string) => {
+      if (id === hidden.channelId) throw discordError(RESTJSONErrorCodes.MissingAccess, 403);
+      const found = world.channels.get(id);
+      if (!found) throw discordError(RESTJSONErrorCodes.UnknownChannel, 404);
+      return found as never;
+    });
+    client.guilds.cache.set(ids.guild, world.guild as never);
+    try {
+      await startTickets(db);
+    } finally {
+      client.guilds.cache.delete(ids.guild);
+    }
+
+    for (const ticket of [goneThread, goneChannel]) {
+      expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+        status: 'closed',
+        closedBy: null,
+        closeReason: deletedReason,
+      });
+    }
+    expect(status(kept)).toBe('open');
+    expect(status(hidden)).toBe('open');
+    expect(world.dms.size).toBe(0);
+  });
+
+  it('asks Discord nothing at startup about a server the bot is not in', async () => {
+    const ticket = await openFrom(seedPanel(db));
+    world.channels.delete(ticket.channelId ?? '');
+    client.channels.cache.delete(ticket.channelId ?? '');
+    const fetch = discordHas();
+
+    await startTickets(db);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(status(ticket)).toBe('open');
+  });
+
   it('closes the ticket of a deleted thread, with no transcript', async () => {
     setTicketTranscripts(db, ids.guild, ids.transcripts, 1);
     const ticket = await openFrom(seedPanel(db));

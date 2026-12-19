@@ -232,8 +232,9 @@ after a while, so save any file you need before closing.
 | The member who opened a ticket leaves    | Their open tickets close ("The member left the server"), with transcripts.                     |
 
 A ticket that was halfway open when the bot restarted is dropped and no longer counts against the
-member's limit. When Tincazz leaves a server, its tickets and panels are deleted with the rest of
-the server's data after 30 days.
+member's limit, and a ticket whose thread or channel was deleted while the bot was offline is
+closed at startup, with no transcript. When Tincazz leaves a server, its tickets and panels are
+deleted with the rest of the server's data after 30 days.
 
 ## Permissions
 

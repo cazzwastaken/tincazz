@@ -14,6 +14,7 @@ import {
   deleteTicketPanelsIn,
   getTicketCategory,
   openThreadTickets,
+  openTicketChannels,
   openTicketsOf,
   removeTicketStaffRoleEverywhere,
   type Ticket,
@@ -46,7 +47,11 @@ async function channelGone(channelId: string): Promise<boolean> {
 }
 
 /** Closes the tickets of these threads that Discord no longer has, with no transcript. */
-async function closeGoneThreads(db: Db, candidates: readonly Ticket[], now: number) {
+async function closeGoneThreads(
+  db: Db,
+  candidates: readonly Pick<Ticket, 'guildId' | 'id' | 'channelId'>[],
+  now: number,
+) {
   for (const ticket of candidates) {
     if (!ticket.channelId) continue;
     try {
@@ -157,14 +162,21 @@ export async function ticketOpenerLeft(db: Db, guild: Guild, userId: string): Pr
 
 /**
  * At startup: drops opens a restart cut off, tracks the open tickets' activity again and checks
- * every panel is still posted (re-posting the deleted ones).
+ * every panel is still posted (re-posting the deleted ones). Open tickets whose thread or channel
+ * was deleted while the bot was offline are closed, with no transcript: only those not in the
+ * cache of a server the bot is in are asked about, and only Discord's Unknown Channel closes one.
  */
-export async function startTickets(db: Db): Promise<void> {
+export async function startTickets(db: Db, now = Date.now()): Promise<void> {
   try {
     abandonOpeningTickets(db);
     trackOpenTickets(db);
   } catch (error) {
     container.logger.error('Tickets: could not restore open tickets', error);
   }
+  const { guilds, channels } = container.client;
+  const missing = openTicketChannels(db).filter(
+    ({ guildId, channelId }) => guilds.cache.has(guildId) && !channels.cache.has(channelId),
+  );
+  await closeGoneThreads(db, missing, now);
   await ticketPanels.ensureAll();
 }
