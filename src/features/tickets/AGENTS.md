@@ -36,8 +36,9 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 - An archived thread takes no edits (a quiet ticket archives itself after a week): `closeTicket`
   unarchives a thread before it shows the close on its first message.
 - A deleted thread or channel closes its ticket with no transcript (`ticketChannelDeleted`).
-  Deleting a channel deletes its threads without a thread delete event for each, so the deleted
-  panel channel's open thread tickets are checked with Discord, and those it no longer has close.
+  Deleting a channel deletes its threads without a thread delete event for each, so after a channel
+  delete the server's open thread tickets whose thread is no longer cached are checked with Discord,
+  and those it no longer has close (`ticketThreadParentDeleted`), wherever their panel is now.
 - Text from staff or members is stored with `plainText` and shown with `staffText`.
 - Config changes log `tickets_changed` through `logConfig`, after the write; opens and closes do
   not log.

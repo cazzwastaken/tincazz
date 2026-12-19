@@ -14,7 +14,8 @@ One file per listener, auto-loaded. Current groups:
   (`ticket-panel-delete.ts`, `ticket-panel-bulk-delete.ts`), and a deleted ticket thread closing
   its ticket from the raw event (`ticket-thread-delete.ts`, so an uncached thread counts). The
   member leave listener closes a leaver's open tickets, and ready starts tickets
-  (`startTickets`: stale opens dropped, activity tracking rebuilt, panels checked).
+  (`startTickets`: stale opens dropped, tickets of channels deleted offline closed, activity tracking rebuilt,
+  panels checked).
 - Anti-nuke: audit log entries counted and held-back roles watched (`antinuke-audit-log.ts`), and
   protection re-checked when the bot's own member or any role changes (`antinuke-member-update.ts`,
   `antinuke-role-update.ts`); see `src/features/antinuke/AGENTS.md`.

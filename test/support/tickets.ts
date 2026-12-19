@@ -4,11 +4,12 @@ import {
   Collection,
   DiscordAPIError,
   Events,
+  MessageFlags,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
 } from 'discord.js';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { createClient } from '../../src/client.js';
 import type { Db } from '../../src/db/index.js';
 import { setLogChannel } from '../../src/features/settings/store.js';
@@ -23,6 +24,7 @@ import {
   type TicketCategory,
   type TicketPanel,
 } from '../../src/features/tickets/store.js';
+import { cardText } from './card.js';
 
 type Client = ReturnType<typeof createClient>;
 
@@ -689,4 +691,11 @@ export async function interact<T extends Answerable>(client: Client, interaction
 /** The first answer an interaction got: its reply, or its edited deferred reply. */
 export function answer(interaction: Answerable): unknown {
   return interaction.reply.mock.calls[0]?.[0] ?? interaction.editReply.mock.calls[0]?.[0];
+}
+
+/** The text of an interaction's immediate reply, which must be private. */
+export function privateText(interaction: Pick<Answerable, 'reply'>): string {
+  const reply = interaction.reply.mock.calls[0]?.[0] as { flags?: number } | undefined;
+  expect((reply?.flags ?? 0) & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral);
+  return cardText(reply);
 }

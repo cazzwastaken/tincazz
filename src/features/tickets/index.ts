@@ -69,6 +69,7 @@ export {
   ticketChannelDeleted,
   ticketOpenerLeft,
   ticketRoleDeleted,
+  ticketThreadParentDeleted,
 } from './lifecycle.js';
 export { type TicketConfigChange, ticketChangeText, ticketModeText } from './log-text.js';
 export {

@@ -16,7 +16,7 @@ import { type LogKind, logConfig } from '../features/logs/index.js';
 import { forgetChannelLock } from '../features/moderation/index.js';
 import { removeGameChannelEverywhere } from '../features/settings/game-channels.js';
 import { clearChannelEverywhere } from '../features/settings/store.js';
-import { ticketChannelDeleted } from '../features/tickets/index.js';
+import { ticketChannelDeleted, ticketThreadParentDeleted } from '../features/tickets/index.js';
 
 export class ChannelDeleteListener extends Listener {
   public constructor(context: Listener.LoaderContext) {
@@ -128,6 +128,7 @@ export class ChannelDeleteListener extends Listener {
         });
       }
       ticketChannelDeleted(db, channel.id, now);
+      if ('threads' in channel) ticketThreadParentDeleted(db, channel.guild.id, now);
     } catch (error) {
       this.container.logger.error(`channel delete cleanup failed for ${channel.id}`, error);
     }
