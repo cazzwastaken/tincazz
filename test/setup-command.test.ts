@@ -172,6 +172,7 @@ async function press(
     isButton: () => button,
     isStringSelectMenu: () => !button && action !== 'channel',
     isChannelSelectMenu: () => action === 'channel',
+    isRoleSelectMenu: () => false,
     isAnySelectMenu: () => !button,
     values,
     deferUpdate,
@@ -522,7 +523,9 @@ describe('/setup', () => {
     const text = JSON.stringify(moderation.card);
     expect(text).toContain('**Moderation DMs:** on, with the reason');
     expect(text).toContain('**Ban appeals:** off');
-    expect(text).toContain('**Ban Members** is needed to accept and unban');
+    expect(text).toContain(
+      '**Ban Members** is needed to check bans, so no appeal gets through without it',
+    );
     expect(text).toContain('/settings escalation add');
     expect(text).toContain('/ban duration');
     expect(text).toContain('**Moderate Members** blocks');

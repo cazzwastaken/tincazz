@@ -42,6 +42,35 @@ const roleProblems = [
   'role no longer exists',
 ];
 
+/** The longest kind of ticket problem: a long escaped label and five unpingable staff roles. */
+const ticketProblem = (i: number) =>
+  `Ticket type **${'\\_'.repeat(80)}**: I can't ping ${ids(5, 2000 + i * 5)
+    .map((roleId) => `<@&${roleId}>`)
+    .join(
+      ', ',
+    )}, so new tickets don't notify them. Let anyone mention the role, or turn pings off · \`/tickets category edit\``;
+
+/** Every panel and ticket type a server can have, each with its most staff roles. */
+const ticketsWorstCase = (): SettingsView['tickets'] => ({
+  panels: Array.from({ length: 10 }, (_, panel) => ({
+    title: '*'.repeat(80),
+    channelId: id(800 + panel),
+    style: 'menu' as const,
+    types: Array.from({ length: 25 }, (_, type) => ({
+      label: '_'.repeat(80),
+      mode: type % 2 === 0 ? ('thread' as const) : ('channel' as const),
+      staffRoleIds: ids(5, 1000 + panel * 125 + type * 5),
+      questions: 5,
+    })),
+  })),
+  transcriptChannelId: id(6),
+  maxOpen: 10,
+  autoCloseHours: 720,
+  open: Number.MAX_SAFE_INTEGER,
+  problems: Array.from({ length: 511 }, (_, i) => ticketProblem(i)),
+  missingPermissions: ['Create Private Threads', 'Manage Threads', 'Manage Channels'],
+});
+
 function worstCase(problemFor: (index: number) => string): SettingsView {
   const roles = (from: number) =>
     ids(10, from).map((roleId, i) => ({ roleId, problem: problemFor(i) }));
@@ -114,6 +143,9 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
         channelId: id(5),
         open: Number.MAX_SAFE_INTEGER,
         problem: `Everyone can read <#${id(5)}>. ${'x'.repeat(200)}`,
+        pingRoleId: id(7),
+        pingProblem:
+          "it can't be mentioned, so new appeals don't ping it: turn on **Allow anyone to @mention this role** in its settings",
       },
       escalation: Array.from({ length: 10 }, (_, i) => ({
         warnings: 2 + i,
@@ -121,6 +153,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
         durationMs: 365 * 86_400_000,
       })),
     },
+    tickets: ticketsWorstCase(),
   };
 }
 
@@ -157,6 +190,7 @@ function emptyView(): SettingsView {
       appeals: { open: 0 },
       escalation: [],
     },
+    tickets: { panels: [], maxOpen: 1, open: 0, problems: [], missingPermissions: [] },
   };
 }
 
@@ -208,6 +242,25 @@ describe('settings sections length', () => {
     },
   );
 
+  it('keeps the most ticket panels and problems it can, saying how many it leaves out', () => {
+    const view = worstCase(() => roleProblems[0] as string);
+    const text = settingsSectionText(view, 'tickets');
+    expect(text.length).toBeLessThanOrEqual(4000);
+    const { panels, problems } = view.tickets;
+    const panelsShown = panels.filter(({ channelId }) => text.includes(`<#${channelId}>`)).length;
+    if (panelsShown < panels.length) {
+      expect(text).toContain(`And ${panels.length - panelsShown} more panels.`);
+    }
+    const problemsShown = problems.filter((problem) => text.includes(problem)).length;
+    expect(problemsShown).toBeGreaterThanOrEqual(3);
+    expect(text).toContain(`And ${problems.length - problemsShown} more problems.`);
+    // The ticket settings under the panels always fit.
+    expect(text).toContain(`**Transcripts:** <#${id(6)}>`);
+    expect(text).toContain('**Open tickets per member:** 10');
+    expect(text).toContain('**Auto-close:** after 720 hours without a message');
+    expect(text).toContain('**Ticket types:** 250 ticket types: 130 in private threads');
+  });
+
   it('states a repeated warning once when it has to compact', () => {
     const problem = roleProblems[0] as string;
     const view = worstCase(() => problem);
@@ -241,7 +294,7 @@ describe('settings overview', () => {
     const features = text.slice(text.indexOf('### Features')).split('\n').slice(1, -1);
     expect(features.length).toBeGreaterThanOrEqual(9);
     for (const line of features)
-      expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke) /u);
+      expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke|tickets) /u);
   });
 
   it('sums up what the Hall of Fame skips in one line that links its guide', () => {
@@ -262,8 +315,68 @@ describe('settings overview', () => {
   it('names the command next to every value in a section', () => {
     const view = worstCase(() => roleProblems[0] as string);
     for (const section of sections) {
-      expect(settingsSectionText(view, section), section).toContain('`/settings ');
+      // Tickets are set up with their own command.
+      const command = section === 'tickets' ? '`/tickets ' : '`/settings ';
+      expect(settingsSectionText(view, section), section).toContain(command);
     }
+  });
+
+  it('lists each ticket panel with its ticket types and settings, problems first', () => {
+    const view = emptyView();
+    expect(settingsOverviewText(view)).toContain('⚪ **Tickets:** off · `/tickets setup`');
+    expect(settingsSectionText(view, 'tickets')).toContain('**Tickets:** off · `/tickets setup`');
+    view.tickets = {
+      panels: [
+        {
+          title: 'Support *desk*',
+          channelId: '80',
+          style: 'buttons',
+          types: [
+            { label: 'Open a ticket', mode: 'thread', staffRoleIds: ['81', '82'], questions: 2 },
+            { label: 'Report', mode: 'channel', staffRoleIds: [], questions: 0 },
+          ],
+        },
+      ],
+      transcriptChannelId: '83',
+      maxOpen: 2,
+      autoCloseHours: 48,
+      open: 4,
+      problems: [
+        'Ticket type **Report** has no staff role, so only Manage Server members can handle it · `/tickets category role-add`',
+      ],
+    };
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain(
+      '🟢 **Tickets:** 1 panel, 2 ticket types, 4 open · `/tickets setup`',
+    );
+    expect(overview).toContain('⚠️ Ticket type **Report** has no staff role');
+    // A panel is set up, so the server is no longer pointed at the log channels first.
+    expect(overview).not.toContain('Start here');
+    const text = settingsSectionText(view, 'tickets');
+    expect(text.indexOf('⚠️ Ticket type **Report**')).toBeLessThan(text.indexOf('**Panel'));
+    expect(text).toContain(
+      '**Panel Support \\*desk\\*:** <#80> · buttons · 2 ticket types · `/tickets panel edit`',
+    );
+    expect(text).toContain('- **Open a ticket:** private threads · <@&81>, <@&82> · 2 questions');
+    expect(text).toContain('- **Report:** private channels · no staff role · no form');
+    expect(text).toContain('**Transcripts:** <#83> · `/tickets config transcripts`');
+    expect(text).toContain('**Open tickets per member:** 2 · `/tickets config limit`');
+    expect(text).toContain(
+      '**Auto-close:** after 48 hours without a message · `/tickets config autoclose`',
+    );
+    expect(text).toContain('**Open tickets:** 4');
+    expect(text).not.toContain('**Tickets:** off');
+  });
+
+  it('sums up more than two ticket problems on the overview in one line', () => {
+    const view = emptyView();
+    view.tickets.problems = ['First ticket problem', 'Second', 'Third'];
+    const overview = settingsOverviewText(view);
+    expect(overview).toContain('⚠️ First ticket problem');
+    expect(overview).toContain('⚠️ 2 more ticket problems: open **Tickets**');
+    expect(overview).not.toContain('Second');
+    view.tickets.problems = ['First ticket problem', 'Second'];
+    expect(settingsOverviewText(view)).toContain('⚠️ Second');
   });
 
   it('shows message logging coverage and missing permissions in Moderation', () => {
@@ -296,6 +409,37 @@ describe('settings overview', () => {
     view.moderation.appeals.problem = 'channel no longer exists';
     expect(settingsOverviewText(view)).toContain('Ban appeals');
     expect(settingsOverviewText(view)).toContain('channel no longer exists');
+  });
+
+  it('shows the role new appeals ping, and raises appeals that cannot ping or check bans', () => {
+    const view = emptyView();
+    view.moderation.appeals = { channelId: '70', open: 0 };
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      '**Appeal pings:** nobody · `/settings appeals set` with `ping-role`',
+    );
+    view.moderation.appeals.pingRoleId = '71';
+    expect(settingsSectionText(view, 'moderation')).toContain('**Appeal pings:** <@&71> · ');
+    view.moderation.appeals.pingProblem = 'role no longer exists';
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      '**Appeal pings:** <@&71> ⚠️ role no longer exists',
+    );
+    expect(settingsOverviewText(view)).toContain(
+      '⚠️ Ban appeals ping <@&71>: role no longer exists · `/settings appeals set`',
+    );
+    expect(settingsOverviewText(view)).not.toContain('Ban Members');
+    // Each appeal checks the ban first, which needs Ban Members.
+    view.moderation.missingPermissions = missingModerationPermissions({
+      has: (bit) => bit !== 4n,
+    });
+    expect(settingsOverviewText(view)).toContain(
+      "⚠️ Ban appeals are on, but without **Ban Members** I can't check a ban",
+    );
+    expect(settingsSectionText(view, 'moderation')).toContain(
+      "⚠️ I can't check bans without **Ban Members**, so no appeal gets through",
+    );
+    view.moderation.appeals = { open: 0 };
+    expect(settingsOverviewText(view)).not.toContain('Ban Members');
+    expect(settingsSectionText(view, 'moderation')).not.toContain('**Appeal pings:**');
   });
 
   it('shows how many timed bans are waiting to be lifted, and when Ban Members is missing', () => {

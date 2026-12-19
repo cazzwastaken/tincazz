@@ -6,6 +6,7 @@ export const settingsSectionIds = [
   'protection',
   'members',
   'community',
+  'tickets',
 ] as const;
 
 export type SettingsSection = (typeof settingsSectionIds)[number];

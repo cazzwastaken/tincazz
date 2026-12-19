@@ -6,6 +6,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
+import { ticketModes } from '../db/schema.js';
 import { quarantineRefusal } from '../features/antinuke/store.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 import {
@@ -16,15 +17,22 @@ import {
   updateMessageLogging,
 } from '../features/settings/log-settings.js';
 import {
+  appealsChannelTypes,
+  applySetupAppeals,
+  createSetupTicketPanel,
   decodeSetupId,
   type SetupControl,
   type SetupState,
   setupCard,
+  setupChannelChoice,
+  setupControls,
   setupGroups,
   setupNeedsManageServer,
   setupNeedsServer,
+  setupRoleChoice,
   setupRoutes,
   setupSnowflake,
+  ticketPanelChannelTypes,
 } from '../features/setup/index.js';
 import { accents, card, cardReply, errorReply } from '../features/ui/index.js';
 
@@ -44,13 +52,12 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
   public override parseServer(interaction: MessageComponentInteraction) {
     const control = decodeSetupId(interaction.customId);
     if (!control) return this.none();
-    const { kind } = control.action;
-    const matches =
-      kind === 'page' || kind === 'apply'
-        ? interaction.isButton()
-        : kind === 'channel'
-          ? interaction.isChannelSelectMenu()
-          : interaction.isStringSelectMenu();
+    const matches = {
+      button: interaction.isButton(),
+      channel: interaction.isChannelSelectMenu(),
+      role: interaction.isRoleSelectMenu(),
+      string: interaction.isStringSelectMenu(),
+    }[setupControls[control.action.kind]];
     return matches ? this.some(control) : this.none();
   }
 
@@ -139,6 +146,57 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
           if (!group) notice = { ok: false, text: 'Pick an optional settings group.' };
           break;
         }
+        case 'tkPanel': {
+          state.page = 'tickets';
+          const channelId = setupChannelChoice(guild, value, ticketPanelChannelTypes);
+          state.tickets = channelId ? { ...action.draft, channelId } : action.draft;
+          if (!channelId) notice = { ok: false, text: 'Pick a text channel in this server.' };
+          break;
+        }
+        case 'tkStaff': {
+          state.page = 'tickets';
+          const roleId = setupRoleChoice(guild, value);
+          state.tickets = roleId ? { ...action.draft, roleId } : action.draft;
+          if (!roleId) notice = { ok: false, text: 'Pick a role in this server.' };
+          break;
+        }
+        case 'tkMode': {
+          state.page = 'tickets';
+          const mode = ticketModes.find((choice) => choice === value);
+          state.tickets = mode ? { ...action.draft, mode } : action.draft;
+          if (!mode) notice = { ok: false, text: 'Pick where tickets open.' };
+          break;
+        }
+        case 'tkCreate':
+          state.page = 'tickets';
+          notice = await createSetupTicketPanel(context, action.draft);
+          // A refused panel keeps the choices, so one can be changed and pressed again.
+          if (!notice.ok) state.tickets = action.draft;
+          break;
+        case 'apChannel': {
+          state.page = 'moderation';
+          const channelId = setupChannelChoice(guild, value, appealsChannelTypes);
+          state.appeals = channelId ? { ...action.draft, channelId } : action.draft;
+          if (!channelId) notice = { ok: false, text: invalidLogChannel };
+          break;
+        }
+        case 'apPing': {
+          state.page = 'moderation';
+          const roleId = setupRoleChoice(guild, value);
+          if (values.length > 0 && !roleId) {
+            state.appeals = action.draft;
+            notice = { ok: false, text: 'Pick a role in this server.' };
+          } else {
+            // An emptied select pings nobody.
+            state.appeals = { ...action.draft, roleId };
+          }
+          break;
+        }
+        case 'apApply':
+          state.page = 'moderation';
+          notice = await applySetupAppeals(context, action.draft);
+          if (!notice.ok) state.appeals = action.draft;
+          break;
       }
       if (notice && !notice.ok && notice.unauthorized) {
         return await interaction.editReply(cardReply(card(accents.error, notice.text)));

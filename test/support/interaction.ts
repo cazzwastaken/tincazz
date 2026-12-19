@@ -66,6 +66,7 @@ export function makeChatInput(
     isButton: () => false,
     isStringSelectMenu: () => false,
     isChannelSelectMenu: () => false,
+    isRoleSelectMenu: () => false,
     isModalSubmit: () => false,
     isRepliable: () => true,
     commandName,
@@ -129,6 +130,7 @@ export function makeButton(
     isModalSubmit: () => false,
     isStringSelectMenu: () => false,
     isChannelSelectMenu: () => false,
+    isRoleSelectMenu: () => false,
     isMessageComponent: () => true,
     isButton: () => true,
     isAnySelectMenu: () => false,
@@ -165,6 +167,7 @@ export function makeSelect(
     isButton: () => false,
     isStringSelectMenu: () => true,
     isChannelSelectMenu: () => false,
+    isRoleSelectMenu: () => false,
     isAnySelectMenu: () => true,
     values,
   };

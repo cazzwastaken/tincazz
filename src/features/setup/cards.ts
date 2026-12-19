@@ -6,10 +6,12 @@ import {
   ChannelType,
   type ContainerBuilder,
   type Guild,
+  type MessageActionRowComponentBuilder,
+  RoleSelectMenuBuilder,
   StringSelectMenuBuilder,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
-import { messageLogsModes } from '../../db/schema.js';
+import { messageLogsModes, type TicketMode, ticketModes } from '../../db/schema.js';
 import { gateAgeText } from '../gate/cards.js';
 import { missingBotPermissions } from '../install/permissions.js';
 import {
@@ -24,14 +26,18 @@ import {
   messageLogCoverageText,
 } from '../settings/log-settings.js';
 import { buildSettingsView } from '../settings/view.js';
+import { quickStartPanel, ticketModeText } from '../tickets/index.js';
 import { accents, card, longCard } from '../ui/index.js';
+import { appealsChannelTypes, ticketPanelChannelTypes } from './apply.js';
 import {
+  type AppealsDraft,
   encodeSetupId,
   type SetupGroup,
   type SetupOrigin,
   type SetupPage,
   setupPages,
   setupRoutes,
+  type TicketsDraft,
 } from './custom-ids.js';
 import { type BotStanding, botStanding, permissionLines } from './preflight.js';
 
@@ -41,6 +47,10 @@ export const setupNeedsServer = 'Run `/setup` in a server where Tincazz is avail
 export interface SetupState {
   page: SetupPage;
   draft?: { route: LogRoute; channelId?: string };
+  /** The tickets page's quick start choices; none: nothing chosen yet. */
+  tickets?: TicketsDraft;
+  /** The moderation page's appeals choices; none: the current settings. */
+  appeals?: AppealsDraft;
 }
 
 const logRoutes = {
@@ -52,6 +62,20 @@ const logRoutes = {
   },
   economy: { label: 'Economy log', description: 'Coin adjustments, jackpots and economy notices' },
 } satisfies Record<LogRoute, { label: string; description: string }>;
+
+const ticketModeChoices = {
+  thread: {
+    label: 'Private threads in the panel channel',
+    description: 'Each ticket is a private thread under the panel',
+  },
+  channel: {
+    label: 'Private channels',
+    description: 'Each ticket gets its own channel (needs Manage Channels)',
+  },
+} satisfies Record<TicketMode, { label: string; description: string }>;
+
+/** Ticket problems the tickets page lists before pointing at `/settings show` for the rest. */
+const ticketWarningsShown = 3;
 
 const groups = settingsSections.filter(({ id }) => id !== 'logs');
 
@@ -199,10 +223,15 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
         },
         '/settings appeals set': {
           description:
-            'Let banned members appeal their bans from a DM; choose a private staff channel.',
+            'Let banned members appeal their bans from a DM, in a staff-only channel. Choose it below, or use',
           warnings: [
-            bans ? '**Ban Members** is needed to accept and unban' : undefined,
+            bans
+              ? '**Ban Members** is needed to check bans, so no appeal gets through without it'
+              : undefined,
             view.moderation.appeals.problem,
+            view.moderation.appeals.pingProblem
+              ? `Ping role <@&${view.moderation.appeals.pingRoleId}>: ${view.moderation.appeals.pingProblem}`
+              : undefined,
           ],
         },
         '/settings escalation add': {
@@ -299,7 +328,154 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
           warnings: [view.hallOfFame.problem],
         },
       };
+    case 'tickets': {
+      const { panels, problems, missingPermissions = [] } = view.tickets;
+      if (panels.length === 0) {
+        return {
+          '/tickets setup': {
+            description:
+              'Let members open private tickets with your staff from a panel. Create one below, or use',
+            warnings: [
+              missingPermissions.length > 0
+                ? `I'm missing ${missingPermissions.map((name) => `**${name}**`).join(', ')} at server level. Tickets need ${missingPermissions.length === 1 ? 'it' : 'them'} where they open: grant ${missingPermissions.length === 1 ? 'it' : 'them'} to my role or in those channels`
+                : undefined,
+            ],
+          },
+        };
+      }
+      const more = problems.length - ticketWarningsShown;
+      return {
+        '/tickets setup': {
+          description:
+            'Members open private tickets with your staff from your panels. `/tickets` changes them;',
+          command: '`/tickets panel list` shows each one',
+          warnings: [
+            ...problems.slice(0, ticketWarningsShown),
+            more > 0
+              ? `And ${more} more ticket problem${more === 1 ? '' : 's'} in \`/settings show\``
+              : undefined,
+          ],
+        },
+      };
+    }
   }
+}
+
+interface PageControls {
+  /** What the controls do, closing the page's text. */
+  text: string[];
+  rows: ActionRowBuilder<MessageActionRowComponentBuilder>[];
+}
+
+const row = (component: MessageActionRowComponentBuilder) =>
+  new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(component);
+
+/** The tickets page while the server has no panel: its channel, staff role and mode, then create. */
+function ticketsQuickStart(
+  guild: Guild,
+  origin: SetupOrigin,
+  draft: TicketsDraft = { mode: 'thread' },
+): PageControls {
+  const text = [
+    '**Create a ticket panel:** choose the channel members open tickets from and the staff role that handles them, then press **Create ticket panel**.',
+    `-# It posts a **${quickStartPanel.title}** panel with one **${quickStartPanel.label}** button. \`/tickets\` changes everything later.`,
+  ];
+  const channel = new ChannelSelectMenuBuilder()
+    .setCustomId(encodeSetupId(origin, { kind: 'tkPanel', draft }))
+    .setPlaceholder('Choose the channel for the panel')
+    .setChannelTypes(...ticketPanelChannelTypes);
+  // Selects show the choices still in the server; the text below names them too.
+  if (draft.channelId && guild.channels.cache.has(draft.channelId)) {
+    channel.setDefaultChannels(draft.channelId);
+  }
+  const role = new RoleSelectMenuBuilder()
+    .setCustomId(encodeSetupId(origin, { kind: 'tkStaff', draft }))
+    .setPlaceholder('Choose the staff role that handles tickets');
+  if (draft.roleId && guild.roles.cache.has(draft.roleId)) role.setDefaultRoles(draft.roleId);
+  const mode = new StringSelectMenuBuilder()
+    .setCustomId(encodeSetupId(origin, { kind: 'tkMode', draft }))
+    .setPlaceholder('Choose where tickets open')
+    .addOptions(
+      ticketModes.map((value) => ({
+        ...ticketModeChoices[value],
+        value,
+        default: value === draft.mode,
+      })),
+    );
+  const rows = [row(channel), row(role), row(mode)];
+  const { channelId, roleId } = draft;
+  if (channelId && roleId) {
+    text.push(
+      `**Selected:** a panel in <#${channelId}>, handled by <@&${roleId}>, opening ${ticketModeText[draft.mode]}.`,
+    );
+    rows.push(
+      row(
+        new ButtonBuilder()
+          .setCustomId(
+            encodeSetupId(origin, {
+              kind: 'tkCreate',
+              draft: { mode: draft.mode, channelId, roleId },
+            }),
+          )
+          .setLabel('Create ticket panel')
+          .setStyle(ButtonStyle.Primary),
+      ),
+    );
+  }
+  return { text, rows };
+}
+
+/** The moderation page's ban appeals: a staff-only channel and an optional ping role, then apply. */
+function appealsControls(
+  view: SettingsView,
+  guild: Guild,
+  origin: SetupOrigin,
+  chosen: AppealsDraft | undefined,
+): PageControls {
+  const current = view.moderation.appeals;
+  // Until something is chosen, the selects start from the current settings still in the server.
+  const draft: AppealsDraft = chosen ?? {
+    ...(current.channelId && guild.channels.cache.has(current.channelId)
+      ? { channelId: current.channelId }
+      : {}),
+    ...(current.pingRoleId && guild.roles.cache.has(current.pingRoleId)
+      ? { roleId: current.pingRoleId }
+      : {}),
+  };
+  const text = [
+    current.channelId
+      ? '**Change ban appeals:** choose another channel or ping role, then press **Update appeals**. `/settings appeals clear` turns them off.'
+      : '**Turn on ban appeals:** choose a staff-only channel and, if you like, a role to ping for each new appeal, then press **Turn on appeals**.',
+  ];
+  const channel = new ChannelSelectMenuBuilder()
+    .setCustomId(encodeSetupId(origin, { kind: 'apChannel', draft }))
+    .setPlaceholder('Choose a staff-only channel for appeals')
+    .setChannelTypes(...appealsChannelTypes);
+  if (draft.channelId && guild.channels.cache.has(draft.channelId)) {
+    channel.setDefaultChannels(draft.channelId);
+  }
+  const role = new RoleSelectMenuBuilder()
+    .setCustomId(encodeSetupId(origin, { kind: 'apPing', draft }))
+    .setPlaceholder('Optional: a role to ping for each new appeal')
+    .setMinValues(0)
+    .setMaxValues(1);
+  if (draft.roleId && guild.roles.cache.has(draft.roleId)) role.setDefaultRoles(draft.roleId);
+  const rows = [row(channel), row(role)];
+  const { channelId, roleId } = draft;
+  if (channelId && (channelId !== current.channelId || roleId !== current.pingRoleId)) {
+    text.push(
+      `**Selected:** appeals in <#${channelId}>, pinging ${roleId ? `<@&${roleId}>` : 'nobody'}.`,
+    );
+    rows.push(
+      row(
+        new ButtonBuilder()
+          .setCustomId(encodeSetupId(origin, { kind: 'apApply', draft: { ...draft, channelId } }))
+          .setLabel(current.channelId ? 'Update appeals' : 'Turn on appeals')
+          .setStyle(ButtonStyle.Primary),
+      ),
+    );
+  }
+  return { text, rows };
 }
 
 function featureLine(name: string, state: string, command: string, detail: SetupDetail) {
@@ -312,8 +488,10 @@ function featureLine(name: string, state: string, command: string, detail: Setup
 
 function optionalCard(
   view: SettingsView,
+  guild: Guild,
   origin: SetupOrigin,
   group: SetupGroup,
+  state: SetupState,
   notice?: LogSettingsResult,
 ) {
   const spec = groups.find(({ id }) => id === group);
@@ -377,12 +555,21 @@ function optionalCard(
     );
   }
   if (!missing) text.push("-# ⚠️ I couldn't read my own permissions in this server.");
-  return card(
-    notice ? accents.error : accents.brand,
+  const controls =
+    group === 'tickets' && view.tickets.panels.length === 0
+      ? ticketsQuickStart(guild, origin, state.tickets)
+      : group === 'moderation'
+        ? appealsControls(view, guild, origin, state.appeals)
+        : undefined;
+  if (controls) text.push(...controls.text);
+  const body = card(
+    notice && !notice.ok ? accents.error : accents.brand,
     text.join('\n'),
     ...(notice ? [notice.text] : []),
-  ).addActionRowComponents(
-    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+  );
+  for (const controlRow of controls?.rows ?? []) body.addActionRowComponents(controlRow);
+  return body.addActionRowComponents(
+    row(
       new StringSelectMenuBuilder()
         .setCustomId(encodeSetupId(origin, { kind: 'group' }))
         .setPlaceholder('Jump to another optional group')
@@ -447,9 +634,10 @@ export function setupCard(
   db: Db,
   guild: Guild,
   origin: SetupOrigin,
-  { page, draft }: SetupState,
+  state: SetupState,
   notice?: LogSettingsResult,
 ): ContainerBuilder {
+  const { page, draft } = state;
   const view = buildSettingsView(db, guild, guild.id, {
     // The finish page lists the same problems as `/settings show`.
     includeCoverage: page === 'done' || (page === 'messages' && !notice?.ok),
@@ -467,6 +655,6 @@ export function setupCard(
         )
       : page === 'messages'
         ? messagesCard(view, origin, notice)
-        : optionalCard(view, origin, page, notice);
+        : optionalCard(view, guild, origin, page, state, notice);
   return body.addActionRowComponents(navigation(origin, page));
 }

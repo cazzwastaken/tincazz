@@ -11,7 +11,12 @@ import {
 } from '../ai-chat/store.js';
 import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
 import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
-import { appealsChannelId, appealsChannelProblem, countOpenAppeals } from '../appeals/index.js';
+import {
+  appealsChannelId,
+  appealsChannelProblem,
+  appealsPingRoleId,
+  countOpenAppeals,
+} from '../appeals/index.js';
 import {
   gateChannelProblem,
   gateOverwriteProblem,
@@ -27,12 +32,22 @@ import {
   honeypotReachGaps,
   honeypotRenameProblem,
 } from '../honeypot/index.js';
+import { missingBotPermissions } from '../install/permissions.js';
 import { logKinds } from '../logs/config.js';
 import { escalationRules } from '../moderation/escalation-rules.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
 import { missingModerationPermissions } from '../moderation/permissions.js';
 import { countTempBans } from '../moderation/temp-bans.js';
 import { alwaysRoleIds, assignProblem } from '../roles/index.js';
+import {
+  countOpenTickets,
+  guildTicketCategories,
+  ticketPanelList,
+  ticketPermissionProblems,
+  ticketQuestionList,
+  ticketSettings,
+  ticketStaffRoleIds,
+} from '../tickets/index.js';
 import { botCannotAssign, botFacts, moderatorPermissionProblem, roleFacts } from './autorole.js';
 import type { SettingsView } from './cards.js';
 import { logChannelProblem } from './channels.js';
@@ -61,7 +76,61 @@ function appealsView(
     : guild && me
       ? appealsChannelProblem(channel as never, me, guild.roles.everyone)
       : undefined;
-  return { channelId, open, ...(problem ? { problem } : {}) };
+  const pingRoleId = appealsPingRoleId(db, guildId);
+  // A new appeal pings its role only while that role can be mentioned (`submit.ts`).
+  const pingRole = pingRoleId ? guild?.roles.cache.get(pingRoleId) : undefined;
+  const pingProblem = !pingRoleId
+    ? undefined
+    : !pingRole
+      ? 'role no longer exists'
+      : !pingRole.mentionable
+        ? "it can't be mentioned, so new appeals don't ping it: turn on **Allow anyone to @mention this role** in its settings"
+        : undefined;
+  return {
+    channelId,
+    open,
+    ...(problem ? { problem } : {}),
+    ...(pingRoleId ? { pingRoleId } : {}),
+    ...(pingProblem ? { pingProblem } : {}),
+  };
+}
+
+/** Every panel with its ticket types, the ticket settings and what stops tickets working. */
+function ticketsView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  me: GuildMember | undefined,
+): SettingsView['tickets'] {
+  const types = guildTicketCategories(db, guildId);
+  const { transcriptChannelId, maxOpen, autoCloseHours } = ticketSettings(db, guildId);
+  return {
+    panels: ticketPanelList(db, guildId).map((panel) => ({
+      title: panel.title,
+      channelId: panel.channelId,
+      style: panel.style,
+      types: types
+        .filter((type) => type.panelId === panel.id)
+        .map((type) => ({
+          label: type.label,
+          mode: type.mode,
+          staffRoleIds: ticketStaffRoleIds(db, guildId, type.id),
+          questions: ticketQuestionList(db, guildId, type.id).length,
+        })),
+    })),
+    ...(transcriptChannelId ? { transcriptChannelId } : {}),
+    maxOpen,
+    ...(autoCloseHours ? { autoCloseHours } : {}),
+    open: countOpenTickets(db, guildId),
+    problems: guild ? ticketPermissionProblems(db, guild) : [],
+    ...(me?.permissions
+      ? {
+          missingPermissions: missingBotPermissions(me.permissions)
+            .filter(({ areas }) => areas.includes('tickets'))
+            .map(({ name }) => name),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -187,6 +256,7 @@ export function buildSettingsView(
       appeals: appealsView(db, guild, guildId, me),
       escalation: escalationRules(db, guildId),
     },
+    tickets: ticketsView(db, guild, guildId, me),
     hallOfFame: {
       channelId: hall.channelId,
       threshold: hall.threshold,

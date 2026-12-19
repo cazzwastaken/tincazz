@@ -1500,11 +1500,12 @@ describe('/settings show section menu', () => {
 });
 
 describe('/settings show names only real commands', () => {
-  it('registers every `/settings group sub` the overview and sections mention', () => {
+  /** Every subcommand and `group sub` path a command registers. */
+  function registeredPaths(name: string) {
     const builder = new SlashCommandBuilder();
     client.stores
       .get('commands')
-      .get('settings')
+      .get(name)
       ?.registerApplicationCommands?.({
         registerChatInputCommand: (build: (b: SlashCommandBuilder) => unknown) => build(builder),
       } as never);
@@ -1515,6 +1516,11 @@ describe('/settings show names only real commands', () => {
         registered.add(`${option.name} ${sub.name}`);
       }
     }
+    return registered;
+  }
+
+  it('registers every `/settings group sub` the overview and sections mention', () => {
+    const registered = registeredPaths('settings');
     const view: SettingsView = {
       autoRoles: { member: [{ roleId: '1', problem: 'x' }], bot: [{ roleId: '2' }] },
       alwaysRoles: [{ roleId: '3', problem: 'x' }],
@@ -1551,8 +1557,23 @@ describe('/settings show names only real commands', () => {
         coverage: { checked: 2, passing: 0, whyNone: 'x' },
         missingPermissions: [{ name: 'Ban Members', blocks: 'x', kind: 'action' }],
         timedBans: 1,
-        appeals: { channelId: '9', open: 1, problem: 'x' },
+        appeals: { channelId: '9', open: 1, problem: 'x', pingRoleId: '11', pingProblem: 'x' },
         escalation: [{ warnings: 3, action: 'kick', durationMs: null }],
+      },
+      tickets: {
+        panels: [
+          {
+            title: 'x',
+            channelId: '12',
+            style: 'buttons',
+            types: [{ label: 'x', mode: 'thread', staffRoleIds: ['13'], questions: 1 }],
+          },
+        ],
+        transcriptChannelId: '14',
+        maxOpen: 1,
+        autoCloseHours: 24,
+        open: 1,
+        problems: ['x'],
       },
     };
     const texts = [
@@ -1574,5 +1595,15 @@ describe('/settings show names only real commands', () => {
     }
     expect(named.size).toBeGreaterThan(10);
     for (const path of named) expect(registered, path).toContain(path);
+    // The Tickets section names `/tickets` commands instead.
+    const tickets = registeredPaths('tickets');
+    const ticketPaths = new Set<string>();
+    for (const text of texts) {
+      for (const [, path] of text.matchAll(/`\/tickets ([a-z-]+(?: [a-z-]+)?)`/g)) {
+        ticketPaths.add(path as string);
+      }
+    }
+    expect(ticketPaths.size).toBeGreaterThan(5);
+    for (const path of ticketPaths) expect(tickets, path).toContain(path);
   });
 });
