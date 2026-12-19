@@ -32,12 +32,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "drizzle-kit": "^0.31.11",
     "fast-check": "^4.11.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
