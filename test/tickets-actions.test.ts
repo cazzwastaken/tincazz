@@ -1,0 +1,340 @@
+import { MessageFlags, PermissionsBitField } from 'discord.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createClient } from '../src/client.js';
+import type { Db } from '../src/db/index.js';
+import { beginQuarantine, quarantineRefusal } from '../src/features/antinuke/store.js';
+import { staffOnly } from '../src/features/tickets/actions.js';
+import {
+  closeTicket,
+  encodeTicketId,
+  getTicket,
+  notInTicket,
+  openTicket,
+  ticketPanelList,
+  ticketPanels,
+  ticketsNeedManageServer,
+} from '../src/features/tickets/index.js';
+import { ticketInChannel } from '../src/features/tickets/store.js';
+import { cardButtons, cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
+import { testEnv } from './support/env.js';
+import {
+  allBits,
+  ids,
+  interact,
+  memberBits,
+  type Presser,
+  privateText,
+  resetTickets,
+  seedPanel,
+  snowflake,
+  type TicketWorld,
+  ticketButton,
+  ticketCommand,
+  ticketWorld,
+} from './support/tickets.js';
+
+let client: ReturnType<typeof createClient>;
+let db: Db;
+let world: TicketWorld;
+const closeRefusal = 'Only the staff of this ticket or the member who opened it can close it.';
+
+beforeAll(async () => {
+  client = createClient(testEnv);
+  await client.stores.load();
+});
+
+beforeEach(() => {
+  db = testDatabase();
+  resetTickets(db);
+  world = ticketWorld(client);
+});
+
+afterEach(() => ticketPanels.reset());
+
+/** A thread ticket opened by the opener, staffed by the staff role. */
+async function threadTicket() {
+  const target = seedPanel(db);
+  const result = await openTicket(
+    db,
+    {
+      guild: world.asGuild,
+      user: { id: ids.opener, username: 'Opener Person' },
+      panelId: target.panel.id,
+      categoryId: target.category.id,
+      creationId: snowflake(),
+      answers: [],
+      permissions: new PermissionsBitField(memberBits),
+    },
+    Date.UTC(2026, 0, 2),
+  );
+  if (!result.ok) throw new Error(result.reason);
+  const ticket = ticketInChannel(db, result.channelId);
+  const thread = world.opened.find(({ id }) => id === result.channelId);
+  if (!ticket || !thread) throw new Error('no ticket opened');
+  return { ticket, thread };
+}
+
+/** `/ticket <subcommand>` used by `who` in `channelId`. */
+const slash = (
+  subcommand: string,
+  who: Presser,
+  channelId: string,
+  options: Record<string, unknown> = {},
+) =>
+  interact(
+    client,
+    ticketCommand(
+      client,
+      world,
+      { commandName: 'ticket', subcommand, options },
+      { ...who, channelId },
+    ),
+  );
+
+/** `/tickets <group> <subcommand>`. */
+const tickets = (
+  subcommandGroup: string,
+  subcommand: string,
+  who: Presser,
+  options: Record<string, unknown> = {},
+) =>
+  interact(
+    client,
+    ticketCommand(
+      client,
+      world,
+      { commandName: 'tickets', subcommandGroup, subcommand, options },
+      who,
+    ),
+  );
+
+/** What a deferred interaction finally said. */
+const finalText = (interaction: { editReply: { mock: { calls: unknown[][] } } }) =>
+  cardText(interaction.editReply.mock.calls[0]?.[0]);
+
+const staff: Presser = { userId: ids.staff, roles: [ids.staffRole] };
+/** Manage Server, without a staff role. */
+const admin: Presser = { userId: ids.admin, permissions: allBits };
+const opener: Presser = { userId: ids.opener };
+const outsider: Presser = { userId: ids.outsider };
+
+describe('/ticket for members without a staff role', () => {
+  it.each([
+    ['claim', {}],
+    ['add', { user: { id: ids.admin } }],
+    ['remove', { user: { id: ids.staff } }],
+    ['rename', { name: 'not yours' }],
+  ])('refuses %s privately, changing nothing', async (subcommand, options) => {
+    const { ticket, thread } = await threadTicket();
+    const addedAtOpen = thread.members.add.mock.calls.length;
+
+    for (const who of [opener, outsider]) {
+      const command = await slash(subcommand, who, thread.id, options);
+      expect(privateText(command)).toBe(staffOnly);
+      expect(command.deferReply).not.toHaveBeenCalled();
+    }
+
+    expect(getTicket(db, ids.guild, ticket.id)).toEqual(ticket);
+    expect(thread.members.add).toHaveBeenCalledTimes(addedAtOpen);
+    expect(thread.members.remove).not.toHaveBeenCalled();
+    expect(thread.setName).not.toHaveBeenCalled();
+    expect(thread.edits).toEqual([]);
+  });
+
+  it('lets the opener close their ticket, but no other member', async () => {
+    const { ticket, thread } = await threadTicket();
+
+    const refused = await slash('close', outsider, thread.id, { reason: 'bye' });
+    expect(privateText(refused)).toBe(closeRefusal);
+    expect(getTicket(db, ids.guild, ticket.id)?.status).toBe('open');
+    expect(thread.locked).toBe(false);
+
+    const closed = await slash('close', opener, thread.id, { reason: 'Sorted' });
+    expect(closed.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(finalText(closed)).toBe('Closed ticket #1.');
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'closed',
+      closedBy: ids.opener,
+      closeReason: 'Sorted',
+    });
+    expect(thread.locked).toBe(true);
+  });
+
+  it('refuses the Claim and Close buttons privately too', async () => {
+    const { ticket, thread } = await threadTicket();
+    const ref = { guildId: ids.guild, ticketId: ticket.id };
+    const press = (kind: 'claim' | 'close', who: Presser) =>
+      interact(
+        client,
+        ticketButton(client, world, encodeTicketId({ kind, ...ref }), {
+          ...who,
+          channelId: thread.id,
+        }),
+      );
+
+    expect(privateText(await press('claim', opener))).toBe(staffOnly);
+    const close = await press('close', outsider);
+    expect(privateText(close)).toBe(closeRefusal);
+    expect(close.showModal).not.toHaveBeenCalled();
+    expect(getTicket(db, ids.guild, ticket.id)).toEqual(ticket);
+  });
+
+  it('goes by the roles Discord sends with the interaction, not the cached member', async () => {
+    const { ticket, thread } = await threadTicket();
+    // The cache still says the outsider has the staff role; Discord says they no longer do.
+    world.members.get(ids.outsider)?.roles.cache.set(ids.staffRole, { id: ids.staffRole });
+    expect(privateText(await slash('claim', outsider, thread.id))).toBe(staffOnly);
+
+    // And a role given a moment ago counts before the cache hears of it.
+    const newcomer = '500000000000000006';
+    world.join(newcomer, { username: 'newcomer', permissions: memberBits });
+    const claim = await slash('claim', { userId: newcomer, roles: [ids.staffRole] }, thread.id);
+    expect(finalText(claim)).toBe(`🙋 <@${newcomer}> claimed this ticket and will handle it.`);
+    expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBe(newcomer);
+  });
+});
+
+describe('/ticket for staff', () => {
+  it('lets a staff role holder claim, add and remove, said in the ticket for everyone', async () => {
+    const { ticket, thread } = await threadTicket();
+    const ref = { guildId: ids.guild, ticketId: ticket.id };
+
+    const claim = await slash('claim', staff, thread.id);
+    expect(claim.deferReply).toHaveBeenCalledWith();
+    expect(finalText(claim)).toBe(`🙋 <@${ids.staff}> claimed this ticket and will handle it.`);
+    expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBe(ids.staff);
+    // Its first message shows the claim, with Unclaim in place of Claim.
+    const header = thread.edits.at(-1)?.payload;
+    expect(thread.edits.at(-1)?.messageId).toBe(ticket.headerMessageId);
+    expect(cardText(header)).toContain(`🙋 Claimed by <@${ids.staff}>`);
+    expect(cardButtons(header)).toEqual([
+      encodeTicketId({ kind: 'unclaim', ...ref }),
+      encodeTicketId({ kind: 'close', ...ref }),
+    ]);
+
+    const add = await slash('add', staff, thread.id, { user: { id: ids.outsider } });
+    expect(thread.members.add).toHaveBeenLastCalledWith(ids.outsider);
+    expect(finalText(add)).toBe(`<@${ids.staff}> added <@${ids.outsider}> to this ticket.`);
+    expect(add.editReply.mock.calls[0]?.[0]).toMatchObject({
+      allowedMentions: { users: [ids.outsider] },
+    });
+
+    const remove = await slash('remove', staff, thread.id, { user: { id: ids.outsider } });
+    expect(thread.members.remove).toHaveBeenCalledWith(ids.outsider);
+    expect(finalText(remove)).toBe(`<@${ids.staff}> removed <@${ids.outsider}> from this ticket.`);
+
+    // The opener stays: their ticket is closed instead.
+    const removeOpener = await slash('remove', staff, thread.id, { user: { id: ids.opener } });
+    expect(privateText(removeOpener)).toBe('They opened this ticket: close it instead.');
+    expect(thread.members.remove).toHaveBeenCalledOnce();
+  });
+
+  it('treats Manage Server as staff of every ticket', async () => {
+    const { ticket, thread } = await threadTicket();
+
+    const rename = await slash('rename', admin, thread.id, { name: 'Billing question' });
+    expect(thread.setName).toHaveBeenCalledWith(
+      'Billing question',
+      `Ticket #1: renamed by ${ids.admin}`,
+    );
+    expect(finalText(rename)).toBe(`<@${ids.admin}> renamed this ticket to **Billing question**.`);
+
+    await slash('claim', admin, thread.id);
+    expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBe(ids.admin);
+
+    const close = await slash('close', admin, thread.id);
+    expect(finalText(close)).toBe('Closed ticket #1.');
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'closed',
+      closedBy: ids.admin,
+      closeReason: null,
+    });
+  });
+
+  it('lets only the claimer or a Manage Server member unclaim', async () => {
+    const { ticket, thread } = await threadTicket();
+    await slash('claim', staff, thread.id);
+    const colleague = '500000000000000006';
+    world.join(colleague, {
+      roles: [ids.staffRole],
+      username: 'colleague',
+      permissions: memberBits,
+    });
+    const refusal = `Only <@${ids.staff}> or a Manage Server member can unclaim it.`;
+
+    for (const who of [opener, outsider, { userId: colleague, roles: [ids.staffRole] }]) {
+      expect(privateText(await slash('unclaim', who, thread.id))).toBe(refusal);
+    }
+    expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBe(ids.staff);
+
+    const taken = await slash('unclaim', admin, thread.id);
+    expect(finalText(taken)).toBe(
+      `<@${ids.admin}> took this ticket off <@${ids.staff}>: any staff member can claim it.`,
+    );
+    expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBeNull();
+  });
+});
+
+describe('/ticket outside an open ticket', () => {
+  it('is refused privately in a channel that is no ticket, or a closed one', async () => {
+    const { ticket, thread } = await threadTicket();
+
+    for (const subcommand of ['claim', 'close']) {
+      expect(privateText(await slash(subcommand, admin, ids.panelChannel))).toBe(notInTicket);
+    }
+
+    await closeTicket(db, world.asGuild, ticket, { closedBy: ids.staff, reason: null }, Date.now());
+    const late = await slash('rename', staff, thread.id, { name: 'again' });
+    expect(privateText(late)).toBe(notInTicket);
+    expect(thread.setName).not.toHaveBeenCalled();
+  });
+});
+
+describe('/tickets', () => {
+  /** `/tickets panel create` in the panel channel. */
+  const createPanel = (who: Presser) =>
+    tickets('panel', 'create', who, { channel: world.panelChannel, title: 'Help' });
+
+  it('is refused without Manage Server, whatever ticket role the member has', async () => {
+    const command = await createPanel(staff);
+
+    expect(privateText(command)).toBe(ticketsNeedManageServer);
+    expect(command.deferReply).not.toHaveBeenCalled();
+    expect(ticketPanelList(db, ids.guild)).toEqual([]);
+  });
+
+  it('checks Manage Server again on the member as Discord has them now', async () => {
+    // The interaction says Manage Server; the member fetched now no longer has it.
+    const command = await createPanel({ userId: ids.outsider, permissions: allBits });
+
+    expect(world.guild.members.fetch).toHaveBeenCalledWith({ user: ids.outsider, force: true });
+    expect(finalText(command)).toBe(ticketsNeedManageServer);
+    expect(ticketPanelList(db, ids.guild)).toEqual([]);
+    expect(world.panelChannel.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses changes to a member anti-nuke quarantined, but still shows the panels', async () => {
+    beginQuarantine(db, { guildId: ids.guild, userId: ids.admin, roleIds: [], now: 1 });
+    const refusal = quarantineRefusal(db, ids.guild, ids.admin);
+    expect(refusal).toBeDefined();
+
+    const create = await createPanel(admin);
+    expect(privateText(create)).toBe(refusal);
+    expect(create.deferReply).not.toHaveBeenCalled();
+    expect(ticketPanelList(db, ids.guild)).toEqual([]);
+
+    const list = await tickets('panel', 'list', admin);
+    expect(finalText(list)).toContain('No ticket panels yet');
+  });
+
+  it('lets a Manage Server member who is not quarantined make a panel', async () => {
+    const command = await createPanel(admin);
+
+    expect(finalText(command)).toContain(`Posted the panel **Help** in <#${ids.panelChannel}>.`);
+    expect(ticketPanelList(db, ids.guild)).toMatchObject([
+      { channelId: ids.panelChannel, title: 'Help' },
+    ]);
+    expect(world.panelChannel.send).toHaveBeenCalledOnce();
+  });
+});
