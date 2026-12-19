@@ -67,6 +67,11 @@ async function tellOpener(guild: Guild, userId: string, card: ContainerBuilder):
 
 /** Retires a closed thread ticket: its card shows the close, then it is locked and archived. */
 async function retireThread(db: Db, guild: Guild, ticket: Ticket, thread: ThreadChannel) {
+  // Discord refuses edits in an archived thread, and a quiet ticket archives itself after a week
+  // (the ones auto-close finds): reopen it first, or its first message keeps Claim and Close.
+  if (thread.archived) {
+    await thread.setArchived(false, `Ticket #${ticket.id} closing`).catch(() => undefined);
+  }
   await refreshTicketHeader(db, guild, ticket, thread);
   try {
     await thread.send({

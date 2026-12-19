@@ -89,10 +89,12 @@ export {
 export {
   type QuickStartOptions,
   type QuickStartResult,
+  quickStartPanel,
   quickStartTickets,
   ticketsSetupCommand,
 } from './setup.js';
 export {
+  countOpenTickets,
   getTicket,
   guildTicketCategories,
   isTicketPanelChannel,

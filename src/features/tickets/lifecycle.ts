@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import type { Guild } from 'discord.js';
+import { DiscordAPIError, type Guild, RESTJSONErrorCodes } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/send.js';
 import { staffText } from '../moderation/staff-text.js';
@@ -13,10 +13,14 @@ import {
   closeTicketsInChannel,
   deleteTicketPanelsIn,
   getTicketCategory,
+  openThreadTicketsOfPanelsIn,
   openTicketsOf,
   removeTicketStaffRoleEverywhere,
+  type Ticket,
   type TicketCategory,
 } from './store.js';
+
+const deletedReason = 'Its thread or channel was deleted';
 
 const typeNames = (categories: readonly Pick<TicketCategory, 'label'>[]) =>
   categories.map(({ label }) => `**${staffText(label)}**`).join(', ');
@@ -28,28 +32,69 @@ function byGuild<T extends { guildId: string }>(rows: readonly T[]): Map<string,
   return grouped;
 }
 
+/** Whether Discord says the channel no longer exists (not merely that the bot can't see it). */
+async function channelGone(channelId: string): Promise<boolean> {
+  try {
+    await container.client.channels.fetch(channelId);
+    return false;
+  } catch (error) {
+    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownChannel) {
+      return true;
+    }
+    throw error;
+  }
+}
+
 /**
- * A channel, category or thread was deleted: a panel in it goes with its ticket types, transcripts
- * stop if they went there, ticket types that opened channels in it open them at the top, and a
- * ticket it was closes, with no transcript (the bot's own delete of a closed ticket's channel finds
- * nothing left to close). Each setting change is logged.
+ * Closes the tickets of these threads that Discord no longer has, with no transcript. Deleting a
+ * channel deletes its threads without a thread delete event for each, so a deleted panel channel's
+ * thread tickets are checked one by one: one opened before the panel moved there is elsewhere and
+ * stays open (the cache already dropped the deleted channel's threads, so a cached one is found).
+ */
+async function closeGoneThreads(db: Db, candidates: readonly Ticket[], now: number) {
+  for (const ticket of candidates) {
+    if (!ticket.channelId) continue;
+    try {
+      if (await channelGone(ticket.channelId)) {
+        closeTicketsInChannel(db, ticket.channelId, deletedReason, now);
+        untrackTicket(ticket.channelId);
+      }
+    } catch (error) {
+      container.logger.warn(
+        `Tickets: could not check the thread of ticket #${ticket.id} in guild ${ticket.guildId}`,
+        error,
+      );
+    }
+  }
+}
+
+/**
+ * A channel, category or thread was deleted: a panel in it goes with its ticket types (and its
+ * ticket threads with the channel), transcripts stop if they went there, ticket types that opened
+ * channels in it open them at the top, and a ticket it was closes, with no transcript (the bot's
+ * own delete of a closed ticket's channel finds nothing left to close). Each setting change is
+ * logged.
  */
 export function ticketChannelDeleted(db: Db, channelId: string, now: number): void {
-  const { panels, transcripts, parents } = db.transaction((tx) => {
-    closeTicketsInChannel(tx, channelId, 'Its thread or channel was deleted', now);
+  const { panels, threads, transcripts, parents } = db.transaction((tx) => {
+    closeTicketsInChannel(tx, channelId, deletedReason, now);
+    // Read before the panels go: their ticket types lead to the tickets.
+    const threads = openThreadTicketsOfPanelsIn(tx, channelId);
     return {
       panels: deleteTicketPanelsIn(tx, channelId),
+      threads,
       transcripts: clearTicketTranscriptsEverywhere(tx, channelId, now),
       parents: clearTicketParentEverywhere(tx, channelId, now),
     };
   });
   untrackTicket(channelId);
+  if (threads.length > 0) void closeGoneThreads(db, threads, now);
   for (const panel of panels) {
     void logConfig(panel.guildId, {
       type: 'setting_auto_cleared',
       setting: 'ticket_panel',
       id: channelId,
-      detail: `The ticket panel **${staffText(panel.title)}** was deleted with its channel, with its ticket types. Open tickets stay open. Make a new panel with \`/tickets panel create\`.`,
+      detail: `The ticket panel **${staffText(panel.title)}** was deleted with its channel, with its ticket types. Ticket threads in that channel went with it, so their tickets close; ticket channels stay open. Make a new panel with \`/tickets panel create\`.`,
     });
   }
   for (const guildId of transcripts) {
