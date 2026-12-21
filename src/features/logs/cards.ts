@@ -382,7 +382,12 @@ const giveawayListed = 25;
 
 /** A prize as one line (the longest is 100 characters), shown as typed but never as markup. */
 const prizeText = (prize: string) =>
-  staffText(cleanDisplayName(prize, { maxGraphemes: 100, fallback: '(no prize text)' }));
+  staffText(cleanDisplayName(prize, { maxGraphemes: 100, fallback: '(no prize text)' })).replace(
+    // `staffText` only escapes a whole `[text](url)`; a lone `[` could still pair with the `](` of
+    // another prize on the same line (an edit's `old → new`), so escape every live one.
+    /(\\*)\[/gu,
+    (match, slashes: string) => (slashes.length % 2 === 0 ? `${slashes}\\[` : match),
+  );
 
 /** Users as mentions with their IDs, the first `giveawayListed` of them. */
 function giveawayUsers(ids: readonly string[]): string {
