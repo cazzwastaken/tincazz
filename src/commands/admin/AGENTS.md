@@ -12,8 +12,8 @@
   bad prefix can't lock staff out), config, mod and economy log channels, message logging, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
-  (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and exempt
-  channels, and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
+  (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and allowed
+  channels (`halloffame set|threshold|allow|disallow|clear`), and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
   default ping role, winner DMs and the server's blocklist; handlers in
   `features/giveaways/settings-command.ts`); `show` lists every setting and its problems, and
   `import dyno` brings in legacy Dyno moderation cases.

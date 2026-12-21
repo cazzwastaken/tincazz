@@ -2,9 +2,13 @@
 
 When enough different people react to a message, Tincazz posts it in the server's Hall of Fame
 channel: a card with the author, the text, the pictures and a link back to the original. Members
-do nothing special, they just react. Staff choose the channel and the number of people with
-`/settings halloffame`. The Hall of Fame is not a game: it costs nothing and is not limited to
-game channels.
+do nothing special, they just react. Staff choose the hall channel, the channels and categories
+messages can come from, and the number of people with `/settings halloffame`. The Hall of Fame is
+not a game: it costs nothing and is not limited to game channels.
+
+**Nothing is posted until staff allow at least one channel or category** with
+`/settings halloffame allow`. Only messages from allowed channels (their threads included) and
+from channels in allowed categories can reach the hall.
 
 ## What gets inducted
 
@@ -78,14 +82,17 @@ on the card can be low. The final count and the emoji breakdown follow within ab
 
 Anyone with **Manage Server** can set it up. All of it lives under `/settings halloffame`:
 
-| Command                                                      | What it does                                            |
-| ------------------------------------------------------------ | ------------------------------------------------------- |
-| `/settings halloffame set channel:#hall-of-fame threshold:5` | Pick the hall channel (and optionally the threshold)    |
-| `/settings halloffame threshold count:8`                     | Change how many people a message needs                  |
-| `/settings halloffame exempt channel:#spam`                  | Never induct messages from a channel or category        |
-| `/settings halloffame unexempt channel:#spam`                | Allow it again                                          |
-| `/settings halloffame clear`                                 | Stop inducting (existing posts stay)                    |
-| `/settings show section:Games and community`                 | Show the channel, threshold, exemptions and any problem |
+| Command                                                      | What it does                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------- |
+| `/settings halloffame set channel:#hall-of-fame threshold:5` | Pick the hall channel (and optionally the threshold)          |
+| `/settings halloffame allow channel:#general`                | Induct messages from a channel or category                    |
+| `/settings halloffame disallow channel:#general`             | Stop inducting from it                                        |
+| `/settings halloffame threshold count:8`                     | Change how many people a message needs                        |
+| `/settings halloffame clear`                                 | Stop inducting (existing posts stay)                          |
+| `/settings show section:Games and community`                 | Show the channel, threshold, allowed channels and any problem |
+
+A working hall needs both steps: `set` for the hall channel, then `allow` for at least one channel
+or category. With a hall channel and no allowed channel, nothing is inducted.
 
 - `set` takes a text or announcement channel. It checks the bot's permissions, posts an intro card
   there (so you can see it works, and so members learn the rules) and only then saves the channel.
@@ -95,15 +102,18 @@ Anyone with **Manage Server** can set it up. All of it lives under `/settings ha
 - `threshold` takes a whole number from 2 to 50. It is **not retroactive**: it applies from the next
   reaction, posts already in the hall stay, and old messages are not scanned. Lowering it does not
   add posts for old messages until someone reacts to them again.
-- `exempt` accepts a text, announcement, voice, stage, forum or media channel, or a category. A
-  channel's threads count as the channel, and a category covers every channel in it with their
-  threads. Up to 50 exemptions. The hall and the honeypot channel are always skipped and need no
-  entry. Exempting a channel keeps the posts it already has, but they stop being updated.
-- Leave `channel` out of `exempt` or `unexempt` to get a private channel picker that takes up to
+- `allow` accepts a text, announcement, voice, stage, forum or media channel, or a category. A
+  thread counts as its channel, and a category covers every channel in it and their threads. Up
+  to 50 allowed channels and categories. The hall and the honeypot channel are always skipped:
+  they never need an entry and cannot be allowed.
+- `disallow` stops new inductions from a channel or category. The posts it already has stay in
+  the hall, but they stop being updated (see "Changed source" below). Allowing it again lets them
+  follow edits and reactions again.
+- Leave `channel` out of `allow` or `disallow` to get a private channel picker that takes up to
   25 channels or categories at once. Only the person who ran the command can use it, and they still
   need Manage Server.
 - The settings are logged to the config log channel, if there is one: set, cleared, threshold and
-  exemptions added or removed, and automatic clean-ups.
+  allowed channels added or removed, and automatic clean-ups.
 
 ## Permissions
 
@@ -127,16 +137,18 @@ in the config log (see below). They are also listed
 in the intro card and in `/help halloffame`; the **Games and community** section of `/settings show`
 links to this page.
 
-| What              | Why                                                                                                                                                                                                |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The hall itself   | Messages in the hall channel (and its threads) are never inducted again.                                                                                                                           |
-| The honeypot      | The honeypot channel is never inducted.                                                                                                                                                            |
-| Exempt channels   | A channel staff exempted, a thread of one, or a channel in an exempt category.                                                                                                                     |
-| Private threads   | The hall cannot tell who was invited to them.                                                                                                                                                      |
-| Age-restricted    | A message from an age-restricted channel is skipped unless the hall channel is age-restricted too.                                                                                                 |
-| Private channels  | A message is only posted into a hall that nobody can open who couldn't open the original channel (View Channel), and the hall repeats the source's denies (see below; there are known exceptions). |
-| Bots and webhooks | Messages written by bots and apps (this bot included), or sent through webhooks (followed announcements too). Bot reactions never count either.                                                    |
-| System messages   | Only normal messages and replies count, not joins, boosts, pins or command results.                                                                                                                |
+| What                          | Why                                                                                                                                                                                                |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The hall itself               | Messages in the hall channel (and its threads) are never inducted again.                                                                                                                           |
+| The honeypot                  | The honeypot channel is never inducted.                                                                                                                                                            |
+| Channels that are not allowed | Only messages in an allowed channel, a thread of one, or a channel in an allowed category are inducted.                                                                                            |
+| Private threads               | The hall cannot tell who was invited to them.                                                                                                                                                      |
+| Age-restricted                | A message from an age-restricted channel is skipped unless the hall channel is age-restricted too.                                                                                                 |
+| Private channels              | A message is only posted into a hall that nobody can open who couldn't open the original channel (View Channel), and the hall repeats the source's denies (see below; there are known exceptions). |
+| Bots and webhooks             | Messages written by bots and apps (this bot included), or sent through webhooks (followed announcements too). Bot reactions never count either.                                                    |
+| System messages               | Only normal messages and replies count, not joins, boosts, pins or command results.                                                                                                                |
+
+With a hall channel set but no allowed channel or category, nothing is inducted at all.
 
 **Blocked notices.** With a config log channel set (`/settings logs set`), a reaction in a channel that
 is blocked by the age-restriction or private-channel check, or by a missing bot permission, posts a
@@ -147,9 +159,15 @@ The first audience mismatch in that window refreshes both channels from Discord.
 the notice is checked with only that role and `@everyone`. Members may have additional roles or
 personal overwrites that grant access. To verify, use Discord's **View Server As Role** with only
 the named role selected. If the hall alone grants access to that role, remove the hall's extra
-grant if both channels are supposed to rely on the same shared role.
+grant if both channels are supposed to rely on the same shared role. To stop the notices for a
+channel that should stay out of the hall, disallow it (`/settings halloffame disallow`).
 
-Deliberate skips (exempt channels, the honeypot, private threads) are not reported.
+**No allowed channels.** With a config log channel set, a reaction while a hall channel is set and
+no channel or category is allowed posts a **Hall of Fame has no allowed channels** notice naming
+the hall channel. It is sent at most once an hour per server (or again after
+`/settings halloffame set`), and stops once a channel or category is allowed.
+
+Deliberate skips (channels that are not allowed, the honeypot, private threads) are not reported.
 
 A thread follows its parent channel for the age-restriction and private-channel checks. If the bot
 cannot resolve the hall channel, nothing is inducted.
@@ -184,10 +202,10 @@ channel is synced, and the check reads the channel's own overwrites.
 The check is **conservative**: it compares channel permissions, not who actually holds which role,
 so it can skip a message that would have been safe (for example when a role is denied the source
 channel but nobody in it can see the hall either). It is a safety net, not a guarantee about your
-permission setup. To keep a channel out of the hall for certain, **exempt it**: exempting is the
-hard block for a private channel, and nothing else overrides it.
+permission setup. To keep a channel out of the hall for certain, **do not allow it**: the allowed
+channels are the hard gate for a private channel, and nothing else overrides them.
 
-**Known exceptions: exempt these channels.** The check looks at who can **View Channel**, nothing
+**Known exceptions: do not allow these channels.** The check looks at who can **View Channel**, nothing
 else, so it cannot see two kinds of setup, and a message from such a channel can be posted where
 people who could not read it can see it:
 
@@ -196,7 +214,9 @@ people who could not read it can see it:
 - The **text chat of a voice or stage channel**, where joining (Connect) may be needed to read or
   write in it, which the hall has no way to check.
 
-Staff should exempt such channels (`/settings halloffame exempt`).
+Staff should not allow such channels. An allowed category covers the voice and stage text chats in
+it too, so for a category that holds such channels, allow its other channels one by one instead,
+or keep those channels in a category that is not allowed.
 
 ## After the post
 
@@ -222,9 +242,11 @@ Staff should exempt such channels (`/settings halloffame exempt`).
 - **Deleted hall posts**: if staff delete a post from the hall, Tincazz remembers and never posts
   that message again, whatever happens to its reactions.
 - **Changed source**: if the channel later becomes private (see the audience check above),
-  age-restricted or exempt, the post is **frozen**: it stays as it is and later edits and new
-  reactions are not copied into it. Nothing removes a frozen post except deleting the original
-  while the bot is online or staff deleting the post, so staff delete it by hand if it should go.
+  age-restricted or is no longer allowed (disallowed, or moved out of an allowed category), the
+  post is **frozen**: it stays as it is and later edits and new reactions are not copied into it.
+  Nothing removes a frozen post except deleting the original while the bot is online or staff
+  deleting the post, so staff delete it by hand if it should go. A post frozen because its channel
+  is no longer allowed follows edits and reactions again once the channel is allowed again.
 - **Changing the hall channel**: posts in the old channel stay there and keep following edits and
   deletions. New inductions go to the new channel, and a message that is already in the old hall is
   not posted again.
@@ -235,8 +257,8 @@ Staff should exempt such channels (`/settings halloffame exempt`).
   reactions once again to redraw the card, which can raise the peak with the reactions given since.
 - **Deleting the hall channel**: the setting is cleared automatically (and logged), and the records
   of the posts that were in it are dropped. After picking a new channel, those messages can be
-  inducted again if people react to them again. Deleting an exempt channel or category removes it
-  from the exemptions.
+  inducted again if people react to them again.
+- **Deleting an allowed channel or category** removes it from the allowed channels (and logs it).
 
 ## How it keeps up
 
@@ -278,21 +300,25 @@ If a message does not show up, check in this order:
 2. **Enough different people?** The author, bots and super reactions do not count, and one person
    counts once however many emoji they use. A new reaction triggers the check, so there is a delay
    of a few seconds (up to 30).
-3. **Is the channel skipped?** Private channels (when someone can see the hall who cannot see the
+3. **Is the channel allowed?** `/settings show section:Games and community` lists the allowed
+   channels and categories. With none, nothing is inducted. The message's channel (its parent
+   channel, for a thread) or its category must be in the list: `/settings halloffame allow` adds
+   it.
+4. **Is the channel skipped?** Private channels (when someone can see the hall who cannot see the
    channel, the channel denies View Channel to a custom role or member the hall does not deny,
    or the hall allows a role by overwrite that a channel denying a role does not), age-restricted
-   channels (while the hall is not), private threads, exempt channels and categories, the hall
-   itself and the honeypot are never inducted.
-4. **Is the message eligible?** Messages by bots, apps and webhooks (including Tincazz's own giveaways
+   channels (while the hall is not), private threads, the hall itself and the honeypot are never
+   inducted, even inside an allowed category.
+5. **Is the message eligible?** Messages by bots, apps and webhooks (including Tincazz's own giveaways
    and cards) and system messages are skipped.
-5. **Permissions.** The bot needs View Channel and Read Message History in the source channel, and
+6. **Permissions.** The bot needs View Channel and Read Message History in the source channel, and
    View Channel, Send Messages, Attach Files and Read Message History in the hall. A channel that refused the bot is
    skipped for 10 minutes. After fixing the hall's permissions, run `/settings halloffame set` for it
    again (same channel, no new threshold needed) to clear that at once; a source channel is tried
    again after the 10 minutes.
-6. **Was it posted before?** If staff deleted the post, it is never posted again. A message
+7. **Was it posted before?** If staff deleted the post, it is never posted again. A message
    already in an older hall channel is not posted again either.
-7. **Nothing from any channel gets in?** Look at who can see the hall through an explicit allow
+8. **Nothing from any allowed channel gets in?** Look at who can see the hall through an explicit allow
    overwrite (`/settings show` does not list them; open the hall's permissions). The hall's list
    must be inside each source's:
    - A **role** the hall allows that the source does not let in blocks it (rule 1). In a server
@@ -304,7 +330,7 @@ If a message does not show up, check in this order:
    - A source whose View Channel denies the hall does not repeat is skipped on its own (rule 2).
 
    Remove the extra overwrite from the hall, or give it the same access on the sources.
-8. **Threshold changes** are not retroactive: an old message needs a new reaction to be looked at
+9. **Threshold changes** are not retroactive: an old message needs a new reaction to be looked at
    again.
 
 If a post looks out of date, edit the original or add a reaction and it refreshes in a few seconds.

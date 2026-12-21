@@ -100,8 +100,9 @@ Where AI chat is on, a mention followed by an image, template or social command 
   manager role, a ping role, winner DMs and a blocklist. See [giveaways](docs/giveaways.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it
   in a channel of your choice as a card with the author, the text, pictures and a link back, with
-  an icon that grows with the count. Messages from bots, apps and webhooks are never inducted, and
-  bot reactions never count. Set it up with `/settings halloffame`. See
+  an icon that grows with the count. Only messages from the channels and categories staff allow
+  are inducted. Messages from bots, apps and webhooks are never inducted, and bot reactions never
+  count. Set it up with `/settings halloffame` (`set` for the hall, `allow` for its sources). See
   [Hall of Fame](docs/halloffame.md).
 - Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and the "Remind me"
   message menu) reminds you in the channel or by DM, once or repeating, with snooze buttons.
