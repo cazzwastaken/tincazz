@@ -6,16 +6,16 @@ import {
 } from 'discord.js';
 import { quarantineRefusal } from '../features/antinuke/store.js';
 import {
-  decodeExemptSelectId,
-  type ExemptSelectId,
-  hallExemptSelect,
+  type AllowSelectId,
+  decodeAllowSelectId,
+  hallAllowSelect,
 } from '../features/halloffame/index.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
 import { settingsNeedsManageServer } from '../features/settings/cards.js';
 import { errorReply } from '../features/ui/index.js';
 
-/** The multi-channel select of `/settings halloffame exempt` and `unexempt`. */
-export class HallExemptSelectHandler extends ServerInteractionHandler {
+/** The multi-channel select of `/settings halloffame allow` and `disallow`. */
+export class HallAllowSelectHandler extends ServerInteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
@@ -28,11 +28,11 @@ export class HallExemptSelectHandler extends ServerInteractionHandler {
 
   public override parseServer(interaction: ButtonInteraction | ChannelSelectMenuInteraction) {
     if (!interaction.isChannelSelectMenu()) return this.none();
-    const id = decodeExemptSelectId(interaction.customId);
-    return id ? this.some<ExemptSelectId>(id) : this.none();
+    const id = decodeAllowSelectId(interaction.customId);
+    return id ? this.some<AllowSelectId>(id) : this.none();
   }
 
-  public override async run(interaction: ChannelSelectMenuInteraction, id: ExemptSelectId) {
+  public override async run(interaction: ChannelSelectMenuInteraction, id: AllowSelectId) {
     // Checked again here: the permission may be gone since the select was posted.
     const allowed =
       interaction.user.id === id.userId &&
@@ -44,7 +44,7 @@ export class HallExemptSelectHandler extends ServerInteractionHandler {
       interaction.user.id,
     );
     if (quarantined) return interaction.reply(errorReply(quarantined));
-    return hallExemptSelect(interaction, id.action, {
+    return hallAllowSelect(interaction, id.action, {
       db: this.container.db,
       logger: this.container.logger,
     });

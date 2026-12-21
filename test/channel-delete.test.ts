@@ -7,8 +7,8 @@ import { moderationChannelLocks } from '../src/db/schema.js';
 import { addAiChatChannel, aiChatChannels } from '../src/features/ai-chat/index.js';
 import { appealsChannelId, setAppealsChannel } from '../src/features/appeals/index.js';
 import {
-  addHallExempt,
-  hallExemptChannels,
+  addHallAllowed,
+  hallAllowedChannels,
   hallSettings,
   setHallChannel,
   setHallThreshold,
@@ -167,26 +167,48 @@ describe('hall of fame channel deletes', () => {
     expect(runner.onSourceChannelDeleted).toHaveBeenCalledExactlyOnceWith('70');
   });
 
-  it('removes a deleted channel or category from the exempt list and logs it', async () => {
-    addHallExempt(container.db, '2', '71', 1);
-    addHallExempt(container.db, '2', '72', 2);
+  it('removes a deleted channel or category from the allowed channels and logs it', async () => {
+    addHallAllowed(container.db, '2', '71', 1);
+    addHallAllowed(container.db, '2', '72', 2);
     setHallChannel(container.db, '2', '73', 1);
     client.emit(Events.ChannelDelete, { id: '71', guildId: '2' } as never);
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(hallExemptChannels(container.db, '2')).toEqual(['72']);
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['72']);
     expect(hallSettings(container.db, '2').channelId).toBe('73');
-    expect(notices()[0]).toContain('Hall of Fame exempt channel <#71> was removed');
+    expect(notices()[0]).toContain('<#71>');
+    expect(notices()[0]).toContain('allowed channels');
+    expect(notices()[0]).not.toContain('Nothing is inducted');
+  });
+
+  it('warns that nothing is inducted when the last allowed channel is deleted', async () => {
+    addHallAllowed(container.db, '2', '71', 1);
+    setHallChannel(container.db, '2', '73', 1);
+    client.emit(Events.ChannelDelete, { id: '71', guildId: '2' } as never);
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(hallAllowedChannels(container.db, '2')).toEqual([]);
+    expect(notices()[0]).toContain('Nothing is inducted until you allow another');
+    expect(notices()[0]).toContain('/settings halloffame allow');
+  });
+
+  it('does not warn about inducting while the hall has no channel', async () => {
+    addHallAllowed(container.db, '2', '71', 1);
+    client.emit(Events.ChannelDelete, { id: '71', guildId: '2' } as never);
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(notices()[0]).toContain('allowed channels');
+    expect(notices()[0]).not.toContain('Nothing is inducted');
   });
 
   it('does nothing for a channel the hall does not know', async () => {
     setHallChannel(container.db, '2', '73', 1);
-    addHallExempt(container.db, '2', '72', 1);
+    addHallAllowed(container.db, '2', '72', 1);
     client.emit(Events.ChannelDelete, { id: '99', guildId: '2' } as never);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(send).not.toHaveBeenCalled();
     expect(hallSettings(container.db, '2').channelId).toBe('73');
-    expect(hallExemptChannels(container.db, '2')).toEqual(['72']);
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['72']);
   });
 
   it('clears the hall channel in every guild that used it, in one transaction', async () => {

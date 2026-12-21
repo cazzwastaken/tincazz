@@ -212,7 +212,7 @@ export type ConfigEvent =
         | 'ai_chat_channel'
         | 'ai_chat_bypass_role'
         | 'hall_of_fame'
-        | 'hall_exempt'
+        | 'hall_allowed'
         | 'appeals_ping_role'
         | 'join_gate'
         | 'appeals'
@@ -270,7 +270,7 @@ export type ConfigEvent =
     }
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
-  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
+  | { type: 'hall_allowed_added' | 'hall_allowed_removed'; actorId: string; channelId: string }
   | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
   | {
       type: 'moderation_dm_changed';
@@ -296,7 +296,9 @@ export type ConfigEvent =
       channelId: string;
       messageId: string;
       reasons: string[];
-    };
+    }
+  /** People are reacting but the server has a hall channel and no allowed source channel. */
+  | { type: 'hall_no_allowed_channels'; guildId: string; hallChannelId: string };
 
 /** Extra facts a case card shows for some actions. */
 export type CaseDetail =

@@ -7,7 +7,7 @@ import {
   guardNote,
   guardNotes,
   type IneligibleReason,
-  isExempt,
+  isAllowed,
 } from '../src/features/halloffame/index.js';
 
 const channel = (over: Partial<ChannelFacts> = {}): ChannelFacts => ({
@@ -27,7 +27,7 @@ const settings = { channelId: 'hall' };
 const check = (
   source: ChannelFacts,
   over: {
-    exempt?: string[];
+    allowed?: string[];
     honeypot?: string;
     hall?: ChannelFacts | undefined;
     author?: { bot: boolean; webhook: boolean };
@@ -37,7 +37,7 @@ const check = (
 ) =>
   eligibility(
     over.settings ?? settings,
-    over.exempt ?? [],
+    over.allowed ?? ['src', 'p'],
     over.honeypot,
     source,
     'hall' in over ? over.hall : hall,
@@ -77,14 +77,49 @@ describe('hall of fame eligibility', () => {
     ).toEqual({ ok: false, reason: 'honeypot' });
   });
 
-  it('matches exemptions on the channel, its parent and its category', () => {
-    expect(isExempt(channel(), ['src'])).toBe(true);
-    expect(isExempt(channel({ parentId: 'p', isThread: true }), ['p'])).toBe(true);
-    expect(isExempt(channel({ categoryId: 'cat' }), new Set(['cat']))).toBe(true);
-    expect(isExempt(channel({ categoryId: 'cat' }), ['other'])).toBe(false);
-    expect(check(channel({ categoryId: 'cat' }), { exempt: ['cat'] })).toEqual({
+  it('allows by the channel, its parent and its category', () => {
+    expect(isAllowed(channel(), ['src'])).toBe(true);
+    expect(isAllowed(channel({ id: 't', parentId: 'p', isThread: true }), ['p'])).toBe(true);
+    expect(isAllowed(channel({ categoryId: 'cat' }), new Set(['cat']))).toBe(true);
+    expect(isAllowed(channel({ categoryId: 'cat' }), ['other'])).toBe(false);
+    // A thread of a channel in an allowed category.
+    const thread = channel({ id: 't', parentId: 'p', categoryId: 'cat', isThread: true });
+    expect(check(thread, { allowed: ['cat'] })).toEqual({ ok: true });
+    expect(check(channel({ categoryId: 'cat' }), { allowed: ['cat'] })).toEqual({ ok: true });
+  });
+
+  it('refuses everything while no channel is allowed, and channels outside the list', () => {
+    expect(check(channel(), { allowed: [] })).toEqual({
       ok: false,
-      reason: 'exempt',
+      reason: 'no-allowed-channels',
+    });
+    expect(check(channel({ categoryId: 'cat' }), { allowed: ['other'] })).toEqual({
+      ok: false,
+      reason: 'not-allowed',
+    });
+    // A channel in an allowed category is not enough for a sibling outside it.
+    expect(check(channel({ categoryId: 'cat2' }), { allowed: ['cat'] })).toEqual({
+      ok: false,
+      reason: 'not-allowed',
+    });
+    // Allowing a thread's parent's sibling does not cover the thread.
+    expect(
+      check(channel({ id: 't', parentId: 'q', isThread: true }), { allowed: ['src'] }),
+    ).toEqual({ ok: false, reason: 'not-allowed' });
+  });
+
+  it('keeps refusing the hall and the honeypot even when they are in the allow list', () => {
+    expect(check(channel({ id: 'hall' }), { allowed: ['hall'] })).toEqual({
+      ok: false,
+      reason: 'hall-channel',
+    });
+    expect(
+      check(channel({ id: 'pot', categoryId: 'cat' }), { allowed: ['cat'], honeypot: 'pot' }),
+    ).toEqual({ ok: false, reason: 'honeypot' });
+    // The hall and the honeypot are reported as such before an empty list is.
+    expect(check(channel({ id: 'hall' }), { allowed: [] })).toEqual({
+      ok: false,
+      reason: 'hall-channel',
     });
   });
 
@@ -291,10 +326,33 @@ describe('hall of fame eligibility', () => {
   });
 
   it('checks the cheap channel rules on their own', () => {
-    expect(channelEligibility(settings, [], undefined, channel())).toEqual({ ok: true });
-    expect(channelEligibility({ channelId: undefined }, [], undefined, channel())).toEqual({
+    expect(channelEligibility(settings, ['src'], undefined, channel())).toEqual({ ok: true });
+    expect(channelEligibility({ channelId: undefined }, ['src'], undefined, channel())).toEqual({
       ok: false,
       reason: 'hall-disabled',
+    });
+    expect(channelEligibility(settings, [], undefined, channel())).toEqual({
+      ok: false,
+      reason: 'no-allowed-channels',
+    });
+  });
+
+  it('leaves a source of unknown ancestry to the full check', () => {
+    // Uncached: only the id is known, its category may well be allowed.
+    const unknown = channel({ id: 'x', ancestryUnknown: true });
+    expect(channelEligibility(settings, ['cat'], undefined, unknown)).toEqual({ ok: true });
+    // An empty list needs no ancestry to refuse.
+    expect(channelEligibility(settings, [], undefined, unknown)).toEqual({
+      ok: false,
+      reason: 'no-allowed-channels',
+    });
+    // The full facts, once fetched, decide.
+    expect(check(channel({ id: 'x', categoryId: 'other' }), { allowed: ['cat'] })).toEqual({
+      ok: false,
+      reason: 'not-allowed',
+    });
+    expect(check(channel({ id: 'x', categoryId: 'cat' }), { allowed: ['cat'] })).toEqual({
+      ok: true,
     });
   });
 
@@ -304,7 +362,8 @@ describe('hall of fame eligibility', () => {
       'hall-unavailable',
       'hall-channel',
       'honeypot',
-      'exempt',
+      'no-allowed-channels',
+      'not-allowed',
       'private-thread',
       'nsfw-to-sfw',
       'audience-mismatch',

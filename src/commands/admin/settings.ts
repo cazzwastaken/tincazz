@@ -34,14 +34,14 @@ import {
   giveawaysUnblockCommand,
 } from '../../features/giveaways/settings-command.js';
 import {
+  hallAllowChannelTypes,
+  hallAllowCommand,
   hallChannelTypes,
   hallClearCommand,
-  hallExemptChannelTypes,
-  hallExemptCommand,
+  hallDisallowCommand,
   hallOfFame,
   hallSetCommand,
   hallThresholdCommand,
-  hallUnexemptCommand,
 } from '../../features/halloffame/index.js';
 import {
   channelNameMax,
@@ -178,7 +178,7 @@ export class SettingsCommand extends Command {
       o
         .setName('channel')
         .setDescription('One channel (leave empty to pick several at once)')
-        .addChannelTypes(...hallExemptChannelTypes);
+        .addChannelTypes(...hallAllowChannelTypes);
 
     registry.registerChatInputCommand((builder) =>
       builder
@@ -616,14 +616,14 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub
-                .setName('exempt')
-                .setDescription('Never post messages from a channel or category')
+                .setName('allow')
+                .setDescription('Post messages from a channel or category')
                 .addChannelOption(hallChannelOption),
             )
             .addSubcommand((sub) =>
               sub
-                .setName('unexempt')
-                .setDescription('Allow messages from an exempt channel or category again')
+                .setName('disallow')
+                .setDescription('Stop posting messages from an allowed channel or category')
                 .addChannelOption(hallChannelOption),
             ),
         )
@@ -775,8 +775,8 @@ export class SettingsCommand extends Command {
       if (sub === 'set') return hallSetCommand(interaction, deps);
       if (sub === 'threshold') return hallThresholdCommand(interaction, deps);
       if (sub === 'clear') return hallClearCommand(interaction, deps);
-      if (sub === 'exempt') return hallExemptCommand(interaction, deps);
-      if (sub === 'unexempt') return hallUnexemptCommand(interaction, deps);
+      if (sub === 'allow') return hallAllowCommand(interaction, deps);
+      if (sub === 'disallow') return hallDisallowCommand(interaction, deps);
     }
     if (group === 'giveaways') {
       const { db } = this.container;

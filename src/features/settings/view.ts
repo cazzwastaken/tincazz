@@ -29,7 +29,7 @@ import {
   giveawayPingRoleProblem,
   giveawaySettings,
 } from '../giveaways/settings.js';
-import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
+import { hallAllowedChannels, hallChannelProblem, hallSettings } from '../halloffame/index.js';
 import {
   honeypot,
   honeypotChannelProblem,
@@ -297,7 +297,7 @@ export function buildSettingsView(
     hallOfFame: {
       channelId: hall.channelId,
       threshold: hall.threshold,
-      exempt: hallExemptChannels(db, guildId),
+      allowed: hallAllowedChannels(db, guildId),
       problem: hallProblem,
     },
     prefix: {

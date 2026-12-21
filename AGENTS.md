@@ -318,7 +318,7 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - `/settings` configures, the top-level moderation commands act. Settings subcommands use
   `set`/`clear` for a single value and `add`/`remove` for a list. Deliberate exceptions, each
   changing one value of a feature that is already set up:
-  - `halloffame exempt`/`unexempt` (`halloffame add` would read like `set`) and `halloffame threshold`
+  - `halloffame allow`/`disallow` (`halloffame add` would read like `set`) and `halloffame threshold`
   - `games reset`, `logs messages`, `moderation dm`, `gate age` and `import dyno`
   - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
   - `aichat prompt` (a form; submitting it empty clears)

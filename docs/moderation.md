@@ -57,11 +57,11 @@ Set your destinations with `/setup`, or with **Manage Server** run `/settings lo
 each route you want. `/settings logs set type:all` sends all three to one channel (it posts
 one confirmation there):
 
-| Kind      | What goes there                                                                                                                                                                                                               |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans, anti-nuke alerts and supported Discord-native moderation events. Optional message edit and delete logs also go here.          |
-| `config`  | Tincazz settings changes, automatic cleanup of deleted settings targets, and alerts about a setting the bot can't carry out (an auto-role or always-role it can't give, a blocked Hall of Fame channel), for an admin to fix. |
-| `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                               |
+| Kind      | What goes there                                                                                                                                                                                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans, anti-nuke alerts and supported Discord-native moderation events. Optional message edit and delete logs also go here.                                                   |
+| `config`  | Tincazz settings changes, automatic cleanup of deleted settings targets, and alerts about a setting the bot can't carry out (an auto-role or always-role it can't give, a blocked Hall of Fame channel, a Hall of Fame with no allowed channels), for an admin to fix. |
+| `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                                                                        |
 
 You can use one staff-only channel for all three. The bot needs **View Channel** and **Send Messages**
 in each destination. Use `/settings show section:Logs` to inspect the routes and `/settings logs clear` to turn

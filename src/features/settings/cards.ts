@@ -77,7 +77,7 @@ export interface SettingsView {
   jackpotRole: { roleId?: string; problem?: string };
   /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
   prefix: { custom?: string; default: string };
-  hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
+  hallOfFame: { channelId?: string; threshold: number; allowed: string[]; problem?: string };
   /** Giveaway settings: the manager and default ping roles with why each can't work, winner DMs and the blocklist. */
   giveaways: {
     managerRoleId?: string;
@@ -135,8 +135,8 @@ export interface SettingsView {
 /** Discord's limit for the text of one message. */
 const maxLength = 4000;
 
-/** Exempt channels listed before saying how many more there are. */
-const exemptShown = 15;
+/** Hall of Fame allowed channels listed before saying how many more there are. */
+const hallAllowedShown = 15;
 
 /** Problems listed on the overview before pointing at the sections for the rest. */
 const problemsShown = 8;
@@ -727,6 +727,11 @@ export const settingsSections: readonly SectionSpec[] = [
           `Hall of Fame <#${hall.channelId}>: ${hall.problem}${cmd('/settings halloffame set')}`,
         );
       }
+      if (hall.channelId && hall.allowed.length === 0) {
+        problems.push(
+          `Hall of Fame has no allowed channels, so nothing is posted${cmd('/settings halloffame allow')}`,
+        );
+      }
       const { giveaways } = view;
       if (giveaways.managerRoleId && giveaways.managerProblem) {
         problems.push(
@@ -742,10 +747,10 @@ export const settingsSections: readonly SectionSpec[] = [
     },
     lines: (view, { listShown }) => {
       const hall = view.hallOfFame;
-      const exempt =
-        hall.exempt.length === 0
-          ? 'none'
-          : mentionList(hall.exempt, Math.min(exemptShown, listShown), 'channel');
+      const allowed =
+        hall.allowed.length === 0
+          ? 'none (nothing is posted)'
+          : mentionList(hall.allowed, Math.min(hallAllowedShown, listShown), 'channel');
       const { roleId: jackpot, problem: jackpotProblem } = view.jackpotRole;
       return [
         `**Command prefix:** ${view.prefix.custom ? `\`${view.prefix.custom}\` (default \`${view.prefix.default}\`)` : `\`${view.prefix.default}\` (the default)`}${cmd('/settings prefix set')}`,
@@ -758,7 +763,7 @@ export const settingsSections: readonly SectionSpec[] = [
         `**AI chat bypass role:** ${view.aiChat.bypassRole ? `<@&${view.aiChat.bypassRole.roleId}> (answered in every channel)${warn(view.aiChat.bypassRole.problem)}` : 'not set'}${cmd('/settings aichat bypass')}`,
         `**AI chat reads recent messages:** ${view.aiChat.channelContext ? 'on (only for questions about the conversation)' : 'off'}${cmd('/settings aichat context')}`,
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
-        `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
+        `**Hall of Fame allowed channels:** ${allowed}${cmd('/settings halloffame allow')}`,
         hallGuide,
         ...giveawayLines(view, listShown),
       ];

@@ -9,7 +9,9 @@ import {
 import { clearGatePanelsUsing, gateClearedDetail } from '../features/gate/index.js';
 import {
   clearHallChannelEverywhere,
-  removeExemptEverywhere,
+  hallAllowedChannels,
+  hallSettings,
+  removeAllowedEverywhere,
 } from '../features/halloffame/index.js';
 import { clearHoneypotChannelEverywhere } from '../features/honeypot/index.js';
 import { type LogKind, logConfig } from '../features/logs/index.js';
@@ -33,7 +35,7 @@ export class ChannelDeleteListener extends Listener {
         clearedLogs,
         clearedHoneypots,
         clearedHalls,
-        clearedExempt,
+        clearedAllowed,
         clearedGates,
         clearedAppeals,
       } = db.transaction((tx) => {
@@ -45,7 +47,7 @@ export class ChannelDeleteListener extends Listener {
           clearedHoneypots: clearHoneypotChannelEverywhere(tx, channel.id, now),
           // The runner removes the entries that pointed at it (raw event); the setting is cleared once, here.
           clearedHalls: clearHallChannelEverywhere(tx, channel.id, now),
-          clearedExempt: removeExemptEverywhere(tx, channel.id),
+          clearedAllowed: removeAllowedEverywhere(tx, channel.id),
           clearedGates: clearGatePanelsUsing(tx, { channelId: channel.id }, now),
           clearedAppeals: clearAppealsChannelEverywhere(tx, channel.id, now),
         };
@@ -119,12 +121,17 @@ export class ChannelDeleteListener extends Listener {
           detail: appealsDeletedDetail(countOpenAppeals(db, guildId, channel.id)),
         });
       }
-      for (const guildId of clearedExempt) {
+      for (const guildId of clearedAllowed) {
+        const stopped =
+          hallSettings(db, guildId).channelId !== undefined &&
+          hallAllowedChannels(db, guildId).length === 0;
         void logConfig(guildId, {
           type: 'setting_auto_cleared',
-          setting: 'hall_exempt',
+          setting: 'hall_allowed',
           id: channel.id,
-          detail: 'A deleted channel or category was removed from the Hall of Fame exemptions.',
+          detail: stopped
+            ? 'The last channel the Hall of Fame could induct from was deleted. Nothing is inducted until you allow another with `/settings halloffame allow`.'
+            : "A deleted channel or category was removed from the Hall of Fame's allowed channels.",
         });
       }
       ticketChannelDeleted(db, channel.id, now);

@@ -9,6 +9,12 @@ export interface ChannelFacts {
   categoryId?: string | undefined;
   isThread: boolean;
   isPrivateThread: boolean;
+  /**
+   * Set when only `id` is certain (a channel or thread that is not cached, or a thread whose parent
+   * is): the parent and category are unknown, so a cheap check cannot tell that the channel is
+   * outside every allowed channel and category.
+   */
+  ancestryUnknown?: boolean | undefined;
   /** Already resolved from the parent for a thread. */
   nsfw: boolean;
   /**
@@ -55,7 +61,8 @@ export type IneligibleReason =
   | 'hall-unavailable'
   | 'hall-channel'
   | 'honeypot'
-  | 'exempt'
+  | 'no-allowed-channels'
+  | 'not-allowed'
   | 'private-thread'
   | 'nsfw-to-sfw'
   | 'audience-mismatch'
@@ -75,27 +82,30 @@ export function isInductableMessageType(type: number): boolean {
 const ok: Eligibility = { ok: true };
 const no = (reason: IneligibleReason): Eligibility => ({ ok: false, reason });
 
-/** Whether the channel, its parent (for a thread) or its category is in `exemptIds`. */
-export function isExempt(channel: ChannelFacts, exemptIds: Iterable<string>): boolean {
-  const exempt = exemptIds instanceof Set ? exemptIds : new Set(exemptIds);
+/** Whether the channel, its parent (for a thread) or its category is in `allowedIds`. */
+export function isAllowed(channel: ChannelFacts, allowedIds: Iterable<string>): boolean {
+  const allowed = allowedIds instanceof Set ? allowedIds : new Set(allowedIds);
   return (
-    exempt.has(channel.id) ||
-    (channel.parentId !== undefined && exempt.has(channel.parentId)) ||
-    (channel.categoryId !== undefined && exempt.has(channel.categoryId))
+    allowed.has(channel.id) ||
+    (channel.parentId !== undefined && allowed.has(channel.parentId)) ||
+    (channel.categoryId !== undefined && allowed.has(channel.categoryId))
   );
 }
 
 /**
  * The cheap checks that need only ids, so a reaction can be dropped before any fetch: hall
- * disabled, the source is the hall (or a thread in it) or the honeypot (or a thread in it), or it
- * is exempt.
+ * disabled, the source is the hall (or a thread in it) or the honeypot (or a thread in it), no
+ * channel is allowed at all, or the source is not in an allowed channel or category. A source whose
+ * ancestry is unknown (`ancestryUnknown`) is not refused as not allowed: that needs the full facts,
+ * which the later checks have.
  */
 export function channelEligibility(
   settings: EligibilitySettings,
-  exemptIds: Iterable<string>,
+  allowedIds: Iterable<string>,
   honeypotChannelId: string | undefined,
   source: ChannelFacts,
 ): Eligibility {
+  const allowed = allowedIds instanceof Set ? allowedIds : new Set(allowedIds);
   const hallId = settings.channelId;
   if (hallId === undefined) return no('hall-disabled');
   if (source.id === hallId || source.parentId === hallId) return no('hall-channel');
@@ -105,7 +115,8 @@ export function channelEligibility(
   ) {
     return no('honeypot');
   }
-  if (isExempt(source, exemptIds)) return no('exempt');
+  if (allowed.size === 0) return no('no-allowed-channels');
+  if (!source.ancestryUnknown && !isAllowed(source, allowed)) return no('not-allowed');
   return ok;
 }
 
@@ -180,11 +191,11 @@ export function audienceGaps(source: ChannelFacts, hall: ChannelFacts): Audience
  * who could not open the source, judged by View Channel only (private threads are never inducted,
  * and the hall's audience must be within the source's; restricted message history and voice or
  * stage text chats are known exceptions, see docs/halloffame.md), and never lets NSFW content reach
- * a hall that is not NSFW.
+ * a hall that is not NSFW. The source must also be in an allowed channel or category.
  */
 export function eligibility(
   settings: EligibilitySettings,
-  exemptIds: Iterable<string>,
+  allowedIds: Iterable<string>,
   honeypotChannelId: string | undefined,
   source: ChannelFacts,
   /** The hall channel's facts, or undefined when it cannot be resolved (deleted, not cached). */
@@ -192,7 +203,7 @@ export function eligibility(
   author: AuthorFacts,
   messageType: number,
 ): Eligibility {
-  const channel = channelEligibility(settings, exemptIds, honeypotChannelId, source);
+  const channel = channelEligibility(settings, allowedIds, honeypotChannelId, source);
   if (!channel.ok) return channel;
   if (source.isPrivateThread) return no('private-thread');
   // Without the hall's facts nothing can be proven safe, so refuse.
@@ -239,9 +250,14 @@ export const guardNotes: readonly GuardNote[] = [
     text: 'The honeypot channel is never inducted.',
   },
   {
-    reason: 'exempt',
-    title: 'Exempt channels',
-    text: 'Messages in an exempt channel, a thread of one, or a channel in an exempt category are skipped.',
+    reason: 'no-allowed-channels',
+    title: 'No allowed channels',
+    text: 'Nothing is inducted until staff allow at least one channel or category.',
+  },
+  {
+    reason: 'not-allowed',
+    title: 'Channels that are not allowed',
+    text: 'Only messages in an allowed channel, a thread of one, or a channel in an allowed category are inducted.',
   },
   {
     reason: 'private-thread',
@@ -256,7 +272,7 @@ export const guardNotes: readonly GuardNote[] = [
   {
     reason: 'audience-mismatch',
     title: 'Private channels',
-    text: "A message is only posted into a hall that nobody can open who couldn't already open the original channel (View Channel): every role let into the hall must be let into the channel (a member the hall lets in by name is fine while everyone can see the channel and it hides itself from no role), every custom role or member the channel denies View Channel must also be denied in the hall, and when the channel hides itself from a role, a role the hall lets in by overwrite must be let into the channel by overwrite as well. The check compares channel permissions, not who holds which roles, so it errs on the side of refusing: exempt a channel to keep it out for good.",
+    text: "A message is only posted into a hall that nobody can open who couldn't already open the original channel (View Channel): every role let into the hall must be let into the channel (a member the hall lets in by name is fine while everyone can see the channel and it hides itself from no role), every custom role or member the channel denies View Channel must also be denied in the hall, and when the channel hides itself from a role, a role the hall lets in by overwrite must be let into the channel by overwrite as well. The check compares channel permissions, not who holds which roles, so it errs on the side of refusing. It is a safety net, not a guarantee: only allow channels whose messages are fine to show in the hall.",
   },
   {
     reason: 'bot-author',

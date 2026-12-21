@@ -179,12 +179,26 @@ it('renders economy, configuration and moderation log details', () => {
       ['<@9> changed the threshold from 5 to 8 people'],
     ],
     [
-      { type: 'hall_exempt_added', actorId: '9', channelId: '71' },
-      ['Hall of Fame exemption added', '<@9> exempted <#71> from the Hall of Fame'],
+      { type: 'hall_allowed_added', actorId: '9', channelId: '71' },
+      [
+        'Hall of Fame allowed channel added',
+        '<@9> allowed the Hall of Fame to post messages from <#71>',
+      ],
     ],
     [
-      { type: 'hall_exempt_removed', actorId: '9', channelId: '71' },
-      ['Hall of Fame exemption removed', '<@9> stopped exempting <#71>'],
+      { type: 'hall_allowed_removed', actorId: '9', channelId: '71' },
+      [
+        'Hall of Fame allowed channel removed',
+        '<@9> stopped the Hall of Fame posting messages from <#71>',
+      ],
+    ],
+    [
+      { type: 'hall_no_allowed_channels', guildId: '2', hallChannelId: '70' },
+      [
+        'Hall of Fame has no allowed channels',
+        'nothing can be posted to <#70> because no channel is allowed',
+        '`/settings halloffame allow`',
+      ],
     ],
     [
       {
@@ -198,11 +212,11 @@ it('renders economy, configuration and moderation log details', () => {
     [
       {
         type: 'setting_auto_cleared',
-        setting: 'hall_exempt',
+        setting: 'hall_allowed',
         id: '71',
-        detail: 'exempt channel was deleted',
+        detail: 'allowed channel was deleted',
       },
-      ['Hall of Fame exempt channel <#71> was removed'],
+      ['Hall of Fame allowed channel <#71> was removed'],
     ],
     [
       {

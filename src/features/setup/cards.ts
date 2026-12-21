@@ -324,8 +324,14 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
         },
         '/settings halloffame set': {
           description:
-            'Showcase messages that get enough reactions. Exempt channels you never want copied.',
-          warnings: [view.hallOfFame.problem],
+            'Showcase messages that get enough reactions. Allow the channels or categories to copy from: nothing is posted until at least one is allowed.',
+          command: '`/settings halloffame set`, then `allow`',
+          warnings: [
+            view.hallOfFame.problem,
+            view.hallOfFame.channelId && view.hallOfFame.allowed.length === 0
+              ? 'No channel is allowed, so nothing is posted: use `/settings halloffame allow`'
+              : undefined,
+          ],
         },
         '/settings giveaways set': {
           description:

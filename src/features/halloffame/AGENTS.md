@@ -1,6 +1,7 @@
 # halloffame: reaction-triggered Hall of Fame
 
-Config (threshold 2-50, caps, tiers, timings). The store holds settings, exempt channels and one
+Config (threshold 2-50, caps, tiers, timings). The store holds settings, the allow list (the
+channels and categories messages can be inducted from, up to 50 per server) and one
 entry per source message: a claim made before sending, the posted card, a tombstone when staff
 delete it, the peak count, and `uploaded_images` for tracking which images the card displays. Also
 pure eligibility (the guards and their `guardNotes`), distinct-people scoring, content and quoting
@@ -9,8 +10,26 @@ renderers (`cards.ts`, images re-uploaded), the `HallDiscord` port and its disco
 implementation (REST fetches, downloads), the debounce, queue and per-message lock (`queue.ts`),
 the runner (induct, sync edits and peak, drop posts of deleted originals, adopt or release claims
 abandoned mid-post) and the `/settings halloffame` handlers (`settings.ts`, kept out of
-`commands/` so Sapphire does not load them) and the `hx:*` custom IDs of the multi-channel exempt
+`commands/` so Sapphire does not load them) and the `ha:*` custom IDs of the multi-channel allow
 select.
+
+## Allowed channels
+
+- A message is eligible only when its channel, its parent (for a thread) or its category is in the
+  server's allow list (`isAllowed`). An empty list inducts nothing (`no-allowed-channels`); a
+  channel outside it is `not-allowed`. The hall and honeypot channels are skipped before the list
+  is read and can never be added to it.
+- `channelEligibility` is the cheap prefilter run on each reaction from cached facts. Facts marked
+  `ancestryUnknown` (an uncached channel, or a thread whose parent is not cached) only have a
+  certain `id`: the prefilter never concludes `not-allowed` from them, and the full `eligibility`
+  check in `induct()` decides with fetched facts.
+- `sync()` runs `eligibility` again, so a post whose channel is no longer allowed is frozen (kept,
+  no more edits or peak updates) and follows its original again once the channel is allowed.
+- A reaction in a server with a hall channel and an empty allow list sends one
+  `hall_no_allowed_channels` config-log event at most once per `blockedNoticeMs` per server;
+  `forgetHallFailures` (run by `/settings halloffame set`) resets it with the per-channel notices.
+- Deleting an allowed channel or category removes it from every allow list
+  (`removeAllowedEverywhere`, `listeners/channel-delete.ts`) and logs the clean-up.
 
 ## Where to change things
 
@@ -45,10 +64,10 @@ intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
   denies a role. A member the hall allows by name is covered only while `@everyone` can see the
   source and it denies neither that member nor any role. Unknown audiences or overwrites fail
   closed.
-- It is conservative, not a guarantee: exempt channels are the hard block for private channels.
-  Known exceptions, documented for staff to exempt: it reads View Channel only, so channels whose
-  history is restricted by a Read Message History deny and the text chat of voice or stage
-  channels (where Connect may be needed) are not understood.
+- It is conservative, not a guarantee: allowed channels are the hard gate for private channels.
+  Known exceptions, documented for staff not to allow: it reads View Channel only, so channels
+  whose history is restricted by a Read Message History deny and the text chat of voice or stage
+  channels (where Connect may be needed) are not understood. An allowed category covers those too.
 - `test/halloffame-permissions.test.ts` checks it against discord.js' own permission math.
 - The moderation message logs reuse this guard (`moderation/message-audience.ts`), so a change to
   `audienceCovers` or `channelAccess` also affects them (`test/moderation-audience.test.ts`).

@@ -1551,7 +1551,7 @@ describe('/settings show names only real commands', () => {
         trusted: 1,
         quarantined: 1,
       },
-      hallOfFame: { channelId: '7', threshold: 3, exempt: ['8'], problem: 'x' },
+      hallOfFame: { channelId: '7', threshold: 3, allowed: ['8'], problem: 'x' },
       giveaways: {
         managerRoleId: '15',
         managerProblem: 'x',

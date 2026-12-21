@@ -127,7 +127,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     hallOfFame: {
       channelId: id(1),
       threshold: 50,
-      exempt: ids(50, 500),
+      allowed: ids(50, 500),
       problem: hallChannelProblem(channel, me),
     },
     giveaways: {
@@ -192,7 +192,7 @@ function emptyView(): SettingsView {
       trusted: 0,
       quarantined: 0,
     },
-    hallOfFame: { threshold: 5, exempt: [] },
+    hallOfFame: { threshold: 5, allowed: [] },
     giveaways: { dmWinners: false, blockedUsers: 0, blockedRoleIds: [] },
     moderation: {
       dm: { notify: true, includeReason: true },
@@ -591,6 +591,22 @@ describe('settings overview', () => {
     view.logs.config = { channelId: '1' };
     expect(settingsOverviewText(view)).not.toContain('no config log');
     expect(settingsOverviewText(emptyView())).not.toContain('no config log');
+  });
+
+  it('lists a Hall of Fame with no allowed channel as a problem, only once a hall is set', () => {
+    const problem = 'Hall of Fame has no allowed channels, so nothing is posted';
+    const view = emptyView();
+    expect(settingsOverviewText(view)).not.toContain(problem);
+    expect(settingsSectionText(view, 'community')).toContain(
+      '**Hall of Fame allowed channels:** none (nothing is posted)',
+    );
+    view.hallOfFame.channelId = '6';
+    expect(settingsOverviewText(view)).toContain(`${problem} · \`/settings halloffame allow\``);
+    view.hallOfFame.allowed = ['7'];
+    expect(settingsOverviewText(view)).not.toContain(problem);
+    expect(settingsSectionText(view, 'community')).toContain(
+      '**Hall of Fame allowed channels:** <#7>',
+    );
   });
 });
 

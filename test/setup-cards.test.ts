@@ -1,6 +1,7 @@
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { addHallAllowed, setHallChannel } from '../src/features/halloffame/index.js';
 import { botPermissionBits, inviteUrl, permissionAreas } from '../src/features/install/index.js';
 import { settingsSections } from '../src/features/settings/cards.js';
 import { buildSettingsView } from '../src/features/settings/view.js';
@@ -52,6 +53,27 @@ describe('setup optional pages', () => {
           expect(details[command], `${section.id}: ${command}`).toBeDefined();
         }
       }
+    } finally {
+      closeDatabase(db);
+    }
+  });
+});
+
+describe('setup Hall of Fame page', () => {
+  it('warns only while a hall channel is set and no channel is allowed', () => {
+    const db = openDatabase(':memory:');
+    try {
+      const warnings = () =>
+        groupDetails(buildSettingsView(db, null, guildId), 'community')[
+          '/settings halloffame set'
+        ]?.warnings?.filter(Boolean) ?? [];
+      const noneAllowed = 'No channel is allowed, so nothing is posted';
+      expect(warnings().join('\n')).not.toContain(noneAllowed);
+      setHallChannel(db, guildId, '70', 1);
+      expect(warnings().join('\n')).toContain(noneAllowed);
+      expect(warnings().join('\n')).toContain('`/settings halloffame allow`');
+      addHallAllowed(db, guildId, '80', 2);
+      expect(warnings().join('\n')).not.toContain(noneAllowed);
     } finally {
       closeDatabase(db);
     }
