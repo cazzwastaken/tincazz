@@ -73,7 +73,7 @@ describe('database', () => {
       'guild_always_roles',
       'guild_auto_roles',
       'guild_game_channels',
-      'guild_hall_exempt_channels',
+      'guild_hall_allowed_channels',
       'guild_settings',
       'hall_of_fame_entries',
       'job_runs',

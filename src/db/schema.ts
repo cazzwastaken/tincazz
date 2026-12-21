@@ -322,9 +322,9 @@ export const guildAiChatChannels = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
 );
 
-/** Channels (or categories) whose messages never enter the Hall of Fame. */
-export const guildHallExemptChannels = sqliteTable(
-  'guild_hall_exempt_channels',
+/** The only channels (or categories) whose messages can enter the Hall of Fame. */
+export const guildHallAllowedChannels = sqliteTable(
+  'guild_hall_allowed_channels',
   {
     guildId: text('guild_id').notNull(),
     channelId: text('channel_id').notNull(),

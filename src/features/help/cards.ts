@@ -475,22 +475,26 @@ function tierLadder(): string {
     .join(', ');
 }
 
+/** Guards about the server's setup, not about a message: the staff part explains them. */
+const hallSetupReasons = new Set(['hall-disabled', 'hall-unavailable', 'no-allowed-channels']);
+
 /** The automatic skips, one line each, from the same notes the setup card and docs use. */
 function hallSkips(): string {
   return guardNotes
-    .filter((note) => note.reason !== 'hall-disabled' && note.reason !== 'hall-unavailable')
+    .filter((note) => !hallSetupReasons.has(note.reason))
     .map((note) => `- **${note.title}**: ${note.text}`)
     .join('\n');
 }
 
 function hallOfFamePage(): Page {
-  const { minThreshold, maxThreshold, defaultThreshold, maxImages, maxExemptChannels } = hallOfFame;
+  const { minThreshold, maxThreshold, defaultThreshold, maxImages, maxAllowedChannels } =
+    hallOfFame;
   return {
     title: '# 🏛️ Hall of Fame',
     body: [
       [
         '### What it is',
-        `When **${defaultThreshold}** or more different people react to a message (staff can set ${minThreshold} to ${maxThreshold}), Tincazz posts it in the server's Hall of Fame channel. Nothing to run: just react.`,
+        `When **${defaultThreshold}** or more different people react to a message (staff can set ${minThreshold} to ${maxThreshold}) in a channel staff allowed, Tincazz posts it in the server's Hall of Fame channel. Nothing to run: just react.`,
         "It counts **people**, not reactions. Someone reacting with five emoji counts once, and the author, bots and super reactions never count. Messages from bots, apps and webhooks (this bot's own giveaways and cards too) are never posted, whatever reacted to them.",
       ].join('\n'),
       [
@@ -505,7 +509,7 @@ function hallOfFamePage(): Page {
         'With Manage Server:',
         `\`/settings halloffame set channel:#hall threshold:${defaultThreshold}\` picks the channel and posts an intro card there.`,
         '`/settings halloffame threshold count:8` changes the count (not retroactive). `clear` stops new posts and keeps old ones.',
-        `\`exempt\` / \`unexempt\` skip a channel or a whole category (up to ${maxExemptChannels}); leave \`channel\` out to pick several at once. \`/settings show\` (Games and community) lists it all. The config log says why a channel is blocked.`,
+        `\`allow\` / \`disallow\` choose the channels or whole categories messages are posted from (up to ${maxAllowedChannels}); leave \`channel\` out to pick several at once. Nothing is posted until at least one channel is allowed. Disallowing keeps the posts already in the hall but stops updating them. \`/settings show\` (Games and community) lists it all. The config log says why a channel is blocked.`,
         'The bot needs View Channel, Send Messages, Attach Files and Read Message History in the hall, and View Channel and Read Message History in the channels messages come from.',
       ].join('\n'),
     ],

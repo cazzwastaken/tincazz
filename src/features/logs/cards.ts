@@ -368,7 +368,7 @@ const clearedSettingLabels = {
   ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
   ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
-  hall_exempt: (id: string) => `Hall of Fame exempt channel <#${id}>`,
+  hall_allowed: (id: string) => `Hall of Fame allowed channel <#${id}>`,
   appeals_ping_role: (id: string) => `Appeals ping role <@&${id}>`,
   join_gate: (_id: string) => "The join gate's Verify panel",
   appeals: (id: string) => `Appeals channel <#${id}>`,
@@ -982,15 +982,27 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         ],
         now,
       );
-    case 'hall_exempt_added':
-    case 'hall_exempt_removed':
+    case 'hall_allowed_added':
+    case 'hall_allowed_removed':
       return build(
         accents.brand,
-        event.type === 'hall_exempt_added'
-          ? 'Hall of Fame exemption added'
-          : 'Hall of Fame exemption removed',
+        event.type === 'hall_allowed_added'
+          ? 'Hall of Fame allowed channel added'
+          : 'Hall of Fame allowed channel removed',
         [
-          `${mention(event.actorId)} ${event.type === 'hall_exempt_added' ? 'exempted' : 'stopped exempting'} <#${event.channelId}> ${event.type === 'hall_exempt_added' ? 'from' : 'for'} the Hall of Fame`,
+          event.type === 'hall_allowed_added'
+            ? `${mention(event.actorId)} allowed the Hall of Fame to post messages from <#${event.channelId}>`
+            : `${mention(event.actorId)} stopped the Hall of Fame posting messages from <#${event.channelId}>`,
+        ],
+        now,
+      );
+    case 'hall_no_allowed_channels':
+      return build(
+        accents.loss,
+        'Hall of Fame has no allowed channels',
+        [
+          `People are reacting to messages, but nothing can be posted to <#${event.hallChannelId}> because no channel is allowed.`,
+          'Use `/settings halloffame allow` to choose the channels and categories messages are posted from.',
         ],
         now,
       );
@@ -1040,7 +1052,7 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [
           `A [message](https://discord.com/channels/${event.guildId}/${event.channelId}/${event.messageId}) in <#${event.channelId}> got a reaction, but could not be posted.`,
           ...event.reasons,
-          'Fix the permissions, or use `/settings halloffame exempt` to stop these notices for this channel.',
+          'Fix the permissions, or use `/settings halloffame disallow` to stop these notices for this channel.',
         ],
         now,
       );

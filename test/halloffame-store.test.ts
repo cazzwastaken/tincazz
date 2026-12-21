@@ -3,7 +3,7 @@ import { type Db, openDatabase } from '../src/db/index.js';
 import { hallOfFame, hallTiers } from '../src/features/halloffame/config.js';
 import {
   abandonedHallClaims,
-  addHallExempt,
+  addHallAllowed,
   bumpHallPeak,
   claimHallEntry,
   clearHallChannelEverywhere,
@@ -14,15 +14,15 @@ import {
   getHallEntry,
   getHallEntryByHallMessage,
   type HallClaim,
-  hallExemptChannels,
+  hallAllowedChannels,
   hallSettings,
   hallUploadedImages,
   markHallMessagesRemoved,
   markHallPosted,
   publishingHallEntriesBySourceChannel,
   releaseHallClaim,
-  removeExemptEverywhere,
-  removeHallExempt,
+  removeAllowedEverywhere,
+  removeHallAllowed,
   setHallChannel,
   setHallRenderedHash,
   setHallThreshold,
@@ -106,7 +106,7 @@ describe('hall of fame settings', () => {
   });
 });
 
-describe('hall of fame exempt channels', () => {
+describe('hall of fame allowed channels', () => {
   let db: Db;
 
   beforeEach(() => {
@@ -114,35 +114,35 @@ describe('hall of fame exempt channels', () => {
   });
 
   it('adds, lists in order, rejects duplicates and removes', () => {
-    expect(addHallExempt(db, 'g1', 'c2', 1)).toBe('added');
-    expect(addHallExempt(db, 'g1', 'c1', 2)).toBe('added');
-    expect(addHallExempt(db, 'g1', 'c2', 3)).toBe('exists');
-    expect(hallExemptChannels(db, 'g1')).toEqual(['c2', 'c1']);
-    expect(hallExemptChannels(db, 'g2')).toEqual([]);
-    expect(removeHallExempt(db, 'g1', 'c2')).toBe(true);
-    expect(removeHallExempt(db, 'g1', 'c2')).toBe(false);
-    expect(hallExemptChannels(db, 'g1')).toEqual(['c1']);
+    expect(addHallAllowed(db, 'g1', 'c2', 1)).toBe('added');
+    expect(addHallAllowed(db, 'g1', 'c1', 2)).toBe('added');
+    expect(addHallAllowed(db, 'g1', 'c2', 3)).toBe('exists');
+    expect(hallAllowedChannels(db, 'g1')).toEqual(['c2', 'c1']);
+    expect(hallAllowedChannels(db, 'g2')).toEqual([]);
+    expect(removeHallAllowed(db, 'g1', 'c2')).toBe(true);
+    expect(removeHallAllowed(db, 'g1', 'c2')).toBe(false);
+    expect(hallAllowedChannels(db, 'g1')).toEqual(['c1']);
   });
 
   it('caps the list per guild', () => {
-    for (let i = 0; i < hallOfFame.maxExemptChannels; i++) {
-      expect(addHallExempt(db, 'g1', `c${i}`, i)).toBe('added');
+    for (let i = 0; i < hallOfFame.maxAllowedChannels; i++) {
+      expect(addHallAllowed(db, 'g1', `c${i}`, i)).toBe('added');
     }
-    expect(addHallExempt(db, 'g1', 'extra', 99)).toBe('full');
-    expect(addHallExempt(db, 'g1', 'c0', 99)).toBe('exists');
-    expect(addHallExempt(db, 'g2', 'extra', 99)).toBe('added');
-    expect(removeHallExempt(db, 'g1', 'c0')).toBe(true);
-    expect(addHallExempt(db, 'g1', 'extra', 100)).toBe('added');
+    expect(addHallAllowed(db, 'g1', 'extra', 99)).toBe('full');
+    expect(addHallAllowed(db, 'g1', 'c0', 99)).toBe('exists');
+    expect(addHallAllowed(db, 'g2', 'extra', 99)).toBe('added');
+    expect(removeHallAllowed(db, 'g1', 'c0')).toBe(true);
+    expect(addHallAllowed(db, 'g1', 'extra', 100)).toBe('added');
   });
 
   it('removes a deleted channel from every guild and returns them', () => {
-    addHallExempt(db, 'g1', 'c1', 1);
-    addHallExempt(db, 'g2', 'c1', 1);
-    addHallExempt(db, 'g2', 'c2', 1);
-    expect(removeExemptEverywhere(db, 'c1').sort()).toEqual(['g1', 'g2']);
-    expect(hallExemptChannels(db, 'g1')).toEqual([]);
-    expect(hallExemptChannels(db, 'g2')).toEqual(['c2']);
-    expect(removeExemptEverywhere(db, 'c1')).toEqual([]);
+    addHallAllowed(db, 'g1', 'c1', 1);
+    addHallAllowed(db, 'g2', 'c1', 1);
+    addHallAllowed(db, 'g2', 'c2', 1);
+    expect(removeAllowedEverywhere(db, 'c1').sort()).toEqual(['g1', 'g2']);
+    expect(hallAllowedChannels(db, 'g1')).toEqual([]);
+    expect(hallAllowedChannels(db, 'g2')).toEqual(['c2']);
+    expect(removeAllowedEverywhere(db, 'c1')).toEqual([]);
   });
 });
 
@@ -152,9 +152,9 @@ describe('hall of fame migration', () => {
     const names = (sql: string) => db.$client.prepare(sql).pluck().all() as string[];
     expect(
       names(
-        "select name from sqlite_master where type = 'table' and name in ('guild_hall_exempt_channels', 'hall_of_fame_entries')",
+        "select name from sqlite_master where type = 'table' and name in ('guild_hall_allowed_channels', 'hall_of_fame_entries')",
       ).sort(),
-    ).toEqual(['guild_hall_exempt_channels', 'hall_of_fame_entries']);
+    ).toEqual(['guild_hall_allowed_channels', 'hall_of_fame_entries']);
     expect(names("select name from pragma_table_info('guild_settings')")).toEqual(
       expect.arrayContaining(['hall_channel_id', 'hall_threshold']),
     );

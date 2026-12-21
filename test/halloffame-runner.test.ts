@@ -2,7 +2,7 @@ import { MessageType } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import {
-  addHallExempt,
+  addHallAllowed,
   claimHallEntry,
   getHallEntry,
   hallOfFame,
@@ -165,22 +165,96 @@ describe('hall of fame induction', () => {
     expect(h.fake.log.fetchMessage).toBe(0);
   });
 
-  it('ignores reactions while no hall channel is set, and in the hall or exempt channels', async () => {
-    const h = harness(db, vi);
+  it('ignores reactions while no hall channel is set, and in the hall or channels not allowed', async () => {
+    const h = harness(db, vi, { allowed: [sourceChannelId, hallChannelId] });
     h.fake.addMessage();
     h.fake.react(messageId, '⭐', people(0, 6));
+    h.fake.channels.set('22', channelInfo('22', 'elsewhere'));
+    h.fake.addMessage({ id: '101', channelId: '22' });
+    h.fake.react('101', '⭐', people(0, 6));
 
+    // The hall never counts, even when allowed.
     h.add('2000', { channelId: hallChannelId });
-    addHallExempt(db, guildId, sourceChannelId, t0);
-    h.add('2000');
+    h.add('2000', { messageId: '101', channelId: '22' });
     await h.settle();
     expect(h.fake.log.fetchMessage).toBe(0);
+    expect(h.fake.log.channel).toBe(0);
 
-    db.$client.prepare('delete from guild_hall_exempt_channels').run();
     setHallChannel(db, guildId, null, t0);
     h.add('2000');
     await h.settle();
     expect(h.fake.log.fetchMessage).toBe(0);
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  describe('a server with a hall channel and no allowed channel', () => {
+    const notice = { type: 'hall_no_allowed_channels', guildId, hallChannelId };
+
+    it('inducts nothing and tells staff once per server until the notice window passes', async () => {
+      const h = harness(db, vi, { allowed: [] });
+      h.fake.addMessage();
+      h.fake.react(messageId, '⭐', people(0, 6));
+      h.fake.channels.set('22', channelInfo('22', 'elsewhere'));
+
+      // The hall channel itself is skipped for its own reason, not this one.
+      h.add('2000', { channelId: hallChannelId });
+      await h.settle();
+      expect(h.report).not.toHaveBeenCalled();
+
+      h.add('2000');
+      h.add('2001', { messageId: '101', channelId: '22' });
+      h.add('2002');
+      await h.settle();
+      expect(h.fake.log.fetchMessage).toBe(0);
+      expect(h.fake.log.send).toHaveLength(0);
+      expect(h.report).toHaveBeenCalledTimes(1);
+      expect(h.report).toHaveBeenCalledWith(guildId, notice, expect.any(Number));
+
+      await vi.advanceTimersByTimeAsync(hallOfFame.blockedNoticeMs);
+      h.add('2003');
+      expect(h.report).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells each server on its own, and again once staff change the settings', async () => {
+      const h = harness(db, vi, { allowed: [] });
+      h.add('2000');
+      expect(h.report).toHaveBeenCalledTimes(1);
+
+      setHallChannel(db, '11', '31', t0);
+      h.runner.onReactionAdd({
+        guildId: '11',
+        channelId: '41',
+        messageId: '102',
+        userId: '2000',
+        isBot: false,
+        burst: false,
+      });
+      expect(h.report).toHaveBeenLastCalledWith(
+        '11',
+        { type: 'hall_no_allowed_channels', guildId: '11', hallChannelId: '31' },
+        expect.any(Number),
+      );
+
+      h.runner.forgetFailures();
+      h.add('2001');
+      expect(h.report).toHaveBeenCalledTimes(3);
+      expect(h.report).toHaveBeenLastCalledWith(guildId, notice, expect.any(Number));
+    });
+
+    it('starts inducting once a channel is allowed', async () => {
+      const h = harness(db, vi, { allowed: [] });
+      h.fake.addMessage();
+      h.fake.react(messageId, '⭐', people(0, 6));
+      h.add('2000');
+      await h.settle();
+      expect(h.fake.log.send).toHaveLength(0);
+
+      addHallAllowed(db, guildId, sourceChannelId, t0);
+      h.add('2001');
+      await h.settle();
+      expect(h.fake.log.send).toHaveLength(1);
+      expect(h.report).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('never inducts from the honeypot channel', async () => {
@@ -283,7 +357,7 @@ describe('hall of fame induction', () => {
     expect(h.fake.log.send).toHaveLength(1);
   });
 
-  it('skips private threads and threads of an exempt channel, and uses the parent for threads', async () => {
+  it('skips private threads and threads of a channel not allowed, and uses the parent for threads', async () => {
     const h = harness(db, vi);
     const thread = '21';
     h.fake.addMessage({ channelId: thread });
@@ -300,15 +374,63 @@ describe('hall of fame induction', () => {
     await h.settle();
     expect(h.fake.log.send).toHaveLength(0);
 
+    // A thread of a channel that is not allowed is dropped before any fetch.
+    h.fake.channels.set('22', channelInfo('22', 'elsewhere'));
+    h.fake.channels.set(
+      '23',
+      channelInfo('23', 'other thread', { isThread: true, parentId: '22' }),
+    );
+    h.fake.addMessage({ id: '101', channelId: '23' });
+    h.fake.react('101', '⭐', people(0, 6));
+    h.add('2001', { messageId: '101', channelId: '23' });
+    await h.settle();
+    expect(h.fake.log.fetchMessage).toBe(0);
+
+    // A public thread of the allowed channel is inducted through its parent.
     h.fake.channels.set(
       thread,
       channelInfo(thread, 'a thread', { isThread: true, parentId: sourceChannelId }),
     );
-    addHallExempt(db, guildId, sourceChannelId, t0);
-    h.add('2001', { channelId: thread });
+    h.add('2002', { channelId: thread });
+    await h.settle(hallOfFame.maxWaitMs);
+    expect(h.fake.log.send).toHaveLength(1);
+    expect(entry()).toMatchObject({ channelId: thread, parentChannelId: sourceChannelId });
+  });
+
+  it('inducts from an uncached thread of a channel in an allowed category', async () => {
+    const h = harness(db, vi, { allowed: ['cat'] });
+    const thread = '21';
+    h.fake.uncached.add(thread);
+    h.fake.channels.set(
+      thread,
+      channelInfo(thread, 'a thread', {
+        isThread: true,
+        parentId: sourceChannelId,
+        categoryId: 'cat',
+      }),
+    );
+    h.fake.addMessage({ channelId: thread });
+    h.fake.react(messageId, '⭐', people(0, 6));
+    h.add('2000', { channelId: thread });
     await h.settle();
-    expect(h.fake.log.send).toHaveLength(0);
+    expect(h.fake.log.send).toHaveLength(1);
+  });
+
+  it('refuses an uncached channel once its fetched facts show it is not allowed', async () => {
+    const h = harness(db, vi, { allowed: ['cat'] });
+    h.fake.uncached.add(sourceChannelId);
+    h.fake.channels.set(
+      sourceChannelId,
+      channelInfo(sourceChannelId, 'memes', { categoryId: 'other' }),
+    );
+    h.fake.addMessage();
+    h.fake.react(messageId, '⭐', people(0, 6));
+    h.add('2000');
+    await h.settle();
+    expect(h.fake.log.channel).toBeGreaterThan(0);
     expect(h.fake.log.fetchMessage).toBe(0);
+    expect(h.fake.log.send).toHaveLength(0);
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it('skips a source the bot cannot read and remembers it for ten minutes', async () => {
