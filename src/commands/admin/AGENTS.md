@@ -12,14 +12,23 @@
   bad prefix can't lock staff out), config, mod and economy log channels, message logging, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
-  (`gate set|age|clear`, also Manage Roles) and the Hall of Fame channel, threshold and exempt
-  channels; `show` lists every setting and its problems, and `import dyno` brings in legacy Dyno
-  moderation cases.
+  (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and exempt
+  channels, and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
+  default ping role, winner DMs and the server's blocklist; handlers in
+  `features/giveaways/settings-command.ts`); `show` lists every setting and its problems, and
+  `import dyno` brings in legacy Dyno moderation cases.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.
 - `/antinuke`: server owner or highest-role administrators, hidden behind Administrator.
   `?antinuke restore` only ends the sender's own quarantine.
-- `/giveaway create` (server-level and channel Manage Messages) and `/giveaway cancel` (same staff
-  checks), plus `/giveaway list`.
+- `/giveaway` (`giveaway.ts` builds the options and dispatches; logic in `features/giveaways/`
+  `create.ts`, `manage.ts`, `autocomplete.ts`, see its AGENTS.md): `create`, `drop`, `end`,
+  `cancel`, `reroll`, `edit`, `entrants`, `remove`, `info` and `list`. Every subcommand but `list`
+  needs Manage Messages at the server level and View Channel plus Manage Messages in the
+  giveaway's channel, or the server's giveaway manager role with View Channel and Send Messages
+  there; a coin prize (and raising a coin giveaway's winners) also needs Manage Server, a winner
+  role Manage Roles, and a non-mentionable `ping` role Mention Everyone in the channel. The
+  anti-nuke quarantine refuses all but `entrants`, `info` and `list`. `list` is open to everyone,
+  limited to channels they can read.
 - `/tickets` (Manage Server, re-checked on a fetched member; anti-nuke quarantine refuses all but
   `panel list` and `question list`): `setup` (quick start, `quickStartTickets`), and the `panel`,
   `category`, `question` and `config` groups; `panel` and `category` autocomplete for Manage

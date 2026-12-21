@@ -42,7 +42,7 @@ export const botPermissions: readonly BotPermission[] = [
     name: 'Attach Files',
     areas: ['moderation', 'community', 'tickets'],
   },
-  // The giveaway entry reaction, the honeypot's reaction to staff, AI chat's busy reaction.
+  // The honeypot's reaction to staff, AI chat's busy reaction.
   {
     bit: PermissionFlagsBits.AddReactions,
     name: 'Add Reactions',
@@ -50,7 +50,8 @@ export const botPermissions: readonly BotPermission[] = [
   },
   // Replying to a message, `/purge`, message logs, the Hall of Fame and giveaways.
   { bit: PermissionFlagsBits.ReadMessageHistory, name: 'Read Message History', areas: ['core'] },
-  // `/lock`, `/role`, the join gate, anti-nuke's quarantine, auto- and always-roles, the jackpot.
+  // `/lock`, `/role`, the join gate, anti-nuke's quarantine, auto- and always-roles, the jackpot,
+  // giveaway winner roles.
   {
     bit: PermissionFlagsBits.ManageRoles,
     name: 'Manage Roles',

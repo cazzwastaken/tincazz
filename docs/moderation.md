@@ -468,8 +468,9 @@ offline.
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
   quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
-  `/setup`, `/eco`, `/giveaway` and every `/antinuke` subcommand but `status` and restoring
-  themselves (reading cases and `/settings show` still work; a bulk role run they started stops).
+  `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`) and every `/antinuke`
+  subcommand but `status` and restoring themselves (reading cases and `/settings show` still work;
+  a bulk role run they started stops).
   Only the owner or a highest-role administrator can restore them. Auto-roles and always-roles
   never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.

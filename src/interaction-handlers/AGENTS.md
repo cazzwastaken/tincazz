@@ -10,6 +10,8 @@ the appeal card's Accept and Deny buttons, Deny form and History button (`appeal
 the ticket panel's buttons and menu (`ticket-open.ts`, `ticket-menu.ts`), its intake form
 (`ticket-form.ts`), a ticket's Claim, Unclaim and Close buttons (`ticket-controls.ts`) and close
 reason form (`ticket-close-form.ts`), all thin over `features/tickets/interactions.ts`,
+the giveaway card's Enter, Entrants and Details, the private Leave and entrant paging, and the
+announcement's Claim (`giveaway-buttons.ts`, thin over `features/giveaways/interactions.ts`),
 the AI chat prompt form
 (`ai-chat-prompt-modal.ts`) and answer buttons (`ai-chat-answer-buttons.ts`), the quote Next and
 Surprise me buttons (`quote-restyle.ts`: only the quote's maker; a server handler, since it fetches
