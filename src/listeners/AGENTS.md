@@ -27,7 +27,11 @@ One file per listener, auto-loaded. Current groups:
   running (`guildCreate`, never `guildAvailable`) that was not marked as departed.
 - A generic ephemeral reply when a command or handler throws, and replies when a precondition
   denies a command, such as a cooldown.
-- Giveaway reaction refreshes and deletion handling.
+- Giveaways: a deleted post ends its unfinished giveaway, from raw single and bulk delete events
+  (`giveaway-events.ts`), and a member who leaves loses their entries in the server's open
+  giveaways, whose cards recount (`giveaway-member-leave.ts`). Ready starts the giveaway runner
+  and registers the `giveaway-prune` job; `role-delete.ts` clears a deleted role from the giveaway
+  settings. See `src/features/giveaways/AGENTS.md`.
 - AI chat (`ai-chat.ts`): a thin listener that hands a direct @-mention to
   `features/ai-chat`; it returns at once when no API key is set. `ai-chat-question-delete.ts` and
   `ai-chat-question-bulk-delete.ts` delete the answer (and turn) of a deleted question, with or

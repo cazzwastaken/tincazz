@@ -24,6 +24,9 @@ vi.mock('../src/features/backup/index.js', () => ({
 }));
 vi.mock('../src/features/health/index.js', () => ({ startHeartbeat: record('startHeartbeat') }));
 vi.mock('../src/features/giveaways/index.js', () => ({ startGiveaways: record('startGiveaways') }));
+vi.mock('../src/features/giveaways/job.js', () => ({
+  createGiveawayPruneJob: record('createGiveawayPruneJob'),
+}));
 vi.mock('../src/features/gate/index.js', () => ({
   gatePanel: { ensureAll: record('gatePanel.ensureAll', Promise.resolve()) },
 }));
@@ -90,4 +93,6 @@ it('starts the reminder timer right after the timed ban timer and schedules its 
   expect(at('createReminderPruneJob')).toBeGreaterThan(at('startReminderTimer'));
   expect(at('createReminderPruneJob')).toBeLessThan(at('startJobs'));
   expect(at('createHoneypotRotationJob')).toBeLessThan(at('startJobs'));
+  expect(at('createGiveawayPruneJob')).toBeGreaterThan(-1);
+  expect(at('createGiveawayPruneJob')).toBeLessThan(at('startJobs'));
 });

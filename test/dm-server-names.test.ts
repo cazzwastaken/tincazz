@@ -12,6 +12,8 @@ import {
 import { decisionDm } from '../src/features/appeals/cards.js';
 import type { Appeal } from '../src/features/appeals/store.js';
 import { gateKickDm } from '../src/features/gate/cards.js';
+import { type GiveawayView, unlinkDomains, winnerDm } from '../src/features/giveaways/cards.js';
+import type { Giveaway, GiveawayWinner } from '../src/features/giveaways/store.js';
 import { honeypotDm, honeypotExemptDm } from '../src/features/honeypot/index.js';
 import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper.js';
 import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
@@ -66,7 +68,42 @@ const tamperFacts = (guildName: string) => ({
   deletedAt: 1_700_000_000_000,
 });
 
+const giveawayWinner = {
+  guildId: '10',
+  giveawayId: 3,
+  userId: '20',
+  round: 1,
+  state: 'won',
+  drawnAt: 1_700_000_000_000,
+  claimDeadline: 1_700_000_360_000,
+  claimedAt: null,
+  replacedAt: null,
+  dmAt: null,
+} satisfies GiveawayWinner;
+
+const giveawayView = {
+  row: {
+    guildId: '10',
+    id: 3,
+    channelId: '30',
+    messageId: '40',
+    prize: 'Nitro',
+    hostId: '50',
+    coinPrize: null,
+    claimWithinMs: 360_000,
+  } as Giveaway,
+  rules: { requiredRoleIds: [], blockedRoleIds: [], bypassRoleIds: [], bonus: [] },
+  entryCount: 1,
+  winners: [giveawayWinner],
+} satisfies GiveawayView;
+
 const shown = (container: unknown) => cardText({ components: [container] });
+
+const giveawayDms = ['giveaway winner', 'giveaway winner, from the host'];
+
+/** How a DM shows a server name: the winner DMs also break bare domains (`evil.example`). */
+const shownName = (label: string, raw: string) =>
+  giveawayDms.includes(label) ? unlinkDomains(serverName(raw)) : serverName(raw);
 
 /** Every DM that names a server, to a member or to its owner and admins, as the text it shows. */
 const builders: Record<string, (server: string) => string> = {
@@ -89,6 +126,16 @@ const builders: Record<string, (server: string) => string> = {
     shown(welcomeCard({ permissions: { has: () => false }, roleAtBottom: true }, '1', server)),
   'ticket closed': (server) =>
     shown(ticketClosedDm(server, { id: 3, closeReason: 'Solved.' }, 'Support', 'ticket-3.txt')),
+  'giveaway winner': (server) => cardText(winnerDm(giveawayView, giveawayWinner, server)),
+  'giveaway winner, from the host': (server) =>
+    cardText(
+      winnerDm(
+        { ...giveawayView, row: { ...giveawayView.row, claimWithinMs: null } },
+        { ...giveawayWinner, claimDeadline: null },
+        server,
+        'Hosty',
+      ),
+    ),
 };
 
 describe('server names in DMs', () => {
@@ -103,7 +150,7 @@ describe('server names in DMs', () => {
           const text = build(name);
           expect(text).not.toContain(name);
           expect(text).not.toMatch(/discord\.gg\/|:\/\/evil|evil\.example\//);
-          expect(text).toContain(serverName(name));
+          expect(text).toContain(shownName(label, name));
         }
       });
 
@@ -189,12 +236,27 @@ describe('serverName', () => {
         }
         // every `<` escaped: after an odd run of backslashes
         expect(safe).not.toMatch(/(^|[^\\])(\\\\)*</);
-        for (const build of Object.values(builders)) {
-          expect(build(raw)).toContain(safe);
+        for (const [label, build] of Object.entries(builders)) {
+          expect(build(raw)).toContain(shownName(label, raw));
         }
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('server names in the giveaway winner DMs', () => {
+  it('never leave a bare domain to link, even with combining accents', () => {
+    for (const label of giveawayDms) {
+      const build = builders[label] as (server: string) => string;
+      const plain = build('evil.example');
+      expect(plain).not.toContain('evil.example');
+      expect(plain).toContain('**evil.\u200bexample**');
+      const accented = build('cafe\u0301.com');
+      expect(accented).toContain('**cafe\u0301.\u200bcom**');
+      expect(build('Nitro Club 2.0')).toContain('**Nitro Club 2.0**');
+      expect(build('Test Server')).toContain('**Test Server**');
+    }
   });
 });
 

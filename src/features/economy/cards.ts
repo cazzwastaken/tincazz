@@ -55,6 +55,7 @@ const ledgerReasonLabels: Record<LedgerReason, string> = {
   admin_grant: 'Moderator grant',
   admin_take: 'Moderator deduction',
   pruned: 'Wallet removed',
+  giveaway: 'Giveaway prize',
 };
 
 export function coinHistoryCard(entries: CoinHistoryEntry[]) {

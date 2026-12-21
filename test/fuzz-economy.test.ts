@@ -13,6 +13,7 @@ import {
   claimCollect,
   claimDaily,
   collect,
+  creditGiveawayPrize,
   EconomyError,
   findWallet,
   gamblingReasons,
@@ -73,6 +74,14 @@ const adminAmount = fc.oneof(
   fc.constantFrom(0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 2),
 );
 
+const giveawayAmount = fc.oneof(
+  fc.integer({ min: 1, max: 1_000_000 }),
+  fc.constantFrom(0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 2),
+);
+
+/** A sentinel a test throws to roll a draw's transaction back. */
+class DrawFailed extends Error {}
+
 /** Every dice call: the four named ones and the ten exact totals (7 is `seven`). */
 const diceCalls: DiceCall[] = [
   { kind: 'high' },
@@ -120,6 +129,14 @@ const op = fc.oneof(
     action: fc.constantFrom('give' as const, 'take' as const),
     amount: adminAmount,
     reason,
+  }),
+  fc.record({
+    kind: fc.constant('giveaway' as const),
+    who,
+    amount: giveawayAmount,
+    giveawayId: fc.nat({ max: 50 }),
+    // Paid inside a draw's transaction that then fails, so nothing may stay.
+    rollback: fc.boolean(),
   }),
   fc.record({ kind: fc.constant('leave' as const), who }),
   fc.record({ kind: fc.constant('rejoin' as const), who }),
@@ -291,7 +308,56 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
     case 'admin':
       adminAdjust(db, { guildId, userId, actorId: '9', ...step, now });
       return;
+    case 'giveaway': {
+      const prize = { guildId, userId, amount: step.amount, giveawayId: step.giveawayId, now };
+      if (step.rollback) {
+        const before = snapshot(db);
+        expect(() =>
+          db.transaction((tx) => {
+            creditGiveawayPrize(tx, prize);
+            throw new DrawFailed();
+          }),
+        ).toThrow(validGiveawayAmount(step.amount) ? DrawFailed : RangeError);
+        expect(snapshot(db), 'a rolled back draw pays nothing').toEqual(before);
+        return;
+      }
+      const mark = ledgerMark(db);
+      const walletBefore = findWallet(db, guildId, userId);
+      const balance = creditGiveawayPrize(db, prize);
+      // A minted prize: the winner gains exactly the coins, with one row pointing at the giveaway.
+      expect(walletDelta(db, mark)).toBe(step.amount);
+      const rows = db
+        .select()
+        .from(ledger)
+        .all()
+        .filter((row) => row.id > mark && row.reason !== 'start');
+      expect(rows).toMatchObject([
+        { reason: 'giveaway', delta: step.amount, ref: step.giveawayId, balanceAfter: balance },
+      ]);
+      // Not a faucet: no cooldown, streak or departure moves.
+      const after = findWallet(db, guildId, userId);
+      const { balance: _was, ...restBefore } = walletBefore ?? {
+        balance: 0,
+        dailyStreak: 0,
+        lastDailyAt: null,
+        lastBailoutAt: null,
+        lastChatRewardAt: null,
+        lastCollectAt: null,
+        departedAt: null,
+        createdAt: now,
+        guildId,
+        userId,
+      };
+      const { balance: _is, ...restAfter } = after ?? { balance: 0 };
+      expect(restAfter, 'a prize touches no cooldown').toEqual(restBefore);
+      expect(after?.balance).toBe(balance);
+      return;
+    }
   }
+}
+
+function validGiveawayAmount(amount: number): boolean {
+  return Number.isSafeInteger(amount) && amount > 0;
 }
 
 /** The highest ledger id, to measure what a settle moved afterwards. */
@@ -340,6 +406,9 @@ function snapshot(db: Db) {
 /** Expected failures; anything else (a plain Error, a RangeError from the ledger) is a bug. */
 function isExpectedFailure(step: Op, error: unknown): boolean {
   if (error instanceof EconomyError || error instanceof InvalidBetError) return true;
+  if (step.kind === 'giveaway') {
+    return error instanceof RangeError && !validGiveawayAmount(step.amount);
+  }
   return step.kind === 'admin' && error instanceof RangeError;
 }
 
@@ -415,6 +484,10 @@ function expectInvariants(db: Db): void {
   }
   for (const row of db.select().from(pots).all()) {
     expect(row.amount).toBeGreaterThanOrEqual(pot.seed);
+  }
+  for (const row of ledgerRows.filter((entry) => entry.reason === 'giveaway')) {
+    expect(row.delta, 'a giveaway prize only credits').toBeGreaterThan(0);
+    expect(row.ref, 'a giveaway prize names its giveaway').not.toBeNull();
   }
 }
 

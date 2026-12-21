@@ -24,6 +24,11 @@ import {
   joinGate,
   roleOverwrites,
 } from '../gate/index.js';
+import {
+  giveawayBlockedIds,
+  giveawayPingRoleProblem,
+  giveawaySettings,
+} from '../giveaways/settings.js';
 import { hallChannelProblem, hallExemptChannels, hallSettings } from '../halloffame/index.js';
 import {
   honeypot,
@@ -92,6 +97,37 @@ function appealsView(
     ...(problem ? { problem } : {}),
     ...(pingRoleId ? { pingRoleId } : {}),
     ...(pingProblem ? { pingProblem } : {}),
+  };
+}
+
+/** The giveaway settings, with why the manager or ping role can't work. */
+function giveawaysView(
+  db: Db,
+  guild: Guild | null,
+  guildId: string,
+  me: GuildMember | undefined,
+): SettingsView['giveaways'] {
+  const { managerRoleId, pingRoleId, dmWinners } = giveawaySettings(db, guildId);
+  // Without the guild there is nothing to check the roles against.
+  const managerProblem =
+    managerRoleId && guild && !guild.roles.cache.has(managerRoleId)
+      ? 'role no longer exists'
+      : undefined;
+  const pingProblem =
+    pingRoleId && guild
+      ? giveawayPingRoleProblem(
+          guild.roles.cache.get(pingRoleId),
+          me?.permissions?.has(PermissionFlagsBits.MentionEveryone) ?? false,
+        )
+      : undefined;
+  return {
+    ...(managerRoleId ? { managerRoleId } : {}),
+    ...(managerProblem ? { managerProblem } : {}),
+    ...(pingRoleId ? { pingRoleId } : {}),
+    ...(pingProblem ? { pingProblem } : {}),
+    dmWinners,
+    blockedUsers: giveawayBlockedIds(db, guildId, 'user').length,
+    blockedRoleIds: giveawayBlockedIds(db, guildId, 'role'),
   };
 }
 
@@ -257,6 +293,7 @@ export function buildSettingsView(
       escalation: escalationRules(db, guildId),
     },
     tickets: ticketsView(db, guild, guildId, me),
+    giveaways: giveawaysView(db, guild, guildId, me),
     hallOfFame: {
       channelId: hall.channelId,
       threshold: hall.threshold,

@@ -327,6 +327,19 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
             'Showcase messages that get enough reactions. Exempt channels you never want copied.',
           warnings: [view.hallOfFame.problem],
         },
+        '/settings giveaways set': {
+          description:
+            'Let a role host giveaways without Manage Messages, ping a role for new giveaways, DM winners, or block members and roles from every giveaway.',
+          command: '`/settings giveaways set`, then `block` or `blocked`',
+          warnings: [
+            view.giveaways.managerProblem
+              ? `Manager role <@&${view.giveaways.managerRoleId}>: ${view.giveaways.managerProblem}`
+              : undefined,
+            view.giveaways.pingProblem
+              ? `Ping role <@&${view.giveaways.pingRoleId}>: ${view.giveaways.pingProblem}`
+              : undefined,
+          ],
+        },
       };
     case 'tickets': {
       const { panels, problems, missingPermissions = [] } = view.tickets;

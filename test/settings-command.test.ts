@@ -1552,6 +1552,15 @@ describe('/settings show names only real commands', () => {
         quarantined: 1,
       },
       hallOfFame: { channelId: '7', threshold: 3, exempt: ['8'], problem: 'x' },
+      giveaways: {
+        managerRoleId: '15',
+        managerProblem: 'x',
+        pingRoleId: '16',
+        pingProblem: 'x',
+        dmWinners: true,
+        blockedUsers: 1,
+        blockedRoleIds: ['17'],
+      },
       moderation: {
         dm: { notify: true, includeReason: true },
         coverage: { checked: 2, passing: 0, whyNone: 'x' },
