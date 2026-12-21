@@ -78,6 +78,16 @@ export interface SettingsView {
   /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
   prefix: { custom?: string; default: string };
   hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
+  /** Giveaway settings: the manager and default ping roles with why each can't work, winner DMs and the blocklist. */
+  giveaways: {
+    managerRoleId?: string;
+    managerProblem?: string;
+    pingRoleId?: string;
+    pingProblem?: string;
+    dmWinners: boolean;
+    blockedUsers: number;
+    blockedRoleIds: string[];
+  };
   moderation: {
     dm: ModerationDmDefaults;
     /** How many text channels pass the message log privacy check; undefined while it is off. */
@@ -246,6 +256,34 @@ function gateState(gate: SettingsView['gate']): string {
 
 function hallPeople(threshold: number) {
   return count(threshold, 'person', 'people');
+}
+
+function giveawaysState({ giveaways }: SettingsView): string {
+  const parts = [
+    ...(giveaways.managerRoleId ? [`managers <@&${giveaways.managerRoleId}>`] : []),
+    ...(giveaways.pingRoleId ? [`pings <@&${giveaways.pingRoleId}>`] : []),
+    ...(giveaways.dmWinners ? ['winner DMs'] : []),
+  ];
+  const blocked = giveaways.blockedUsers + giveaways.blockedRoleIds.length;
+  if (blocked > 0) parts.push(`${blocked.toLocaleString('en-US')} blocked`);
+  return parts.length > 0 ? parts.join(', ') : 'defaults';
+}
+
+function giveawayLines({ giveaways }: SettingsView, listShown: number): string[] {
+  const { managerRoleId, pingRoleId, blockedUsers, blockedRoleIds } = giveaways;
+  const blocked = [
+    ...(blockedRoleIds.length > 0
+      ? [`roles ${mentionList(blockedRoleIds, listShown, 'role')}`]
+      : []),
+    ...(blockedUsers > 0 ? [count(blockedUsers, 'member')] : []),
+  ];
+  return [
+    `**Giveaway managers:** ${managerRoleId ? `<@&${managerRoleId}> (no Manage Messages needed)${warn(giveaways.managerProblem)}` : 'not set (staff with Manage Messages host)'}${cmd('/settings giveaways set')}`,
+    `**Giveaway ping:** ${pingRoleId ? `<@&${pingRoleId}>${warn(giveaways.pingProblem)}` : 'nobody unless the host picks a role'}${cmd('/settings giveaways set')}`,
+    `**Giveaway winner DMs:** ${giveaways.dmWinners ? 'on' : 'off (the announcement mentions the winners)'}${cmd('/settings giveaways set')}`,
+    `**Giveaway blocklist:** ${blocked.length > 0 ? blocked.join(', ') : 'nobody'}${cmd('/settings giveaways block')}`,
+    '-# `/settings giveaways clear` removes a role; `/settings giveaways blocked` lists everyone blocked.',
+  ];
 }
 
 /** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
@@ -612,7 +650,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'community',
     label: 'Games and community',
-    description: 'The prefix, jackpot role, game channels, AI chat and the Hall of Fame',
+    description: 'The prefix, jackpot role, game channels, AI chat, Hall of Fame and giveaways',
     features: (view) => [
       {
         on: view.prefix.custom !== undefined,
@@ -655,6 +693,12 @@ export const settingsSections: readonly SectionSpec[] = [
           : 'off',
         command: '/settings halloffame set',
       },
+      {
+        on: giveawaysState(view) !== 'defaults',
+        name: 'Giveaways',
+        state: giveawaysState(view),
+        command: '/settings giveaways set',
+      },
     ],
     problems: (view) => {
       const problems: string[] = [];
@@ -683,6 +727,17 @@ export const settingsSections: readonly SectionSpec[] = [
           `Hall of Fame <#${hall.channelId}>: ${hall.problem}${cmd('/settings halloffame set')}`,
         );
       }
+      const { giveaways } = view;
+      if (giveaways.managerRoleId && giveaways.managerProblem) {
+        problems.push(
+          `Giveaway manager role <@&${giveaways.managerRoleId}>: ${giveaways.managerProblem}${cmd('/settings giveaways set')}`,
+        );
+      }
+      if (giveaways.pingRoleId && giveaways.pingProblem) {
+        problems.push(
+          `Giveaway ping role <@&${giveaways.pingRoleId}>: ${giveaways.pingProblem}${cmd('/settings giveaways set')}`,
+        );
+      }
       return problems;
     },
     lines: (view, { listShown }) => {
@@ -705,6 +760,7 @@ export const settingsSections: readonly SectionSpec[] = [
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
         hallGuide,
+        ...giveawayLines(view, listShown),
       ];
     },
   },

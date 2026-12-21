@@ -8,10 +8,26 @@ import {
   deleteGatePanel,
   gateClearedDetail,
 } from '../features/gate/index.js';
+import { clearGiveawayRole, type GiveawayRoleSetting } from '../features/giveaways/settings.js';
 import { logConfig } from '../features/logs/send.js';
 import { removeAlwaysRole } from '../features/roles/index.js';
 import { clearJackpotRoleIf, removeRoleEverywhere } from '../features/settings/store.js';
 import { ticketRoleDeleted } from '../features/tickets/index.js';
+
+const giveawayCleared = {
+  manager: {
+    setting: 'giveaway_manager_role',
+    detail: 'role was deleted (only staff with Manage Messages host giveaways)',
+  },
+  ping: {
+    setting: 'giveaway_ping_role',
+    detail: 'role was deleted (new giveaways ping nobody unless the host picks a role)',
+  },
+  blocked: {
+    setting: 'giveaway_blocked_role',
+    detail: 'role was deleted (no longer blocked from giveaways)',
+  },
+} as const satisfies Record<GiveawayRoleSetting, { setting: string; detail: string }>;
 
 const labels = {
   member: 'members',
@@ -74,6 +90,13 @@ export class RoleDeleteListener extends Listener {
           setting: 'join_gate',
           id: role.id,
           detail: gateClearedDetail('role', previous),
+        });
+      }
+      for (const cleared of clearGiveawayRole(db, role.guild.id, role.id, Date.now())) {
+        void logConfig(role.guild.id, {
+          type: 'setting_auto_cleared',
+          ...giveawayCleared[cleared],
+          id: role.id,
         });
       }
       ticketRoleDeleted(db, role.guild.id, role.id);

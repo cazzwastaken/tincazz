@@ -130,6 +130,16 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       exempt: ids(50, 500),
       problem: hallChannelProblem(channel, me),
     },
+    giveaways: {
+      managerRoleId: id(8),
+      managerProblem: 'role no longer exists',
+      pingRoleId: id(9),
+      pingProblem:
+        "it can't be mentioned, so giveaways don't ping it: turn on **Allow anyone to @mention this role** in its settings",
+      dmWinners: true,
+      blockedUsers: 50,
+      blockedRoleIds: ids(25, 900),
+    },
     moderation: {
       dm: { notify: true, includeReason: false },
       coverage: {
@@ -183,6 +193,7 @@ function emptyView(): SettingsView {
       quarantined: 0,
     },
     hallOfFame: { threshold: 5, exempt: [] },
+    giveaways: { dmWinners: false, blockedUsers: 0, blockedRoleIds: [] },
     moderation: {
       dm: { notify: true, includeReason: true },
       missingPermissions: [],
@@ -222,9 +233,16 @@ describe('settings sections length', () => {
         view.honeypot.problem,
         view.honeypot.renameProblem,
         view.hallOfFame.problem,
+        view.giveaways.managerProblem,
+        view.giveaways.pingProblem,
       ]) {
         expect(text).toContain(problem);
       }
+      const blockedShown = view.giveaways.blockedRoleIds.filter((r) =>
+        text.includes(`<@&${r}>`),
+      ).length;
+      if (blockedShown < 25) expect(text).toContain(`and ${25 - blockedShown} more`);
+      expect(text).toContain('50 members');
       for (const { name } of view.moderation.missingPermissions ?? []) expect(text).toContain(name);
       expect(text).toContain('**Honeypot name:** a new one from the list, weekly');
       expect(text).toContain(
