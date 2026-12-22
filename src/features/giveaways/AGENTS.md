@@ -96,8 +96,11 @@ and clears `cardSyncedAt`.
 - Every message the bot sends sets explicit `allowed_mentions`: the setup note allows only its
   ping role, the card none, the announcement only that round's winners, DMs none.
 - Entrants are verified over REST at every draw, reroll and claim redraw (`drawWinners`: still
-  entered, `fetchMember`, `evaluateEntry`); a lookup error other than Unknown Member/User throws
-  so nobody is skipped over a passing failure.
+  entered, `fetchMember`, `rejoinedSince`, `evaluateEntry`); a lookup error other than Unknown
+  Member/User throws so nobody is skipped over a passing failure.
+- Leaving the server ends an entry. `giveaway-member-leave.ts` deletes it; when the bot was offline
+  for the leave, `rejoinedSince` finds it by a newer join date, at the draw and on Enter and
+  Details. Coming back after the end keeps it for rerolls, as a leave after the end does.
 - Every draw, reroll and claim redraw takes its pool from `drawPool`, never `entrantPool`: with the
   loyalty bonus its weights are hundredths of an entry (`giveaway.loyalty.unit`), the bonus added.
 - The loyalty bonus is never stored. It is derived from the entry's `joinedAt` and the ledger up to

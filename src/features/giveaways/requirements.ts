@@ -251,6 +251,25 @@ function exclusion(reason: Unmet): boolean {
   );
 }
 
+/** Join dates closer than this are the same join: ours and Discord's clocks can differ. */
+const rejoinToleranceMs = 60_000;
+
+/**
+ * Whether a member now in the server since `joinedAt` left it after making `entry`. An entry with no
+ * saved join date is judged by when it was made. Once the giveaway has ended, only a return before
+ * its end proves they left while it ran.
+ */
+export function rejoinedSince(
+  row: Pick<typeof giveaways.$inferSelect, 'status' | 'endsAt'>,
+  entry: { enteredAt: number; joinedAt: number | null },
+  joinedAt: number | null,
+): boolean {
+  if (joinedAt === null || joinedAt <= (entry.joinedAt ?? entry.enteredAt) + rejoinToleranceMs) {
+    return false;
+  }
+  return row.status === 'open' || row.endsAt === null || joinedAt <= row.endsAt;
+}
+
 function timestamp(iso: string | null | undefined): number | null {
   if (iso === null || iso === undefined) return null;
   const at = Date.parse(iso);
