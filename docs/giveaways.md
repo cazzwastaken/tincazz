@@ -63,6 +63,29 @@ most 25 extra in all. More entries mean better odds, never a guaranteed win. You
 counted when you enter: if you get a bonus role later, press **Leave** and **Enter** again to
 count it.
 
+### Loyalty bonus
+
+A giveaway can have a **loyalty bonus** (its card says so): members who have been around longer and
+chat more get better odds. Everyone keeps their normal entries, so anyone who enters can win. The
+bonus adds up to 2 entries, in three parts:
+
+| Part                          | Adds up to | Full when                                                                           |
+| ----------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| Time in the server            | +0.80      | You have been here for a year                                                       |
+| Messages sent over time       | +0.60      | You have sent 1,000 counted messages                                                |
+| Messages during this giveaway | +0.60      | You have sent about 1 counted message per hour it runs (at least 5, never above 50) |
+
+Each part grows evenly up to its limit. Someone brand new who never chats has 1 entry; the most
+loyal, active member has 3, so three times the weight in the draw. Entries from
+[bonus roles](#bonus-entries) come on top.
+
+- At most one message a minute counts, the same ones that earn chat coins. Commands, bots and the
+  honeypot channel don't count, so flooding the chat gains nothing.
+- The bonus is worked out at the draw, so you can keep earning it after you enter. It stops at the
+  giveaway's end. **Enter** and **Details** show your bonus so far.
+- Leaving the server restarts your time in it. Your counted messages are deleted when you stay away
+  for 30 days.
+
 ### Leaving
 
 Press **Leave** on the private "You're in" answer. Dismissed it? Press **Enter** again: the
@@ -136,6 +159,18 @@ dropped and another drawn, until all places are filled or nobody eligible is lef
 people qualify than there are places, the giveaway ends with fewer winners ("No one eligible
 entered" when there is none).
 
+### Using the loyalty bonus
+
+`/giveaway create loyalty:True` turns on the [loyalty bonus](#loyalty-bonus) for one giveaway.
+`/settings giveaways set loyalty:True` makes it the default for new giveaways here, and
+`loyalty:False` on `create` then leaves it out of one. It is off until you turn it on, and changing
+the default never touches a giveaway that already exists. A repeat keeps the choice of its first
+run, and it can't be changed with `/giveaway edit`.
+
+Messages from before you turned it on count too, as far back as Tincazz has paid chat coins in the
+server. `/giveaway entrants` shows each entrant's bonus. A reroll or a claim redraw uses the same
+bonuses as the draw: nothing sent after the end counts.
+
 ### Drops
 
 `/giveaway drop` posts a card with a **🎁 Grab it** button and a "Spots: X of N taken" count.
@@ -145,7 +180,7 @@ last spot ends the drop at once, and the winners are announced right away. A dro
 are checked once more, like a draw, and those who still qualify win. A drop filled by grabbing has
 no draw, so its card shows no fingerprint.
 
-Drops have no bonus entries, claim window, scheduled start or repeat, their number of winners
+Drops have no bonus entries, loyalty bonus, claim window, scheduled start or repeat, their number of winners
 can't change, entrants can't leave, and they can't be rerolled.
 
 ### Rerolling
@@ -242,6 +277,7 @@ A role can't be both blocked and required, bypass or bonus, and lists can't incl
 | `bypass-roles`    |          | Roles that skip the role, age and booster rules                                                                    |
 | `blocked-roles`   |          | Roles that can never enter                                                                                         |
 | `bonus`           |          | Extra entries for roles                                                                                            |
+| `loyalty`         |          | Better odds for long-time, active members (default: the server's setting, off at first)                            |
 | `min-account-age` |          | Minimum Discord account age, 1 hour to 365 days                                                                    |
 | `min-server-time` |          | Minimum time in the server, 1 hour to 365 days                                                                     |
 | `boosters-only`   |          | Only server boosters can enter                                                                                     |
@@ -265,7 +301,7 @@ A role can't be both blocked and required, bypass or bonus, and lists can't incl
 
 Takes `prize`, `winners` (how many spots, default 1), `duration` (how long it stays up if not all
 grabbed, default 24 hours), and the same `channel`, `description`, role, age, booster, `coins`,
-`ping`, `winner-role` and `sponsor` options as `create`. No `bonus`, `claim-within`, `start-in`
+`ping`, `winner-role` and `sponsor` options as `create`. No `bonus`, `loyalty`, `claim-within`, `start-in`
 or `repeat`.
 
 ```text
@@ -290,13 +326,13 @@ or `repeat`.
 
 `/settings giveaways` needs Manage Server, like the rest of `/settings`.
 
-| Command                                                           | What it does                                                                                                    |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `/settings giveaways set [manager-role] [ping-role] [dm-winners]` | The manager role (hosts without Manage Messages), the default ping role for new giveaways, winner DMs on or off |
-| `/settings giveaways clear setting`                               | Clears `manager-role` or `ping-role`                                                                            |
-| `/settings giveaways block user\|role`                            | Keeps a member (up to 50) or everyone holding a role (up to 25) out of every giveaway here                      |
-| `/settings giveaways unblock user\|role`                          | Lifts a block                                                                                                   |
-| `/settings giveaways blocked`                                     | Shows the blocklist                                                                                             |
+| Command                                                                     | What it does                                                                                                                                                   |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/settings giveaways set [manager-role] [ping-role] [dm-winners] [loyalty]` | The manager role (hosts without Manage Messages), the default ping role for new giveaways, winner DMs on or off, the loyalty bonus on or off for new giveaways |
+| `/settings giveaways clear setting`                                         | Clears `manager-role` or `ping-role`                                                                                                                           |
+| `/settings giveaways block user\|role`                                      | Keeps a member (up to 50) or everyone holding a role (up to 25) out of every giveaway here                                                                     |
+| `/settings giveaways unblock user\|role`                                    | Lifts a block                                                                                                                                                  |
+| `/settings giveaways blocked`                                               | Shows the blocklist                                                                                                                                            |
 
 A block applies at once: a blocked member can't enter, and blocking a member also removes their
 entries from running giveaways and drops; blocking a role removes the entries of the members the bot
@@ -330,6 +366,7 @@ Set the channels with `/settings logs`.
 | Required, bypass and blocked roles      | 5 each                                               |
 | Bonus roles                             | 5, each 1 to 10 extra entries                        |
 | Bonus entries per member                | 25 extra (26 entries in all)                         |
+| Loyalty bonus per member                | 2 extra entries, on top of role bonuses              |
 | Scheduled and running giveaways         | 25 per server (a repeat's next run is never refused) |
 | Entrants per giveaway                   | 50,000                                               |
 | Coin prize                              | 1 to 1,000,000 per winner, 5,000,000 in all          |
@@ -351,7 +388,8 @@ instead. **Add Reactions** is no longer needed for giveaways.
 The ended card shows a **Draw fingerprint** (12 hex digits), also in `/giveaway info` and the mod
 log. It is the start of a SHA-256 hash of every entrant and their entries (`user:entries`, sorted)
 as the draw saw them. Hosts can use it to show the entrant list was not changed after the draw:
-the same list always gives the same fingerprint. After a reroll or a claim redraw it is the
+the same list always gives the same fingerprint. With the loyalty bonus, the number hashed is the
+entries plus the bonus, in hundredths (1 entry and a +0.85 bonus is `user:185`). After a reroll or a claim redraw it is the
 fingerprint of the pool that redraw picked from (everyone not drawn before). Entries are kept 30
 days after the end, then deleted; the winners and the giveaway itself stay. The draw uses a
 cryptographic random number generator, and staff can't pick or exclude a winner other than through
@@ -364,7 +402,7 @@ the rules, the blocklist, `/giveaway remove` before the end and a reroll after i
 | Invite-count requirements, invite rewards       | Rewarding invites breaks Discord's platform manipulation policy                                  |
 | Requiring members to join other servers         | The bot can't verify it, and it runs into the same policy                                        |
 | Paid or coin entry fees                         | The economy has no escrow to hold and refund fees; coin prizes are minted per winner at the draw |
-| Message-count, level or voice-time requirements | Tincazz does not track them                                                                      |
+| Message-count, level or voice-time requirements | They would shut new members out; the [loyalty bonus](#loyalty-bonus) rewards activity instead    |
 | Captchas                                        | Button entry is already bot-proof                                                                |
 | Reaction entry                                  | Buttons give a private answer with the reason, bonus entries and a Leave, which reactions can't  |
 
