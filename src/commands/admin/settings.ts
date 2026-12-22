@@ -634,7 +634,9 @@ export class SettingsCommand extends Command {
             .addSubcommand((sub) =>
               sub
                 .setName('set')
-                .setDescription('Set the manager role, the default ping role or winner DMs')
+                .setDescription(
+                  'Set the manager role, default ping role, winner DMs or loyalty bonus',
+                )
                 .addRoleOption((o) =>
                   o
                     .setName('manager-role')
@@ -647,6 +649,13 @@ export class SettingsCommand extends Command {
                 )
                 .addBooleanOption((o) =>
                   o.setName('dm-winners').setDescription('Also DM the winners (default: off)'),
+                )
+                .addBooleanOption((o) =>
+                  o
+                    .setName('loyalty')
+                    .setDescription(
+                      'Give new giveaways the loyalty bonus by default (default: off)',
+                    ),
                 ),
             )
             .addSubcommand((sub) =>

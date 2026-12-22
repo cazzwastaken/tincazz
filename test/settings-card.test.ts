@@ -137,6 +137,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       pingProblem:
         "it can't be mentioned, so giveaways don't ping it: turn on **Allow anyone to @mention this role** in its settings",
       dmWinners: true,
+      loyalty: true,
       blockedUsers: 50,
       blockedRoleIds: ids(25, 900),
     },
@@ -193,7 +194,7 @@ function emptyView(): SettingsView {
       quarantined: 0,
     },
     hallOfFame: { threshold: 5, allowed: [] },
-    giveaways: { dmWinners: false, blockedUsers: 0, blockedRoleIds: [] },
+    giveaways: { dmWinners: false, loyalty: false, blockedUsers: 0, blockedRoleIds: [] },
     moderation: {
       dm: { notify: true, includeReason: true },
       missingPermissions: [],

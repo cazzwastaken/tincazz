@@ -15,9 +15,11 @@ Player and staff guide: `docs/giveaways.md` (keep it in step with every behavior
   API member. Pure.
 - `draw.ts`: `drawWeighted`, `drawVerified` (re-verifies each pick, drops failures, continues) and
   `poolFingerprint`. Pure; the runner passes `randomInt` from `node:crypto`.
+- `loyalty.ts`: the loyalty bonus (`giveaways.loyalty`): `loyaltyBonus` (pure), the message counts
+  read from the ledger's `chat` rows, and `drawPool`, `drawTotals` and `memberLoyalty`.
 - `store.ts`: every read and write of the giveaway tables. A multi-statement change is one
   transaction; every status change is guarded by the status it was read with.
-- `settings.ts`: the server's manager role, default ping role, winner DMs and blocklist;
+- `settings.ts`: the server's manager role, default ping role, winner DMs, loyalty default and blocklist;
   `settings-command.ts` is `/settings giveaways`.
 - `create.ts` (`create`, `drop`), `manage.ts` (every other subcommand and the staff check
   `giveawayStaffProblem`) and `autocomplete.ts`: the `/giveaway` command's logic
@@ -96,6 +98,12 @@ and clears `cardSyncedAt`.
 - Entrants are verified over REST at every draw, reroll and claim redraw (`drawWinners`: still
   entered, `fetchMember`, `evaluateEntry`); a lookup error other than Unknown Member/User throws
   so nobody is skipped over a passing failure.
+- Every draw, reroll and claim redraw takes its pool from `drawPool`, never `entrantPool`: with the
+  loyalty bonus its weights are hundredths of an entry (`giveaway.loyalty.unit`), the bonus added.
+- The loyalty bonus is never stored. It is derived from the entry's `joinedAt` and the ledger up to
+  `endsAt`, so a reroll weighs everyone as the draw did: keep every input fixed once the giveaway
+  ends. It never refuses anyone (the weight is always at least the entries) and never applies to a
+  drop. A new way to earn a `chat` ledger row would count as messages here.
 - Picks never repeat: `giveaway_winners` keeps everyone ever drawn (`replaced` included), and the
   redraw pool excludes them all.
 - Exclusions (host, sponsor, bots, the server blocklist, blocked roles) are never bypassed; bypass
@@ -120,6 +128,8 @@ and clears `cardSyncedAt`.
   (`evaluateEntry`, `entryChecklist`, `describeRules`), whether a bypass role skips it, a copy in
   `spawnRepeat`, the `/giveaway info` card, `docs/giveaways.md` and the help page. Only add what
   the bot can verify from the member at the draw.
+- The loyalty bonus: `giveaway.loyalty` in `config.ts` (shares and targets), with the table in
+  `docs/giveaways.md`. Changing it also changes rerolls of giveaways that already ended.
 - A limit: `config.ts`, its hint text, the option bounds in `commands/admin/giveaway.ts`, and the
   limits table in `docs/giveaways.md`.
 - A new staff action: `manage.ts`, the staff check through `target` (pass `change: true` so the

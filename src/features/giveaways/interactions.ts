@@ -18,6 +18,7 @@ import {
 } from './cards.js';
 import { giveaway } from './config.js';
 import { decodeGiveawayId, type GiveawayButton } from './custom-ids.js';
+import { drawTotals, memberLoyalty, withLoyalty } from './loyalty.js';
 import {
   type EntrantFacts,
   entryChecklist,
@@ -33,7 +34,6 @@ import {
   entrantsPage,
   entryOf,
   entryPosition,
-  entryTotals,
   type Giveaway,
   getGiveaway,
   giveawayRules,
@@ -100,7 +100,10 @@ export async function enterGiveawayButton(interaction: ButtonInteraction): Promi
   if (!isOpen(row, now)) return reply(interaction, entryClosedCard(row, now));
 
   const entered = entryOf(db, row, interaction.user.id);
-  if (entered !== undefined) return reply(interaction, alreadyEnteredCard(row, entered.entries));
+  if (entered !== undefined) {
+    const loyalty = memberLoyalty(db, row, interaction.user.id, entered.joinedAt, now);
+    return reply(interaction, alreadyEnteredCard(row, entered.entries, loyalty));
+  }
   if (isRemovedEntrant(db, row, interaction.user.id)) {
     return reply(interaction, card(accents.error, removedFromGiveaway));
   }
@@ -119,12 +122,13 @@ export async function enterGiveawayButton(interaction: ButtonInteraction): Promi
     return reply(interaction, entryDeniedCard(checklist, fixable));
   }
 
-  const outcome = enterGiveaway(db, row, facts.userId, verdict.weight, now);
+  const outcome = enterGiveaway(db, row, facts.userId, verdict.weight, now, facts.joinedAt);
+  const loyalty = memberLoyalty(db, row, facts.userId, facts.joinedAt, now);
   switch (outcome.kind) {
     case 'entered':
       if (!outcome.ended) {
         requestGiveawayCardRefresh(db, row, now);
-        return reply(interaction, enteredCard(row, outcome.entries, false));
+        return reply(interaction, enteredCard(row, outcome.entries, false, loyalty));
       }
       // The drop filled and ended in the entry's transaction, which made it due for the runner
       // (card and announcement); no draw follows, so its logs are sent here, even if the answer
@@ -137,7 +141,7 @@ export async function enterGiveawayButton(interaction: ButtonInteraction): Promi
     case 'removed':
       return reply(interaction, card(accents.error, removedFromGiveaway));
     case 'already':
-      return reply(interaction, alreadyEnteredCard(row, outcome.entries));
+      return reply(interaction, alreadyEnteredCard(row, outcome.entries, loyalty));
     case 'full':
       return reply(interaction, entryClosedCard(row, now, true));
     case 'closed':
@@ -216,7 +220,7 @@ export async function entrantsButton(interaction: ButtonInteraction): Promise<un
   const shown = entrantsCard(
     giveawayView(db, row),
     page,
-    list,
+    { total: list.total, rows: withLoyalty(db, row, list.rows, now) },
     viewerId,
     entryPosition(db, row, viewerId),
   );
@@ -225,7 +229,8 @@ export async function entrantsButton(interaction: ButtonInteraction): Promise<un
 
 /**
  * Details: the rules, the presser's own checklist, entries and odds, and the entrant count. The
- * odds read the entries' sum from the database, never every entry.
+ * odds read the entries' sum from the database; only a loyalty giveaway weighs every
+ * entrant (`drawTotals` keeps a large one's bonuses for a minute).
  */
 export async function detailsButton(interaction: ButtonInteraction): Promise<unknown> {
   const id = pressed(interaction, 'details');
@@ -240,14 +245,17 @@ export async function detailsButton(interaction: ButtonInteraction): Promise<unk
   if (facts === null) return reply(interaction, card(accents.error, unreadable));
   const blocks = giveawayBlocklist(db, row.guildId);
   const verdict = evaluateEntry(row, view.rules, blocks, facts, now);
+  const entry = entryOf(db, row, interaction.user.id);
+  const joinedAt = entry === undefined ? facts.joinedAt : entry.joinedAt;
   return reply(
     interaction,
     detailsCard(view, {
       checklist: entryChecklist(row, view.rules, blocks, facts, now),
       eligible: verdict.ok ? verdict : { ok: false },
-      entry: entryOf(db, row, interaction.user.id),
+      entry,
+      loyalty: memberLoyalty(db, row, interaction.user.id, joinedAt, now),
       removed: isRemovedEntrant(db, row, interaction.user.id),
-      totals: entryTotals(db, row),
+      totals: drawTotals(db, row, now),
     }),
   );
 }

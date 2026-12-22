@@ -301,7 +301,7 @@ describe('entries', () => {
       ended: false,
     });
     expect(enterGiveaway(db, row, 'a', 1, now + 1)).toEqual({ kind: 'already', entries: 3 });
-    expect(entryOf(db, row, 'a')).toEqual({ entries: 3, enteredAt: now });
+    expect(entryOf(db, row, 'a')).toEqual({ entries: 3, enteredAt: now, joinedAt: null });
     expect(entryOf(db, row, 'b')).toBeUndefined();
     expect(countEntrants(db, row)).toBe(1);
   });
@@ -369,7 +369,7 @@ describe('entries', () => {
     const first = entrantsPage(db, row, 0, 10);
     expect(first.total).toBe(25);
     expect(first.rows.map((entry) => entry.userId)).toEqual(users.slice(0, 10));
-    expect(first.rows[2]).toEqual({ userId: 'u2', entries: 3, enteredAt: now + 1 });
+    expect(first.rows[2]).toEqual({ userId: 'u2', entries: 3, enteredAt: now + 1, joinedAt: null });
     expect(entrantsPage(db, row, 2, 10).rows.map((entry) => entry.userId)).toEqual(users.slice(20));
     expect(entrantsPage(db, row, 3, 10).rows).toEqual([]);
     expect(entrantsPage(db, row, -1, 10).rows).toEqual(first.rows);
@@ -466,8 +466,8 @@ describe('staff removal', () => {
     expect(entrantsPage(db, row, 0, 10)).toEqual({
       total: 2,
       rows: [
-        { userId: 'a', entries: 1, enteredAt: now },
-        { userId: 'c', entries: 2, enteredAt: now + 2 },
+        { userId: 'a', entries: 1, enteredAt: now, joinedAt: null },
+        { userId: 'c', entries: 2, enteredAt: now + 2, joinedAt: null },
       ],
     });
     expect(entrantPool(db, row)).toEqual([
@@ -1221,6 +1221,7 @@ describe('spawnRepeat', () => {
       minAccountAgeMs: day,
       minMemberAgeMs: hour,
       boostersOnly: true,
+      loyalty: true,
       requireAllRoles: true,
       claimWithinMs: hour,
       repeatEveryMs: 7 * day,

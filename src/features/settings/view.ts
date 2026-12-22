@@ -107,7 +107,7 @@ function giveawaysView(
   guildId: string,
   me: GuildMember | undefined,
 ): SettingsView['giveaways'] {
-  const { managerRoleId, pingRoleId, dmWinners } = giveawaySettings(db, guildId);
+  const { managerRoleId, pingRoleId, dmWinners, loyalty } = giveawaySettings(db, guildId);
   // Without the guild there is nothing to check the roles against.
   const managerProblem =
     managerRoleId && guild && !guild.roles.cache.has(managerRoleId)
@@ -126,6 +126,7 @@ function giveawaysView(
     ...(pingRoleId ? { pingRoleId } : {}),
     ...(pingProblem ? { pingProblem } : {}),
     dmWinners,
+    loyalty,
     blockedUsers: giveawayBlockedIds(db, guildId, 'user').length,
     blockedRoleIds: giveawayBlockedIds(db, guildId, 'role'),
   };

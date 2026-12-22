@@ -147,12 +147,14 @@ describe('/giveaway registration', () => {
       'sponsor',
       'start-in',
       'repeat',
+      'loyalty',
     ]);
     const drop = subs[1]?.options ?? [];
     expect(drop.filter((option) => option.required).map((option) => option.name)).toEqual([
       'prize',
     ]);
     expect(drop.map((option) => option.name)).not.toContain('claim-within');
+    expect(drop.map((option) => option.name)).not.toContain('loyalty');
     const choices = (sub: number, name: string) =>
       subs[sub]?.options?.find((option) => option.name === name)?.choices?.map((c) => c.value);
     expect(choices(0, 'repeat')).toEqual(['daily', 'weekly', 'monthly']);

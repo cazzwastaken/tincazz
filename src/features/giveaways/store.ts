@@ -64,6 +64,7 @@ export interface NewGiveaway {
   minMemberAgeMs?: number | null;
   boostersOnly?: boolean;
   requireAllRoles?: boolean;
+  loyalty?: boolean;
   claimWithinMs?: number | null;
   repeatEveryMs?: number | null;
   roles?: Partial<GiveawayRoleRules>;
@@ -85,6 +86,7 @@ export interface Entrant {
   userId: string;
   entries: number;
   enteredAt: number;
+  joinedAt: number | null;
 }
 
 export interface PoolEntry {
@@ -379,6 +381,7 @@ export function searchGiveaways(db: DbOrTx, guildId: string, search: GiveawaySea
  * Enters `userId` with `weight` entries, once. Refused when the giveaway is not open or its time
  * is up (`closed`) or it holds `giveaway.maxEntries` entrants (`full`). In a drop every entrant
  * wins: the entry that fills the last place ends it in the same transaction (`ended: true`).
+ * `joinedAt`, when they joined the server, is kept for the loyalty bonus.
  */
 export function enterGiveaway(
   db: Db,
@@ -386,6 +389,7 @@ export function enterGiveaway(
   userId: string,
   weight: number,
   now: number,
+  joinedAt: number | null = null,
 ): EnterOutcome {
   if (!Number.isSafeInteger(weight) || weight < 1) {
     throw new RangeError(`Entry weight must be a positive integer, got ${weight}`);
@@ -411,7 +415,14 @@ export function enterGiveaway(
     if (drop && entrants >= current.winnerCount) return { kind: 'closed' };
     if (entrants >= giveaway.maxEntries) return { kind: 'full' };
     tx.insert(giveawayEntries)
-      .values({ guildId: row.guildId, giveawayId: row.id, userId, entries: weight, enteredAt: now })
+      .values({
+        guildId: row.guildId,
+        giveawayId: row.id,
+        userId,
+        entries: weight,
+        enteredAt: now,
+        joinedAt,
+      })
       .run();
     if (!drop || entrants + 1 < current.winnerCount) {
       return { kind: 'entered', entries: weight, ended: false };
@@ -520,9 +531,13 @@ export function entryOf(
   db: DbOrTx,
   row: GiveawayKey,
   userId: string,
-): { entries: number; enteredAt: number } | undefined {
+): Omit<Entrant, 'userId'> | undefined {
   return db
-    .select({ entries: giveawayEntries.entries, enteredAt: giveawayEntries.enteredAt })
+    .select({
+      entries: giveawayEntries.entries,
+      enteredAt: giveawayEntries.enteredAt,
+      joinedAt: giveawayEntries.joinedAt,
+    })
     .from(giveawayEntries)
     .where(and(entriesOf(row), eq(giveawayEntries.userId, userId)))
     .get();
@@ -584,6 +599,7 @@ export function entrantsPage(
       userId: giveawayEntries.userId,
       entries: giveawayEntries.entries,
       enteredAt: giveawayEntries.enteredAt,
+      joinedAt: giveawayEntries.joinedAt,
     })
     .from(giveawayEntries)
     .where(entriesOf(row))
@@ -594,7 +610,10 @@ export function entrantsPage(
   return { total, rows };
 }
 
-/** Everyone entered, with their weight, in entry order, minus `exclude`. */
+/**
+ * Everyone entered, with their entries as weight, in entry order, minus `exclude`. Draws use
+ * `drawPool`, which adds the loyalty bonus.
+ */
 export function entrantPool(
   db: DbOrTx,
   row: GiveawayKey,
@@ -1190,6 +1209,7 @@ export function spawnRepeat(db: Db, row: GiveawayKey, now: number): Giveaway | u
         minMemberAgeMs: source.minMemberAgeMs,
         boostersOnly: source.boostersOnly,
         requireAllRoles: source.requireAllRoles,
+        loyalty: source.loyalty,
         claimWithinMs: source.claimWithinMs,
         repeatEveryMs: source.repeatEveryMs,
         creationId: uniqueCreationId(tx, now, source.guildId, id),

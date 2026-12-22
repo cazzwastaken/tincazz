@@ -335,7 +335,7 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
         },
         '/settings giveaways set': {
           description:
-            'Let a role host giveaways without Manage Messages, ping a role for new giveaways, DM winners, or block members and roles from every giveaway.',
+            'Let a role host giveaways without Manage Messages, ping a role for new giveaways, DM winners, give a loyalty bonus, or block members and roles from every giveaway.',
           command: '`/settings giveaways set`, then `block` or `blocked`',
           warnings: [
             view.giveaways.managerProblem

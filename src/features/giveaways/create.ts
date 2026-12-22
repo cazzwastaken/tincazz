@@ -224,7 +224,7 @@ function pingRole(
 
 /**
  * The giveaway the options describe, or why one is wrong. `kind` decides which options exist:
- * a drop has no bonus, claim window, start time or repeat, and runs a day unless told otherwise.
+ * a drop has no bonus (roles or loyalty), claim window, start time or repeat, and runs a day unless told otherwise.
  */
 function giveawayRequest(
   interaction: Cached,
@@ -233,6 +233,7 @@ function giveawayRequest(
     kind: GiveawayKind;
     post: PostTarget;
     defaultPingRoleId: string | null;
+    defaultLoyalty: boolean;
     now: number;
   },
 ): { details: NewGiveaway; note?: string } | string {
@@ -321,6 +322,7 @@ function giveawayRequest(
       minMemberAgeMs,
       boostersOnly: options.getBoolean('boosters-only') ?? false,
       requireAllRoles: match === 'all',
+      loyalty: classic && (options.getBoolean('loyalty') ?? where.defaultLoyalty),
       claimWithinMs,
       repeatEveryMs,
       roles,
@@ -356,6 +358,7 @@ export async function giveawayCreateCommand(
     kind,
     post: { channelId: channel.id, ...permissions },
     defaultPingRoleId: settings.pingRoleId,
+    defaultLoyalty: settings.loyalty,
     now,
   });
   if (typeof request === 'string') return reject(request);

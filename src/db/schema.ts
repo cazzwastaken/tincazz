@@ -82,7 +82,13 @@ export const ledger = sqliteTable(
     note: text('note'),
     createdAt: integer('created_at').notNull(),
   },
-  (table) => [index('ledger_user_idx').on(table.guildId, table.userId, table.id)],
+  (table) => [
+    index('ledger_user_idx').on(table.guildId, table.userId, table.id),
+    // A member's rewarded chat messages by time: what a giveaway's loyalty bonus counts.
+    index('ledger_chat_idx')
+      .on(table.guildId, table.userId, table.createdAt)
+      .where(sql`reason = 'chat'`),
+  ],
 );
 
 export const spins = sqliteTable(
@@ -275,6 +281,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   giveawayPingRoleId: text('giveaway_ping_role_id'),
   /** Whether winners also get a DM (best effort); the channel announcement is the notice. */
   giveawayDmWinners: integer('giveaway_dm_winners', { mode: 'boolean' }).notNull().default(false),
+  /** Whether a new giveaway has the loyalty bonus unless its host says otherwise. */
+  giveawayLoyalty: integer('giveaway_loyalty', { mode: 'boolean' }).notNull().default(false),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -450,6 +458,8 @@ export const giveaways = sqliteTable(
     boostersOnly: integer('boosters_only', { mode: 'boolean' }).notNull().default(false),
     /** Whether a member needs every required role, not any one of them. */
     requireAllRoles: integer('require_all_roles', { mode: 'boolean' }).notNull().default(false),
+    /** Whether time in the server and chat activity add to an entrant's weight at the draw. */
+    loyalty: integer('loyalty', { mode: 'boolean' }).notNull().default(false),
     /** How long a winner has to press Claim before their place is redrawn; null means no claim. */
     claimWithinMs: integer('claim_within_ms'),
     /** Posts the next giveaway this long after this one opens; null means it runs once. */
@@ -494,7 +504,8 @@ export const giveawayRoles = sqliteTable(
 );
 
 /**
- * One member's entry. `entries` is their weight in the draw: 1 plus any bonus, fixed at entry.
+ * One member's entry. `entries` is 1 plus any role bonus, fixed at entry; a loyalty bonus is added
+ * to it at the draw.
  * `removed_at` is set when staff remove the entrant: the row stays so they cannot enter again,
  * and a removed entry is never counted, listed or drawn.
  */
@@ -506,6 +517,8 @@ export const giveawayEntries = sqliteTable(
     userId: text('user_id').notNull(),
     entries: integer('entries').notNull().default(1),
     enteredAt: integer('entered_at').notNull(),
+    /** When they had joined the server, as of entering; null when Discord did not say. */
+    joinedAt: integer('joined_at'),
     removedAt: integer('removed_at'),
   },
   (table) => [
