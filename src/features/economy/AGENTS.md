@@ -4,7 +4,9 @@ The only code that changes balances (`features/guilds` `purgeGuild` deletes a de
 wallets and ledger; `prune.ts` removes a departed member). Wallets are created with the starting
 balance and a `start` row (`wallets.ts`); `credit` and `debit` (`ledger.ts`) change a balance and
 append its ledger row together; `settleStake` takes a game's bet and then pays its payouts in one
-transaction. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`.
+transaction. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
+ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
+(`giveaways/loyalty.ts`): never prune or re-date them.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and

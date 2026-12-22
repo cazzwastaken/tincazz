@@ -1558,6 +1558,7 @@ describe('/settings show names only real commands', () => {
         pingRoleId: '16',
         pingProblem: 'x',
         dmWinners: true,
+        loyalty: true,
         blockedUsers: 1,
         blockedRoleIds: ['17'],
       },

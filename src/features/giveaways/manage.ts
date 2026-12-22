@@ -29,6 +29,7 @@ import {
   repeatText,
 } from './inputs.js';
 import { giveawayView } from './interactions.js';
+import { withLoyalty } from './loyalty.js';
 import { type RerollRefusal, rerollGiveaway } from './reroll.js';
 import { giveawaySettings } from './settings.js';
 import {
@@ -465,13 +466,14 @@ export async function giveawayEditCommand(interaction: Cached, db: Db, now = Dat
 }
 
 /** `/giveaway entrants id [page]`: the staff view of who entered, with their entries. */
-export async function giveawayEntrantsCommand(interaction: Cached, db: Db) {
+export async function giveawayEntrantsCommand(interaction: Cached, db: Db, now = Date.now()) {
   const row = target(interaction, db, false);
   if (typeof row === 'string') return interaction.reply(errorReply(row));
   const page = Math.max(0, (interaction.options.getInteger('page') ?? 1) - 1);
   const list = entrantsPage(db, row, page, giveaway.entrantsPageSize);
+  const shown = { ...list, rows: withLoyalty(db, row, list.rows, now) };
   return interaction.reply(
-    cardReply(entrantsCard(giveawayView(db, row), page, list), { ephemeral: true }),
+    cardReply(entrantsCard(giveawayView(db, row), page, shown), { ephemeral: true }),
   );
 }
 

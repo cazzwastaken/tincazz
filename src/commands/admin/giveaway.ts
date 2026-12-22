@@ -211,6 +211,13 @@ export class GiveawayCommand extends Command {
                 .setName('repeat')
                 .setDescription('Run it again on a schedule, each run a fresh giveaway')
                 .addChoices(...repeatChoices),
+            )
+            .addBooleanOption((option) =>
+              option
+                .setName('loyalty')
+                .setDescription(
+                  'Better odds for long-time, active members (default: server setting)',
+                ),
             );
         })
         .addSubcommand((sub) => {

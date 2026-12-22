@@ -29,6 +29,24 @@ export const giveaway = {
   maxBonusPerRole: 10,
   /** A member's weight is 1 plus their bonus entries, capped at this many bonus entries. */
   maxBonusTotal: 25,
+  /**
+   * The loyalty bonus: up to 2 extra entries, so the most loyal member has 3 times the entries of a
+   * new silent one. Shares are in hundredths of an entry (`unit`). Time counts most, so someone new
+   * cannot chat their way past the regulars.
+   */
+  loyalty: {
+    unit: 100,
+    points: { tenure: 80, messages: 60, during: 60 },
+    tenureTargetMs: 365 * day,
+    messagesTarget: 1000,
+    /** Messages during the giveaway for that whole share: this many an hour, within the bounds. */
+    duringPerHour: 1,
+    minDuringTarget: 5,
+    maxDuringTarget: 50,
+    /** From this many entrants, the bonuses added up for the odds in Details are kept a while. */
+    totalsCacheEntrants: 500,
+    totalsCacheMs: minute,
+  },
   /** Scheduled, publishing and open giveaways a server may have at once. */
   maxLivePerServer: 25,
   maxEntries: 50_000,
@@ -76,6 +94,11 @@ export const giveaway = {
   maxAccessRetryMs: 60 * minute,
   maxConcurrentSyncs: 4,
 } as const;
+
+/** The most extra entries the loyalty bonus gives. */
+export const maxLoyaltyEntries =
+  Object.values(giveaway.loyalty.points).reduce((sum, points) => sum + points, 0) /
+  giveaway.loyalty.unit;
 
 export type RepeatChoice = keyof typeof giveaway.repeatEveryMs;
 export const repeatChoices = Object.keys(giveaway.repeatEveryMs) as RepeatChoice[];

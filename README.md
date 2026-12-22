@@ -93,11 +93,12 @@ Where AI chat is on, a mention followed by an image, template or social command 
 
 - Giveaways: members enter with a button and get a private checklist when a rule keeps them out.
   Staff run `/giveaway create` with up to 25 winners, role, account age, server time and booster
-  rules, bonus entries for roles, claim windows with automatic redraws, coin prizes, winner roles,
+  rules, bonus entries for roles, an optional loyalty bonus (better odds for long-time, active
+  members), claim windows with automatic redraws, coin prizes, winner roles,
   a scheduled start or a repeat, or `/giveaway drop` for first-come prizes; then end, cancel,
   edit, reroll (never the same winner twice) and manage entrants. Every winner is re-checked at the
   draw, and the ended card shows a fingerprint of the entries. `/settings giveaways` sets a
-  manager role, a ping role, winner DMs and a blocklist. See [giveaways](docs/giveaways.md).
+  manager role, a ping role, winner DMs, the loyalty default and a blocklist. See [giveaways](docs/giveaways.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it
   in a channel of your choice as a card with the author, the text, pictures and a link back, with
   an icon that grows with the count. Only messages from the channels and categories staff allow

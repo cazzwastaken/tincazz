@@ -187,6 +187,17 @@ describe('/giveaway create', () => {
     });
   });
 
+  it('takes the loyalty bonus from the option, else from the server default, never on a drop', async () => {
+    const plain = { prize: 'Nitro', duration: '1 day' };
+    await create({ id: '9001', options: plain });
+    await create({ id: '9002', options: { ...plain, loyalty: true } });
+    setGiveawaySettings(db, ids.guild, { loyalty: true }, now);
+    await create({ id: '9003', options: plain });
+    await create({ id: '9004', options: { ...plain, loyalty: false } });
+    await create({ id: '9005', subcommand: 'drop', options: { prize: 'Nitro' } });
+    expect(rows().map((row) => row.loyalty)).toEqual([false, true, true, false, false]);
+  });
+
   it('queues one giveaway for a retried interaction and logs it once', async () => {
     const first = await create();
     const retry = await create();

@@ -20,7 +20,7 @@ import { payoutBps, pot, wager } from '../gamba/config.js';
 import { threeOfAKindOdds } from '../gamba/index.js';
 import { outcomeEmoji } from '../gamba/outcomes.js';
 import { gateLimits } from '../gate/config.js';
-import { giveaway, giveawayDurationHint } from '../giveaways/config.js';
+import { giveaway, giveawayDurationHint, maxLoyaltyEntries } from '../giveaways/config.js';
 import { hallOfFame, hallTiers } from '../halloffame/config.js';
 import { guardNotes } from '../halloffame/eligibility.js';
 import { limits } from '../imaging/config.js';
@@ -422,6 +422,7 @@ function giveawaysPage(): Page {
         '### Entering',
         `Press **${giveaway.emoji} ${giveaway.labels.enter}** on the giveaway card. If you can't enter, a private checklist shows each rule you meet or miss (roles, account age, time in the server, boosting). **${giveaway.labels.entrants}** lists who entered and **${giveaway.labels.details}** shows the rules and your odds.`,
         `Some roles give bonus entries (up to +${giveaway.maxBonusTotal}). Press **${giveaway.labels.leave}** on the private answer to leave before the end; leaving the server leaves its giveaways too.`,
+        `A giveaway with the **loyalty bonus** adds up to +${maxLoyaltyEntries} entries for time in the server, messages sent and messages during the giveaway. Everyone who enters can still win.`,
         `A **drop** has a **${giveaway.labels.grab}** button: the first people to press it win, and a spot can't be given back.`,
       ].join('\n'),
       [
@@ -431,8 +432,8 @@ function giveawaysPage(): Page {
       ].join('\n'),
       [
         '### Hosting',
-        `Staff with Manage Messages (or the server's giveaway manager role) run \`/giveaway create\` with a prize and a duration, up to ${giveaway.maxWinners} winners, role and age rules, bonus entries, a claim window, coins, a winner role, a later start or a repeat (never with coins). ${giveawayDurationHint}`,
-        '`/giveaway drop` posts a first-come drop. `end`, `cancel`, `reroll`, `edit`, `entrants`, `remove` and `info` manage one; `/settings giveaways` sets the manager role, the ping role, winner DMs and the blocklist.',
+        `Staff with Manage Messages (or the server's giveaway manager role) run \`/giveaway create\` with a prize and a duration, up to ${giveaway.maxWinners} winners, role and age rules, bonus entries, a loyalty bonus, a claim window, coins, a winner role, a later start or a repeat (never with coins). ${giveawayDurationHint}`,
+        '`/giveaway drop` posts a first-come drop. `end`, `cancel`, `reroll`, `edit`, `entrants`, `remove` and `info` manage one; `/settings giveaways` sets the manager role, the ping role, winner DMs, the loyalty default and the blocklist.',
         '`/giveaway list` shows running, scheduled or ended giveaways in channels you can see.',
       ].join('\n'),
     ],

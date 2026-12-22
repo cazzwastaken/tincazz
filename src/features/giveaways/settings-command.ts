@@ -66,15 +66,16 @@ function pingRoleProblem(
   return problem ? `I can't ping <@&${role.id}>: ${problem}, then try again.` : undefined;
 }
 
-/** `/settings giveaways set [manager-role] [ping-role] [dm-winners]` */
+/** `/settings giveaways set [manager-role] [ping-role] [dm-winners] [loyalty]` */
 export async function giveawaysSetCommand(interaction: ChatInputCommandInteraction, db: Db) {
   const guildId = interaction.guildId as string;
   const manager = interaction.options.getRole('manager-role') as RoleLike | null;
   const ping = interaction.options.getRole('ping-role') as RoleLike | null;
   const dmWinners = interaction.options.getBoolean('dm-winners');
-  if (!manager && !ping && dmWinners === null) {
+  const loyalty = interaction.options.getBoolean('loyalty');
+  if (!manager && !ping && dmWinners === null && loyalty === null) {
     return interaction.reply(
-      errorReply('Pick at least one: `manager-role`, `ping-role` or `dm-winners`.'),
+      errorReply('Pick at least one: `manager-role`, `ping-role`, `dm-winners` or `loyalty`.'),
     );
   }
   const problem =
@@ -87,6 +88,7 @@ export async function giveawaysSetCommand(interaction: ChatInputCommandInteracti
     ...(manager ? { managerRoleId: manager.id } : {}),
     ...(ping ? { pingRoleId: ping.id } : {}),
     ...(dmWinners === null ? {} : { dmWinners }),
+    ...(loyalty === null ? {} : { loyalty }),
   };
   const previous = setGiveawaySettings(db, guildId, change, now);
   const lines: string[] = [];
@@ -114,6 +116,12 @@ export async function giveawaysSetCommand(interaction: ChatInputCommandInteracti
       dmWinners
         ? 'Winners also get a DM (when their DMs are open).'
         : 'Winners no longer get a DM; the announcement still mentions them.',
+    );
+  }
+  if (loyalty !== null && previous.loyalty !== loyalty) {
+    log(interaction, { kind: 'loyalty', enabled: loyalty }, now);
+    lines.push(
+      `The loyalty bonus is ${loyalty ? 'on' : 'off'} by default for giveaways created from now on; a host can override it with \`loyalty\`.`,
     );
   }
   if (lines.length === 0) return interaction.reply(errorReply('Those are already the settings.'));

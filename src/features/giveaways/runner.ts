@@ -22,6 +22,7 @@ import {
   setMemberRole,
 } from './discord.js';
 import { drawVerified, type PoolEntry, poolFingerprint } from './draw.js';
+import { drawPool } from './loyalty.js';
 import { evaluateEntry, factsFromApiMember } from './requirements.js';
 import { giveawayBlocklist, giveawaySettings } from './settings.js';
 import {
@@ -29,7 +30,6 @@ import {
   cardRefreshAt,
   countEntrants,
   dueGiveaways,
-  entrantPool,
   entryOf,
   expiredClaims,
   type Giveaway,
@@ -388,7 +388,7 @@ export function drawWinners(
 async function draw(run: Run): Promise<boolean> {
   const { client, db, row, now } = run;
   await fetchGiveawayMessage(client, postOf(row));
-  const pool = entrantPool(db, row);
+  const pool = drawPool(db, row, now);
   const winners = await drawWinners(client, db, row, pool, row.winnerCount, now);
   const poolHash = poolFingerprint(pool);
   const ended = recordDraw(db, row, { winners, entryCount: pool.length, poolHash }, now);
@@ -573,7 +573,7 @@ async function redrawClaims(run: Run, expired: readonly GiveawayWinner[]): Promi
     // As for the draw: a post deleted while the bot was away stops the giveaway here.
     await fetchGiveawayMessage(client, postOf(row));
     const drawnBefore = new Set(giveawayWinners(db, row.guildId, row.id).map((w) => w.userId));
-    const pool = entrantPool(db, row, drawnBefore);
+    const pool = drawPool(db, row, now, drawnBefore);
     const winners = await drawWinners(client, db, row, pool, redrawable.length, now);
     if (winners.length > 0) {
       redraw = {

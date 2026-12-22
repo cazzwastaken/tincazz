@@ -159,6 +159,7 @@ src/
     gamba/        slot spins, odds and the pot; details: gamba/AGENTS.md
     gate/         the join gate; details: gate/AGENTS.md
     giveaways/    button-entry giveaways and first-come drops: requirements, bonus entries,
+                  the optional loyalty bonus (time in the server and chat activity),
                   verified weighted draws, rerolls, claim windows, coin prizes and winner roles,
                   scheduled and repeating runs, and the runner that posts, draws and announces
                   each once; details: giveaways/AGENTS.md

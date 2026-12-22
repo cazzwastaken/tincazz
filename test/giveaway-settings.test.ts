@@ -44,23 +44,29 @@ describe('giveaway settings store', () => {
       managerRoleId: null,
       pingRoleId: null,
       dmWinners: false,
+      loyalty: false,
     });
-    expect(setGiveawaySettings(db, '1', { managerRoleId: '5', dmWinners: true }, 1)).toEqual({
+    expect(
+      setGiveawaySettings(db, '1', { managerRoleId: '5', dmWinners: true, loyalty: true }, 1),
+    ).toEqual({
       managerRoleId: null,
       pingRoleId: null,
       dmWinners: false,
+      loyalty: false,
     });
     expect(setGiveawaySettings(db, '1', { pingRoleId: '6' }, 2).managerRoleId).toBe('5');
     expect(giveawaySettings(db, '1')).toEqual({
       managerRoleId: '5',
       pingRoleId: '6',
       dmWinners: true,
+      loyalty: true,
     });
     setGiveawaySettings(db, '1', { managerRoleId: null }, 3);
     expect(giveawaySettings(db, '1')).toEqual({
       managerRoleId: null,
       pingRoleId: '6',
       dmWinners: true,
+      loyalty: true,
     });
     // Another server is untouched.
     expect(giveawaySettings(db, '2').pingRoleId).toBeNull();
@@ -68,7 +74,7 @@ describe('giveaway settings store', () => {
 
   it('writes nothing when no value changes', () => {
     const db = testDatabase();
-    setGiveawaySettings(db, '1', { dmWinners: false, managerRoleId: null }, 1);
+    setGiveawaySettings(db, '1', { dmWinners: false, loyalty: false, managerRoleId: null }, 1);
     expect(db.$client.prepare('select count(*) as n from guild_settings').get()).toEqual({ n: 0 });
   });
 
@@ -151,6 +157,7 @@ describe('giveaway settings store', () => {
       managerRoleId: null,
       pingRoleId: null,
       dmWinners: true,
+      loyalty: false,
     });
     expect(giveawayBlockedIds(db, '1', 'role')).toEqual(['6']);
     expect(giveawayBlockedIds(db, '1', 'user')).toEqual(['5']);
@@ -174,6 +181,8 @@ describe('giveaway settings store', () => {
       { kind: 'ping_role', roleId: null, previousRoleId: '6' },
       { kind: 'dm_winners', enabled: true },
       { kind: 'dm_winners', enabled: false },
+      { kind: 'loyalty', enabled: true },
+      { kind: 'loyalty', enabled: false },
       { kind: 'blocked', target: 'user', id: '7' },
       { kind: 'unblocked', target: 'role', id: '8' },
     ];
@@ -274,18 +283,22 @@ describe('/settings giveaways', () => {
       'manager-role': role('5'),
       'ping-role': role('6'),
       'dm-winners': true,
+      loyalty: true,
     });
     expect(text).toContain('Members with <@&5> can host and manage giveaways');
     expect(text).toContain('New giveaways ping <@&6>');
     expect(text).toContain('Winners also get a DM');
+    expect(text).toContain('The loyalty bonus is on by default');
     expect(giveawaySettings(container.db, '2')).toEqual({
       managerRoleId: '5',
       pingRoleId: '6',
       dmWinners: true,
+      loyalty: true,
     });
     expect(logs()).toContain('Giveaway manager role set');
     expect(logs()).toContain('Giveaway ping role set');
     expect(logs()).toContain('Giveaway winner DMs on');
+    expect(logs()).toContain('Giveaway loyalty bonus on');
 
     expect(await run('set', { 'manager-role': role('5') })).toContain('already the settings');
     // Only the changed value is reported and logged.
@@ -295,6 +308,13 @@ describe('/settings giveaways', () => {
     expect(changed).not.toContain('<@&5>');
     expect(logs()).toContain('Giveaway winner DMs off');
     expect(logs()).not.toContain('manager role');
+    expect(logs()).not.toContain('loyalty');
+
+    send.mockClear();
+    expect(await run('set', { loyalty: false })).toContain('The loyalty bonus is off by default');
+    expect(giveawaySettings(container.db, '2').loyalty).toBe(false);
+    expect(logs()).toContain('Giveaway loyalty bonus off');
+    expect(await run('set', { loyalty: false })).toContain('already the settings');
 
     expect(await run('set')).toContain('Pick at least one');
   });
@@ -310,6 +330,7 @@ describe('/settings giveaways', () => {
       managerRoleId: null,
       pingRoleId: null,
       dmWinners: false,
+      loyalty: false,
     });
   });
 
@@ -475,6 +496,7 @@ describe('/settings giveaways', () => {
       pingRoleId: '6',
       pingProblem: giveawayPingRoleProblem({ mentionable: false }, false),
       dmWinners: false,
+      loyalty: false,
       blockedUsers: 0,
       blockedRoleIds: ['8'],
     });

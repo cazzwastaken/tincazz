@@ -10,6 +10,8 @@ export interface GiveawaySettings {
   pingRoleId: string | null;
   /** Whether winners also get a DM (best effort) besides the announcement. */
   dmWinners: boolean;
+  /** Whether new giveaways give the loyalty bonus unless the host picks otherwise. */
+  loyalty: boolean;
 }
 
 /** Who a server can block from every giveaway. */
@@ -27,11 +29,12 @@ export function giveawaySettings(db: DbOrTx, guildId: string): GiveawaySettings 
       managerRoleId: guildSettings.giveawayManagerRoleId,
       pingRoleId: guildSettings.giveawayPingRoleId,
       dmWinners: guildSettings.giveawayDmWinners,
+      loyalty: guildSettings.giveawayLoyalty,
     })
     .from(guildSettings)
     .where(eq(guildSettings.guildId, guildId))
     .get();
-  return row ?? { managerRoleId: null, pingRoleId: null, dmWinners: false };
+  return row ?? { managerRoleId: null, pingRoleId: null, dmWinners: false, loyalty: false };
 }
 
 /** The `guild_settings` column of each giveaway setting. */
@@ -39,6 +42,7 @@ const columns = {
   managerRoleId: 'giveawayManagerRoleId',
   pingRoleId: 'giveawayPingRoleId',
   dmWinners: 'giveawayDmWinners',
+  loyalty: 'giveawayLoyalty',
 } as const satisfies Record<keyof GiveawaySettings, keyof typeof guildSettings.$inferInsert>;
 
 /**
@@ -160,7 +164,7 @@ export function clearGiveawayRole(
 /** A `/settings giveaways` change, logged as one `giveaway_settings_changed` config event. */
 export type GiveawaySettingsChange =
   | { kind: 'manager_role' | 'ping_role'; roleId: string | null; previousRoleId: string | null }
-  | { kind: 'dm_winners'; enabled: boolean }
+  | { kind: 'dm_winners' | 'loyalty'; enabled: boolean }
   | { kind: 'blocked' | 'unblocked'; target: GiveawayBlockKind; id: string };
 
 const mention = (target: GiveawayBlockKind, id: string) =>
@@ -209,6 +213,13 @@ export function giveawaySettingsChangeText(
           change.enabled
             ? `${actor} turned winner DMs on: giveaway winners also get a DM`
             : `${actor} turned winner DMs off: giveaway winners only see the announcement`,
+        ],
+      };
+    case 'loyalty':
+      return {
+        title: change.enabled ? 'Giveaway loyalty bonus on' : 'Giveaway loyalty bonus off',
+        lines: [
+          `${actor} turned the loyalty bonus ${change.enabled ? 'on' : 'off'} by default for giveaways created from now on; a host can override it with \`loyalty\``,
         ],
       };
     case 'blocked':

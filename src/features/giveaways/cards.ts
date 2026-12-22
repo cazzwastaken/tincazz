@@ -14,9 +14,10 @@ import {
 import { durationText } from '../duration/index.js';
 import { staffText } from '../moderation/staff-text.js';
 import { accents, card, coins, markdownName, serverName } from '../ui/index.js';
-import { giveaway } from './config.js';
+import { giveaway, maxLoyaltyEntries } from './config.js';
 import { encodeGiveawayId } from './custom-ids.js';
 import { repeatText } from './inputs.js';
+import type { LoyaltyBonus } from './loyalty.js';
 import { describeRules } from './requirements.js';
 import type {
   ClaimOutcome,
@@ -119,9 +120,14 @@ function rulesBlocks(view: GiveawayView): { requirements: string | null; bonus: 
   };
 }
 
-/** Coin prize, claim window and repeat, one line each, for the open and scheduled cards. */
+/** Loyalty bonus, coin prize, claim window and repeat, one line each, for the open and scheduled cards. */
 function extraLines(row: Giveaway): string[] {
   const lines: string[] = [];
+  if (row.loyalty) {
+    lines.push(
+      `🌟 **Loyalty bonus:** up to +${maxLoyaltyEntries} entries at the draw for time in the server, messages sent and messages during this giveaway. Everyone who enters can win.`,
+    );
+  }
   if (row.coinPrize !== null) {
     lines.push(`🪙 Each winner gets **${coins(row.coinPrize)}** coins.`);
   }
@@ -594,6 +600,7 @@ export function giveawayInfoCard(view: GiveawayView, now: number): ContainerBuil
   facts.push(
     `**Repeats:** ${row.repeatEveryMs === null ? 'no' : repeatText(row.repeatEveryMs)}${row.repeatedAt === null ? '' : ' (next one queued)'}`,
   );
+  if (row.loyalty) facts.push(`**Loyalty bonus:** on (up to +${maxLoyaltyEntries} entries)`);
   if (row.pingRoleId !== null) facts.push(`**Ping:** <@&${row.pingRoleId}>`);
   if (row.winnerRoleId !== null) facts.push(`**Winner role:** <@&${row.winnerRoleId}>`);
   if (row.round > 0) {
@@ -620,7 +627,8 @@ export function giveawayInfoCard(view: GiveawayView, now: number): ContainerBuil
 /** One page (from 0) of a giveaway's entrants, `list` coming from `entrantsPage`. */
 export interface EntrantList {
   total: number;
-  rows: Entrant[];
+  /** `loyalty` is the bonus in hundredths of an entry, in a giveaway that has one. */
+  rows: (Omit<Entrant, 'joinedAt'> & { loyalty?: number })[];
 }
 
 /**
@@ -661,7 +669,11 @@ export function entrantsCard(
   }
   const lines = list.rows.map((entrant, index) => {
     const place = page * size + index + 1;
-    const entries = entrant.entries > 1 ? ` · ${number(entrant.entries)} entries` : '';
+    const bonus = entrant.loyalty ? ` ${bonusText(entrant.loyalty)} loyalty` : '';
+    const entries =
+      entrant.entries > 1 || bonus !== ''
+        ? ` · ${plural(entrant.entries, 'entry', 'entries')}${bonus}`
+        : '';
     return entrant.userId === viewerId
       ? `**→ ${number(place)}.** ${user(entrant.userId)}${entries} · **you**`
       : `\`${number(place)}.\` ${user(entrant.userId)}${entries}`;
@@ -716,11 +728,23 @@ const entriesText = (entries: number) =>
     ? '**1** entry'
     : `**${number(entries)}** entries: 1 + ${number(entries - 1)} bonus from your roles`;
 
+/** Hundredths of an entry as `+0.85`. */
+const bonusText = (hundredths: number) => `+${(hundredths / giveaway.loyalty.unit).toFixed(2)}`;
+
+/** A member's loyalty bonus and what it is made of; it can still grow until the draw. */
+const loyaltyLine = (bonus: LoyaltyBonus) =>
+  `🌟 Loyalty bonus so far: **${bonusText(bonus.total)}** entries (time in the server ${bonusText(bonus.tenure)}, messages ${bonusText(bonus.messages)}, during this giveaway ${bonusText(bonus.during)}).`;
+
 /**
  * The private "You're in": your entries (with the bonus explained) and a Leave button. A drop has
  * no Leave; `ended` says the entry took its last spot.
  */
-export function enteredCard(row: Giveaway, entries: number, ended: boolean): ContainerBuilder {
+export function enteredCard(
+  row: Giveaway,
+  entries: number,
+  ended: boolean,
+  loyalty: LoyaltyBonus | null = null,
+): ContainerBuilder {
   if (row.kind === 'drop') {
     return card(
       accents.win,
@@ -736,18 +760,22 @@ export function enteredCard(row: Giveaway, entries: number, ended: boolean): Con
   const draw = row.endsAt === null ? '' : `\nThe draw is ${relative(row.endsAt)}. Good luck!`;
   return card(
     accents.win,
-    `### ✅ You're in!\nYou have ${entriesText(entries)}.${draw}`,
+    `### ✅ You're in!\nYou have ${entriesText(entries)}.${loyalty === null ? '' : `\n${loyaltyLine(loyalty)}`}${draw}`,
   ).addActionRowComponents(leaveRow(row));
 }
 
 /** Pressing Enter again: you are already in, with the Leave button. */
-export function alreadyEnteredCard(row: Giveaway, entries: number): ContainerBuilder {
+export function alreadyEnteredCard(
+  row: Giveaway,
+  entries: number,
+  loyalty: LoyaltyBonus | null = null,
+): ContainerBuilder {
   if (row.kind === 'drop') {
     return card(accents.brand, `You already have a spot in this drop for **${prizeText(row)}**.`);
   }
   return card(
     accents.brand,
-    `### You're already in\nYou have ${entriesText(entries)}.\n-# Changed your mind? Press Leave.`,
+    `### You're already in\nYou have ${entriesText(entries)}.${loyalty === null ? '' : `\n${loyaltyLine(loyalty)}`}\n-# Changed your mind? Press Leave.`,
   ).addActionRowComponents(leaveRow(row));
 }
 
@@ -825,9 +853,11 @@ export interface DetailsFacts {
   eligible: { ok: true; weight: number } | { ok: false };
   /** The presser's entry, when they are in. */
   entry: { entries: number; enteredAt: number } | undefined;
+  /** The presser's loyalty bonus so far, or null in a giveaway without one. */
+  loyalty: LoyaltyBonus | null;
   /** Whether staff removed the presser from this giveaway, which they cannot enter again. */
   removed: boolean;
-  /** Entrants and entries in all. */
+  /** Entrants and entries in all, loyalty bonuses included. */
   totals: { entrants: number; entries: number };
 }
 
@@ -892,8 +922,10 @@ function presserLines(row: Giveaway, facts: DetailsFacts): string[] {
     );
   }
   if (!drop) {
-    const weight = facts.entry?.entries ?? (facts.eligible.ok ? facts.eligible.weight : null);
-    if (weight !== null) {
+    const entries = facts.entry?.entries ?? (facts.eligible.ok ? facts.eligible.weight : null);
+    if (entries !== null) {
+      if (facts.loyalty !== null) you.push(loyaltyLine(facts.loyalty));
+      const weight = entries + (facts.loyalty?.total ?? 0) / giveaway.loyalty.unit;
       const total = facts.totals.entries + (facts.entry === undefined ? weight : 0);
       const entrants = facts.totals.entrants + (facts.entry === undefined ? 1 : 0);
       const odds = oddsOneIn(weight, total, entrants, row.winnerCount);

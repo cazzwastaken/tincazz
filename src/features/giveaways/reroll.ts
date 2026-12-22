@@ -1,9 +1,9 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { poolFingerprint } from './draw.js';
+import { drawPool } from './loyalty.js';
 import { drawWinners } from './runner.js';
 import {
-  entrantPool,
   type GiveawayKey,
   getGiveaway,
   giveawayWinnerIds,
@@ -54,7 +54,7 @@ export async function rerollGiveaway(
   }
   // The runner has not announced the last redraw yet; the store refuses another one until then.
   if (current.announcedRound < current.round) return { ok: false, reason: 'busy' };
-  const pool = entrantPool(db, current, new Set(drawn.map((winner) => winner.userId)));
+  const pool = drawPool(db, current, now, new Set(drawn.map((winner) => winner.userId)));
   const slots = replace === undefined ? current.winnerCount : 1;
   const winners = await drawWinners(client, db, current, pool, slots, now);
   if (winners.length === 0) return { ok: false, reason: 'no-eligible' };

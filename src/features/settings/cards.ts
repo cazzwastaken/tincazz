@@ -78,13 +78,14 @@ export interface SettingsView {
   /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
   prefix: { custom?: string; default: string };
   hallOfFame: { channelId?: string; threshold: number; allowed: string[]; problem?: string };
-  /** Giveaway settings: the manager and default ping roles with why each can't work, winner DMs and the blocklist. */
+  /** Giveaway settings: the manager and default ping roles with why each can't work, winner DMs, the loyalty bonus default and the blocklist. */
   giveaways: {
     managerRoleId?: string;
     managerProblem?: string;
     pingRoleId?: string;
     pingProblem?: string;
     dmWinners: boolean;
+    loyalty: boolean;
     blockedUsers: number;
     blockedRoleIds: string[];
   };
@@ -263,6 +264,7 @@ function giveawaysState({ giveaways }: SettingsView): string {
     ...(giveaways.managerRoleId ? [`managers <@&${giveaways.managerRoleId}>`] : []),
     ...(giveaways.pingRoleId ? [`pings <@&${giveaways.pingRoleId}>`] : []),
     ...(giveaways.dmWinners ? ['winner DMs'] : []),
+    ...(giveaways.loyalty ? ['loyalty bonus'] : []),
   ];
   const blocked = giveaways.blockedUsers + giveaways.blockedRoleIds.length;
   if (blocked > 0) parts.push(`${blocked.toLocaleString('en-US')} blocked`);
@@ -281,6 +283,7 @@ function giveawayLines({ giveaways }: SettingsView, listShown: number): string[]
     `**Giveaway managers:** ${managerRoleId ? `<@&${managerRoleId}> (no Manage Messages needed)${warn(giveaways.managerProblem)}` : 'not set (staff with Manage Messages host)'}${cmd('/settings giveaways set')}`,
     `**Giveaway ping:** ${pingRoleId ? `<@&${pingRoleId}>${warn(giveaways.pingProblem)}` : 'nobody unless the host picks a role'}${cmd('/settings giveaways set')}`,
     `**Giveaway winner DMs:** ${giveaways.dmWinners ? 'on' : 'off (the announcement mentions the winners)'}${cmd('/settings giveaways set')}`,
+    `**Giveaway loyalty bonus:** ${giveaways.loyalty ? 'on for new giveaways' : 'off unless the host turns it on'}${cmd('/settings giveaways set')}`,
     `**Giveaway blocklist:** ${blocked.length > 0 ? blocked.join(', ') : 'nobody'}${cmd('/settings giveaways block')}`,
     '-# `/settings giveaways clear` removes a role; `/settings giveaways blocked` lists everyone blocked.',
   ];
