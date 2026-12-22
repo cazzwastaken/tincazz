@@ -502,6 +502,13 @@ export function removeEntrant(
   });
 }
 
+/** Deletes one entry, on a drop too (`leaveGiveaway` refuses those); a staff removal stays. */
+export function dropEntry(db: DbOrTx, row: GiveawayKey, userId: string): void {
+  db.delete(giveawayEntries)
+    .where(and(entriesOf(row), eq(giveawayEntries.userId, userId)))
+    .run();
+}
+
 /**
  * A member left the server: their entries in its open giveaways go, but a staff removal stays, so
  * coming back does not lift it. Returns the giveaways touched.

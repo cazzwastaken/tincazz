@@ -25,11 +25,13 @@ import {
   evaluateEntry,
   factsFromApiMember,
   factsFromGuildMember,
+  rejoinedSince,
 } from './requirements.js';
 import { giveawayBlocklist } from './settings.js';
 import {
   claimPrize,
   countEntrants,
+  dropEntry,
   enterGiveaway,
   entrantsPage,
   entryOf,
@@ -80,6 +82,18 @@ function memberFacts(interaction: ButtonInteraction): EntrantFacts | null {
   return null;
 }
 
+/**
+ * The presser's entry in an open giveaway. One from before they left and rejoined the server while
+ * the bot was away is deleted here, as the leave event would have done, so they can enter again.
+ */
+function currentEntry(db: DbOrTx, row: Giveaway, facts: EntrantFacts, now: number) {
+  const entry = entryOf(db, row, facts.userId);
+  if (entry === undefined || !rejoinedSince(row, entry, facts.joinedAt)) return entry;
+  dropEntry(db, row, facts.userId);
+  requestGiveawayCardRefresh(db, row, now);
+  return undefined;
+}
+
 const unreadable = "I couldn't read your roles. Try again in a moment.";
 
 const isOpen = (row: Giveaway | undefined, now: number): row is Giveaway =>
@@ -99,7 +113,9 @@ export async function enterGiveawayButton(interaction: ButtonInteraction): Promi
   const row = getGiveaway(db, id.guildId, id.giveawayId);
   if (!isOpen(row, now)) return reply(interaction, entryClosedCard(row, now));
 
-  const entered = entryOf(db, row, interaction.user.id);
+  const facts = memberFacts(interaction);
+  if (facts === null) return reply(interaction, card(accents.error, unreadable));
+  const entered = currentEntry(db, row, facts, now);
   if (entered !== undefined) {
     const loyalty = memberLoyalty(db, row, interaction.user.id, entered.joinedAt, now);
     return reply(interaction, alreadyEnteredCard(row, entered.entries, loyalty));
@@ -108,8 +124,6 @@ export async function enterGiveawayButton(interaction: ButtonInteraction): Promi
     return reply(interaction, card(accents.error, removedFromGiveaway));
   }
 
-  const facts = memberFacts(interaction);
-  if (facts === null) return reply(interaction, card(accents.error, unreadable));
   const rules = giveawayRules(db, row.guildId, row.id);
   const blocks = giveawayBlocklist(db, row.guildId);
   const verdict = evaluateEntry(row, rules, blocks, facts, now);
@@ -240,12 +254,12 @@ export async function detailsButton(interaction: ButtonInteraction): Promise<unk
   const row = getGiveaway(db, id.guildId, id.giveawayId);
   if (!isOpen(row, now)) return reply(interaction, entryClosedCard(row, now));
 
-  const view = giveawayView(db, row);
   const facts = memberFacts(interaction);
   if (facts === null) return reply(interaction, card(accents.error, unreadable));
+  const entry = currentEntry(db, row, facts, now);
+  const view = giveawayView(db, row);
   const blocks = giveawayBlocklist(db, row.guildId);
   const verdict = evaluateEntry(row, view.rules, blocks, facts, now);
-  const entry = entryOf(db, row, interaction.user.id);
   const joinedAt = entry === undefined ? facts.joinedAt : entry.joinedAt;
   return reply(
     interaction,

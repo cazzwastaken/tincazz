@@ -93,7 +93,8 @@ Press **Leave** on the private "You're in" answer. Dismissed it? Press **Enter**
 enter again while it runs. You can't leave a drop: a grabbed spot is final.
 
 Leaving the server also takes you out of its running giveaways. Someone who left is never drawn,
-even if they come back before the draw without entering again.
+even if they come back before the draw without entering again. That holds when they left while
+Tincazz was offline too: press **Enter** again after coming back.
 
 ### Winning and claiming
 

@@ -23,7 +23,7 @@ import {
 } from './discord.js';
 import { drawVerified, type PoolEntry, poolFingerprint } from './draw.js';
 import { drawPool } from './loyalty.js';
-import { evaluateEntry, factsFromApiMember } from './requirements.js';
+import { evaluateEntry, factsFromApiMember, rejoinedSince } from './requirements.js';
 import { giveawayBlocklist, giveawaySettings } from './settings.js';
 import {
   canRedrawClaims,
@@ -353,9 +353,10 @@ async function refreshOpenCard(run: Run, endsAt: number): Promise<boolean> {
 
 /**
  * Draws up to `count` winners from `pool`, weighted by entries. Each pick is confirmed first:
- * still entered, still in the server (fetched over REST) and still meeting the rules, bypass
- * roles honoured and blocks never; a pick that fails is dropped and another drawn. Any lookup
- * error other than a departed member throws, so nobody is skipped over a passing failure.
+ * still entered, still in the server (fetched over REST) without having left since they entered,
+ * and still meeting the rules, bypass roles honoured and blocks never; a pick that fails is dropped
+ * and another drawn. Any lookup error other than a departed member throws, so nobody is skipped
+ * over a passing failure.
  */
 export function drawWinners(
   client: Client<true>,
@@ -372,10 +373,13 @@ export function drawWinners(
     count,
     (max) => randomInt(max),
     async (userId) => {
-      if (!entryOf(db, row, userId)) return false;
+      const entry = entryOf(db, row, userId);
+      if (!entry) return false;
       const member = await fetchMember(client, row.guildId, userId);
       if (!member) return false;
-      return evaluateEntry(row, rules, blocks, factsFromApiMember(member), now).ok;
+      const facts = factsFromApiMember(member);
+      if (rejoinedSince(row, entry, facts.joinedAt)) return false;
+      return evaluateEntry(row, rules, blocks, facts, now).ok;
     },
   );
 }
