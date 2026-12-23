@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   cleanSubjectName,
@@ -71,8 +71,8 @@ describe('template prefix arguments', () => {
     expect(parseFrameArgs('best day')).toEqual({ error: 'usage' });
   });
 
-  it('never throws on any input', () => {
-    fc.assert(
+  it('never throws on any input', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (rest) => {
         parseNamedTemplateArgs(rest);
         parseSourceOnlyArgs(rest);
@@ -83,8 +83,8 @@ describe('template prefix arguments', () => {
     );
   });
 
-  it('finds the source and style among the leading words, in any order', () => {
-    fc.assert(
+  it('finds the source and style among the leading words, in any order', async () => {
+    await fc.assert(
       fc.property(
         sourceToken,
         fc.constantFrom(...frameStyles),
@@ -100,7 +100,7 @@ describe('template prefix arguments', () => {
         },
       ),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...watermarkStyles), sourceToken, (style, source) => {
         const parsed = parseWatermarkArgs(`${source} ${style}`);
         expect('error' in parsed ? null : parsed.style).toBe(style);
@@ -108,8 +108,8 @@ describe('template prefix arguments', () => {
     );
   });
 
-  it('keeps the name and text apart around the first pipe', () => {
-    fc.assert(
+  it('keeps the name and text apart around the first pipe', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[a-z ]{0,20}$/),
         fc.stringMatching(/^[a-z0-9 ]{0,20}$/),
@@ -137,8 +137,8 @@ describe('template text', () => {
     ).toThrow(`Keep the name under ${templateText.name.chars} characters.`);
   });
 
-  it('stays within each field limit or throws a user-safe error', () => {
-    fc.assert(
+  it('stays within each field limit or throws a user-safe error', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 300 }), fc.constantFrom(...fields), (raw, field) => {
         try {
           const text = sanitizeTemplateText(raw, field, noMentionNames);
@@ -152,13 +152,13 @@ describe('template text', () => {
     );
   });
 
-  it('leaves spoilers out, so text that is all spoiler is empty', () => {
+  it('leaves spoilers out, so text that is all spoiler is empty', async () => {
     expect(sanitizeTemplateText('my ||secret|| cat', 'name', noMentionNames)).toBe('my cat');
     expect(sanitizeTemplateText('||secret||', 'name', noMentionNames)).toBe('');
     expect(sanitizeTemplateText('||a\nb||', 'epitaph', noMentionNames)).toBe('');
     // a spoiler ends at the first closing pair, like Discord's
     expect(sanitizeTemplateText('a ||b||c|| d', 'name', noMentionNames)).toBe('a c|| d');
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 60 }).filter((inner) => !inner.includes('|')),
         (inner) => {
@@ -185,8 +185,8 @@ describe('template text', () => {
     }
   });
 
-  it('display names become one short line', () => {
-    fc.assert(
+  it('display names become one short line', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 100 }), (name) => {
         const clean = cleanSubjectName(name);
         expect(clean).not.toMatch(/\n/);
@@ -200,15 +200,15 @@ describe('wanted rewards', () => {
   const seed = '123';
   const amount = fc.integer({ min: 0, max: 999_999_999_999 });
 
-  it('reads any typed amount back as the same dollars', () => {
-    fc.assert(
+  it('reads any typed amount back as the same dollars', async () => {
+    await fc.assert(
       fc.property(amount, fc.boolean(), (n, dollar) => {
         const prefix = dollar ? '$' : '';
         expect(rewardText(`${prefix}${n}`, seed)).toBe(formatBounty(n));
         expect(rewardText(`${prefix}${n.toLocaleString('en-US')}`, seed)).toBe(formatBounty(n));
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 999 }),
         fc.constantFrom(['k', 1e3], ['m', 1e6], ['b', 1e9], ['K', 1e3], ['M', 1e6]),
@@ -219,8 +219,8 @@ describe('wanted rewards', () => {
     );
   });
 
-  it('never throws, never returns nothing, and keeps text that is not an amount', () => {
-    fc.assert(
+  it('never throws, never returns nothing, and keeps text that is not an amount', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 60 }), fc.string({ maxLength: 20 }), (text, id) => {
         const reward = rewardText(text, id);
         expect(reward.length).toBeGreaterThan(0);

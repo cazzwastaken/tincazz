@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { finish, guardKey, resetGuard, tryBegin } from '../src/features/honeypot/guard.js';
 
@@ -55,8 +55,8 @@ describe('honeypot guard', () => {
     expect(container.honeypotGuard?.get(k1)).toEqual({ state: 'in-flight' });
   });
 
-  it('gives exactly one begin per user for any interleaving inside the cooldown', () =>
-    fc.assert(
+  it('gives exactly one begin per user for any interleaving inside the cooldown', async () =>
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5 }).chain((k) =>
           fc.array(

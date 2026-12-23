@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { aiChat, createLimits } from '../src/features/ai-chat/index.js';
 
@@ -59,8 +59,8 @@ describe('ai chat limits', () => {
     expect(limits.check('b', 200)).toBe('ok');
   });
 
-  it('never allows more than the rate in any minute (property)', () => {
-    fc.assert(
+  it('never allows more than the rate in any minute (property)', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 0, max: 5_000 })), {
           maxLength: 200,

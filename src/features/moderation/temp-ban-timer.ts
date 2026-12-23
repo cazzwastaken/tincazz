@@ -8,6 +8,7 @@ import {
   RESTJSONErrorCodes,
   Routes,
 } from 'discord.js';
+import { track } from '../../shutdown.js';
 import { closeLiftedAppeals } from '../appeals/lifted.js';
 import type { CaseOutcome } from '../logs/events.js';
 import { logMod } from '../logs/index.js';
@@ -358,7 +359,7 @@ export function startTempBanTimer(client: Client): () => void {
     running = true;
     failed = false;
     try {
-      await liftDueTempBans(client, () => stopped);
+      await track(liftDueTempBans(client, () => stopped));
     } catch {
       failed = true;
       logger.warn('Lifting timed bans failed');

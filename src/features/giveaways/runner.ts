@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { container } from '@sapphire/framework';
 import type { APIGuildMember, Client, RESTGetAPIChannelMessageResult } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { track } from '../../shutdown.js';
 import { logEconomy, logMod } from '../logs/send.js';
 import { announcementMessage, type GiveawayView, showsGiveaway, winnerDm } from './cards.js';
 import { giveaway } from './config.js';
@@ -727,7 +728,7 @@ export function startGiveaways(client: Client<true>): () => void {
         if (inFlight.has(key)) continue;
         if (inFlight.size >= giveaway.maxConcurrentSyncs) break;
         inFlight.add(key);
-        void syncGiveaway(client, db, row, now, Date.now)
+        void track(syncGiveaway(client, db, row, now, Date.now))
           .catch((error) =>
             logger.warn(`Giveaway #${row.id} in guild ${row.guildId} sync failed`, error),
           )

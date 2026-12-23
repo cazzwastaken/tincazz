@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   colourNames,
@@ -91,8 +91,8 @@ describe('effect autocomplete', () => {
     expect(effectChoices('zzzz')).toEqual([]);
   });
 
-  it('never answers more than 25, only real effects, within name limits, without duplicates', () => {
-    fc.assert(
+  it('never answers more than 25, only real effects, within name limits, without duplicates', async () => {
+    await fc.assert(
       fc.property(fc.string(), (typed) => {
         const choices = effectChoices(typed);
         expect(choices.length).toBeLessThanOrEqual(25);
@@ -132,8 +132,8 @@ describe('value autocomplete', () => {
     expect(effectValueChoices(null, 'red')).toEqual([]);
   });
 
-  it('only suggests values /effect accepts', () => {
-    fc.assert(
+  it('only suggests values /effect accepts', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...effectNames), fc.string(), (effect, typed) => {
         const choices = effectValueChoices(effect, typed);
         if (!effectParam(effect)) expect(choices).toEqual([]);
@@ -170,8 +170,8 @@ describe('typed text in /effect', () => {
     expect(values(effectValueChoices('tint', ''))).toEqual(colourNames);
   });
 
-  it('every effect choice resolves, whether its name or its value is submitted', () => {
-    fc.assert(
+  it('every effect choice resolves, whether its name or its value is submitted', async () => {
+    await fc.assert(
       fc.property(fc.string(), (typed) => {
         for (const choice of effectChoices(typed)) {
           expect(resolveEffectName(choice.name)).toBe(choice.value);
@@ -182,9 +182,9 @@ describe('typed text in /effect', () => {
     );
   });
 
-  it('every value choice resolves to the same value, as name or value, under any effect text', () => {
+  it('every value choice resolves to the same value, as name or value, under any effect text', async () => {
     const valued = effectNames.filter((name) => effectParam(name));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...valued), fc.string(), (effect, typed) => {
         const effectTexts = [effect, effectChoice(effect).name, effectRegistry[effect].label];
         for (const effectText of effectTexts) {

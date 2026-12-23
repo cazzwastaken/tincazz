@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { flipSides } from '../src/db/schema.js';
 import { wager as flipWager } from '../src/features/coinflip/config.js';
@@ -136,16 +136,16 @@ function expectValidLeaderboardId(id: LeaderboardId): void {
 }
 
 describe('spin button id fuzz', () => {
-  it('round trips every valid id', () => {
-    fc.assert(
+  it('round trips every valid id', async () => {
+    await fc.assert(
       fc.property(spinId, (id) => {
         expect(decodeSpinId(encodeSpinId(id))).toEqual(id);
       }),
     );
   });
 
-  it('decodes anything only to a valid id, and decoding is stable', () => {
-    fc.assert(
+  it('decodes anything only to a valid id, and decoding is stable', async () => {
+    await fc.assert(
       fc.property(anySpinIdString, (customId) => {
         const id = decodeSpinId(customId);
         if (id === undefined) return;
@@ -156,8 +156,8 @@ describe('spin button id fuzz', () => {
     );
   });
 
-  it('never claims a leaderboard id', () => {
-    fc.assert(
+  it('never claims a leaderboard id', async () => {
+    await fc.assert(
       fc.property(leaderboardId, (id) => {
         expect(decodeSpinId(encodeLeaderboardId(id))).toBeUndefined();
       }),
@@ -166,16 +166,16 @@ describe('spin button id fuzz', () => {
 });
 
 describe('leaderboard id fuzz', () => {
-  it('round trips every valid id', () => {
-    fc.assert(
+  it('round trips every valid id', async () => {
+    await fc.assert(
       fc.property(leaderboardId, (id) => {
         expect(decodeLeaderboardId(encodeLeaderboardId(id))).toEqual(id);
       }),
     );
   });
 
-  it('decodes anything only to a valid id, and decoding is stable', () => {
-    fc.assert(
+  it('decodes anything only to a valid id, and decoding is stable', async () => {
+    await fc.assert(
       fc.property(anyLeaderboardIdString, (customId) => {
         const id = decodeLeaderboardId(customId);
         if (id === undefined) return;
@@ -186,8 +186,8 @@ describe('leaderboard id fuzz', () => {
     );
   });
 
-  it('never claims a spin button id', () => {
-    fc.assert(
+  it('never claims a spin button id', async () => {
+    await fc.assert(
       fc.property(spinId, (id) => {
         expect(decodeLeaderboardId(encodeSpinId(id))).toBeUndefined();
       }),
@@ -209,8 +209,8 @@ describe('coinflip rematch id fuzz', () => {
         challengerSide,
       }));
 
-  it('round trips every valid id, within 100 characters even with 20-digit snowflakes', () => {
-    fc.assert(
+  it('round trips every valid id, within 100 characters even with 20-digit snowflakes', async () => {
+    await fc.assert(
       fc.property(fc.oneof(rematch(snowflake), rematch(longSnowflake)), (id) => {
         const encoded = encodeRematchId(id);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -219,12 +219,12 @@ describe('coinflip rematch id fuzz', () => {
     );
   });
 
-  it('decodes anything only to a valid id, and decoding is stable', () => {
+  it('decodes anything only to a valid id, and decoding is stable', async () => {
     const anyRematchIdString = fc.oneof(
       fc.string({ unit: 'binary', maxLength: 100 }),
       mutated(rematch(snowflake).map(encodeRematchId)),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(anyRematchIdString, (customId) => {
         const id = decodeCoinflipId(customId);
         if (id?.kind !== 'rematch') return;
@@ -263,8 +263,8 @@ describe('dice roll again id fuzz', () => {
   const rollAgain = (ids: fc.Arbitrary<string>): fc.Arbitrary<Omit<RollAgainId, 'kind'>> =>
     fc.record({ userId: ids, bet: validDiceBet, call });
 
-  it('round trips every valid id, within 100 characters even with 20-digit snowflakes', () => {
-    fc.assert(
+  it('round trips every valid id, within 100 characters even with 20-digit snowflakes', async () => {
+    await fc.assert(
       fc.property(fc.oneof(rollAgain(snowflake), rollAgain(longSnowflake)), (id) => {
         const encoded = encodeRollAgainId(id);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -282,14 +282,14 @@ describe('dice roll again id fuzz', () => {
     expect(encoded.length).toBeLessThanOrEqual(100);
   });
 
-  it('decodes anything only to a valid id, and decoding is stable', () => {
+  it('decodes anything only to a valid id, and decoding is stable', async () => {
     const anyRollAgainIdString = fc.oneof(
       fc.string({ unit: 'binary', maxLength: 100 }),
       mutated(rollAgain(snowflake).map(encodeRollAgainId)),
       mutated(rollAgain(snowflake).map(encodeDoubleId)),
       mutated(rollAgain(snowflake).map(encodeCallSelectId)),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(anyRollAgainIdString, (customId) => {
         const id = decodeDiceId(customId);
         if (id === undefined) return;
@@ -304,8 +304,8 @@ describe('dice roll again id fuzz', () => {
     );
   });
 
-  it('round trips the Double and Change call ids and keeps the three kinds apart', () => {
-    fc.assert(
+  it('round trips the Double and Change call ids and keeps the three kinds apart', async () => {
+    await fc.assert(
       fc.property(fc.oneof(rollAgain(snowflake), rollAgain(longSnowflake)), (id) => {
         for (const kind of ['again', 'double', 'call'] as const) {
           const encoded = encoders[kind](id);
@@ -317,8 +317,8 @@ describe('dice roll again id fuzz', () => {
     );
   });
 
-  it('rejects dice ids with an unknown kind or the wrong number of parts', () => {
-    fc.assert(
+  it('rejects dice ids with an unknown kind or the wrong number of parts', async () => {
+    await fc.assert(
       fc.property(
         rollAgain(snowflake),
         fc
@@ -334,8 +334,8 @@ describe('dice roll again id fuzz', () => {
     );
   });
 
-  it('never claims a coinflip or spin id', () => {
-    fc.assert(
+  it('never claims a coinflip or spin id', async () => {
+    await fc.assert(
       fc.property(spinId, (id) => {
         expect(decodeDiceId(encodeSpinId(id))).toBeUndefined();
       }),
@@ -351,8 +351,8 @@ describe('purge button id fuzz', () => {
   });
   const encode = (id: PurgeButtonId) => encodePurgeId(id.choice, id.token);
 
-  it('round trips every valid id within 100 characters', () => {
-    fc.assert(
+  it('round trips every valid id within 100 characters', async () => {
+    await fc.assert(
       fc.property(purgeId, (id) => {
         expect(encode(id).length).toBeLessThanOrEqual(100);
         expect(decodePurgeId(encode(id))).toEqual(id);
@@ -360,14 +360,14 @@ describe('purge button id fuzz', () => {
     );
   });
 
-  it('decodes anything only to a valid id, and never claims another feature’s id', () => {
+  it('decodes anything only to a valid id, and never claims another feature’s id', async () => {
     const anyId = fc.oneof(
       fc.string({ unit: 'binary', maxLength: 100 }),
       mutated(purgeId.map(encode)),
       spinId.map(encodeSpinId),
       leaderboardId.map(encodeLeaderboardId),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(anyId, (raw) => {
         const id = decodePurgeId(raw);
         if (!id) return;
@@ -387,8 +387,8 @@ describe('history button id fuzz', () => {
     activeWarnings: fc.boolean(),
   });
 
-  it('round trips every valid id within 100 characters', () => {
-    fc.assert(
+  it('round trips every valid id within 100 characters', async () => {
+    await fc.assert(
       fc.property(historyId, (id) => {
         expect(encodeHistoryId(id).length).toBeLessThanOrEqual(100);
         expect(decodeHistoryId(encodeHistoryId(id))).toEqual(id);
@@ -396,7 +396,7 @@ describe('history button id fuzz', () => {
     );
   });
 
-  it('decodes anything only to a valid id, and keeps apart from purge ids', () => {
+  it('decodes anything only to a valid id, and keeps apart from purge ids', async () => {
     const anyId = fc.oneof(
       fc.string({ unit: 'binary', maxLength: 100 }),
       mutated(historyId.map(encodeHistoryId)),
@@ -407,7 +407,7 @@ describe('history button id fuzz', () => {
         })
         .map((id) => encodePurgeId(id.choice, id.token)),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(anyId, (raw) => {
         const id = decodeHistoryId(raw);
         if (id) {

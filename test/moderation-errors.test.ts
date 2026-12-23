@@ -1,5 +1,5 @@
 import { DiscordAPIError, HTTPError, RESTJSONErrorCodes } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { classifyDiscordError } from '../src/features/moderation/discord-errors.js';
 
@@ -25,8 +25,8 @@ describe('Discord error classifier', () => {
     expect(classifyDiscordError(undefined)).toBe('unknown');
   });
 
-  it('is refused exactly for 4xx Discord API errors other than 408', () => {
-    fc.assert(
+  it('is refused exactly for 4xx Discord API errors other than 408', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 100, max: 599 }), (status) => {
         const expected = status >= 400 && status < 500 && status !== 408 ? 'refused' : 'unknown';
         expect(classifyDiscordError(apiError(status))).toBe(expected);

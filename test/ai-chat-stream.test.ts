@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
@@ -86,12 +86,9 @@ describe('readStream', () => {
 
   it('never throws on arbitrary bytes (property)', async () => {
     await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.uint8Array({ maxLength: 64 }), { maxLength: 8 }),
-        async (parts) => {
-          await readStream(body(...parts));
-        },
-      ),
+      fc.property(fc.array(fc.uint8Array({ maxLength: 64 }), { maxLength: 8 }), async (parts) => {
+        await readStream(body(...parts));
+      }),
     );
   });
 });
@@ -118,8 +115,8 @@ describe('visibleProgress', () => {
     expect(visibleProgress('EMBE')).toBeUndefined();
   });
 
-  it('fits a Discord message with the cursor (property)', () => {
-    fc.assert(
+  it('fits a Discord message with the cursor (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 5000 }), (raw) => {
         const text = visibleProgress(raw);
         if (text === undefined) return;

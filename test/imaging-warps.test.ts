@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   applyEffect,
@@ -51,8 +51,8 @@ describe('warp fields', () => {
     }
   });
 
-  it('keeps every sample inside the frame at any amount and size, with no NaN', () => {
-    fc.assert(
+  it('keeps every sample inside the frame at any amount and size, with no NaN', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...names),
         fc.integer({ min: 1, max: 80 }),

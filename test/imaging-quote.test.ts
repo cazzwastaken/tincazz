@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
@@ -371,8 +371,8 @@ describe('avatarFade', () => {
     }
   });
 
-  it('holds the avatar longer with a later fade start, and never brightens', () => {
-    fc.assert(
+  it('holds the avatar longer with a later fade start, and never brightens', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: quoteCard.avatarSize }),
         fc.double({ min: 0, max: 0.9, noNaN: true }),

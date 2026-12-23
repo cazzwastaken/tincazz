@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   checkUrl,
@@ -66,8 +66,8 @@ describe('sniffImage', () => {
     expect(sniffImage(new Uint8Array())).toBeNull();
   });
 
-  it('never throws and only returns known formats', () => {
-    fc.assert(
+  it('never throws and only returns known formats', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 40 }), (data) => {
         expect([null, 'gif', 'png', 'jpeg', 'webp']).toContain(sniffImage(data));
       }),

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type DurationRules,
@@ -57,13 +57,13 @@ describe('parseCompoundDuration', () => {
     }
   });
 
-  it('parses any set of distinct families to the sum', () => {
+  it('parses any set of distinct families to the sum', async () => {
     const part = fc.record({
       family: fc.constantFrom(...families),
       count: fc.integer({ min: 0, max: 99 }),
       pick: fc.nat(),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(part, { selector: (p) => p.family.name, minLength: 1 }),
         fc.constantFrom('', ' '),
@@ -80,14 +80,14 @@ describe('parseCompoundDuration', () => {
     );
   });
 
-  it('never throws', () => {
-    fc.assert(
+  it('never throws', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 60 }), (text) => {
         const ms = parseCompoundDuration(text, rules);
         expect(ms === null || (ms >= rules.minMs && ms <= rules.maxMs)).toBe(true);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[0-9a-z \t]{0,60}$/), (text) => {
         parseCompoundDuration(text, rules);
       }),
@@ -125,7 +125,7 @@ describe('splitDurationPrefix', () => {
     expect(splitDurationPrefix('0m x', rules)).toBeNull();
   });
 
-  it('returns the trimmed text after any valid glued duration', () => {
+  it('returns the trimmed text after any valid glued duration', async () => {
     const glued = fc
       .uniqueArray(
         fc.record({
@@ -136,7 +136,7 @@ describe('splitDurationPrefix', () => {
       )
       .map((parts) => parts.map((p) => `${p.count}${p.family.units[0]}`).join(''));
     const tail = fc.string({ maxLength: 20 }).filter((t) => !/^\s*\d+[a-z]/i.test(t));
-    fc.assert(
+    await fc.assert(
       fc.property(glued, tail, (duration, text) => {
         const total = parseCompoundDuration(duration, rules);
         fc.pre(total !== null);
@@ -147,8 +147,8 @@ describe('splitDurationPrefix', () => {
     );
   });
 
-  it('never throws', () => {
-    fc.assert(
+  it('never throws', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 80 }), (text) => {
         splitDurationPrefix(text, rules);
       }),

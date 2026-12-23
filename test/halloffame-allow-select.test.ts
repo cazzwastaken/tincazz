@@ -6,7 +6,7 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -191,8 +191,8 @@ describe('the allow select', () => {
 });
 
 describe('allow select IDs', () => {
-  it('round-trip', () => {
-    fc.assert(
+  it('round-trip', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('add' as const, 'remove' as const),
         fc.stringMatching(/^\d{1,20}$/),
@@ -206,8 +206,8 @@ describe('allow select IDs', () => {
     );
   });
 
-  it('never throws and only accepts what it encodes', () => {
-    fc.assert(
+  it('never throws and only accepts what it encodes', async () => {
+    await fc.assert(
       fc.property(fc.string(), (raw) => {
         const id = decodeAllowSelectId(raw);
         if (id) expect(encodeAllowSelectId(id.action, id.userId)).toBe(raw);
@@ -215,8 +215,8 @@ describe('allow select IDs', () => {
     );
   });
 
-  it('only decodes the ha: prefix', () => {
-    fc.assert(
+  it('only decodes the ha: prefix', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[a-z]{1,3}$/).filter((prefix) => prefix !== 'ha'),
         fc.constantFrom('add', 'remove'),

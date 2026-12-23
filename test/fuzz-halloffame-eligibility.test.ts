@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type ChannelFacts,
@@ -27,8 +27,8 @@ const facts = fc.record({
 }) satisfies fc.Arbitrary<ChannelFacts>;
 
 describe('fuzz: hall of fame eligibility', () => {
-  it('never allows a wider audience, NSFW to SFW or a private thread', () => {
-    fc.assert(
+  it('never allows a wider audience, NSFW to SFW or a private thread', async () => {
+    await fc.assert(
       fc.property(
         fc.option(id, { nil: undefined }),
         fc.array(id, { maxLength: 4 }),
@@ -99,8 +99,8 @@ describe('fuzz: hall of fame eligibility', () => {
     );
   });
 
-  it('never lets the cheap check on partial facts refuse what the full facts would allow', () => {
-    fc.assert(
+  it('never lets the cheap check on partial facts refuse what the full facts would allow', async () => {
+    await fc.assert(
       fc.property(
         fc.option(id, { nil: undefined }),
         fc.array(id, { maxLength: 4 }),

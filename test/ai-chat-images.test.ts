@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   aiChat,
@@ -38,8 +38,8 @@ describe('showable images', () => {
     expect(isShowableImage(file)).toBe(false);
   });
 
-  it('never shows a URL the imaging allowlist refuses (property)', () => {
-    fc.assert(
+  it('never shows a URL the imaging allowlist refuses (property)', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.webUrl(), fc.string({ maxLength: 80 })), (url) => {
         const file = { url, contentType: 'image/png', size: 10 };
         const allowed = checkUrl(url);
@@ -57,8 +57,8 @@ describe('showable images', () => {
     expect(urls).toHaveLength(aiChat.vision.maxImages);
   });
 
-  it('never returns a URL that is not an https Discord CDN one (property)', () => {
-    fc.assert(
+  it('never returns a URL that is not an https Discord CDN one (property)', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

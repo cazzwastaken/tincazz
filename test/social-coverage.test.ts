@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   actionScenes,
@@ -53,8 +53,8 @@ describe('drawableName', () => {
     expect(drawableName('Mi\u200cna 😀', toy)).toBe('Mi\u200cna 😀');
   });
 
-  it('returns null or a name whose every grapheme draws', () => {
-    fc.assert(
+  it('returns null or a name whose every grapheme draws', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 20 }), (name) => {
         const drawn = drawableName(name, toy);
         if (drawn === null) return;

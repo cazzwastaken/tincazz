@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   chooseTarget,
@@ -108,8 +108,8 @@ describe('parseRemindPrefix properties', () => {
     fc.array(word, { maxLength: 8 }).map((words) => words.join(' ')),
   );
 
-  it('never throws, and a parsed set is within bounds', () => {
-    fc.assert(
+  it('never throws, and a parsed set is within bounds', async () => {
+    await fc.assert(
       fc.property(rest, (input) => {
         const parsed = parseRemindPrefix(input, '?');
         if (parsed.kind === 'set') {
@@ -153,9 +153,9 @@ describe('chooseTarget', () => {
     ).toEqual({ error: remindMessages.channelWithoutBot });
   });
 
-  it('never gives a channel target without both IDs', () => {
+  it('never gives a channel target without both IDs', async () => {
     const id = fc.option(fc.constantFrom('2', '3'), { nil: null });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.boolean(),
         id,

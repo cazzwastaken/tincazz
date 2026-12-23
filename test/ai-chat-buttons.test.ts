@@ -1,6 +1,6 @@
 import { MessageFlags } from 'discord.js';
 import { eq } from 'drizzle-orm';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
@@ -340,8 +340,8 @@ describe('ownWords', () => {
     expect(ownWords('[replying to nothing closed')).toBe('[replying to nothing closed');
   });
 
-  it('never returns more than it was given (property)', () => {
-    fc.assert(
+  it('never returns more than it was given (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (text) => {
         expect(text.endsWith(ownWords(text))).toBe(true);
       }),
@@ -355,8 +355,8 @@ describe('answer button ids', () => {
     expect(decodeAnswerAction(answerActionId('short'))).toBe('short');
   });
 
-  it('decodes nothing else (property)', () => {
-    fc.assert(
+  it('decodes nothing else (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 60 }), (id) => {
         const action = decodeAnswerAction(id);
         if (action !== undefined) expect(answerActionId(action)).toBe(id);

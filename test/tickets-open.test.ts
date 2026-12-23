@@ -9,11 +9,11 @@ import {
   RESTJSONErrorCodes,
   ThreadAutoArchiveDuration,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
 import type { Db } from '../src/db/index.js';
-import { ticketAccessBits } from '../src/features/tickets/config.js';
+import { ticketAccessBits, ticketLimits } from '../src/features/tickets/config.js';
 import {
   encodeTicketId,
   getTicket,
@@ -209,12 +209,27 @@ describe('open refusals', () => {
     expect(other.ok).toBe(true);
 
     setTicketMaxOpen(db, ids.guild, 2, 1);
-    const second = await openTicket(db, request(target), now);
+    const later = now + ticketLimits.openCooldownMs;
+    const second = await openTicket(db, request(target), later);
     if (!second.ok) throw new Error(second.reason);
-    expect(await openTicket(db, request(target), now)).toEqual({
+    expect(await openTicket(db, request(target), later)).toEqual({
       ok: false,
       reason: `You already have 2 open tickets, the most this server allows: <#${first.channelId}>, <#${second.channelId}>.`,
     });
+  });
+
+  it('makes a member wait between tickets, before the form and at the open', async () => {
+    const target = seedPanel(db);
+    setTicketMaxOpen(db, ids.guild, 3, 1);
+    await openTicket(db, request(target), now);
+    const end = now + ticketLimits.openCooldownMs;
+    const wait = `You opened a ticket just now. You can open another <t:${Math.floor(end / 1000)}:R>.`;
+    const permissions = new PermissionsBitField(memberBits);
+    expect(openRefusal(db, target.category, ids.opener, permissions, end - 1)).toBe(wait);
+    expect(await openTicket(db, request(target), end - 1)).toEqual({ ok: false, reason: wait });
+    expect(world.opened).toHaveLength(1);
+    expect(openRefusal(db, target.category, ids.opener, permissions, end)).toBeUndefined();
+    expect((await openTicket(db, request(target), end)).ok).toBe(true);
   });
 
   it('finds the ticket a retried open already made', async () => {
@@ -381,7 +396,7 @@ describe('intake forms', () => {
       .array(fc.oneof(fc.string({ unit: 'binary', maxLength: 30 }), hostile), { maxLength: 6 })
       .map((parts) => parts.join(''));
     await fc.assert(
-      fc.asyncProperty(fc.array(typed, { minLength: 1, maxLength: 5 }), async (raw) => {
+      fc.property(fc.array(typed, { minLength: 1, maxLength: 5 }), async (raw) => {
         const formDb = testDatabase();
         resetTickets(formDb);
         world = ticketWorld();

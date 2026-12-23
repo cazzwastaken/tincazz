@@ -8,7 +8,7 @@ import {
   PermissionsBitField,
   Routes,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
@@ -223,8 +223,8 @@ describe('historical Dyno template', () => {
     expect(parse(message)).toEqual({ kind: 'unknown' });
   });
 
-  it('never accepts forged provenance or guesses action names, even for plausible reasons', () => {
-    fc.assert(
+  it('never accepts forged provenance or guesses action names, even for plausible reasons', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 80 }), (raw) => {
         const message = legacy('Kick', 1, raw);
         for (const forged of spoof(message)) expect(parse(forged)).toEqual({ kind: 'unrelated' });
@@ -235,8 +235,8 @@ describe('historical Dyno template', () => {
     );
   });
 
-  it('bounds free text by code points and drops invisible control characters', () => {
-    fc.assert(
+  it('bounds free text by code points and drops invisible control characters', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 490, max: 530 }), (n) => {
         const parsed = parse(legacy('Warn', 1, `\u202e${'😎'.repeat(n)}\u0000`));
         expect(parsed).toMatchObject({

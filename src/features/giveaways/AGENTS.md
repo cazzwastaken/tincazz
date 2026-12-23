@@ -119,7 +119,9 @@ and clears `cardSyncedAt`.
 - The loyalty bonus is never stored. It is derived from the entry's `joinedAt` and the ledger up to
   `endsAt`, so a reroll weighs everyone as the draw did: keep every input fixed once the giveaway
   ends. It never refuses anyone (the weight is always at least the entries) and never applies to a
-  drop. A new way to earn a `chat` ledger row would count as messages here.
+  drop. A new way to earn a `chat` ledger row would count as messages here. History pruning
+  (`economy/retention.ts`) keeps what bonuses count through `oldestLoyaltyOpening`: a new way to
+  draw from an old giveaway, or a count reaching further back, changes that too.
 - Picks never repeat: `giveaway_winners` keeps everyone ever drawn (`replaced` included), and the
   redraw pool excludes them all.
 - Exclusions (host, sponsor, bots, the server blocklist, blocked roles) are never bypassed; bypass

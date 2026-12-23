@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import { jobRuns } from '../../db/schema.js';
+import { track } from '../../shutdown.js';
 import { scheduler } from './config.js';
 
 export interface Job {
@@ -47,7 +48,7 @@ export function startJobs(client: Client<true>, jobs: readonly Job[]): () => voi
 
   const tick = (): void => {
     const now = Date.now();
-    for (const job of jobs) void runJob(job, now);
+    for (const job of jobs) void track(runJob(job, now));
   };
 
   tick();

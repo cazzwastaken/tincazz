@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   escapeMarkup,
@@ -41,8 +41,8 @@ function attempt(x: string): string | undefined {
 describe.each(texts.map((arb, i) => [i, arb] as const))(
   'caption fuzz (arbitrary %i)',
   (_i, arb) => {
-    it('sanitizeCaption throws ImagingError or returns clean text', () => {
-      fc.assert(
+    it('sanitizeCaption throws ImagingError or returns clean text', async () => {
+      await fc.assert(
         fc.property(arb, (x) => {
           const out = attempt(x);
           if (out === undefined) return;
@@ -55,8 +55,8 @@ describe.each(texts.map((arb, i) => [i, arb] as const))(
       );
     });
 
-    it('is idempotent', () => {
-      fc.assert(
+    it('is idempotent', async () => {
+      await fc.assert(
         fc.property(arb, (x) => {
           const once = attempt(x);
           if (once === undefined) return;
@@ -65,8 +65,8 @@ describe.each(texts.map((arb, i) => [i, arb] as const))(
       );
     });
 
-    it('escapeMarkup leaves no angle brackets and only valid entities', () => {
-      fc.assert(
+    it('escapeMarkup leaves no angle brackets and only valid entities', async () => {
+      await fc.assert(
         fc.property(arb, (x) => {
           const out = escapeMarkup(x);
           expect(out).not.toMatch(/[<>]/);

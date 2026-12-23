@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   decodeReminderButton,
@@ -20,8 +20,8 @@ const button = fc.oneof<fc.Arbitrary<ReminderButton>[]>(
 );
 
 describe('reminder button custom IDs', () => {
-  it('round trips every variant', () => {
-    fc.assert(
+  it('round trips every variant', async () => {
+    await fc.assert(
       fc.property(button, (value) => {
         expect(decodeReminderButton(encodeReminderButton(value))).toEqual(value);
       }),
@@ -33,8 +33,8 @@ describe('reminder button custom IDs', () => {
     expect(encodeReminderButton({ kind: 'stop', id: 4 })).toBe('rem:stop:4');
   });
 
-  it('never throws on arbitrary strings', () => {
-    fc.assert(fc.property(fc.string(), (text) => void decodeReminderButton(text)));
+  it('never throws on arbitrary strings', async () => {
+    await fc.assert(fc.property(fc.string(), (text) => void decodeReminderButton(text)));
   });
 
   it.each([
@@ -54,8 +54,8 @@ describe('reminder button custom IDs', () => {
 const snowflake = fc.stringMatching(/^[1-9]\d{16,19}$/);
 
 describe('the Remind me modal custom ID', () => {
-  it('round trips any channel and message snowflakes', () => {
-    fc.assert(
+  it('round trips any channel and message snowflakes', async () => {
+    await fc.assert(
       fc.property(snowflake, snowflake, (channelId, messageId) => {
         expect(decodeReminderModalId(encodeReminderModalId(channelId, messageId))).toEqual({
           channelId,
@@ -71,8 +71,8 @@ describe('the Remind me modal custom ID', () => {
     );
   });
 
-  it('never throws on arbitrary strings', () => {
-    fc.assert(fc.property(fc.string(), (text) => void decodeReminderModalId(text)));
+  it('never throws on arbitrary strings', async () => {
+    await fc.assert(fc.property(fc.string(), (text) => void decodeReminderModalId(text)));
   });
 
   it.each([
@@ -88,8 +88,8 @@ describe('the Remind me modal custom ID', () => {
     expect(decodeReminderModalId(text)).toBeNull();
   });
 
-  it('is never taken for a button', () => {
-    fc.assert(
+  it('is never taken for a button', async () => {
+    await fc.assert(
       fc.property(snowflake, snowflake, (channelId, messageId) => {
         expect(decodeReminderButton(encodeReminderModalId(channelId, messageId))).toBeNull();
       }),

@@ -66,6 +66,9 @@ beforeAll(async () => {
   await client.stores.load();
 });
 
+/** When the next `openFrom` happens: each one past the member's opening cooldown. */
+let nextOpenAt = Date.UTC(2026, 0, 2);
+
 beforeEach(() => {
   db = testDatabase();
   resetTickets(db);
@@ -94,8 +97,9 @@ async function openFrom(
       answers: [],
       permissions: new PermissionsBitField(memberBits),
     },
-    Date.UTC(2026, 0, 2),
+    nextOpenAt,
   );
+  nextOpenAt += ticketLimits.openCooldownMs;
   if (!result.ok) throw new Error(result.reason);
   const ticket = ticketInChannel(db, result.channelId);
   if (!ticket) throw new Error('the ticket was not stored');
@@ -113,6 +117,17 @@ const autoClose = (now: number, ...guilds: { id: string }[]) =>
   );
 
 describe('auto-close', () => {
+  it('removes the form answers of tickets closed thirty days ago', async () => {
+    const ticket = await openFrom(seedPanel(db));
+    const closedAt = Date.UTC(2026, 1, 1);
+    await closeTicket(db, world.asGuild, ticket, { closedBy: ids.staff, reason: null }, closedAt);
+    db.$client.prepare('update tickets set answers = ?').run('[{"question":"Q","answer":"A"}]');
+
+    await autoClose(closedAt + ticketLimits.answersKeptMs, world.guild);
+
+    expect(getTicket(db, ids.guild, ticket.id)?.answers).toBe('[]');
+  });
+
   it('closes the open tickets quiet for the set time, with the reason and a transcript', async () => {
     setTicketTranscripts(db, ids.guild, ids.transcripts, 1);
     setTicketAutoClose(db, ids.guild, 24, 1);
@@ -193,7 +208,8 @@ describe('auto-close', () => {
         {
           guildId,
           categoryId: target.category.id,
-          openerId: ids.opener,
+          // Each their own, clear of the opening cooldown.
+          openerId: snowflake(),
           mode: 'thread',
           creationId: snowflake(),
           answers: [],
@@ -201,7 +217,7 @@ describe('auto-close', () => {
         100,
         at,
       );
-      if ('full' in reserved) throw new Error('full');
+      if (!('ticket' in reserved)) throw new Error('refused');
       markTicketOpen(db, guildId, reserved.ticket.id, snowflake(), at);
       return reserved.ticket;
     };
@@ -311,7 +327,7 @@ describe('activity', () => {
       1,
       Date.now(),
     );
-    if ('full' in cutOff) throw new Error('full');
+    if (!('ticket' in cutOff)) throw new Error('refused');
     // A restart forgets what it tracked.
     container.ticketActivity?.clear();
     touchTicket(db, ids.guild, ticket.id, 5);

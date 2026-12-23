@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   aiChat,
@@ -39,8 +39,8 @@ describe('ai chat cost', () => {
     expect(Number.isSafeInteger(usdToPico(1000))).toBe(true);
   });
 
-  it('reserves more than any real call of that size can cost', () => {
-    fc.assert(
+  it('reserves more than any real call of that size can cost', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 5_000 }),
         fc.integer({ min: 0, max: aiChat.maxTokens }),

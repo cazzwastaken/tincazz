@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import {
   highlightMessageEdit,
@@ -74,8 +74,8 @@ it('shows both URLs when a link is the only change', () => {
   });
 });
 
-it('returns bounded inert strings for arbitrary message text', () => {
-  fc.assert(
+it('returns bounded inert strings for arbitrary message text', async () => {
+  await fc.assert(
     fc.property(fc.string({ unit: 'binary' }), fc.string({ unit: 'binary' }), (before, after) => {
       const diff = highlightMessageEdit(before, after);
       expect(diff.before.length).toBeLessThanOrEqual(1600);

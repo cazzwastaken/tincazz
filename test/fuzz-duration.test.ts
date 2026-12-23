@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   durationText,
@@ -83,8 +83,8 @@ const nearDuration = fc.oneof(
 );
 
 describe('shared duration parser', () => {
-  it('parses giveaways exactly as before', () => {
-    fc.assert(
+  it('parses giveaways exactly as before', async () => {
+    await fc.assert(
       fc.property(nearDuration, (text) => {
         expect(parseGiveawayDuration(text)).toBe(oldGiveaway(text));
       }),
@@ -92,8 +92,8 @@ describe('shared duration parser', () => {
     );
   });
 
-  it('never throws and stays within the bounds it is given', () => {
-    fc.assert(
+  it('never throws and stays within the bounds it is given', async () => {
+    await fc.assert(
       fc.property(
         nearDuration,
         fc.nat({ max: 10 * day }),
@@ -110,8 +110,8 @@ describe('shared duration parser', () => {
     );
   });
 
-  it('reads every number and unit it writes back', () => {
-    fc.assert(
+  it('reads every number and unit it writes back', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 999 }),
         fc.constantFrom(...Object.keys(moderationDurations.units)),
@@ -185,8 +185,8 @@ describe('moderation durations', () => {
     expect(parseModerationDuration('1d', 'slowmode')).toBeNull();
   });
 
-  it('keeps every parsed value inside its bounds', () => {
-    fc.assert(
+  it('keeps every parsed value inside its bounds', async () => {
+    await fc.assert(
       fc.property(
         nearDuration,
         fc.constantFrom('timeout', 'slowmode', 'ban') as fc.Arbitrary<ModerationDurationKind>,

@@ -1,10 +1,10 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type Frames, halveFrames, sampleGroups } from '../src/features/imaging/index.js';
 
 describe('sampleGroups (property)', () => {
-  it('covers every page once, in order, in min(total, cap) near-equal groups', () => {
-    fc.assert(
+  it('covers every page once, in order, in min(total, cap) near-equal groups', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2000 }),
         fc.integer({ min: 1, max: 200 }),
@@ -22,8 +22,8 @@ describe('sampleGroups (property)', () => {
 });
 
 describe('halveFrames (property)', () => {
-  it('keeps total time and size, and halves the page count rounding up', () => {
-    fc.assert(
+  it('keeps total time and size, and halves the page count rounding up', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 1000 }), { minLength: 1, maxLength: 60 }),
         (delay) => {

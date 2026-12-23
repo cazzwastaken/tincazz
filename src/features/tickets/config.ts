@@ -42,6 +42,10 @@ export const ticketLimits = {
   activityWriteMs: 60_000,
   /** An open that never finished (a crash mid-open) stops counting against the member's limit. */
   openingStaleMs: 10 * 60_000,
+  /** A member may open one ticket per server this often. */
+  openCooldownMs: 60_000,
+  /** A closed ticket's form answers are removed this long after it closed. */
+  answersKeptMs: 30 * 86_400_000,
   panelDebounceMs: 2_000,
   readyStaggerMs: 1_000,
   autoCloseEveryMs: 3_600_000,

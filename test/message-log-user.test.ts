@@ -1,5 +1,5 @@
 import { MessageFlags } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { decodeMessageUserId, encodeMessageUserId } from '../src/features/logs/custom-ids.js';
@@ -42,13 +42,13 @@ it('ignores unrelated message buttons', async () => {
   expect(parsed?.isNone()).toBe(true);
 });
 
-it('round-trips valid user IDs and safely rejects arbitrary custom IDs', () => {
-  fc.assert(
+it('round-trips valid user IDs and safely rejects arbitrary custom IDs', async () => {
+  await fc.assert(
     fc.property(fc.stringMatching(/^\d{1,20}$/), (userId) => {
       expect(decodeMessageUserId(encodeMessageUserId(userId))).toBe(userId);
     }),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ unit: 'binary' }), (customId) => {
       const decoded = decodeMessageUserId(customId);
       if (decoded !== undefined) expect(decoded).toMatch(/^\d{1,20}$/);

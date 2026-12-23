@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   aiChat,
@@ -47,8 +47,8 @@ describe('planReply', () => {
     expect(planReply('a'.repeat(aiChat.maxAnswerChars)).file).toBeUndefined();
   });
 
-  it('keeps the title within the limit and never loses the body (property)', () => {
-    fc.assert(
+  it('keeps the title within the limit and never loses the body (property)', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'binary', maxLength: 500 }),
         fc.string({ maxLength: 300 }),
@@ -84,8 +84,8 @@ describe('attached answers', () => {
     expect(fileExcerpt('short')).toBe('short');
   });
 
-  it('never exceeds the excerpt size, whatever the text (property)', () => {
-    fc.assert(
+  it('never exceeds the excerpt size, whatever the text (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 4000 }), (text) => {
         const excerpt = fileExcerpt(text);
         // The closing fence and the ellipsis add a few characters at most.

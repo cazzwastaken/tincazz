@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
@@ -52,8 +52,8 @@ describe('shouldSearch', () => {
     }
   });
 
-  it('never throws (property)', () => {
-    fc.assert(
+  it('never throws (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (question) => {
         expect(typeof shouldSearch(question)).toBe('boolean');
       }),
@@ -204,8 +204,8 @@ describe('parseSearchRequest', () => {
     }
   });
 
-  it('never throws and keeps a one-line, bounded query (property)', () => {
-    fc.assert(
+  it('never throws and keeps a one-line, bounded query (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 600 }), (answer) => {
         const query = parseSearchRequest(answer);
         if (query === undefined) return;
@@ -214,7 +214,7 @@ describe('parseSearchRequest', () => {
         expect(query.trim()).toBe(query);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z0-9 ]{1,60}$/), (q) => {
         const expected = q.replace(/\s+/g, ' ').trim();
         if (expected === '') return;
@@ -263,8 +263,8 @@ describe('planSearch', () => {
     expect(planSearch('latest version\nof ida?')).toEqual({ query: 'latest version of ida?' });
   });
 
-  it('keeps every query to one short line (property)', () => {
-    fc.assert(
+  it('keeps every query to one short line (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2500 }), (question) => {
         const { query } = planSearch(question);
         if (query === undefined) return;
@@ -275,8 +275,8 @@ describe('planSearch', () => {
     );
   });
 
-  it('never throws (property)', () => {
-    fc.assert(
+  it('never throws (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (question) => {
         const plan = planSearch(question);
         expect(plan.query === undefined || plan.query.trim() !== '').toBe(true);
@@ -312,8 +312,8 @@ describe('wantsVerification', () => {
       expect(wantsVerification(q), q).toBe(false);
   });
 
-  it('never throws (property)', () => {
-    fc.assert(
+  it('never throws (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (q) => {
         expect(typeof wantsVerification(q)).toBe('boolean');
       }),

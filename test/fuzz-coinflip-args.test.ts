@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseFlipArgs } from '../src/features/coinflip/index.js';
 
@@ -17,21 +17,21 @@ const side = fc.constantFrom('h', 'heads', 'T', 'Tails');
 const validTokens = fc.tuple(target, bet, side).map((tokens) => [...tokens]);
 
 describe('fuzz: parseFlipArgs', () => {
-  it('never throws on arbitrary tokens', () => {
-    fc.assert(
+  it('never throws on arbitrary tokens', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string()), (tokens) => {
         expect(() => parseFlipArgs(tokens)).not.toThrow();
       }),
     );
   });
 
-  it('never returns a challenge for an @ or role mention token', () => {
+  it('never returns a challenge for an @ or role mention token', async () => {
     const atToken = fc.oneof(
       fc.string().map((s) => `@${s}`),
       snowflake.map((id) => `<@&${id}>`),
       fc.string().map((s) => `<@&${s}`),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.string()), atToken, fc.nat(5), (tokens, token, at) => {
         const mixed = [...tokens.slice(0, at), token, ...tokens.slice(at)];
         expect(parseFlipArgs(mixed)).toBeUndefined();
@@ -39,8 +39,8 @@ describe('fuzz: parseFlipArgs', () => {
     );
   });
 
-  it('parses a valid token set the same in every order', () => {
-    fc.assert(
+  it('parses a valid token set the same in every order', async () => {
+    await fc.assert(
       fc.property(
         validTokens.chain((tokens) =>
           fc.record({
@@ -57,8 +57,8 @@ describe('fuzz: parseFlipArgs', () => {
     );
   });
 
-  it('is order-independent for arbitrary tokens too', () => {
-    fc.assert(
+  it('is order-independent for arbitrary tokens too', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.oneof(fc.string(), target, bet, side), { maxLength: 5 }).chain((tokens) =>
           fc.record({
@@ -73,8 +73,8 @@ describe('fuzz: parseFlipArgs', () => {
     );
   });
 
-  it('keeps the parsed mode, side and bet from the tokens', () => {
-    fc.assert(
+  it('keeps the parsed mode, side and bet from the tokens', async () => {
+    await fc.assert(
       fc.property(validTokens, ([t, b, s]) => {
         const parsed = parseFlipArgs([t as string, b as string, s as string]);
         expect(parsed?.bet).toBe(b);

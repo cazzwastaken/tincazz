@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { User } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ImagingError } from '../src/features/imaging/errors.js';
 import {
@@ -83,9 +83,9 @@ describe('drawableText', () => {
     expect(drawableText('❤️')).toBe('❤️');
   });
 
-  it('only ever keeps code points some bundled face has, and is stable', () => {
+  it('only ever keeps code points some bundled face has, and is stable', async () => {
     const points = bundledCodePoints();
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 40 }), (raw) => {
         const text = drawableText(raw);
         for (const char of text) {

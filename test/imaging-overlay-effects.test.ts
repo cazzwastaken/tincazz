@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   applyEffect,
@@ -50,7 +50,7 @@ describe('boom timeline', () => {
     expect(sheetFrame(boomScene.sheet, -1)).toBe(1);
   });
 
-  it('flashes only from the reveal on, up to its peak, then out', () => {
+  it('flashes only from the reveal on, up to its peak, then out', async () => {
     const flash = boomScene.flash;
     if (!flash || boomScene.revealAt === undefined) throw new Error('boom has a flash and reveal');
     // A flash over the black before the reveal would turn it grey.
@@ -61,7 +61,7 @@ describe('boom timeline', () => {
     expect(flashAlpha(boomScene, flash.hold)).toBeCloseTo(flash.alpha);
     expect(flashAlpha(boomScene, flash.end)).toBe(0);
     expect(flashAlpha(boomScene, 1)).toBe(0);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double({ min: -1, max: 2, noNaN: true }), (q) => {
         const a = flashAlpha(boomScene, q);
         expect(a).toBeGreaterThanOrEqual(0);
@@ -70,8 +70,8 @@ describe('boom timeline', () => {
     );
   });
 
-  it('splits any budget between the intro and the image without passing it', () => {
-    fc.assert(
+  it('splits any budget between the intro and the image without passing it', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 200 }), (fit) => {
         const still = overlayIntroFrames(boomScene, fit, false);
         expect(still + 1).toBeLessThanOrEqual(Math.max(1, fit));

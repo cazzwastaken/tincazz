@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { Collection, OverwriteType, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -315,8 +315,8 @@ describe('the overwrite refusal', () => {
 });
 
 describe('account age', () => {
-  it('is never too young with the check off, and old enough exactly at its age', () => {
-    fc.assert(
+  it('is never too young with the check off, and old enough exactly at its age', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2_000_000_000_000 }),
         fc.integer({ min: 0, max: 365 }),
@@ -332,9 +332,9 @@ describe('account age', () => {
 });
 
 describe('the Verify custom ID', () => {
-  it('only matches its own ID and never throws', () => {
+  it('only matches its own ID and never throws', async () => {
     expect(isGateVerifyId(encodeGateVerifyId())).toBe(true);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), (id) => {
         expect(isGateVerifyId(id)).toBe(id === encodeGateVerifyId());
       }),

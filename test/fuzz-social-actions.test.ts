@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   actionNames,
@@ -26,8 +26,8 @@ describe('track properties', () => {
     )
     .map((list) => [...list].sort((a, b) => a[0] - b[0]));
 
-  it('stays between the smallest and largest key with a non-overshooting ease', () => {
-    fc.assert(
+  it('stays between the smallest and largest key with a non-overshooting ease', async () => {
+    await fc.assert(
       fc.property(
         keys,
         fc.double({ min: -1, max: 2, noNaN: true }),
@@ -42,8 +42,8 @@ describe('track properties', () => {
     );
   });
 
-  it('frame times are in [0, 1) for any frame index', () => {
-    fc.assert(
+  it('frame times are in [0, 1) for any frame index', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: -1000, max: 1000 }),
         fc.integer({ min: 1, max: 60 }),
@@ -56,8 +56,8 @@ describe('track properties', () => {
     );
   });
 
-  it('every scene gives finite poses at any time', () => {
-    fc.assert(
+  it('every scene gives finite poses at any time', async () => {
+    await fc.assert(
       fc.property(
         action,
         fc.double({ min: 0, max: 1, noNaN: true, maxExcluded: true }),
@@ -79,8 +79,8 @@ describe('parseActArgs properties', () => {
     fc.constantFrom(`<@${id}>`, `<@!${id}>`, id).map((token) => ({ id, token })),
   );
 
-  it('an alias with a target, or ?act with the action first, always parses', () => {
-    fc.assert(
+  it('an alias with a target, or ?act with the action first, always parses', async () => {
+    await fc.assert(
       fc.property(
         action,
         fc.option(target, { nil: undefined }),
@@ -96,8 +96,8 @@ describe('parseActArgs properties', () => {
     );
   });
 
-  it('never throws; anything parsed names a real action, or stats with at most two users', () => {
-    fc.assert(
+  it('never throws; anything parsed names a real action, or stats with at most two users', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 20 }), fc.string({ maxLength: 80 }), (invoked, rest) => {
         const parsed = parseActArgs(invoked, rest);
         if ('action' in parsed) expect(actionNames).toContain(parsed.action);
@@ -106,8 +106,8 @@ describe('parseActArgs properties', () => {
     );
   });
 
-  it('?act stats reads up to two users', () => {
-    fc.assert(
+  it('?act stats reads up to two users', async () => {
+    await fc.assert(
       fc.property(fc.array(target, { maxLength: 2 }), (users) => {
         expect(parseActArgs('act', `stats ${users.map((u) => u.token).join(' ')}`)).toEqual({
           stats: true,

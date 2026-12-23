@@ -13,13 +13,13 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 | `store.ts`                  | Panels, ticket types (categories), staff roles, questions, tickets, settings     |
 | `checks.ts`                 | Channel, parent and transcript validators, `ticketPermissionProblems`            |
 | `panel.ts`                  | `ticketPanels`, a `syncedCards` sync: edited on change, re-posted when deleted   |
-| `open.ts`                   | `openTicket`: reserve within the member's limit, make the place, post, mark open |
+| `open.ts`                   | `openTicket`: reserve within limit and cooldown, make the place, post, mark open |
 | `close.ts`                  | `closeTicket`: first close wins, transcript, DM, then lock/archive or delete     |
 | `actions.ts`                | Claim, unclaim, add, remove, rename; `ticketActor` and `ticketActionRefusal`     |
 | `interactions.ts`           | What the panel, form and control handlers do                                     |
 | `setup.ts`, `*-settings.ts` | The `/tickets` subcommands; `quickStartTickets` (also for the setup slice)       |
 | `lifecycle.ts`              | Channel, thread, role and member cleanup; `startTickets` at ready                |
-| `job.ts`                    | `ticket-autoclose`, hourly: unfinished closes, then quiet tickets                |
+| `job.ts`                    | `ticket-autoclose`, hourly: old answers, unfinished closes, quiet tickets        |
 
 ## Rules
 
@@ -31,6 +31,12 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
   not ask for Mention Everyone. Pings use `allowedMentions.roles` only when `pingStaff` is on.
 - Every open reserves its number first (`reserveTicket`, keyed by the interaction ID so a retry
   finds it) and releases it when Discord refuses; rows stuck in `opening` are dropped at startup.
+- A member opens one ticket per server every `openCooldownMs`, taken from their newest row's
+  `createdAt` (any status), so ticket rows of members still there must not be deleted early. The
+  limit is checked first; a retried interaction finds its ticket before either.
+- `answersKeptMs` after closing, the job empties a `closed` ticket's `answers`. Only `closed`: the
+  header and transcript of an unfinished close still need them. Nothing may re-render a closed
+  ticket from its row.
 - A close is `open` to `closing` (compare-and-set, `beginTicketClose`: who, why, when), then the
   transcript, DM and lock or delete, then `closed`. `resumeTicketCloses` (startup, hourly job)
   finishes what is left, one run per ticket in the process. Only Discord refusing

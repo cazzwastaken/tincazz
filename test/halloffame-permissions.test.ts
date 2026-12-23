@@ -1,5 +1,5 @@
 import { MessageType, OverwriteType } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { eligibility } from '../src/features/halloffame/index.js';
 import {
@@ -262,7 +262,7 @@ describe('hall of fame guard with discord.js permission math', () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(baseView, overwriteSet, overwriteSet, async (base, src, dst) => {
+      fc.property(baseView, overwriteSet, overwriteSet, async (base, src, dst) => {
         const setup = realGuild(
           Object.fromEntries(Object.entries(base).map(([id, v]) => [id, { view: v }])),
         );

@@ -1,4 +1,4 @@
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { flips, ledger, playerStats, pots, rolls, spins, wallets } from '../../db/schema.js';
 import { findWallet } from './wallets.js';
@@ -18,19 +18,13 @@ export function purgeWallet(tx: DbOrTx, guildId: string, userId: string, _now: n
         .where(and(eq(table.guildId, guildId), eq(table.userId, userId)))
         .run();
     }
-    inner
-      .delete(flips)
-      .where(
-        and(
-          eq(flips.guildId, guildId),
-          or(
-            eq(flips.challengerId, userId),
-            eq(flips.opponentId, userId),
-            eq(flips.winnerId, userId),
-          ),
-        ),
-      )
-      .run();
+    // One delete per indexed column, not an OR: the winner is always one of the two.
+    for (const player of [flips.challengerId, flips.opponentId]) {
+      inner
+        .delete(flips)
+        .where(and(eq(flips.guildId, guildId), eq(player, userId)))
+        .run();
+    }
     inner
       .update(pots)
       .set({ lastWinnerId: null, lastWonAt: null })

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -264,7 +264,7 @@ describe('time-aware ladder', () => {
     expect(predictRungMs(cost, { width: 256, halve: true, rebuild: true })).toBe(500 + 500);
   });
 
-  it('tries a retry rung only when it and the last rung fit, a re-encode only in the first half', () => {
+  it('tries a retry rung only when it and the last rung fit, a re-encode only in the first half', async () => {
     const times = { start: 0, deadline: 20_000, end: 1000 };
     // a narrower rung after a 9 s first try: 9 + 1.5 x (5 + 1) = 18 s, it fits
     expect(rungOutOfTime({ ...times, now: 9000, next: 5000 })).toBe(false);
@@ -279,7 +279,7 @@ describe('time-aware ladder', () => {
     );
     // and the last rung must still fit after it
     expect(rungOutOfTime({ now: 0, start: 0, deadline: 6000, next: 2000, end: 3000 })).toBe(true);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 20_000 }),
         fc.integer({ min: 0, max: 20_000 }),
@@ -345,13 +345,13 @@ describe('time-aware ladder', () => {
 describe('encode budget', () => {
   const budget = limits.encodePixels;
 
-  it('keeps every frame that fits the budget, at least one, at most the budget frames', () => {
+  it('keeps every frame that fits the budget, at least one, at most the budget frames', async () => {
     expect(budgetFrames(256 * 256)).toBe(limits.maxFrames);
     // 100 x 512 x 512 is 26 million pixels: 30 frames fit
     expect(budgetFrames(512 * 512)).toBe(Math.floor(budget / (512 * 512)));
     expect(budgetFrames(budget * 4)).toBe(1);
     expect(budgetFrames(256 * 256, { frames: 12 })).toBe(12);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2048 * 2048 }),
         fc.integer({ min: 1, max: limits.maxFrames }),
@@ -366,7 +366,7 @@ describe('encode budget', () => {
     );
   });
 
-  it('samples frames in even groups, each lasting its group, keeping the play time', () => {
+  it('samples frames in even groups, each lasting its group, keeping the play time', async () => {
     const pages = 10;
     const bytes = 4;
     const data = Buffer.alloc(pages * bytes);
@@ -388,7 +388,7 @@ describe('encode budget', () => {
     // an animation that stops still ends on its last frame
     const once = sampleFrames({ ...frames, loop: 1 }, 4);
     expect([...once.data].filter((_, i) => i % bytes === 0)).toEqual([0, 2, 5, 9]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 200 }),
         fc.integer({ min: 1, max: 200 }),

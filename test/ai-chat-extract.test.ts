@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiChat, extractReadable, stripTags } from '../src/features/ai-chat/index.js';
 
@@ -107,7 +107,7 @@ describe('extractReadable', () => {
       ...['<body>', '<title>', '</title>', '<script', '<svg>', '<div', '</p>', '<table>'],
     );
     await fc.assert(
-      fc.asyncProperty(fc.array(piece, { maxLength: 40 }), async (pieces) => {
+      fc.property(fc.array(piece, { maxLength: 40 }), async (pieces) => {
         const read = await extractReadable(pieces.join(''));
         expect(typeof read.title).toBe('string');
         expect(typeof read.text).toBe('string');
@@ -247,7 +247,7 @@ describe('stripTags', () => {
     }
   }, 30_000);
 
-  it('never throws', () => {
-    fc.assert(fc.property(fc.string({ unit: 'binary' }), (source) => void stripTags(source)));
+  it('never throws', async () => {
+    await fc.assert(fc.property(fc.string({ unit: 'binary' }), (source) => void stripTags(source)));
   });
 });

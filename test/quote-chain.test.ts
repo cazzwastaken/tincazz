@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
 import { messages } from '../src/features/imaging/errors.js';
@@ -139,7 +139,7 @@ describe('walkChain', () => {
       }),
     );
     await fc.assert(
-      fc.asyncProperty(arbitraryGraph, async ({ replies, verdicts, missing, start, max }) => {
+      fc.property(arbitraryGraph, async ({ replies, verdicts, missing, start, max }) => {
         const nodes: Fake[] = replies.map((to, i) => ({
           id: `n${i}`,
           // a reply may point at a message that does not exist (deleted)

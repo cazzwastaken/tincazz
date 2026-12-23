@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   isLeaderboardCategory,
@@ -7,8 +7,8 @@ import {
 } from '../src/features/stats/index.js';
 
 describe('parseLeaderboardCategory', () => {
-  it('reads every category name, in any case and padding', () => {
-    fc.assert(
+  it('reads every category name, in any case and padding', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...leaderboardCategories),
         fc.boolean(),
@@ -21,8 +21,8 @@ describe('parseLeaderboardCategory', () => {
     );
   });
 
-  it('returns a real category or nothing for any input', () => {
-    fc.assert(
+  it('returns a real category or nothing for any input', async () => {
+    await fc.assert(
       fc.property(fc.string(), (word) => {
         const parsed = parseLeaderboardCategory(word);
         if (parsed !== undefined) expect(isLeaderboardCategory(parsed)).toBe(true);

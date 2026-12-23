@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { honeypotAlreadyNamed, honeypotRenamed } from '../src/features/honeypot/settings.js';
 import { deletedExcerpt } from '../src/features/moderation/message-diff.js';
@@ -110,7 +110,7 @@ function channelName(reply: string): string {
 }
 
 describe('escaping `<` for Discord markdown', () => {
-  it("leaves no live formatting after an emoji's `<:` or `<a:`", () => {
+  it("leaves no live formatting after an emoji's `<:` or `<a:`", async () => {
     const forged = '<:x _italic_ __under__ ___both___ *b* ~~s~~ ||p||';
     for (const safe of [markdownName, serverName, staffText]) {
       expect(liveFormatting(safe(forged)), safe.name).toEqual([]);
@@ -129,7 +129,7 @@ describe('escaping `<` for Discord markdown', () => {
     expect(liveFormatting(deletedExcerpt(forged))).toEqual([]);
     expect(liveFormatting(deletedExcerpt('____a____ ****b****'))).toEqual([]);
     expect(liveFormatting(channelName(honeypotRenamed('70', '____a____')))).toEqual([]);
-    fc.assert(
+    await fc.assert(
       fc.property(formattingAfterEmoji, (raw) => {
         for (const safe of [markdownName, serverName, staffText, deletedExcerpt]) {
           expect(liveFormatting(safe(raw))).toEqual([]);
@@ -167,8 +167,8 @@ describe('escaping `<` for Discord markdown', () => {
     expect(discordEscapes(staffText('\\<@1>')).shown).toBe('\\<@1>');
   });
 
-  it('leaves no live `<` in any name or staff text, and staff text shows as typed', () => {
-    fc.assert(
+  it('leaves no live `<` in any name or staff text, and staff text shows as typed', async () => {
+    await fc.assert(
       fc.property(textish, (raw) => {
         expect(discordEscapes(markdownName(raw)).liveAngles).toEqual([]);
         const staff = discordEscapes(staffText(raw));

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
 import { greentextText } from '../src/features/imaging/greentext-input.js';
@@ -17,8 +17,8 @@ describe('greentext input', () => {
     expect(greentextText(raw, link)).toMatch(/^>see #unknown-channel\s+█+ █{6}$/u);
   });
 
-  it('bounds arbitrary text while marking every non-empty line once', () => {
-    fc.assert(
+  it('bounds arbitrary text while marking every non-empty line once', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 2000 }), (raw) => {
         const text = greentextText(raw);
         const lines = text.split('\n');

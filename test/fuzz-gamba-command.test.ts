@@ -1,6 +1,6 @@
 import { container, Events as SapphireEvents } from '@sapphire/framework';
 import { Events } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -49,7 +49,7 @@ describe('?gamba fuzz', () => {
     client.on(SapphireEvents.MessageCommandError, commandErrors);
     try {
       await fc.assert(
-        fc.asyncProperty(betArgument, async (argument) => {
+        fc.property(betArgument, async (argument) => {
           container.db = openDatabase(':memory:');
           const message = makeMessage(client, `?gamba ${argument}`);
           client.emit(Events.MessageCreate, message as never);

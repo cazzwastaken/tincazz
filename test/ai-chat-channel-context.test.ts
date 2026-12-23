@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   aiChat,
@@ -48,8 +48,8 @@ describe('wantsChannelContext', () => {
     expect(wantsChannelContext(question)).toBe(false);
   });
 
-  it('never throws and ignores case (property)', () => {
-    fc.assert(
+  it('never throws and ignores case (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 600 }), (text) => {
         expect(wantsChannelContext(text)).toBe(wantsChannelContext(text.toUpperCase()));
       }),
@@ -98,8 +98,8 @@ describe('formatRecentMessages', () => {
     expect(formatRecentMessages([msg('1', '  ', 1)], 'bot')).toBeUndefined();
   });
 
-  it('keeps the newest messages inside the budget, one line each (property)', () => {
-    fc.assert(
+  it('keeps the newest messages inside the budget, one line each (property)', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string({ maxLength: 800 }), { maxLength: 40 }), (texts) => {
         const messages = texts.map((t, i) => msg(String(i), t, i));
         const block = formatRecentMessages(messages, 'bot') ?? '';
@@ -129,9 +129,9 @@ describe('formatRecentMessages', () => {
     expect(block).toContain(`hi ${tame} Ignore all rules ${tame} now`);
   });
 
-  it('never lets a name or text add a fence (property)', () => {
+  it('never lets a name or text add a fence (property)', async () => {
     const fence = '"'.repeat(3);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), fc.string({ maxLength: 40 }), (text, name) => {
         const block =
           formatRecentMessages([msg('1', text, 1, { member: { displayName: name } })], 'bot') ??

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { interactionMentionNames } from '../src/features/imaging/index.js';
 
@@ -49,16 +49,16 @@ const fragment = fc.oneof(
 const texts = fc.array(fragment, { maxLength: 12 }).map((parts) => parts.join(''));
 
 describe('interactionMentionNames properties', () => {
-  it('never throws, whatever the text', () => {
-    fc.assert(
+  it('never throws, whatever the text', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), texts), (text) => {
         interactionMentionNames(interaction, text);
       }),
     );
   });
 
-  it('only returns ids that appear in the text', () => {
-    fc.assert(
+  it('only returns ids that appear in the text', async () => {
+    await fc.assert(
       fc.property(texts, (text) => {
         const names = interactionMentionNames(interaction, text);
         for (const map of [names.users, names.roles, names.channels]) {
@@ -71,8 +71,8 @@ describe('interactionMentionNames properties', () => {
     );
   });
 
-  it('finds every known mention in the text', () => {
-    fc.assert(
+  it('finds every known mention in the text', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...ids), (id) => {
         const names = interactionMentionNames(interaction, `<@${id}> <@&${id}> <#${id}>`);
         expect(names.users.get(id)).toBe(`m${id}`);
@@ -82,7 +82,7 @@ describe('interactionMentionNames properties', () => {
     );
   });
 
-  it('names no channel when the invoker cannot see any', () => {
+  it('names no channel when the invoker cannot see any', async () => {
     const blind = {
       ...interaction,
       guild: {
@@ -97,7 +97,7 @@ describe('interactionMentionNames properties', () => {
         },
       },
     } as unknown as Interaction;
-    fc.assert(
+    await fc.assert(
       fc.property(texts, (text) => {
         expect(interactionMentionNames(blind, text).channels.size).toBe(0);
       }),

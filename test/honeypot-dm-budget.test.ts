@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { honeypotConfig, resetDmBudget, takeDm } from '../src/features/honeypot/index.js';
 
@@ -25,8 +25,8 @@ describe('honeypot DM budget', () => {
     expect(short.max / short.windowMs).toBeGreaterThan(long.max / long.windowMs);
   });
 
-  it('never lets more DMs through than any window allows', () => {
-    fc.assert(
+  it('never lets more DMs through than any window allows', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 5_000 }), { maxLength: 200 }), (gaps) => {
         resetDmBudget();
         const sent: number[] = [];

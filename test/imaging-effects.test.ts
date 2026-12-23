@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -591,8 +591,8 @@ describe('review fixes', () => {
     expect(motionLoop({ pages: 1, loop: 1 })).toBe(0);
   });
 
-  it('blendOver matches a pixel-by-pixel blend on any mix of alpha', () => {
-    fc.assert(
+  it('blendOver matches a pixel-by-pixel blend on any mix of alpha', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(0, 128, 255, 255, 255), { minLength: 12, maxLength: 12 }),
         fc.integer({ min: -2, max: 3 }),

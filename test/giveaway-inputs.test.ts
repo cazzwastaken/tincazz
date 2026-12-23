@@ -1,5 +1,5 @@
 import { escapeMarkdown } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { giveaway } from '../src/features/giveaways/config.js';
 import {
@@ -33,8 +33,8 @@ describe('giveaway inputs', () => {
     expect(parseGiveawayDuration(input)).toBe(expected);
   });
 
-  it('parses supported units and rejects durations outside the configured interval', () => {
-    fc.assert(
+  it('parses supported units and rejects durations outside the configured interval', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 50_000 }),
         fc.constantFrom(['m', 1], ['hour', 60], ['days', 1440]),
@@ -48,11 +48,11 @@ describe('giveaway inputs', () => {
     );
   });
 
-  it('keeps accepted prize names safe for embed titles and list fields', () => {
+  it('keeps accepted prize names safe for embed titles and list fields', async () => {
     expect(parseGiveawayPrize(' \n One   month \t of Nitro ')).toBe('One month of Nitro');
     expect(parseGiveawayPrize(' \t\n ')).toBeNull();
     expect(parseGiveawayPrize('x'.repeat(101))).toBeNull();
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 150 }), (input) => {
         const parsed = parseGiveawayPrize(input);
         if (parsed !== null) {
@@ -69,14 +69,14 @@ const roleId = fc.bigInt({ min: 10n ** 16n, max: 10n ** 19n - 1n }).map(String);
 const day = 86_400_000;
 
 describe('giveaway option parsers', () => {
-  it('accepts a winner count within the limits only', () => {
+  it('accepts a winner count within the limits only', async () => {
     expect(parseGiveawayWinners(1)).toBe(1);
     expect(parseGiveawayWinners(' 25 ')).toBe(25);
     expect(parseGiveawayWinners(0)).toBeNull();
     expect(parseGiveawayWinners(26)).toBeNull();
     expect(parseGiveawayWinners(2.5)).toBeNull();
     expect(parseGiveawayWinners('3 winners')).toBeNull();
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: -100, max: 100 }), (value) => {
         const valid = value >= giveaway.minWinners && value <= giveaway.maxWinners;
         expect(parseGiveawayWinners(value)).toBe(valid ? value : null);
@@ -143,8 +143,8 @@ describe('giveaway option parsers', () => {
     expect(parseRoleList(`<@&${a}> <@&${b}>`, 1)).toBeNull();
   });
 
-  it('round-trips generated role mentions', () => {
-    fc.assert(
+  it('round-trips generated role mentions', async () => {
+    await fc.assert(
       fc.property(
         fc.array(roleId, { minLength: 1, maxLength: 8 }),
         fc.array(fc.constantFrom(' ', ',', ', ', '\n', '  '), { minLength: 9, maxLength: 9 }),
@@ -174,8 +174,8 @@ describe('giveaway option parsers', () => {
     expect(parseBonusList('')).toBeNull();
   });
 
-  it('round-trips generated bonus rules and enforces the limits', () => {
-    fc.assert(
+  it('round-trips generated bonus rules and enforces the limits', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(roleId, fc.integer({ min: 0, max: 12 })), { minLength: 1, maxLength: 7 }),
         fc.constantFrom(' ', ', ', ','),
@@ -195,8 +195,8 @@ describe('giveaway option parsers', () => {
     );
   });
 
-  it('never throws on arbitrary text', () => {
-    fc.assert(
+  it('never throws on arbitrary text', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (input) => {
         parseGiveawayWinners(input);
         parseStartIn(input);

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { roundUnbiased } from '../src/features/economy/rounding.js';
 
@@ -44,8 +44,8 @@ describe('roundUnbiased (properties)', () => {
     denominator: fc.integer({ min: 1, max: 20_000 }),
   });
 
-  it('is the floor or the floor plus one, plus one exactly when draw < remainder', () => {
-    fc.assert(
+  it('is the floor or the floor plus one, plus one exactly when draw < remainder', async () => {
+    await fc.assert(
       fc.property(amounts, fc.nat(), ({ numerator, denominator }, raw) => {
         const draw = raw % denominator;
         const floor = Math.floor(numerator / denominator);
@@ -57,8 +57,8 @@ describe('roundUnbiased (properties)', () => {
     );
   });
 
-  it('is exact for every draw when the numerator is divisible', () => {
-    fc.assert(
+  it('is exact for every draw when the numerator is divisible', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 1, max: 20_000 }),
@@ -72,8 +72,8 @@ describe('roundUnbiased (properties)', () => {
     );
   });
 
-  it('averages to the exact amount over every possible draw', () => {
-    fc.assert(
+  it('averages to the exact amount over every possible draw', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 1, max: 200 }),

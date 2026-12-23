@@ -1,5 +1,5 @@
 import { AuditLogEvent } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   antinukeLimits,
@@ -144,8 +144,8 @@ describe('the sliding window', () => {
     expect(tracker.get('g')?.seen.size).toBeLessThanOrEqual(antinukeLimits.maxSeenPerGuild + 1);
   });
 
-  it('matches a simple model for actions arriving in order', () => {
-    fc.assert(
+  it('matches a simple model for actions arriving in order', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 30_000 }), { maxLength: 60 }),
         fc.integer({ min: 2, max: 8 }),

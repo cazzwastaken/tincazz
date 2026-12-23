@@ -13,7 +13,7 @@ import {
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { plainText } from '../moderation/staff-text.js';
-import { cardReply } from '../ui/index.js';
+import { cardReply, discordTime } from '../ui/index.js';
 import { trackTicket } from './activity.js';
 import { openTicketsText, ticketChannelName, ticketHeaderCard } from './cards.js';
 import { ticketAccessBits, ticketLimits } from './config.js';
@@ -23,6 +23,7 @@ import {
   getTicketCategory,
   getTicketPanel,
   markTicketOpen,
+  openCooldownEnd,
   releaseTicket,
   reserveTicket,
   setTicketChannel,
@@ -59,6 +60,9 @@ function limitText(found: readonly Ticket[], maxOpen: number): string {
     : `You already have ${found.length} open tickets, the most this server allows: ${which}.`;
 }
 
+const cooldownText = (until: number) =>
+  `You opened a ticket just now. You can open another ${discordTime(until)}.`;
+
 /** Why a member couldn't talk in a thread ticket opened from this channel, or undefined. */
 function threadRefusal(
   category: Pick<TicketCategory, 'mode'>,
@@ -71,7 +75,8 @@ function threadRefusal(
 
 /**
  * Why this member can't open a ticket of this type now, checked before a form is shown: no Send
- * Messages in Threads where a thread ticket would open, or their open ticket limit.
+ * Messages in Threads where a thread ticket would open, their open ticket limit, or their opening
+ * cooldown.
  */
 export function openRefusal(
   db: Db,
@@ -84,7 +89,9 @@ export function openRefusal(
   if (refusal) return refusal;
   const { maxOpen } = ticketSettings(db, category.guildId);
   const active = activeTicketsOf(db, category.guildId, userId, now);
-  return active.length >= maxOpen ? limitText(active, maxOpen) : undefined;
+  if (active.length >= maxOpen) return limitText(active, maxOpen);
+  const until = openCooldownEnd(db, category.guildId, userId, now);
+  return until === undefined ? undefined : cooldownText(until);
 }
 
 /** The form's answers, in question order, bounded and cleaned for storage. */
@@ -204,10 +211,10 @@ async function openChannel(
 }
 
 /**
- * Opens a ticket: reserves its number within the member's limit, makes its private thread (in the
- * panel's channel) or channel, and posts its first message, which adds the staff to a thread and
- * pings them when the type does. Anything that fails gives the number back and removes what was
- * made. Never throws.
+ * Opens a ticket: reserves its number within the member's limit and cooldown, makes its private
+ * thread (in the panel's channel) or channel, and posts its first message, which adds the staff to
+ * a thread and pings them when the type does. Anything that fails gives the number back and removes
+ * what was made. Never throws.
  */
 export async function openTicket(db: Db, request: OpenRequest, now: number): Promise<OpenResult> {
   const { guild, user } = request;
@@ -231,6 +238,9 @@ export async function openTicket(db: Db, request: OpenRequest, now: number): Pro
     now,
   );
   if ('full' in reservation) return { ok: false, reason: limitText(reservation.full, maxOpen) };
+  if ('waitUntil' in reservation) {
+    return { ok: false, reason: cooldownText(reservation.waitUntil) };
+  }
   const { ticket } = reservation;
   if (!reservation.created) {
     if (ticket.status === 'open' && ticket.channelId)

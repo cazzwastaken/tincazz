@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
@@ -237,8 +237,8 @@ describe('cleanAnswer', () => {
     expect(out.endsWith('…')).toBe(true);
   });
 
-  it('never returns more than the limit or an untrimmed string (property)', () => {
-    fc.assert(
+  it('never returns more than the limit or an untrimmed string (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 3000 }), (s) => {
         const out = cleanAnswer(s);
         expect(Array.from(out).length).toBeLessThanOrEqual(aiChat.maxReplyChars);

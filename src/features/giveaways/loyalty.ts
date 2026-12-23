@@ -1,5 +1,6 @@
-import { type SQL, sql } from 'drizzle-orm';
+import { and, eq, exists, ne, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
+import { giveawayEntries, giveaways } from '../../db/schema.js';
 import { giveaway } from './config.js';
 import type { PoolEntry } from './draw.js';
 import {
@@ -61,6 +62,37 @@ export function loyaltyWindow(
       loyalty.maxDuringTarget,
     ),
   };
+}
+
+/**
+ * When the oldest loyalty giveaway of a server that can still draw or reroll opened (Infinity when
+ * none can): history pruning keeps every `chat` row since then, and each member's newest
+ * `messagesTarget` before it, which leaves every bonus exactly as it was. An ended giveaway whose
+ * entries are pruned has nobody left to draw.
+ */
+export function oldestLoyaltyOpening(db: DbOrTx, guildId: string): number {
+  const entries = db
+    .select({ one: sql`1` })
+    .from(giveawayEntries)
+    .where(
+      and(
+        eq(giveawayEntries.guildId, giveaways.guildId),
+        eq(giveawayEntries.giveawayId, giveaways.id),
+      ),
+    );
+  const rows = db
+    .select()
+    .from(giveaways)
+    .where(
+      and(
+        eq(giveaways.guildId, guildId),
+        eq(giveaways.loyalty, true),
+        notInArray(giveaways.status, ['cancelled', 'deleted']),
+        or(ne(giveaways.status, 'ended'), exists(entries)),
+      ),
+    )
+    .all();
+  return Math.min(...rows.map((row) => giveawayOpenedAt(row) ?? row.endsAt ?? Infinity));
 }
 
 /** `points` in proportion to how far `value` is towards `target`, never below 0 or above `points`. */

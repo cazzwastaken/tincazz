@@ -19,6 +19,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production
+# The container's root is read-only (docker-compose.yml) and SQLite needs a place for temporary
+# files: without one, VACUUM and migrations that create or drop an index fail on larger databases.
+ENV SQLITE_TMPDIR=/app/data
 # sharp renders caption text through fontconfig, which the bare alpine image lacks.
 RUN apk add --no-cache fontconfig
 WORKDIR /app

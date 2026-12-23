@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ticketModes } from '../src/db/schema.js';
 import {
@@ -37,8 +37,8 @@ const action: fc.Arbitrary<SetupAction> = fc.oneof(
 );
 
 describe('setup component IDs', () => {
-  it('round-trips bound controls within Discord’s 100-character limit', () => {
-    fc.assert(
+  it('round-trips bound controls within Discord’s 100-character limit', async () => {
+    await fc.assert(
       fc.property(snowflake, snowflake, action, (actorId, originId, action) => {
         const encoded = encodeSetupId({ actorId, originId }, action);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -47,8 +47,8 @@ describe('setup component IDs', () => {
     );
   });
 
-  it('rejects extra fields and unsupported versions', () => {
-    fc.assert(
+  it('rejects extra fields and unsupported versions', async () => {
+    await fc.assert(
       fc.property(
         snowflake,
         snowflake,
@@ -63,10 +63,10 @@ describe('setup component IDs', () => {
     );
   });
 
-  it('decodes only IDs it would encode itself, into a known control', () => {
+  it('decodes only IDs it would encode itself, into a known control', async () => {
     const kinds = Object.keys(setupControls);
     const token = fc.constantFrom('', '7', '42', 'x', 't', 'c', 'all', 'mod', 'tickets', 'thread');
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...kinds, 'unknown'),
         fc.array(token, { maxLength: 4 }),

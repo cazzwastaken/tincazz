@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { socialActions, wallets } from '../src/db/schema.js';
@@ -44,8 +44,8 @@ describe('recordAction', () => {
     expect(db.select().from(socialActions).all()).toHaveLength(4);
   });
 
-  it('never counts more than once per cooldown, however often it is used', () => {
-    fc.assert(
+  it('never counts more than once per cooldown, however often it is used', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 10 * 60_000 }), { maxLength: 60 }),
         (times) => {

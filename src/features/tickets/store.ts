@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { Db, DbOrTx } from '../../db/index.js';
 import {
   guildSettings,
@@ -534,7 +534,8 @@ export interface TicketOpening {
   answers: TicketAnswer[];
 }
 
-export type TicketReservation = { ticket: Ticket; created: boolean } | { full: Ticket[] };
+export type TicketReservation =
+  { ticket: Ticket; created: boolean } | { full: Ticket[] } | { waitUntil: number };
 
 const byGuildAndId = (guildId: string, id: number) =>
   and(eq(tickets.guildId, guildId), eq(tickets.id, id));
@@ -570,9 +571,30 @@ export function activeTicketsOf(
 }
 
 /**
+ * When the member may open their next ticket here, or undefined when they may now: `openCooldownMs`
+ * after their newest ticket, whatever its status. A failed open released its row.
+ */
+export function openCooldownEnd(
+  db: DbOrTx,
+  guildId: string,
+  openerId: string,
+  now: number,
+): number | undefined {
+  const newest = db
+    .select({ at: sql<number | null>`max(${tickets.createdAt})` })
+    .from(tickets)
+    .where(and(eq(tickets.guildId, guildId), eq(tickets.openerId, openerId)))
+    .get()?.at;
+  if (newest == null) return undefined;
+  const end = newest + ticketLimits.openCooldownMs;
+  return end > now ? end : undefined;
+}
+
+/**
  * Claims a ticket number before its thread or channel exists: the row with this creation ID if
- * there is one (a retried open), `full` with the member's active tickets at `maxOpen`, or a new
- * `opening` row. One transaction, so two quick presses can't both pass the limit.
+ * there is one (a retried open), `full` with the member's active tickets at `maxOpen`,
+ * `waitUntil` inside their opening cooldown, or a new `opening` row. One transaction, so two quick
+ * presses can't both pass.
  */
 export function reserveTicket(
   db: Db,
@@ -589,6 +611,8 @@ export function reserveTicket(
     if (existing) return { ticket: existing, created: false };
     const active = activeTicketsOf(tx, opening.guildId, opening.openerId, now);
     if (active.length >= maxOpen) return { full: active };
+    const waitUntil = openCooldownEnd(tx, opening.guildId, opening.openerId, now);
+    if (waitUntil !== undefined) return { waitUntil };
     const ticket = tx
       .insert(tickets)
       .values({
@@ -816,6 +840,21 @@ export function idleTickets(db: DbOrTx, now: number, limit: number): Ticket[] {
     .limit(limit)
     .all()
     .map(({ ticket }) => ticket);
+}
+
+/** Removes the form answers of tickets that closed `answersKeptMs` ago or longer. */
+export function clearOldTicketAnswers(db: DbOrTx, now: number): number {
+  return db
+    .update(tickets)
+    .set({ answers: '[]' })
+    .where(
+      and(
+        eq(tickets.status, 'closed'),
+        lte(tickets.closedAt, now - ticketLimits.answersKeptMs),
+        ne(tickets.answers, '[]'),
+      ),
+    )
+    .run().changes;
 }
 
 /** A stored ticket's form answers; malformed JSON reads as none. */

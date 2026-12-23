@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   parsePrefixChannel,
@@ -13,8 +13,8 @@ const word = fc.stringMatching(/^[a-z0-9.,!?#]{1,8}$/u);
 const quote = fc.constantFrom(['"', '"'], ['“', '”']);
 
 describe('prefix parser properties', () => {
-  it('never throws, and every token sits inside the line', () => {
-    fc.assert(
+  it('never throws, and every token sits inside the line', async () => {
+    await fc.assert(
       fc.property(fc.string(), (line) => {
         for (const token of scanPrefix(line)) {
           expect(token.start).toBeGreaterThanOrEqual(0);
@@ -27,8 +27,8 @@ describe('prefix parser properties', () => {
     );
   });
 
-  it('keeps a quoted segment as one token, whichever quote pair wraps it', () => {
-    fc.assert(
+  it('keeps a quoted segment as one token, whichever quote pair wraps it', async () => {
+    await fc.assert(
       fc.property(fc.array(word, { minLength: 1, maxLength: 5 }), quote, (words, [open, close]) => {
         const inner = words.join(' ');
         expect(tokenizePrefix(`${open}${inner}${close} tail`)).toEqual([inner, 'tail']);
@@ -36,8 +36,8 @@ describe('prefix parser properties', () => {
     );
   });
 
-  it('reads the flags that follow a quoted reason, in any quote style', () => {
-    fc.assert(
+  it('reads the flags that follow a quoted reason, in any quote style', async () => {
+    await fc.assert(
       fc.property(fc.array(word, { minLength: 1, maxLength: 4 }), quote, (words, [open, close]) => {
         const reason = words.join(' ');
         const parsed = parsePrefixMember('ban', `${userId} ${open}${reason}${close} --duration 7d`);
@@ -46,8 +46,8 @@ describe('prefix parser properties', () => {
     );
   });
 
-  it('accepts a delete-hours value only when it is one of the choices', () => {
-    fc.assert(
+  it('accepts a delete-hours value only when it is one of the choices', async () => {
+    await fc.assert(
       fc.property(fc.nat(1000), (hours) => {
         const parsed = parsePrefixMember('ban', `${userId} spam --delete-hours ${hours}`);
         expect(parsed.ok).toBe([0, 1, 24, 168].includes(hours));
@@ -55,8 +55,8 @@ describe('prefix parser properties', () => {
     );
   });
 
-  it('keeps a plain reason verbatim whatever its spacing', () => {
-    fc.assert(
+  it('keeps a plain reason verbatim whatever its spacing', async () => {
+    await fc.assert(
       fc.property(fc.array(word, { minLength: 2, maxLength: 6 }), (words) => {
         const reason = words.join(' ');
         const parsed = parsePrefixMember('warn', `${userId} ${reason}`);

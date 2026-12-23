@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseTicketEmoji } from '../src/features/tickets/command-kit.js';
 import {
@@ -34,8 +34,8 @@ const ticketIds: fc.Arbitrary<TicketCustomId> = fc.oneof(
 );
 
 describe('ticket custom IDs', () => {
-  it('decodes what it encodes, within Discord’s 100 characters', () => {
-    fc.assert(
+  it('decodes what it encodes, within Discord’s 100 characters', async () => {
+    await fc.assert(
       fc.property(ticketIds, (ticketId) => {
         const encoded = encodeTicketId(ticketId);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -44,8 +44,8 @@ describe('ticket custom IDs', () => {
     );
   });
 
-  it('never throws on any input, and only accepts well-formed IDs', () => {
-    fc.assert(
+  it('never throws on any input, and only accepts well-formed IDs', async () => {
+    await fc.assert(
       fc.property(fc.string(), (raw) => {
         const decoded = decodeTicketId(raw);
         if (decoded) expect(encodeTicketId(decoded)).toBe(raw);
@@ -69,8 +69,8 @@ describe('ticket custom IDs', () => {
     expect(decodeTicketId(`tk:c:12:1`)).toBeUndefined();
   });
 
-  it('reads menu values as ticket type numbers only', () => {
-    fc.assert(
+  it('reads menu values as ticket type numbers only', async () => {
+    await fc.assert(
       fc.property(id, (value) => {
         expect(decodeTicketMenuValue(String(value))).toBe(value);
       }),
@@ -102,8 +102,8 @@ describe('ticket emoji', () => {
     }
   });
 
-  it('never throws and returns only a trimmed piece of the input', () => {
-    fc.assert(
+  it('never throws and returns only a trimmed piece of the input', async () => {
+    await fc.assert(
       fc.property(fc.string(), (raw) => {
         const parsed = parseTicketEmoji(raw, known);
         if (parsed !== undefined) expect(parsed).toBe(raw.trim());

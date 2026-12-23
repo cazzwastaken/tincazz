@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { members } from '../src/features/members/config.js';
 import { planReconcile, type ReconcileWallet } from '../src/features/members/reconcile.js';
@@ -31,7 +31,7 @@ it('only departs (never purges) a present wallet that just went missing', () => 
   expect(plan.purge).toEqual([]);
 });
 
-it('keeps the plan lists consistent for arbitrary input', () => {
+it('keeps the plan lists consistent for arbitrary input', async () => {
   const walletArb = fc.uniqueArray(
     fc.record({
       userId: fc.stringMatching(/^[1-9][0-9]{0,3}$/),
@@ -39,7 +39,7 @@ it('keeps the plan lists consistent for arbitrary input', () => {
     }),
     { selector: (w) => w.userId },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       walletArb,
       fc.uniqueArray(fc.stringMatching(/^[1-9][0-9]{0,3}$/)),

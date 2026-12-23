@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -28,8 +28,8 @@ describe('parseCpuMax (cgroup v2 cpu.max)', () => {
     }
   });
 
-  it('never throws and gives a positive finite number or undefined', () => {
-    fc.assert(
+  it('never throws and gives a positive finite number or undefined', async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const cpus = parseCpuMax(text);
         expect(cpus === undefined || (Number.isFinite(cpus) && cpus > 0)).toBe(true);
@@ -131,8 +131,8 @@ describe('usableCpus and imageConcurrency', () => {
     expect(imageConcurrency(1, 4)).toBe(4);
   });
 
-  it('stays within 1 and the cap for any machine', () => {
-    fc.assert(
+  it('stays within 1 and the cap for any machine', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1024 }),
         fc.option(fc.double({ min: 0.01, max: 1024, noNaN: true }), { nil: undefined }),

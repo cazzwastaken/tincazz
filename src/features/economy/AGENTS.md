@@ -6,7 +6,13 @@ balance and a `start` row (`wallets.ts`); `credit` and `debit` (`ledger.ts`) cha
 append its ledger row together; `settleStake` takes a game's bet and then pays its payouts in one
 transaction. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
 ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
-(`giveaways/loyalty.ts`): never prune or re-date them.
+(`giveaways/loyalty.ts`): never re-date them, and delete old ones only as `retention.ts` does.
+
+`retention.ts` is the daily `history-prune` job (periods in `config.ts` `retention`): old spins,
+rolls, flips and ledger rows go, in bounded batches; `player_stats` keeps the totals. Of a member's
+`chat` rows before both the cutoff and `oldestLoyaltyOpening`, the newest `messagesTarget` stay, so
+bonuses are unchanged (raising that target cannot bring pruned rows back). Play tables are pruned
+from the lowest id, so their rows must be inserted in time order.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and
@@ -39,6 +45,8 @@ from the wallet (never the card) and not duplicated per server and day. It is no
 ## Invariants
 
 - Coin amounts and timestamps are integers; a balance never goes below 0 (a database check).
-- Every balance change has its ledger row, so `test/support/ledger.ts` can rebuild each balance from
-  the ledger.
+- Every balance change writes its ledger row. Within `retention.ledgerDays` every row is kept, so a
+  wallet active then has its balance as its newest `balance_after`; the sum of all deltas
+  (`test/support/ledger.ts`) equals the balance only while nothing has been pruned. Never derive a
+  balance or a lifetime total from the history tables.
 - Logging never blocks or fails a coin move: emit after the transaction commits.

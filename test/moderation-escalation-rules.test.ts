@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { moderationDurationHints, moderationDurations } from '../src/features/duration/index.js';
@@ -70,8 +70,8 @@ describe('parseEscalationRule', () => {
     );
   });
 
-  it('accepts exactly the valid inputs, and any accepted rule is within the limits', () => {
-    fc.assert(
+  it('accepts exactly the valid inputs, and any accepted rule is within the limits', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(fc.integer({ min: -5, max: 30 }), fc.double()),
         fc.oneof(fc.constantFrom('timeout', 'kick', 'ban'), fc.string()),
@@ -100,8 +100,8 @@ describe('parseEscalationRule', () => {
     );
   });
 
-  it('never throws on arbitrary input', () => {
-    fc.assert(
+  it('never throws on arbitrary input', async () => {
+    await fc.assert(
       fc.property(
         fc.anything(),
         fc.string(),

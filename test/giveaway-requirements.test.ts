@@ -1,5 +1,5 @@
 import { type APIGuildMember, type GuildMember, SnowflakeUtil } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { giveaway } from '../src/features/giveaways/config.js';
 import {
@@ -82,8 +82,8 @@ const kinds = (verdict: EntryVerdict) =>
 describe('unreachableRequiredRoles', () => {
   const roleId = fc.constantFrom<string>('1', '2', '3', '4', '5', '6');
 
-  it('reports missing roles exactly when nobody holding existing roles could qualify', () => {
-    fc.assert(
+  it('reports missing roles exactly when nobody holding existing roles could qualify', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(roleId),
         fc.uniqueArray(roleId),
@@ -259,8 +259,8 @@ describe('evaluateEntry', () => {
     roleIds: fc.uniqueArray(roleArb, { maxLength: 2 }).map((ids) => new Set<string>(ids)),
   });
 
-  it('decides, weighs and reports consistently for any member', () => {
-    fc.assert(
+  it('decides, weighs and reports consistently for any member', async () => {
+    await fc.assert(
       fc.property(rowArb, rulesArb, blocksArb, factsArb, (row, rules, blocks, member) => {
         const verdict = evaluateEntry(row, rules, blocks, member, now);
         const held = new Set(member.roleIds);
