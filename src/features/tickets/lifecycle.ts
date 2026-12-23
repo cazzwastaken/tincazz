@@ -4,7 +4,7 @@ import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/send.js';
 import { staffText } from '../moderation/staff-text.js';
 import { trackOpenTickets, untrackTicket } from './activity.js';
-import { closeTicket } from './close.js';
+import { closeTicket, resumeTicketCloses } from './close.js';
 import { ticketPanels } from './panel.js';
 import {
   abandonOpeningTickets,
@@ -165,6 +165,7 @@ export async function ticketOpenerLeft(db: Db, guild: Guild, userId: string): Pr
  * every panel is still posted (re-posting the deleted ones). Open tickets whose thread or channel
  * was deleted while the bot was offline are closed, with no transcript: only those not in the
  * cache of a server the bot is in are asked about, and only Discord's Unknown Channel closes one.
+ * Closes a restart cut off are then finished.
  */
 export async function startTickets(db: Db, now = Date.now()): Promise<void> {
   try {
@@ -178,5 +179,6 @@ export async function startTickets(db: Db, now = Date.now()): Promise<void> {
     ({ guildId, channelId }) => guilds.cache.has(guildId) && !channels.cache.has(channelId),
   );
   await closeGoneThreads(db, missing, now);
+  await resumeTicketCloses(db, guilds.cache);
   await ticketPanels.ensureAll();
 }

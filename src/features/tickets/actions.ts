@@ -11,6 +11,7 @@ import type { DbOrTx } from '../../db/index.js';
 import { renameChannel } from '../honeypot/rename.js';
 import { plainText, staffText } from '../moderation/staff-text.js';
 import { isTicketStaff } from './checks.js';
+import { ticketClosing } from './close.js';
 import { ticketLimits } from './config.js';
 import { refreshTicketHeader, ticketPlace } from './header.js';
 import {
@@ -54,6 +55,12 @@ export function openTicketHere(db: DbOrTx, channelId: string | null): Ticket | u
   if (!channelId) return undefined;
   const ticket = ticketInChannel(db, channelId);
   return ticket?.status === 'open' ? ticket : undefined;
+}
+
+/** Why `channelId` has no open ticket to act on. */
+export function noOpenTicketHere(db: DbOrTx, channelId: string | null): string {
+  const status = channelId ? ticketInChannel(db, channelId)?.status : undefined;
+  return status === 'closing' ? ticketClosing : notInTicket;
 }
 
 /** The member acting on `ticket`, as of this interaction (a cached role can't grant staff). */

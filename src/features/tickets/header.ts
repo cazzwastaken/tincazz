@@ -1,21 +1,53 @@
 import { container } from '@sapphire/framework';
-import { ChannelType, type Guild, type TextChannel, type ThreadChannel } from 'discord.js';
+import {
+  ChannelType,
+  DiscordAPIError,
+  type Guild,
+  RESTJSONErrorCodes,
+  type TextChannel,
+  type ThreadChannel,
+} from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
 import { type HeaderFacts, ticketHeaderCard } from './cards.js';
 import { getTicketCategory, type Ticket, ticketAnswers, ticketStaffRoleIds } from './store.js';
 
-/** A ticket's thread or channel, or undefined when it is gone or unreadable. */
-export async function ticketPlace(
+export type TicketPlace = ThreadChannel | TextChannel;
+
+/**
+ * A ticket's thread or channel, or 'gone' when Discord says it doesn't exist or the bot may not see
+ * it. Throws on any other failure: that says nothing about the channel.
+ */
+export async function findTicketPlace(
   guild: Guild,
   channelId: string,
-): Promise<ThreadChannel | TextChannel | undefined> {
+): Promise<TicketPlace | 'gone'> {
   try {
     const channel = await guild.channels.fetch(channelId);
     if (channel?.isThread() || channel?.type === ChannelType.GuildText) return channel;
-  } catch {
-    // Unknown Channel, or no access: there is nothing to read or retire.
+    return 'gone';
+  } catch (error) {
+    if (
+      error instanceof DiscordAPIError &&
+      (error.code === RESTJSONErrorCodes.UnknownChannel ||
+        error.code === RESTJSONErrorCodes.MissingAccess)
+    ) {
+      return 'gone';
+    }
+    throw error;
   }
-  return undefined;
+}
+
+/** A ticket's thread or channel, or undefined when it can't be had now. */
+export async function ticketPlace(
+  guild: Guild,
+  channelId: string,
+): Promise<TicketPlace | undefined> {
+  try {
+    const place = await findTicketPlace(guild, channelId);
+    return place === 'gone' ? undefined : place;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a ticket's first message shows, from its row and its type (which may be gone). */

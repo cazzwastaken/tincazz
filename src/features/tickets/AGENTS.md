@@ -19,7 +19,7 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 | `interactions.ts`           | What the panel, form and control handlers do                                     |
 | `setup.ts`, `*-settings.ts` | The `/tickets` subcommands; `quickStartTickets` (also for the setup slice)       |
 | `lifecycle.ts`              | Channel, thread, role and member cleanup; `startTickets` at ready                |
-| `job.ts`                    | `ticket-autoclose`, hourly                                                       |
+| `job.ts`                    | `ticket-autoclose`, hourly: unfinished closes, then quiet tickets                |
 
 ## Rules
 
@@ -31,8 +31,19 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
   not ask for Mention Everyone. Pings use `allowedMentions.roles` only when `pingStaff` is on.
 - Every open reserves its number first (`reserveTicket`, keyed by the interaction ID so a retry
   finds it) and releases it when Discord refuses; rows stuck in `opening` are dropped at startup.
-- Closing is compare-and-set (`closeTicketRow`). Transcripts go only to a channel still hidden from
-  `@everyone`; a channel ticket whose transcript could not be posted is kept, not deleted.
+- A close is `open` to `closing` (compare-and-set, `beginTicketClose`: who, why, when), then the
+  transcript, DM and lock or delete, then `closed`. `resumeTicketCloses` (startup, hourly job)
+  finishes what is left, one run per ticket in the process. Only Discord refusing
+  (`discordRefused`) lets a step be given up; anything else leaves the ticket `closing`, and only
+  Unknown Channel or Missing Access mean the place is gone (`findTicketPlace`).
+- Close steps are at least once: what was posted or sent is remembered in memory only, so a restart
+  mid-close can repeat the transcript, the DM or the closing note.
+- A retried channel delete first saves what is newer than the delivered transcript
+  (`saveNewer`); a thread is retired whatever its lock state, since staff may lock one by hand.
+- `closing` counts as closed everywhere else: no controls, no activity, not against the member's
+  limit, and a deleted channel leaves its row for the close to finish.
+- Transcripts go only to a channel still hidden from `@everyone`; a channel ticket whose transcript
+  could not be posted is kept, not deleted.
 - An archived thread takes no edits (a quiet ticket archives itself after a week): `closeTicket`
   unarchives a thread before it shows the close on its first message.
 - A deleted thread or channel closes its ticket with no transcript (`ticketChannelDeleted`).

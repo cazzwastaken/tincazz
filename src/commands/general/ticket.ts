@@ -6,6 +6,7 @@ import {
   addToTicket,
   claimTicket,
   closeTicket,
+  noOpenTicketHere,
   notInTicket,
   openTicketHere,
   removeFromTicket,
@@ -83,7 +84,7 @@ export class TicketCommand extends Command {
     if (!guild?.available) return interaction.reply(errorReply(notInTicket));
     const { db } = this.container;
     const ticket = openTicketHere(db, interaction.channelId);
-    if (!ticket) return interaction.reply(errorReply(notInTicket));
+    if (!ticket) return interaction.reply(errorReply(noOpenTicketHere(db, interaction.channelId)));
     const action = interaction.options.getSubcommand() as TicketAction;
     const actor = ticketActor(db, ticket, interaction);
     const refusal =

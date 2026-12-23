@@ -14,10 +14,10 @@ import {
   unclaimTicket,
 } from './actions.js';
 import { ticketCloseModal, ticketFormModal } from './cards.js';
-import { type CloseResult, closeTicket, ticketAlreadyClosed } from './close.js';
+import { type CloseResult, closeTicket, ticketAlreadyClosed, ticketClosing } from './close.js';
 import { encodeTicketId, ticketReasonInputId } from './custom-ids.js';
 import { type OpenResult, openRefusal, openTarget, openTicket, readTicketAnswers } from './open.js';
-import { getTicket, ticketQuestionList } from './store.js';
+import { getTicket, type Ticket, ticketQuestionList } from './store.js';
 
 /**
  * What the ticket buttons, menu and forms do, kept out of `interaction-handlers/` so the handlers
@@ -123,6 +123,10 @@ export function ticketActionReply(result: ActionResult) {
 export const ticketCloseReply = (closed: CloseResult) =>
   cardReply(closed.ok ? card(accents.brand, closed.text) : card(accents.error, closed.reason));
 
+/** Why a control of a ticket that isn't open does nothing. */
+const notOpen = (status: Ticket['status'] | undefined) =>
+  errorReply(status === 'closing' ? ticketClosing : ticketAlreadyClosed);
+
 /** Claim, Unclaim or Close on a ticket's first message; Close asks for a reason first. */
 export async function ticketControl(
   interaction: ButtonInteraction,
@@ -133,7 +137,7 @@ export async function ticketControl(
   if (!guild) return;
   const { db } = container;
   const ticket = getTicket(db, guild.id, ticketId);
-  if (ticket?.status !== 'open') return interaction.reply(errorReply(ticketAlreadyClosed));
+  if (ticket?.status !== 'open') return interaction.reply(notOpen(ticket?.status));
   const actor = ticketActor(db, ticket, interaction);
   const refusal = ticketActionRefusal(kind, ticket, actor);
   if (refusal) return interaction.reply(errorReply(refusal));
@@ -155,7 +159,7 @@ export async function submitCloseForm(
   if (!guild) return;
   const { db } = container;
   const ticket = getTicket(db, guild.id, ticketId);
-  if (ticket?.status !== 'open') return interaction.reply(errorReply(ticketAlreadyClosed));
+  if (ticket?.status !== 'open') return interaction.reply(notOpen(ticket?.status));
   const actor = ticketActor(db, ticket, interaction);
   const refusal = ticketActionRefusal('close', ticket, actor);
   if (refusal) return interaction.reply(errorReply(refusal));

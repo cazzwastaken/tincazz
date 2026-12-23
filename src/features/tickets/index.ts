@@ -2,6 +2,7 @@ export {
   type ActionResult,
   addToTicket,
   claimTicket,
+  noOpenTicketHere,
   notInTicket,
   openTicketHere,
   removeFromTicket,
@@ -36,7 +37,13 @@ export {
   ticketTranscriptConflict,
   unmentionableStaffRoles,
 } from './checks.js';
-export { type CloseRequest, type CloseResult, closeTicket, ticketAlreadyClosed } from './close.js';
+export {
+  type CloseRequest,
+  type CloseResult,
+  closeTicket,
+  ticketAlreadyClosed,
+  ticketClosing,
+} from './close.js';
 export {
   type TicketCommandDeps,
   ticketStaffRoleProblem,

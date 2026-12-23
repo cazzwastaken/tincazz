@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Job } from '../scheduler/runner.js';
-import { closeTicket } from './close.js';
+import { closeTicket, resumeTicketCloses } from './close.js';
 import { ticketLimits } from './config.js';
 import { idleTickets, ticketSettings } from './store.js';
 
@@ -8,14 +8,16 @@ import { idleTickets, ticketSettings } from './store.js';
 const scanned = 1_000;
 
 /**
- * Hourly: closes open tickets with no member message for their server's auto-close time, oldest
- * first and at most `autoCloseBatch` a run, each with its transcript.
+ * Hourly: finishes closes still `closing`, then closes open tickets with no member message for
+ * their server's auto-close time, oldest first and at most `autoCloseBatch` a run, each with its
+ * transcript.
  */
 export const ticketAutoCloseJob: Job = {
   name: 'ticket-autoclose',
   everyMs: ticketLimits.autoCloseEveryMs,
   async run(client, now) {
     const { db } = container;
+    await resumeTicketCloses(db, client.guilds.cache);
     const due = idleTickets(db, now, scanned)
       .filter((ticket) => client.guilds.cache.has(ticket.guildId))
       .slice(0, ticketLimits.autoCloseBatch);

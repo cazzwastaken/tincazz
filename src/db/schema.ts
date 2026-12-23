@@ -874,13 +874,14 @@ export const ticketQuestions = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.categoryId, table.position] })],
 );
 
-export const ticketStatuses = ['opening', 'open', 'closed'] as const;
+export const ticketStatuses = ['opening', 'open', 'closing', 'closed'] as const;
 export type TicketStatus = (typeof ticketStatuses)[number];
 
 /**
  * One ticket. The row is the claim, inserted (`opening`) before its thread or channel is created,
  * and `creation_id` (the opening interaction's ID) makes a retried open create one ticket. `id` is
- * numbered per server. `category_id` may name a category deleted since.
+ * numbered per server. `category_id` may name a category deleted since. `closing` is a decided close
+ * whose transcript, DM and thread or channel are still being dealt with.
  */
 export const tickets = sqliteTable(
   'tickets',

@@ -14,13 +14,18 @@ import {
   encodeTicketId,
   getTicket,
   openTicket,
+  startTickets,
   type Ticket,
   ticketAlreadyClosed,
+  ticketAutoCloseJob,
+  ticketClosing,
   ticketLimits,
   ticketPanels,
   ticketReasonInputId,
 } from '../src/features/tickets/index.js';
 import {
+  beginTicketClose,
+  closeTicketsInChannel,
   setTicketTranscripts,
   type TicketCategory,
   type TicketPanel,
@@ -478,7 +483,7 @@ describe('closing twice', () => {
     ]);
 
     expect(first.ok).toBe(true);
-    expect(second).toEqual({ ok: false, reason: ticketAlreadyClosed });
+    expect(second).toEqual({ ok: false, reason: ticketClosing });
     expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
       status: 'closed',
       closedBy: ids.staff,
@@ -583,5 +588,260 @@ describe('the Close button', () => {
       closeReason: null,
     });
     expect(cardText(world.dms.get(ids.opener)?.[0])).not.toContain('Reason:');
+  });
+});
+
+/** Discord not answering: no refusal, just a dropped request. */
+const dropped = () => new Error('socket hang up');
+
+/** The hourly job's run, by a client in the ticket server. */
+const nextRun = () =>
+  ticketAutoCloseJob.run(
+    { guilds: { cache: new Collection([[ids.guild, world.guild]]) } } as never,
+    closedAt + 3_600_000,
+  );
+
+const statusOf = (ticket: Pick<Ticket, 'id'>) => getTicket(db, ids.guild, ticket.id)?.status;
+
+const stillClosing = {
+  ok: true,
+  text: "Ticket #1 is closing, but Discord didn't answer: I'll finish it within the hour.",
+};
+
+describe('a close Discord interrupts', () => {
+  it.each([
+    ['the channel fetch drops', () => world.guild.channels.fetch.mockRejectedValueOnce(dropped())],
+    [
+      'the channel fetch meets a server error',
+      () =>
+        world.guild.channels.fetch.mockRejectedValueOnce(
+          discordError(RESTJSONErrorCodes.GeneralError, 503),
+        ),
+    ],
+  ])('stays closing when %s, and the next run finishes it', async (_case, fail) => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    fail();
+
+    expect(await close(ticket)).toEqual(stillClosing);
+    expect(statusOf(ticket)).toBe('closing');
+    expect(channel.delete).not.toHaveBeenCalled();
+    expect(world.dms.size).toBe(0);
+
+    await nextRun();
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      closedBy: ids.staff,
+      closeReason: 'Fixed in 1.2',
+      closedAt,
+    });
+    expect(world.transcripts.send).toHaveBeenCalledOnce();
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+    expect(channel.delete).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a history page that dropped instead of saving a cut transcript', async () => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    channel.messages.fetch.mockRejectedValueOnce(dropped());
+
+    expect(await close(ticket)).toEqual(stillClosing);
+    expect(world.transcripts.send).not.toHaveBeenCalled();
+    expect(channel.delete).not.toHaveBeenCalled();
+
+    await nextRun();
+
+    expect(fileText(postedTranscript())).not.toContain('The transcript stops here');
+    expect(statusOf(ticket)).toBe('closed');
+    expect(channel.delete).toHaveBeenCalledOnce();
+  });
+
+  it('neither posts the transcript nor DMs again when only the delete has to be retried', async () => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    channel.delete.mockRejectedValueOnce(dropped());
+
+    expect(await close(ticket)).toEqual(stillClosing);
+    await nextRun();
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(world.transcripts.send).toHaveBeenCalledOnce();
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+    expect(channel.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves what was written since the transcript before retrying the delete', async () => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    say(world, channel, ids.opener, 'Before');
+    channel.delete.mockRejectedValueOnce(dropped());
+    await close(ticket);
+    say(world, channel, ids.staff, 'After');
+
+    // The check itself dropping leaves the channel for another run.
+    channel.messages.fetch.mockRejectedValueOnce(dropped());
+    await nextRun();
+    expect(statusOf(ticket)).toBe('closing');
+    expect(channel.delete).toHaveBeenCalledOnce();
+
+    await nextRun();
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(world.transcripts.send).toHaveBeenCalledTimes(2);
+    const more = fileText(world.transcripts.send.mock.calls[1]?.[0]);
+    expect(more).toContain('After');
+    expect(more).not.toContain('Before');
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+    expect(channel.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the channel when what was written since cannot be posted', async () => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    channel.delete.mockRejectedValueOnce(dropped());
+    await close(ticket);
+    say(world, channel, ids.staff, 'After');
+    world.transcripts.view.everyone = memberBits;
+
+    await nextRun();
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(channel.delete).toHaveBeenCalledOnce();
+    expect(cardText(channel.send.mock.calls.at(-1)?.[0])).toContain('this channel stays');
+  });
+
+  it('DMs what was written since when there is no transcript channel', async () => {
+    const { ticket, channel } = await channelTicket();
+    channel.delete.mockRejectedValueOnce(dropped());
+    await close(ticket);
+    say(world, channel, ids.staff, 'After');
+
+    await nextRun();
+
+    const dms = world.dms.get(ids.opener) ?? [];
+    expect(dms).toHaveLength(2);
+    expect(fileText(dms[1])).toContain('After');
+    expect(channel.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the controls of a thread staff had locked and archived by hand', async () => {
+    const { ticket, thread } = await threadTicket();
+    thread.locked = true;
+    thread.archived = true;
+
+    await close(ticket);
+
+    expect(cardButtons(thread.edits[0]?.payload)).toEqual([]);
+    expect(thread).toMatchObject({ locked: true, archived: true });
+    expect(statusOf(ticket)).toBe('closed');
+  });
+
+  it('posts its closing note once when only the lock has to be retried', async () => {
+    const { ticket, thread } = await threadTicket();
+    thread.edit.mockRejectedValueOnce(dropped());
+    const sent = thread.send.mock.calls.length;
+
+    await close(ticket);
+    expect(statusOf(ticket)).toBe('closing');
+    await nextRun();
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(thread).toMatchObject({ locked: true, archived: true });
+    expect(thread.send).toHaveBeenCalledTimes(sent + 1);
+  });
+
+  it('is finished at startup after a restart', async () => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    // As a process that stopped right after deciding the close left it.
+    beginTicketClose(db, ids.guild, ticket.id, { closedBy: ids.staff, reason: 'Done' }, closedAt);
+    client.guilds.cache.set(ids.guild, world.guild as never);
+    try {
+      await startTickets(db);
+    } finally {
+      client.guilds.cache.delete(ids.guild);
+    }
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(fileText(postedTranscript())).toContain('Reason: Done');
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+    expect(channel.delete).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['Unknown Channel', RESTJSONErrorCodes.UnknownChannel],
+    ['Missing Access', RESTJSONErrorCodes.MissingAccess],
+  ])('closes without a transcript on %s', async (_case, code) => {
+    transcriptsOn();
+    const { ticket, channel } = await channelTicket();
+    world.guild.channels.fetch.mockRejectedValueOnce(discordError(code));
+
+    expect(await close(ticket)).toMatchObject({ ok: true });
+
+    expect(statusOf(ticket)).toBe('closed');
+    expect(channel.delete).not.toHaveBeenCalled();
+    expect(world.transcripts.send).not.toHaveBeenCalled();
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+  });
+
+  it('keeps who closed it when the channel is deleted before it is finished', async () => {
+    const { ticket, channel } = await channelTicket();
+    channel.delete.mockRejectedValueOnce(dropped());
+    await close(ticket);
+
+    expect(closeTicketsInChannel(db, channel.id, 'Deleted', closedAt + 1)).toEqual([]);
+    world.channels.delete(channel.id);
+    await nextRun();
+
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'closed',
+      closedBy: ids.staff,
+      closeReason: 'Fixed in 1.2',
+    });
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+  });
+
+  it('runs one close at a time, and says so to a second press', async () => {
+    transcriptsOn();
+    const { ticket, thread } = await threadTicket();
+
+    const first = close(ticket);
+    const [second] = await Promise.all([close(ticket, ids.opener), nextRun()]);
+
+    expect(second).toEqual({ ok: false, reason: ticketClosing });
+    expect((await first).ok).toBe(true);
+    expect(world.transcripts.send).toHaveBeenCalledOnce();
+    expect(world.dms.get(ids.opener)).toHaveLength(1);
+    expect(thread.edit).toHaveBeenCalledOnce();
+  });
+
+  it('answers the Close button of a closing ticket privately', async () => {
+    const { ticket, thread } = await threadTicket();
+    thread.edit.mockRejectedValueOnce(dropped());
+    await close(ticket);
+
+    const press = await interact(
+      client,
+      ticketButton(
+        client,
+        world,
+        encodeTicketId({ kind: 'close', guildId: ids.guild, ticketId: ticket.id }),
+        { userId: ids.opener, channelId: thread.id },
+      ),
+    );
+
+    expect(privateText(press)).toBe(ticketClosing);
+    expect(press.showModal).not.toHaveBeenCalled();
+  });
+
+  it('does not count a closing ticket against its opener', async () => {
+    const target = seedPanel(db, { category: { mode: 'channel' } });
+    const ticket = await openFrom(target);
+    world.created[0]?.delete.mockRejectedValueOnce(dropped());
+    await close(ticket);
+    expect(statusOf(ticket)).toBe('closing');
+
+    expect((await openFrom(target)).id).toBe(ticket.id + 1);
   });
 });
