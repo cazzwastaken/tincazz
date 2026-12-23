@@ -21,6 +21,22 @@ export const bailout = {
 /** Hourly bonus: coins per full hour since the last collect, stacking up to `maxHours`. */
 export const collect = { perHour: 25, maxHours: 12 } as const;
 
+/**
+ * How long history rows are kept (totals and boards are in `player_stats` and stay). The daily
+ * `history-prune` job deletes older ones, `batch` rows at a time with the event loop free in
+ * between, at most `maxRowsPerRun` per table; the rest go on its next run.
+ */
+export const retention = {
+  /** Spins, dice rolls and coinflips. */
+  playDays: 90,
+  /** Coin changes; `chat` rows the giveaway loyalty bonus counts are kept longer. */
+  ledgerDays: 365,
+  batch: 500,
+  /** Wallets whose ledger is pruned between two yields. */
+  memberBatch: 20,
+  maxRowsPerRun: 50_000,
+} as const;
+
 export const chatReward = { amount: 5, cooldownMs: 60_000 } as const;
 
 export const admin = { maxAmount: 1_000_000, reasonMaxLength: 200 } as const;

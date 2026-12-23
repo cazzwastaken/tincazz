@@ -20,7 +20,7 @@ export function coinHistory(db: DbOrTx, guildId: string, userId: string): CoinHi
     })
     .from(ledger)
     .where(and(eq(ledger.guildId, guildId), eq(ledger.userId, userId)))
-    .orderBy(desc(ledger.id))
+    .orderBy(desc(ledger.createdAt), desc(ledger.id))
     .limit(10)
     .all();
 }

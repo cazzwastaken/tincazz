@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { ChannelType, Events, MessageFlags } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { dailyReminderText } from '../src/features/economy/daily-reminder.js';
@@ -248,8 +248,8 @@ describe('economy button IDs', () => {
     }
   });
 
-  it('round-trips every ID', () => {
-    fc.assert(
+  it('round-trips every ID', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('collect' as const, 'remind' as const),
         fc.stringMatching(/^[0-9]{1,20}$/),
@@ -263,8 +263,8 @@ describe('economy button IDs', () => {
     );
   });
 
-  it('only decodes what it would encode', () => {
-    fc.assert(
+  it('only decodes what it would encode', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),

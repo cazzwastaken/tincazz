@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/index.js';
 import { ledger } from '../src/db/schema.js';
@@ -93,10 +93,10 @@ describe('loyaltyBonus', () => {
     expect(bonus(null, 0, 0)).toBe(0);
   });
 
-  it('stays whole, within bounds, and never falls as any part grows', () => {
+  it('stays whole, within bounds, and never falls as any part grows', async () => {
     const count = fc.nat(100_000);
     const age = fc.integer({ min: -day, max: 10 * year });
-    fc.assert(
+    await fc.assert(
       fc.property(age, count, count, age, count, count, (a, m, d, moreA, moreM, moreD) => {
         const low = bonus(endsAt - a, m, d);
         const high = bonus(endsAt - Math.max(a, moreA), Math.max(m, moreM), Math.max(d, moreD));

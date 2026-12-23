@@ -83,7 +83,8 @@ export const ledger = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (table) => [
-    index('ledger_user_idx').on(table.guildId, table.userId, table.id),
+    // By time, so cashback reads one day; `/coins history` and retention walk it too.
+    index('ledger_user_time_idx').on(table.guildId, table.userId, table.createdAt),
     // A member's rewarded chat messages by time: what a giveaway's loyalty bonus counts.
     index('ledger_chat_idx')
       .on(table.guildId, table.userId, table.createdAt)

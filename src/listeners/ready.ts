@@ -4,6 +4,7 @@ import { createAiChatPruneJob } from '../features/ai-chat/index.js';
 import { seedAntinukeProtection } from '../features/antinuke/index.js';
 import { createDatabaseBackupJob } from '../features/backup/index.js';
 import { restoreChallengeCards } from '../features/coinflip/index.js';
+import { createHistoryPruneJob } from '../features/economy/retention.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
 import { gatePanel } from '../features/gate/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
@@ -66,6 +67,7 @@ export class ReadyListener extends Listener {
       createAiChatPruneJob(),
       createReminderPruneJob(),
       createGiveawayPruneJob(),
+      createHistoryPruneJob(),
       createHoneypotRotationJob(),
       ticketAutoCloseJob,
     ]);

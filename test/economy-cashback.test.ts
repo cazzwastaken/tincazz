@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import type { LedgerReason } from '../src/db/schema.js';
@@ -144,8 +144,8 @@ describe('claimDaily with cashback', () => {
 describe('cashback against the house edge', () => {
   const share = cashback.stakeShareBps / 10_000;
 
-  it('never pays more than 0.5% of the stakes, whatever the loss', () => {
-    fc.assert(
+  it('never pays more than 0.5% of the stakes, whatever the loss', async () => {
+    await fc.assert(
       fc.property(fc.nat(10_000_000), fc.nat(10_000_000), (staked, lost) => {
         expect(cashbackOf({ net: -lost, staked })).toBeLessThanOrEqual(staked * share);
       }),
