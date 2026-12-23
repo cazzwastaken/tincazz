@@ -10,11 +10,7 @@ import type { ReactionCount, Reactor } from './score.js';
  * the request may or may not have gone through.
  */
 export type HallErrorKind =
-  | 'unknown-message'
-  | 'unknown-channel'
-  | 'forbidden'
-  | 'rejected'
-  | 'other';
+  'unknown-message' | 'unknown-channel' | 'forbidden' | 'rejected' | 'other';
 
 export class HallDiscordError extends Error {
   // Not a parameter property: Node's type stripping (used to load pieces in tests) rejects those.

@@ -54,10 +54,7 @@ export interface TemplateContext {
 }
 
 type AnyMember =
-  | GuildMember
-  | APIInteractionGuildMember
-  | APIInteractionDataResolvedGuildMember
-  | null;
+  GuildMember | APIInteractionGuildMember | APIInteractionDataResolvedGuildMember | null;
 
 /**
  * The name shown for a user: their server nickname, else their display name, else username, skipping

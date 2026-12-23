@@ -4,8 +4,7 @@ import { honeypotConfig } from './config.js';
 export type GuardOutcome = 'softbanned' | 'failed';
 
 export type GuardEntry =
-  | { state: 'in-flight' }
-  | { state: 'done'; outcome: GuardOutcome; until: number };
+  { state: 'in-flight' } | { state: 'done'; outcome: GuardOutcome; until: number };
 
 export type GuardResult = { begun: true } | { begun: false; blockedBy: 'in-flight' | GuardOutcome };
 

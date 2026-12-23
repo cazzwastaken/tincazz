@@ -154,8 +154,7 @@ export function formatResults(
 }
 
 export type SearchResult =
-  | { kind: 'ok'; text: string; items: SearchItem[] }
-  | { kind: 'error'; reason: string };
+  { kind: 'ok'; text: string; items: SearchItem[] } | { kind: 'error'; reason: string };
 
 export interface SearchOptions {
   fetch: typeof fetch;

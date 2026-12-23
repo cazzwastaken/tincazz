@@ -227,8 +227,7 @@ export function createTransport(resolver: Resolver = systemResolver): Transport 
 // Fetching and reading a page
 
 export type PageResult =
-  | { kind: 'ok'; url: string; title: string; text: string }
-  | { kind: 'error'; reason: string };
+  { kind: 'ok'; url: string; title: string; text: string } | { kind: 'error'; reason: string };
 
 const redirects = new Set([301, 302, 303, 307, 308]);
 const textTypes = new Set([

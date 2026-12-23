@@ -1,7 +1,6 @@
 /** What a player bets on. Exact totals are 2-12 except 7, which has its own call. */
 export type DiceCall =
-  | { kind: 'high' | 'low' | 'seven' | 'doubles' }
-  | { kind: 'exact'; target: number };
+  { kind: 'high' | 'low' | 'seven' | 'doubles' } | { kind: 'exact'; target: number };
 
 export const defaultCall: DiceCall = { kind: 'high' };
 

@@ -1,6 +1,5 @@
 export type ReminderButton =
-  | { kind: 'snooze'; id: number; preset: 0 | 1 | 2 }
-  | { kind: 'stop'; id: number };
+  { kind: 'snooze'; id: number; preset: 0 | 1 | 2 } | { kind: 'stop'; id: number };
 
 const prefix = 'rem';
 

@@ -12,16 +12,10 @@ import {
 } from './store.js';
 
 export type RerollRefusal =
-  | 'not-ended'
-  | 'coins'
-  | 'drop'
-  | 'no-eligible'
-  | 'not-a-winner'
-  | 'busy';
+  'not-ended' | 'coins' | 'drop' | 'no-eligible' | 'not-a-winner' | 'busy';
 
 export type RerollResult =
-  | { ok: true; winners: string[]; replaced: string[] }
-  | { ok: false; reason: RerollRefusal };
+  { ok: true; winners: string[]; replaced: string[] } | { ok: false; reason: RerollRefusal };
 
 export interface RerollOptions {
   /** Replace only this current winner; without it every current winner is redrawn. */

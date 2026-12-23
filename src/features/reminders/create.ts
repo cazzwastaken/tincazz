@@ -29,8 +29,7 @@ export function channelProblem(
 }
 
 export type SavedReminder =
-  | { ok: true; card: ReturnType<typeof createdCard> }
-  | { ok: false; error: string };
+  { ok: true; card: ReturnType<typeof createdCard> } | { ok: false; error: string };
 
 /**
  * The one place a reminder is created, for every way of setting one: the cap, the mod log of a
