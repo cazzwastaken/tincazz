@@ -320,6 +320,7 @@ function coinsPage(prefix: string): Page {
         `\`/daily\`: ${coins(daily.base)} coins plus ${coins(daily.perStreakDay)} per streak day (up to ${daily.streakCap} days)`,
         `Plus ${cashback.percent}% cashback on yesterday's gambling losses (at most ${cashback.stakeShareBps / 100}% of what you staked, and ${coins(cashback.max)})`,
         `\`/collect\`: ${coins(collect.perHour)} coins per hour, stacking for up to ${collect.maxHours} hours`,
+        `Also \`${prefix}daily\`, \`${prefix}collect\` and \`${prefix}bailout\`. The daily card has **Collect** and **Remind me** (a DM when your next daily opens).`,
         `Chatting: ${coins(chatReward.amount)} coins per message, at most once every ${seconds(chatReward.cooldownMs)} seconds`,
       ].join('\n'),
       [
