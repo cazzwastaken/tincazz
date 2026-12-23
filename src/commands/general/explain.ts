@@ -50,8 +50,6 @@ export class ExplainCommand extends Command {
     ) {
       return interaction.reply(errorReply(menuReplies.badMessage));
     }
-    const target = await interaction.channel?.messages.fetch(ref.messageId).catch(() => undefined);
-    if (!target) return interaction.reply(errorReply(menuReplies.badMessage));
-    return explainMessage(interaction, createAiChatDeps(this.container), target);
+    return explainMessage(interaction, createAiChatDeps(this.container), ref.messageId);
   }
 }

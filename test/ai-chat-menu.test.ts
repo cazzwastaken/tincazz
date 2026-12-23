@@ -1,6 +1,6 @@
-import { MessageFlags } from 'discord.js';
+import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { eq } from 'drizzle-orm';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
@@ -56,6 +56,14 @@ function deps(overrides: Partial<AiChatDeps['runtime']> = {}): AiChatDeps {
 }
 
 function interaction(target: Record<string, unknown> = {}) {
+  const message = {
+    id: 't1',
+    content: 'hola mundo',
+    embeds: [],
+    author: { id: '9', username: 'pedro' },
+    member: { displayName: 'Pedro' },
+    ...target,
+  };
   return {
     id: 'i1',
     guildId: '2',
@@ -63,15 +71,14 @@ function interaction(target: Record<string, unknown> = {}) {
     user: { id: '1', username: 'asker', displayName: 'Asker' },
     member: { displayName: 'Asker' },
     guild: { name: 'Hacking', members: { me: { id: 'bot' } } },
-    channel: { id: '3', name: 'general', isThread: () => false },
-    targetMessage: {
-      id: 't1',
-      content: 'hola mundo',
-      embeds: [],
-      author: { id: '9', username: 'pedro' },
-      member: { displayName: 'Pedro' },
-      ...target,
+    channel: {
+      id: '3',
+      name: 'general',
+      isThread: () => false,
+      messages: { fetch: vi.fn(async (_id: unknown): Promise<unknown> => message) },
     },
+    memberPermissions: new PermissionsBitField(PermissionsBitField.All),
+    appPermissions: new PermissionsBitField(PermissionsBitField.All),
     reply: vi.fn(async (_options: unknown) => ({})),
     deferReply: vi.fn(async () => undefined),
     editReply: vi.fn(async (_options: unknown) => ({ id: 'r1' })),
@@ -84,8 +91,7 @@ function interaction(target: Record<string, unknown> = {}) {
 const sentBody = () =>
   JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body));
 
-const run = (i: ReturnType<typeof interaction>, d = deps()) =>
-  explainMessage(i as never, d, i.targetMessage as never);
+const run = (i: ReturnType<typeof interaction>, d = deps()) => explainMessage(i as never, d, 't1');
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -159,7 +165,7 @@ describe('/explain', () => {
       flags: MessageFlags.Ephemeral,
     });
     const nokey = interaction();
-    await explainMessage(nokey as never, undefined, nokey.targetMessage as never);
+    await explainMessage(nokey as never, undefined, 't1');
     expect(nokey.reply).toHaveBeenCalledWith({
       content: menuReplies.unavailable,
       flags: MessageFlags.Ephemeral,
@@ -196,10 +202,55 @@ describe('/explain', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['View Channel', PermissionFlagsBits.ViewChannel],
+    ['Read Message History', PermissionFlagsBits.ReadMessageHistory],
+  ])('answers a member without %s as for a missing message, unfetched', async (_name, bit) => {
+    const i = interaction();
+    // Without Administrator, which would grant everything.
+    const rest = PermissionsBitField.All & ~(bit | PermissionFlagsBits.Administrator);
+    i.memberPermissions = new PermissionsBitField(rest);
+    await run(i);
+    expect(i.reply).toHaveBeenCalledWith({
+      content: menuReplies.badMessage,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(i.deferReply).not.toHaveBeenCalled();
+    expect(i.channel.messages.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch where the bot cannot read', async () => {
+    const i = interaction();
+    i.appPermissions = new PermissionsBitField(PermissionFlagsBits.ViewChannel);
+    await run(i);
+    expect(i.reply).toHaveBeenCalledWith({
+      content: menuReplies.cannot,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(i.channel.messages.fetch).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges before fetching, then refuses a missing message privately', async () => {
+    const i = interaction();
+    i.channel.messages.fetch.mockImplementation(async () => {
+      expect(i.deferReply).toHaveBeenCalled();
+      throw new Error('Unknown Message');
+    });
+    await run(i);
+    expect(i.channel.messages.fetch).toHaveBeenCalledWith('t1');
+    expect(i.deleteReply).toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
+      content: menuReplies.badMessage,
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('has nothing to explain in a message without text', async () => {
     const i = interaction({ content: '  ', embeds: [] });
     await run(i);
-    expect(i.reply).toHaveBeenCalledWith({
+    expect(i.deleteReply).toHaveBeenCalled();
+    expect(i.followUp).toHaveBeenCalledWith({
       content: menuReplies.noText,
       flags: MessageFlags.Ephemeral,
     });
@@ -240,15 +291,9 @@ describe('/explain', () => {
   it('does not read the channel for the menu itself, even when the server opted in', async () => {
     setAiChatChannelContext(db, '2', true, 1);
     const i = interaction();
-    const fetchRecent = vi.fn(async () => ({ values: () => [] }));
-    (i as { channel: unknown }).channel = {
-      id: '3',
-      name: 'general',
-      isThread: () => false,
-      messages: { fetch: fetchRecent },
-    };
     await run(i);
-    expect(fetchRecent).not.toHaveBeenCalled();
+    // Only the explained message, never a page of recent ones.
+    expect(i.channel.messages.fetch.mock.calls).toEqual([['t1']]);
     expect(i.editReply).toHaveBeenCalled();
   });
 
@@ -300,8 +345,8 @@ describe('parseMessageRef', () => {
     }
   });
 
-  it('returns only digits, whatever it is given (property)', () => {
-    fc.assert(
+  it('returns only digits, whatever it is given (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (text) => {
         const ref = parseMessageRef(text);
         if (ref) expect(ref.messageId).toMatch(/^\d{15,25}$/);

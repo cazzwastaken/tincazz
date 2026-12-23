@@ -39,7 +39,7 @@ read text and code files attached to a question (see "Attachments").
 - **`/explain message:<link or ID>`** asks the model about a message in the current channel (Copy
   Message Link, or its ID), in the channel, through the same limits, budget and memory as a mention (replying to its
   answer continues the conversation). It translates a message that is not in English and
-  shortens a long one first. It keeps up to 4000 characters of the message. It never reads the channel's recent messages. Regenerate on its answer asks again from a 400-character excerpt of the message, not the whole of it, and pictures are not kept.
+  shortens a long one first. You and the bot both need View Channel and Read Message History there; refusals are shown only to you. It keeps up to 4000 characters of the message. It never reads the channel's recent messages. Regenerate on its answer asks again from a 400-character excerpt of the message, not the whole of it, and pictures are not kept.
 - **Regenerate** and **Shorter** buttons sit under every answer. Only the person who asked can
   press them. Regenerate asks the same question again from the same earlier turns; Shorter asks the
   model to shorten that answer. Both edit the answer in place, count like a new question for the

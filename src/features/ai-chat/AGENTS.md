@@ -106,11 +106,11 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   remember (`store`), a larger quote (`quotedMaxChars`), `viaInteraction` (no channel permission
   check) and `keepOnFailure` (a failure is not posted over the answer being replaced).
   `interactionAsMessage` presents an interaction as the message the path reads.
-- `menu.ts` (`/explain message:<link or ID>`, the `explain` command): the message must be in the
-  channel it is used in. It defers publicly, asks through `answerMention`, and on a skip deletes the
-  placeholder and answers privately (`menuReplies`). It is a slash command, not a message context
-  menu: Discord allows 15 message context menus per app (`test/install-types.test.ts` counts
-  them), and each one crowds the Apps menu of every message.
+- `menu.ts` (`/explain message:<link or ID>`, the `explain` command): only messages of the channel
+  it is used in, and member and bot need View Channel and Read Message History (a member without
+  them gets the missing-message reply). Local checks, a public defer, then the fetch; a later
+  refusal deletes the placeholder and answers privately. Slash, not a message context menu:
+  Discord allows 15 of those per app (`test/install-types.test.ts`).
 - `answer-buttons.ts` / `buttons.ts` / `custom-ids.ts`: Regenerate and Shorter under every
   answer (`aichat:redo`, `aichat:short`; the turn is looked up from the message ID, so the
   custom ID carries nothing). Only the asker (`ai_chat_turns.user_id`) can press, in the same

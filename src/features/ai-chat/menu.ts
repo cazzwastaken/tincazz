@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, Message } from 'discord.js';
+import { type ChatInputCommandInteraction, PermissionFlagsBits } from 'discord.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { aiChat, menuReplies } from './config.js';
 import { editPayload, privately } from './edit.js';
@@ -42,15 +42,18 @@ export function parseMessageRef(
     : undefined;
 }
 
+const readPermissions = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
+
 /**
- * `/explain`: asks the model about the message it was used on, through the
- * same path, limits and budget as an @-mention, and answers in the channel. Without a deps
- * (AI chat off) it says so privately.
+ * `/explain`: asks the model about a message of this channel, through the same path, limits and
+ * budget as an @-mention, and answers in the channel. Every refusal is private. What needs no
+ * network is checked first, then it defers, then it fetches the message: a fetch can outlast the
+ * three seconds an interaction gets. Without a deps (AI chat off) it says so.
  */
 export async function explainMessage(
   interaction: ChatInputCommandInteraction,
   deps: AiChatDeps | undefined,
-  target: Message,
+  messageId: string,
 ) {
   const { guildId, channel } = interaction;
   if (!deps || !guildId || !channel) {
@@ -62,12 +65,26 @@ export async function explainMessage(
   ) {
     return interaction.reply(privately(menuReplies.off));
   }
-  if (target.content.trim() === '' && target.embeds.length === 0) {
-    return interaction.reply(privately(menuReplies.noText));
+  // The bot can often read what the member cannot: answered like a message that is not there.
+  if (!interaction.memberPermissions?.has(readPermissions)) {
+    return interaction.reply(privately(menuReplies.badMessage));
+  }
+  if (!interaction.appPermissions.has(readPermissions)) {
+    return interaction.reply(privately(menuReplies.cannot));
   }
 
-  // The answer can take far longer than the three seconds an interaction gets.
+  // Public, for the answer. The answer can also take far longer than three seconds.
   await interaction.deferReply();
+  // Drops the "thinking" placeholder and says why, privately.
+  const refuse = async (text: string) => {
+    await interaction.deleteReply().catch(() => undefined);
+    return interaction.followUp(privately(text));
+  };
+  const target = await channel.messages.fetch(messageId).catch(() => undefined);
+  if (!target) return refuse(menuReplies.badMessage);
+  if (target.content.trim() === '' && target.embeds.length === 0) {
+    return refuse(menuReplies.noText);
+  }
   const message = interactionAsMessage(interaction, channel.id, {
     reference: target.id,
     reply: (options) => interaction.editReply(editPayload(options) as never),
@@ -83,7 +100,6 @@ export async function explainMessage(
     return { status: 'skipped', reason: 'failed' };
   });
   if (outcome.status === 'answered') return;
-  // Nothing was posted: drop the "thinking" placeholder and say why, privately.
-  await interaction.deleteReply().catch(() => undefined);
-  return interaction.followUp(privately(skippedText(outcome.reason)));
+  // Nothing was posted.
+  return refuse(skippedText(outcome.reason));
 }
