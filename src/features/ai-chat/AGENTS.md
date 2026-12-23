@@ -69,7 +69,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   IP literals, local names), `guardedLookup` (the `lookup` of `http.request`: every resolved address
   must be public, any shape `all: true` asks for), `createTransport` (`agent: false`, one socket per
   request), `fetchPage` (manual redirects, each hop rechecked, one shared deadline, content type
-  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped; `tooComplex` sends deep or huge markup to plain text, since Readability stalls the event loop on it) and
+  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped; `tooComplex` (htmlparser2 with linkedom's options; a regex cannot see the tree) sends deep or huge markup to plain text, and only the attributes Readability reads are kept: all of it stops Readability and linkedom stalling the event loop, so keep every page pattern linear) and
   `fetchPages` (links in the question all kept, the first `keepResults` result pages that worked).
   `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
   when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace

@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import { Readability } from '@mozilla/readability';
+import { Parser } from 'htmlparser2';
 import { parseHTML } from 'linkedom';
 import { aiChat } from './config.js';
 
@@ -273,16 +274,21 @@ const tidy = (text: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-/** Readable text and title of an HTML document. */
+/** Elements htmlparser2 (linkedom's parser) never leaves open. */
 const voidTags = new Set([
   'area',
   'base',
+  'basefont',
   'br',
   'col',
+  'command',
   'embed',
+  'frame',
   'hr',
   'img',
   'input',
+  'isindex',
+  'keygen',
   'link',
   'meta',
   'param',
@@ -292,20 +298,114 @@ const voidTags = new Set([
 ]);
 
 /**
- * Whether markup is too deeply nested or too big in tags for Readability, whose running time
- * grows far faster than the size of the page (10 KB of nested divs takes it 15 seconds, on the
- * one thread the whole bot runs on). A cheap single pass with no recursion and no DOM.
+ * Whether markup is too deeply nested or wide, or too big in tags, attributes and text, for
+ * linkedom and Readability, whose running time grows far faster than the size of the page (10 KB of nested divs takes it 15 seconds, on the
+ * one thread the whole bot runs on). It runs the parser linkedom uses, with linkedom's options,
+ * so it counts exactly the tree that would be built, and stops at the first limit passed.
  */
 export function tooComplex(html: string): boolean {
-  let depth = 0;
   let tags = 0;
-  for (const match of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)[^>]*?(\/?)>/gi)) {
-    if (++tags > aiChat.page.maxTags) return true;
-    const name = (match[2] ?? '').toLowerCase();
-    if (match[1] === '/') depth = Math.max(0, depth - 1);
-    else if (match[3] !== '/' && !voidTags.has(name) && ++depth > aiChat.page.maxDepth) return true;
+  let pieces = 0;
+  let attributes = 0;
+  let exceeded = false;
+  // Child elements and child nodes of every open element, the document first.
+  const elements = [0];
+  const nodes = [0];
+  const stop = () => {
+    exceeded = true;
+    parser.pause();
+  };
+  /** Readability lists all of an element's children again for each child it moves. */
+  const child = (element: 0 | 1) => {
+    const at = nodes.length - 1;
+    const total = (nodes[at] ?? 0) + 1;
+    const own = (elements[at] ?? 0) + element;
+    nodes[at] = total;
+    elements[at] = own;
+    if (own * total > aiChat.page.maxSiblingWork) stop();
+  };
+  // Text (split at every `<` and entity) and comments each become a node of their own.
+  const piece = () => {
+    if (++pieces > aiChat.page.maxPieces) stop();
+    else child(0);
+  };
+  const parser = new Parser(
+    {
+      ontext: piece,
+      oncomment: piece,
+      onattribute() {
+        if (++attributes > aiChat.page.maxAttributes) stop();
+      },
+      onopentagname(name) {
+        child(1);
+        if (++tags > aiChat.page.maxTags) stop();
+        if (voidTags.has(name)) return;
+        elements.push(0);
+        if (nodes.push(0) - 1 > aiChat.page.maxDepth) stop();
+      },
+      onclosetag(name, implied) {
+        if (voidTags.has(name)) return;
+        elements.pop();
+        nodes.pop();
+        if (!implied && ++tags > aiChat.page.maxTags) stop();
+      },
+    },
+    { lowerCaseAttributeNames: false, decodeEntities: true, xmlMode: false },
+  );
+  parser.write(html);
+  if (!exceeded) parser.end();
+  return exceeded;
+}
+
+/** The title of markup: the first `<title>` element holding only text. */
+function findTitle(html: string): string {
+  const opening = /<title/gi;
+  while (opening.exec(html)) {
+    const open = html.indexOf('>', opening.lastIndex);
+    if (open < 0) break;
+    const close = html.indexOf('<', open + 1);
+    if (close < 0) break;
+    if (html.slice(close, close + 8).toLowerCase() === '</title>')
+      return html.slice(open + 1, close);
+    // Every `<title` before `open` ends at the same `>`, so none of them can match either.
+    opening.lastIndex = open + 1;
   }
-  return false;
+  return '';
+}
+
+/** Every `<!-- -->` comment as a space; an unclosed one stays. */
+function dropComments(html: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = html.indexOf('<!--', from);
+    const close = open < 0 ? -1 : html.indexOf('-->', open + 4);
+    if (close < 0) return out + html.slice(from);
+    out += `${html.slice(from, open)} `;
+    from = close + 3;
+  }
+}
+
+/** Every element whose content is not text, as a space; an unclosed one stays. */
+function dropRawElements(html: string): string {
+  const opening = /<(script|style|noscript|svg|template)\b/gi;
+  /** Names with no closing tag left, so the rest of the page is not searched for one again. */
+  const unclosed = new Set<string>();
+  let out = '';
+  let from = 0;
+  for (let match = opening.exec(html); match; match = opening.exec(html)) {
+    const name = (match[1] ?? '').toLowerCase();
+    if (unclosed.has(name)) continue;
+    const closing = new RegExp(`</${name}\\s*>`, 'gi');
+    closing.lastIndex = opening.lastIndex;
+    if (!closing.exec(html)) {
+      unclosed.add(name);
+      continue;
+    }
+    out += `${html.slice(from, match.index)} `;
+    from = opening.lastIndex = closing.lastIndex;
+  }
+  return out + html.slice(from);
 }
 
 /** Text of markup without building a tree: linear time, for pages `tooComplex` rejects. */
@@ -318,18 +418,92 @@ function stripTags(html: string): { title: string; text: string } {
       .replace(/&quot;/g, '"')
       .replace(/&#0?39;|&apos;/g, "'")
       .replace(/&amp;/g, '&');
-  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '';
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(
-      /<\/?(?:p|div|br|li|tr|h[1-6]|section|article|ul|ol|table|blockquote|pre)\b[^>]*>/gi,
-      '\n',
-    )
-    .replace(/<[^>]*>/g, ' ');
-  return { title: tidy(decode(title)).replace(/\s+/g, ' '), text: tidy(decode(text)) };
+  const body = dropRawElements(dropComments(html));
+  // No tag can end past the last `>`. Leaving that tail out keeps the two patterns linear: inside
+  // the rest, every `<` has a `>` to stop at.
+  const end = body.lastIndexOf('>') + 1;
+  const text =
+    body
+      .slice(0, end)
+      .replace(
+        /<\/?(?:p|div|br|li|tr|h[1-6]|section|article|ul|ol|table|blockquote|pre)\b[^>]*>/gi,
+        '\n',
+      )
+      .replace(/<[^>]*>/g, ' ') + body.slice(end);
+  return { title: tidy(decode(findTitle(html))).replace(/\s+/g, ' '), text: tidy(decode(text)) };
 }
 
+/** What `trimAttributes` uses of a linkedom element (the project has no DOM types). */
+interface PageElement {
+  attributes: Iterable<{ name: string; value: string }>;
+  removeAttributeNode(attribute: { name: string; value: string }): void;
+}
+
+/**
+ * The attributes that can change what Readability reads as title and text, each with the most of
+ * its value that is kept. The image sources are here because it removes images without one.
+ */
+const keptAttributes = new Map([
+  // linkedom reads class names from its own list, so cutting the value would change nothing.
+  ['class', Number.POSITIVE_INFINITY],
+  ['id', 100],
+  ['style', 500],
+  ['content', 500],
+  ['name', 100],
+  ['property', 100],
+  ['itemprop', 100],
+  ['rel', 100],
+  ['role', 100],
+  ['href', 100],
+  ['src', 100],
+  ['srcset', 100],
+  ['data-src', 100],
+  ['data-srcset', 100],
+  ['hidden', 10],
+  ['aria-hidden', 10],
+  ['aria-modal', 10],
+  ['datatable', 10],
+  ['summary', 10],
+  ['rowspan', 10],
+  ['colspan', 10],
+]);
+
+/**
+ * Drops every other attribute and cuts the rest: Readability and linkedom are quadratic in the
+ * attributes of one element and in the length of one value, and pay for each again on every
+ * element. Linear, since a removal only searches past the attributes that stay.
+ */
+function trimAttributes(elements: Iterable<PageElement>): void {
+  for (const element of elements) {
+    for (const attribute of Array.from(element.attributes)) {
+      const max = keptAttributes.get(attribute.name);
+      if (max === undefined) element.removeAttributeNode(attribute);
+      else if (attribute.value.length > max) attribute.value = attribute.value.slice(0, max);
+    }
+  }
+}
+
+/**
+ * Readability's `_textSimilarity` (the share of `textB` covered by the words of `textA`), which
+ * scans the whole of one word list for every word of the other. It runs once per heading with the
+ * same title as `textA`, so the title's words are kept too.
+ */
+function titleSimilarity(): (textA: string, textB: string) => number {
+  const words = (text: string) => text.toLowerCase().split(/\W+/g).filter(Boolean);
+  let title: string | undefined;
+  let known = new Set<string>();
+  return (textA, textB) => {
+    if (textA !== title) {
+      title = textA;
+      known = new Set(words(textA));
+    }
+    const other = words(textB);
+    if (!known.size || !other.length) return 0;
+    return 1 - other.filter((word) => !known.has(word)).join(' ').length / other.join(' ').length;
+  };
+}
+
+/** Readable text and title of an HTML document. */
 export function extractReadable(html: string): { title: string; text: string } {
   try {
     // A fragment without a root (or a body cut at the byte cap) still needs a document around it.
@@ -340,10 +514,13 @@ export function extractReadable(html: string): { title: string; text: string } {
       'script, style, noscript, svg, template, iframe, form',
     ))
       element.remove();
+    trimAttributes(document.querySelectorAll('*'));
     let title = tidy(document.title ?? '').replace(/\s+/g, ' ');
     let text = '';
     try {
-      const article = new Readability(document as never, { charThreshold: 100 }).parse();
+      const reader = new Readability(document as never, { charThreshold: 100 });
+      Object.assign(reader, { _textSimilarity: titleSimilarity() });
+      const article = reader.parse();
       if (article?.textContent) {
         text = tidy(article.textContent);
         title = tidy(article.title ?? '').replace(/\s+/g, ' ') || title;

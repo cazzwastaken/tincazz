@@ -1,5 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readability } from '@mozilla/readability';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -371,6 +372,105 @@ describe('extractReadable', () => {
       expect(() => extractReadable(markup), markup).not.toThrow();
     }
   });
+
+  it('never throws, whatever the markup', () => {
+    const piece = fc.constantFrom(
+      ...['<', '>', '/', '"', "'", '=', ' ', '\n', 'x', '&amp;', '&', '<!--', '-->', '<!', '<?'],
+      ...['<html>', '<body>', '<title>', '</title>', '<script', '</script', '<style>', '<svg>'],
+      ...[
+        '<div',
+        '</div',
+        '<p>',
+        '</p>',
+        '</br>',
+        '<li>',
+        '<table>',
+        '<h1>',
+        '<a href=',
+        '<![CDATA[',
+      ],
+    );
+    const markup = fc.oneof(
+      fc.array(piece, { maxLength: 60 }).map((p) => p.join('')),
+      fc.string(),
+    );
+    fc.assert(
+      fc.property(markup, (source) => {
+        const read = extractReadable(source);
+        expect(typeof read.title).toBe('string');
+        expect(typeof read.text).toBe('string');
+        // The same markup forced down the plain text path.
+        expect(() =>
+          extractReadable('<div>'.repeat(aiChat.page.maxDepth + 1) + source),
+        ).not.toThrow();
+      }),
+    );
+  });
+
+  it('reads an ordinary page: entities, comments, scripts and title', () => {
+    const paragraph =
+      'Pointers &amp; offsets <!-- note --> move after every <b>update</b> of a game. ';
+    const source = `<html><head><title>A guide to pointers</title></head><body><article>${`<p>${paragraph}</p>`.repeat(6)}</article><script>evil()</script></body></html>`;
+    const { title, text } = extractReadable(source);
+    expect(title).toBe('A guide to pointers');
+    expect(text).toContain('Pointers & offsets move after every update of a game.');
+    expect(text).not.toMatch(/note|evil|</);
+  });
+
+  it('strips a page too deep for Readability to the same words', () => {
+    const source = `<html><head><title>Deep &amp; wide</title></head><body>${'<div>'.repeat(aiChat.page.maxDepth)}<!-- hidden --><script>var a = "<p>";</script ><p class="a">one &lt;two&gt;</p><ul><li>three</li></ul><STYLE>.x{}</STYLE>four<br/>five`;
+    expect(extractReadable(source)).toEqual({
+      title: 'Deep & wide',
+      text: 'Deep & wide\n\none <two>\n\nthree\n\nfour\nfive',
+    });
+  });
+
+  it('keeps the text around an unclosed comment, script or tag', () => {
+    const deep = '<div>'.repeat(aiChat.page.maxDepth + 1);
+    expect(extractReadable(`${deep}a<!-- b <i>c</i> d`).text).toBe('a c d');
+    expect(extractReadable(`${deep}a<script>b`).text).toBe('a b');
+  });
+
+  it('keeps using our title comparison, which agrees with the one it replaces', () => {
+    const original = Readability.prototype.parse;
+    let compare: ((a: string, b: string) => number) | undefined;
+    let calls = 0;
+    let reader: unknown;
+    type Similarity = (a: string, b: string) => number;
+    const prototype = Readability.prototype as unknown as { _textSimilarity: Similarity };
+    const spy = vi.spyOn(Readability.prototype, 'parse').mockImplementation(function (
+      this: unknown,
+    ) {
+      const instance = this as typeof prototype;
+      const override = instance._textSimilarity;
+      expect(Object.hasOwn(instance, '_textSimilarity')).toBe(true);
+      compare = override;
+      reader = instance;
+      instance._textSimilarity = (a: string, b: string) => {
+        calls++;
+        return override(a, b);
+      };
+      return original.call(instance as never);
+    });
+    try {
+      extractReadable(
+        `<html><head><title>A guide to pointers in games</title></head><body><article><h2>A guide to pointers in games</h2>${'<p>Real content about pointers, offsets and memory scanning.</p>'.repeat(10)}</article></body></html>`,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    // Zero would mean Readability no longer calls it by that name, and is quadratic again.
+    expect(calls).toBeGreaterThan(0);
+    const theirs = prototype._textSimilarity;
+    const words = fc
+      .array(fc.constantFrom('a', 'B', 'c', 'dd', '-', ' ', 'é'), { maxLength: 30 })
+      .map((parts) => parts.join(''));
+    fc.assert(
+      fc.property(words, words, (a, b) => {
+        expect(compare?.(a, b)).toBe(theirs.call(reader, a, b));
+      }),
+    );
+  });
 });
 
 describe('hostile markup', () => {
@@ -383,7 +483,102 @@ describe('hostile markup', () => {
     expect(tooComplex(`<ul>${'<li>x</li>'.repeat(aiChat.page.maxTags)}</ul>`)).toBe(true);
     // Void tags and self-closing ones never deepen the tree.
     expect(tooComplex(`<p>${'<br><img src=x><hr/>'.repeat(500)}</p>`)).toBe(false);
+    expect(tooComplex('<p>x</p><!--c-->'.repeat(aiChat.page.maxPieces))).toBe(true);
+    expect(tooComplex('<'.repeat(aiChat.page.maxPieces + 2))).toBe(true);
   });
+
+  it('bounds attributes and siblings over the whole page, not only per element', () => {
+    const many = `<p ${Array.from({ length: 100 }, (_, i) => `a${i}`).join(' ')}>x</p>`;
+    expect(tooComplex(many.repeat(aiChat.page.maxAttributes / 100 + 1))).toBe(true);
+    const siblings = Math.ceil(Math.sqrt(aiChat.page.maxSiblingWork)) + 1;
+    expect(tooComplex(`<div>${'<p>x</p>'.repeat(siblings)}</div>`)).toBe(true);
+    // A heavy but ordinary page: thousands of elements, in sections, with a few attributes each.
+    const section = `<section class="c" id="s">${'<p class="text"><a href="/x" rel="next">a</a> b</p>\n'.repeat(100)}</section>`;
+    expect(tooComplex(`<main>${section.repeat(40)}</main>`)).toBe(false);
+  });
+
+  it('counts the tree the parser builds, not the tags as written', () => {
+    for (const unit of [
+      '<div/>',
+      '<div></span>',
+      '<div><!--</div>-->',
+      '<div a="</div>">',
+      // The `div` closes the `p`, so `</p>` closes nothing and every round nests one deeper.
+      '<p><div></p>',
+    ]) {
+      expect(tooComplex(unit.repeat(aiChat.page.maxDepth + 1)), unit).toBe(true);
+    }
+    // Implied closes keep lists and paragraphs without end tags shallow.
+    expect(tooComplex(`<ul>${'<li>x'.repeat(500)}</ul>${'<p>y'.repeat(500)}`)).toBe(false);
+  });
+
+  const size: number = aiChat.page.maxBytes;
+  const fill = (unit: string, length = size) =>
+    unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+  const paragraph = `<p>${'Some readable text, with commas, about pointers. '.repeat(8)}</p>`;
+  const wrap = (body: string, head = '<title>T</title>') =>
+    `<html><head>${head}</head><body><article>${body}</article></body></html>`;
+  const attributes = Array.from({ length: size / 10 }, (_, i) => `a${i}`).join(' ');
+  const distinct = Array.from({ length: size / 5 }, (_, i) => `w${i.toString(36)}`)
+    .join(' ')
+    .slice(0, size);
+  const deep = '<div>'.repeat(200);
+
+  it.each<[string, () => string]>([
+    ...['<a ', '<!--', '<script', '<title', '<', '< ', '&amp', '</a ', '<a b="', '<?', '<!x>'].map(
+      (unit): [string, () => string] => [`repeated ${unit}`, () => `<body>${fill(unit)}`],
+    ),
+    ...['<title', '<!--', '<script', '<p ', '<title>', '<script></script '].map(
+      (unit): [string, () => string] => [`deep, then ${unit}`, () => `<body>${deep}${fill(unit)}`],
+    ),
+    ['a long whitespace run', () => `<body><a${fill(' ')}b`],
+    ['a tag with very many attributes', () => wrap(`<font ${attributes}>${paragraph}</font>`)],
+    ['a huge srcset', () => wrap(`${paragraph}<img srcset="${fill('a')} b">`)],
+    ['a huge lazy image source', () => wrap(`${paragraph}<img data-x="${fill('a.jpg')} b c">`)],
+    ['a huge meta property', () => wrap(paragraph, `<meta property="${fill(' ')}x" content="c">`)],
+    [
+      'a long title over many headings',
+      () => wrap(paragraph + '<h1>x</h1>'.repeat(6_000), `<title>${fill('a: ')}</title>`),
+    ],
+    ['a long heading', () => wrap(`<h1>${distinct}</h1>`, '')],
+    [
+      'many images with long values',
+      () => wrap(paragraph + fill(`<img srcset="${'a'.repeat(990)} b">`, size - 1_000)),
+    ],
+    [
+      'many elements with many attributes',
+      () => wrap(paragraph + fill(`<font ${attributes.slice(0, 390)}>x</font>`, size - 1_000)),
+    ],
+    [
+      'many short sibling paragraphs',
+      () =>
+        `<body><div><div class="c">${paragraph.repeat(4)}</div>${'<p class="c">x.</p>'.repeat(3_900)}</div></body>`,
+    ],
+    [
+      'as many siblings as are allowed',
+      () =>
+        `<body><div><div class="c">${paragraph.repeat(4)}</div>${'<p class="c">x.</p> '.repeat(1_900)}</div></body>`,
+    ],
+    [
+      'many elements with long class lists',
+      () =>
+        wrap(paragraph + fill(`<div class="${distinct.slice(0, 500)}">x, y</div>`, size - 1_000)),
+    ],
+    [
+      'deeply nested lists',
+      () => wrap(`${'<ul><li>'.repeat(47)}text, more${'</li></ul>'.repeat(47)}`.repeat(100)),
+    ],
+  ])(
+    'reads %s in bounded time',
+    (_name, build) => {
+      const source = build();
+      const started = Date.now();
+      extractReadable(source);
+      // Each takes under 2 s here; without its bound, tens of seconds or more.
+      expect(Date.now() - started).toBeLessThan(5_000);
+    },
+    30_000,
+  );
 
   it('reads very deep pages in bounded time instead of stalling the process', () => {
     // 100,000 nested divs took Readability 139 s; 2,000 took 15 s.
