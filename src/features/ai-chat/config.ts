@@ -214,15 +214,11 @@ export const aiChat = {
     /** One deadline for a page, redirects included. */
     timeoutMs: 6_000,
     maxRedirects: 3,
-    /** Markup nested deeper, or with more tags, is read as plain text: Readability would stall. */
-    maxDepth: 100,
-    maxTags: 20_000,
-    /** More pieces of text and comments than this is read as plain text too. */
-    maxPieces: 100_000,
-    /** More attributes on the whole page than this is read as plain text too. */
-    maxAttributes: 50_000,
-    /** Child elements times child nodes of one element; past it the page is plain text too. */
-    maxSiblingWork: 16_000_000,
+    /**
+     * The worker that parses an HTML page. Past any of these the page is read without a DOM.
+     * One runs at a time; the host has 1 GB in all.
+     */
+    extract: { parseMs: 2_000, bootMs: 4_000, memoryMb: 128 },
     userAgent: 'TincazzBot/1.0 (Discord bot; +https://github.com/cazzwastaken/tincazz)',
   },
   /**
