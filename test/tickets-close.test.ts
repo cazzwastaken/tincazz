@@ -81,7 +81,10 @@ afterEach(() => {
 });
 
 /** Opens a ticket of the panel's one type as the opener; its row as stored. */
-async function openFrom(target: { panel: TicketPanel; category: TicketCategory }): Promise<Ticket> {
+async function openFrom(
+  target: { panel: TicketPanel; category: TicketCategory },
+  at = openedAt,
+): Promise<Ticket> {
   const result = await openTicket(
     db,
     {
@@ -93,7 +96,7 @@ async function openFrom(target: { panel: TicketPanel; category: TicketCategory }
       answers: [],
       permissions: new PermissionsBitField(memberBits),
     },
-    openedAt,
+    at,
   );
   if (!result.ok) throw new Error(result.reason);
   const ticket = ticketInChannel(db, result.channelId);
@@ -842,6 +845,6 @@ describe('a close Discord interrupts', () => {
     await close(ticket);
     expect(statusOf(ticket)).toBe('closing');
 
-    expect((await openFrom(target)).id).toBe(ticket.id + 1);
+    expect((await openFrom(target, openedAt + ticketLimits.openCooldownMs)).id).toBe(ticket.id + 1);
   });
 });

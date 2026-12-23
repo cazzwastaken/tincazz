@@ -31,8 +31,9 @@ bring other members in, and close it; a closed ticket leaves a transcript.
    the transcript of everything said in it (when your DMs are open).
 
 Each server sets how many tickets you may have open at once (1 by default). At the limit, the panel
-tells you which tickets you already have open. If a thread ticket can't open because you can't send
-messages in threads in that channel, ask the staff.
+tells you which tickets you already have open. You can open one ticket a minute in a server; sooner
+than that, Tincazz tells you when you can try again. If a thread ticket can't open because you can't
+send messages in threads in that channel, ask the staff.
 
 ## Quick start
 
@@ -204,6 +205,9 @@ claimed it (names and IDs), the close reason and the form answers, then every me
 5,000 messages or 8 MB and says so. Files are not copied: their links are Discord's and stop working
 after a while, so save any file you need before closing.
 
+Tincazz keeps a closed ticket's form answers for 30 days, then removes them from its database
+(within an hour). The ticket's first message and transcripts already in Discord keep them.
+
 **Privacy.** A transcript holds everything said in the ticket, so:
 
 - Transcripts only go to a channel `@everyone` can't read. `/tickets config transcripts` refuses
@@ -221,7 +225,7 @@ after a while, so save any file you need before closing.
 ## Limit and auto-close
 
 - `/tickets config limit count:` sets how many tickets one member may have open at once, 1 to 10
-  (1 by default).
+  (1 by default). Whatever the limit, a member can open one ticket a minute.
 - `/tickets config autoclose hours:` closes an open ticket after that many hours without a message
   from a member (bots' messages don't count), 1 to 720; `0` turns it off (the default). An hourly
   job closes up to 25 quiet tickets a run, oldest first, each with its transcript and the reason

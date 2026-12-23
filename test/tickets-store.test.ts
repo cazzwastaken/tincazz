@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/index.js';
 import { ticketLimits } from '../src/features/tickets/config.js';
@@ -11,6 +11,7 @@ import {
   beginTicketClose,
   type CategoryInput,
   claimTicketRow,
+  clearOldTicketAnswers,
   closeTicketsInChannel,
   createTicketPanel,
   deleteTicketPanel,
@@ -19,6 +20,7 @@ import {
   getTicket,
   getTicketCategory,
   markTicketOpen,
+  openCooldownEnd,
   openThreadTickets,
   releaseTicket,
   removeTicketCategory,
@@ -86,13 +88,20 @@ const opening = (overrides: Partial<TicketOpening> = {}): TicketOpening => ({
 
 /** Reserves a ticket and marks it open, as a successful open does. */
 function openOne(db: Db, overrides: Partial<TicketOpening> = {}, maxOpen = 10, now = 1_000) {
-  const reserved = reserveTicket(db, opening(overrides), maxOpen, now);
-  if ('full' in reserved) throw new Error('full');
-  const { ticket } = reserved;
+  const ticket = reserved(db, overrides, maxOpen, now);
   setTicketChannel(db, ticket.guildId, ticket.id, `thread-${ticket.guildId}-${ticket.id}`);
   expect(markTicketOpen(db, ticket.guildId, ticket.id, `header-${ticket.id}`, now)).toBe(true);
   return getTicket(db, ticket.guildId, ticket.id) as Ticket;
 }
+
+/** A reservation that must succeed. */
+function reserved(db: Db, overrides: Partial<TicketOpening> = {}, maxOpen = 10, now = 1_000) {
+  const result = reserveTicket(db, opening(overrides), maxOpen, now);
+  if (!('ticket' in result)) throw new Error('refused');
+  return result.ticket;
+}
+
+const { openCooldownMs, answersKeptMs } = ticketLimits;
 
 /** A whole close as the store sees it: decided, then finished. */
 function closeRow(
@@ -131,10 +140,10 @@ describe('ticket numbering', () => {
 
   it('gives back the number of an open that failed', () => {
     const db = testDatabase();
-    const reserved = reserveTicket(db, opening(), 1, 1);
-    if ('full' in reserved) throw new Error('full');
-    expect(releaseTicket(db, guildA, reserved.ticket.id)).toBe(true);
-    expect(getTicket(db, guildA, reserved.ticket.id)).toBeUndefined();
+    const { id } = reserved(db, {}, 1, 1);
+    expect(releaseTicket(db, guildA, id)).toBe(true);
+    expect(getTicket(db, guildA, id)).toBeUndefined();
+    // A failed open starts no cooldown either.
     const again = reserveTicket(db, opening(), 1, 2);
     expect('ticket' in again && again.ticket.id).toBe(1);
     // An open ticket is never released.
@@ -167,15 +176,40 @@ describe('ticket reservation', () => {
       created: true,
     });
     // A higher limit lets them open another; closing one frees a place.
-    expect(reserveTicket(db, opening(), 2, 2_000)).toMatchObject({ created: true });
-    expect('full' in reserveTicket(db, opening(), 2, 2_000)).toBe(true);
-    closeRow(db, guildA, first.id, { closedBy: 'opener', reason: null }, 3_000);
-    expect(reserveTicket(db, opening(), 2, 3_000)).toMatchObject({ created: true });
+    const later = 1_000 + openCooldownMs;
+    expect(reserveTicket(db, opening(), 2, later)).toMatchObject({ created: true });
+    expect('full' in reserveTicket(db, opening(), 2, later)).toBe(true);
+    closeRow(db, guildA, first.id, { closedBy: 'opener', reason: null }, later);
+    expect(reserveTicket(db, opening(), 2, later + openCooldownMs)).toMatchObject({
+      created: true,
+    });
+  });
+
+  it('lets a member open one ticket per server each cooldown, closed ones counted', () => {
+    const db = testDatabase();
+    const first = openOne(db, { creationId: 'press-1' });
+    closeRow(db, guildA, first.id, { closedBy: 'opener', reason: null }, 2_000);
+    const end = 1_000 + openCooldownMs;
+    expect(reserveTicket(db, opening(), 1, end - 1)).toEqual({ waitUntil: end });
+    expect(openCooldownEnd(db, guildA, 'opener', end - 1)).toBe(end);
+    expect(openCooldownEnd(db, guildA, 'opener', end)).toBeUndefined();
+    // A retried interaction still finds its ticket.
+    expect(reserveTicket(db, opening({ creationId: 'press-1' }), 1, 2_000)).toMatchObject({
+      created: false,
+      ticket: { id: first.id },
+    });
+    // Other members and other servers are not held back.
+    reserved(db, { openerId: 'someone else' }, 1, 2_000);
+    reserved(db, { guildId: guildB }, 1, 2_000);
+    const second = reserved(db, {}, 1, end);
+    // At the limit and inside the cooldown, the limit is what the member hears.
+    expect(reserveTicket(db, opening(), 1, end + 1)).toMatchObject({ full: [{ id: second.id }] });
   });
 
   it('counts an open in progress, until it is stale', () => {
     const db = testDatabase();
     reserveTicket(db, opening(), 1, 1_000);
+    // Stale opens are far older than the cooldown.
     expect('full' in reserveTicket(db, opening(), 1, 1_000 + ticketLimits.openingStaleMs - 1)).toBe(
       true,
     );
@@ -186,8 +220,8 @@ describe('ticket reservation', () => {
     expect(activeTicketsOf(db, guildA, 'opener', 1_000)).toEqual([]);
   });
 
-  it('keeps the limit and one ticket per creation ID over any run of opens and closes', () => {
-    fc.assert(
+  it('keeps the limit and one ticket per creation ID over any run of opens and closes', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.array(
@@ -201,16 +235,19 @@ describe('ticket reservation', () => {
         (maxOpen, ops) => {
           const db = testDatabase();
           const byPress = new Map<number, number>();
+          let clock = 1;
           const rowOf = db.$client.prepare('select id from tickets where creation_id = ?');
           for (const { op, user, press } of ops) {
             const id = byPress.get(press);
             if (op === 'reserve') {
               const existing = rowOf.get(`press-${press}`) as { id: number } | undefined;
+              // Spaced past the cooldown, so the limit is what gets exercised.
+              clock += openCooldownMs;
               const reserved = reserveTicket(
                 db,
                 opening({ openerId: user, creationId: `press-${press}` }),
                 maxOpen,
-                1,
+                clock,
               );
               if (existing) {
                 expect(reserved).toMatchObject({ created: false, ticket: { id: existing.id } });
@@ -250,11 +287,8 @@ describe('ticket state changes', () => {
       closedAt: 5,
     });
     // An open still in progress can't be closed.
-    const reserved = reserveTicket(db, opening({ openerId: 'other' }), 1, 1);
-    if ('full' in reserved) throw new Error('full');
-    expect(closeRow(db, guildA, reserved.ticket.id, { closedBy: null, reason: null }, 7)).toBe(
-      undefined,
-    );
+    const opened = reserved(db, { openerId: 'other' }, 1, 1);
+    expect(closeRow(db, guildA, opened.id, { closedBy: null, reason: null }, 7)).toBe(undefined);
   });
 
   it('closes only the open tickets of a deleted thread or channel', () => {
@@ -282,6 +316,31 @@ describe('ticket state changes', () => {
     const other = openOne(db, { openerId: 'other' });
     closeRow(db, guildA, other.id, { closedBy: null, reason: null }, 1);
     expect(claimTicketRow(db, guildA, other.id, 'staff-1')).toBeUndefined();
+  });
+
+  it('removes the answers of long closed tickets only', () => {
+    const db = testDatabase();
+    const answers = [{ question: 'Q', answer: 'A' }];
+    const closedAt = 10_000;
+    const make = (openerId: string) => openOne(db, { openerId, answers }).id;
+    const old = make('old');
+    closeRow(db, guildA, old, { closedBy: null, reason: null }, closedAt);
+    const recent = make('recent');
+    closeRow(db, guildA, recent, { closedBy: null, reason: null }, closedAt + 1);
+    const closing = make('closing');
+    beginTicketClose(db, guildA, closing, { closedBy: null, reason: null }, closedAt);
+    const open = make('open');
+    const unfinished = reserved(db, { openerId: 'opening', answers }).id;
+
+    const stored = (id: number) => getTicket(db, guildA, id)?.answers;
+    expect(clearOldTicketAnswers(db, closedAt + answersKeptMs - 1)).toBe(0);
+    expect(clearOldTicketAnswers(db, closedAt + answersKeptMs)).toBe(1);
+    expect(stored(old)).toBe('[]');
+    for (const id of [recent, closing, open, unfinished]) {
+      expect(stored(id)).toBe(JSON.stringify(answers));
+    }
+    // Nothing is rewritten once cleared.
+    expect(clearOldTicketAnswers(db, closedAt + answersKeptMs)).toBe(0);
   });
 
   it('reads malformed stored answers as none', () => {
