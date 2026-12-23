@@ -1,26 +1,43 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiChat, extractReadable, stripTags } from '../src/features/ai-chat/index.js';
 
-/** How many extraction workers were started, are alive, and were alive at once. */
-const workers = vi.hoisted(() => ({ started: 0, alive: 0, most: 0 }));
+/** The extraction processes started, how many are alive, and the most alive at once. */
+const children = vi.hoisted(() => ({
+  pids: [] as number[],
+  environments: [] as string[],
+  alive: 0,
+  most: 0,
+}));
 
-vi.mock('node:worker_threads', async (importOriginal) => {
-  const real = await importOriginal<typeof import('node:worker_threads')>();
-  class Worker extends real.Worker {
-    constructor(...args: ConstructorParameters<typeof real.Worker>) {
-      super(...args);
-      workers.started++;
-      workers.most = Math.max(workers.most, ++workers.alive);
-      this.once('exit', () => workers.alive--);
+vi.mock('node:child_process', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:child_process')>();
+  const { readFileSync } = await import('node:fs');
+  const fork = (...args: Parameters<typeof real.fork>) => {
+    const child = real.fork(...args);
+    if (child.pid !== undefined) {
+      children.pids.push(child.pid);
+      if (process.platform === 'linux')
+        children.environments.push(readFileSync(`/proc/${child.pid}/environ`, 'utf8'));
+      children.most = Math.max(children.most, ++children.alive);
+      child.once('exit', () => children.alive--);
     }
-  }
-  return { ...real, Worker };
+    return child;
+  };
+  return { ...real, fork };
 });
 
 beforeEach(() => {
-  Object.assign(workers, { started: 0, alive: 0, most: 0 });
+  Object.assign(children, { pids: [], environments: [], alive: 0, most: 0 });
 });
+
+/** Every process started is gone, not only told to go. */
+function expectNoneLeft(): void {
+  expect(children.alive).toBe(0);
+  for (const pid of children.pids) expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+}
 
 const sentence = 'Some readable text, with commas, about pointers &amp; offsets. ';
 const plain = sentence.replace('&amp;', '&');
@@ -41,14 +58,27 @@ describe('extractReadable', () => {
       title: 'A guide to pointers',
       text: plain.repeat(6).trim(),
     });
-    expect(workers.alive).toBe(0);
+    expectNoneLeft();
+  });
+
+  it.runIf(process.platform === 'linux')('gives the child none of the environment', async () => {
+    vi.stubEnv('DISCORD_TOKEN', 'sentinel-secret');
+    try {
+      await extractReadable(page(`<p>${sentence}</p>`), { limits: unhurried });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(children.environments).toHaveLength(1);
+    const names = (children.environments[0] ?? '').split('\0').filter(Boolean);
+    // Only what Node itself needs for the channel.
+    expect(names.filter((entry) => !entry.startsWith('NODE_CHANNEL_'))).toEqual([]);
   });
 
   it('reads a long flat thread through Readability', async () => {
     const posts = Array.from({ length: 6_000 }, (_, i) => `<p>Post ${i}: ${sentence}</p>`);
     const source = page(`<nav>menu entry</nav><div>${posts.join('\n')}</div>`);
     const { text } = await extractReadable(source, { limits: unhurried });
-    expect(text).toContain('Post 5999:');
+    expect(text).toContain('Post 1000:');
     // Only Readability leaves the navigation out.
     expect(text).not.toContain('menu entry');
   });
@@ -74,7 +104,7 @@ describe('extractReadable', () => {
       }),
       { numRuns: 15 },
     );
-    expect(workers.alive).toBe(0);
+    expectNoneLeft();
   }, 30_000);
 
   const hugeClass = Array.from({ length: 80_000 }, (_, i) => i.toString(36))
@@ -112,13 +142,31 @@ describe('extractReadable', () => {
       }
       expect(ticks).toBeGreaterThan(5);
       expect(longest).toBeLessThan(1_000);
-      expect(workers.alive).toBe(0);
+      expectNoneLeft();
     },
     30_000,
   );
 
   const long = page(`<nav>menu entry</nav><article>${`<p>${sentence}</p>`.repeat(30)}</article>`);
-  it('falls back when the worker runs out of memory or time', async () => {
+  it('survives a page that runs the child out of memory, with the production limits', async () => {
+    // From a separate process: a failure here is the process aborting, not an exception.
+    const extract = new URL('../src/features/ai-chat/extract.ts', import.meta.url).href;
+    const script = `
+      const { extractReadable } = await import(${JSON.stringify(extract)});
+      const { text } = await extractReadable('<body>' + '<'.repeat(599_000));
+      console.log(text.length, /^<+$/.test(text));
+    `;
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      '--import',
+      new URL('./support/resolve-ts.ts', import.meta.url).href,
+      '--input-type=module',
+      '--eval',
+      script,
+    ]);
+    expect(stdout.trim()).toBe('599000 true');
+  }, 30_000);
+
+  it('falls back when the child runs out of memory or time, or does not start', async () => {
     const big = page(fill('<p>x</p>', 300_000));
     expect(await extractReadable(big, { limits: { ...limits, memoryMb: 16 } })).toEqual(
       stripTags(big),
@@ -126,18 +174,24 @@ describe('extractReadable', () => {
     expect(await extractReadable(long, { limits: { ...limits, bootMs: 1 } })).toEqual(
       stripTags(long),
     );
-    expect(workers).toMatchObject({ started: 2, alive: 0 });
+    expect(await extractReadable(long, { limits: { ...limits, memoryMb: 1 } })).toEqual(
+      stripTags(long),
+    );
+    expect(children.pids).toHaveLength(3);
+    expectNoneLeft();
     // And the next page is read as usual.
     expect((await extractReadable(long, { limits: unhurried })).text).not.toContain('menu entry');
   }, 30_000);
 
-  it('runs one worker at a time', async () => {
+  it('runs one child at a time', async () => {
     const read = await Promise.all(
       [1, 2, 3].map(() => extractReadable(long, { limits: unhurried })),
     );
     expect(new Set(read.map((r) => r.text)).size).toBe(1);
     expect(read[0]?.text).not.toContain('menu entry');
-    expect(workers).toEqual({ started: 3, alive: 0, most: 1 });
+    expect(children.pids).toHaveLength(3);
+    expect(children.most).toBe(1);
+    expectNoneLeft();
   });
 
   it('stops at once when the page is aborted, running or waiting', async () => {
@@ -148,12 +202,13 @@ describe('extractReadable', () => {
     const first = extractReadable(hostile, { signal: running.signal, limits: unlimited });
     const second = extractReadable(long, { signal: waiting.signal });
     waiting.abort();
-    // The waiting call does not wait for the worker ahead of it.
+    // The waiting call does not wait for the child ahead of it.
     expect(await second).toEqual(stripTags(long));
     setTimeout(() => running.abort(), 100);
     expect(await first).toEqual(stripTags(hostile));
     await extractReadable(long, { signal: AbortSignal.abort() });
-    expect(workers).toMatchObject({ started: 1, alive: 0 });
+    expect(children.pids).toHaveLength(1);
+    expectNoneLeft();
   }, 30_000);
 });
 

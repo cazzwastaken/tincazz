@@ -1,12 +1,12 @@
 /**
  * Readable text of an HTML page. A page is untrusted input and the bot runs on one thread, so the
- * main thread only does linear work here: the DOM and Readability run in a worker thread
- * (`extract-worker.ts`) with a deadline and a memory limit, and a page that exceeds either is read
+ * bot only does linear work here: the DOM and Readability run in a child process
+ * (`extract-child.ts`) with a deadline and a memory limit, and a page that exceeds either is read
  * by `stripTags` instead.
  */
-import { Worker } from 'node:worker_threads';
+import { type ChildProcess, fork } from 'node:child_process';
 import { aiChat } from './config.js';
-import type { Extracted } from './extract-worker.js';
+import type { Extracted, ExtractRequest } from './extract-child.js';
 
 export interface Readable {
   title: string;
@@ -14,11 +14,11 @@ export interface Readable {
 }
 
 export interface ExtractLimits {
-  /** Parsing and Readability, counted from when the worker is ready. */
+  /** Parsing and Readability, counted from when the child is ready. */
   parseMs: number;
-  /** Starting the worker and loading its modules. */
+  /** Starting the child and loading its modules. */
   bootMs: number;
-  /** Heap of the worker. */
+  /** Old-generation heap of the child, on top of what Node itself takes. */
   memoryMb: number;
 }
 
@@ -83,7 +83,7 @@ function dropRawElements(html: string): string {
   return out + html.slice(from);
 }
 
-/** Text of markup without building a tree, in linear time: what a page gets without the worker. */
+/** Text of markup without building a tree, in linear time: what a page gets without the child. */
 export function stripTags(html: string): Readable {
   const decode = (text: string) =>
     text
@@ -120,60 +120,90 @@ function readable(page: Extracted): Readable {
 }
 
 // Node runs the sources in tests and under `pnpm dev`, the compiled files in production.
-const workerUrl = new URL(
-  import.meta.url.endsWith('.ts') ? './extract-worker.ts' : './extract-worker.js',
+const childUrl = new URL(
+  import.meta.url.endsWith('.ts') ? './extract-child.ts' : './extract-child.js',
   import.meta.url,
 );
 
-/** Runs one worker to its end. Never rejects; undefined when it gives no result. */
-function runWorker(
+/**
+ * Runs one child to its end: it resolves once the process is gone. Never rejects; undefined when
+ * there is no result.
+ */
+function runChild(
   html: string,
   { parseMs, bootMs, memoryMb }: ExtractLimits,
   signal: AbortSignal | undefined,
 ): Promise<Extracted | undefined> {
   return new Promise((resolve) => {
-    let worker: Worker;
+    let child: ChildProcess;
     try {
-      worker = new Worker(workerUrl, {
-        workerData: html,
-        resourceLimits: { maxOldGenerationSizeMb: memoryMb },
+      child = fork(childUrl, [], {
+        // It parses untrusted input: none of the bot's environment, which holds its secrets.
+        env: {},
+        // Not the parent's flags (a loader, an inspector port).
+        execArgv: [`--max-old-space-size=${memoryMb}`],
+        // A crash dump must neither reach the bot's log nor fill a pipe nobody reads.
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       });
     } catch {
       resolve(undefined);
       return;
     }
     let result: Extracted | undefined;
+    const kill = () => child.kill('SIGKILL');
     const stop = () => {
       clearTimeout(timer);
+      // Ref'd again, so the wait for its exit is not cut short.
+      child.ref();
+      kill();
+    };
+    const done = () => {
+      clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
-      const done = () => resolve(result);
-      worker.terminate().then(done, done);
+      process.removeListener('exit', kill);
+      resolve(result);
     };
     let timer = setTimeout(stop, bootMs);
-    worker.on('message', (message: 'ready' | Extracted) => {
-      if (message === 'ready') {
-        clearTimeout(timer);
-        timer = setTimeout(stop, parseMs);
+    // Out of memory (an abort), a parser error, or killed here.
+    child.once('exit', done);
+    child.on('error', () => {
+      // Without a pid it never started, and no `exit` follows.
+      if (child.pid === undefined) done();
+      else stop();
+    });
+    child.on('disconnect', stop);
+    child.on('message', (message: 'ready' | Extracted) => {
+      if (message !== 'ready') {
+        result = message;
+        stop();
         return;
       }
-      result = message;
-      stop();
+      clearTimeout(timer);
+      timer = setTimeout(stop, parseMs);
+      const request: ExtractRequest = {
+        html,
+        maxTitleChars: 1_000,
+        maxTextChars: 100_000,
+      };
+      child.send(request, (error) => {
+        if (error) stop();
+      });
     });
-    // Out of memory, or markup the parser throws on.
-    worker.on('error', stop);
-    worker.on('exit', stop);
     signal?.addEventListener('abort', stop, { once: true });
-    // After the listeners, which would ref it again: a page being read never delays a shutdown.
-    worker.unref();
+    process.once('exit', kill);
+    // After the listeners, which would ref the channel again: a page being read never delays a
+    // shutdown.
+    child.unref();
+    child.channel?.unref();
   });
 }
 
-/** Ends with the last worker started or waiting: there is at most one at a time. */
+/** Ends with the last child started or waiting: there is at most one at a time. */
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * Runs `job` after those before it. A call aborted while it waits returns at once; one aborted
- * while its worker runs returns when that worker is gone.
+ * while its child runs returns when that process is gone.
  */
 function inTurn<T>(job: () => Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -197,6 +227,6 @@ export async function extractReadable(
 ): Promise<Readable> {
   // A fragment without a root (or a body cut at the byte cap) still needs a document around it.
   const source = /<(?:html|body)[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`;
-  const page = await inTurn(() => runWorker(source, limits, signal), signal);
+  const page = await inTurn(() => runChild(source, limits, signal), signal);
   return page ? readable(page) : stripTags(source);
 }

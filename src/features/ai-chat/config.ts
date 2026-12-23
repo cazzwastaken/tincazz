@@ -215,10 +215,10 @@ export const aiChat = {
     timeoutMs: 6_000,
     maxRedirects: 3,
     /**
-     * The worker that parses an HTML page. Past any of these the page is read without a DOM.
+     * The child process that parses an HTML page. Past any of these the page is read without a DOM.
      * One runs at a time; the host has 1 GB in all.
      */
-    extract: { parseMs: 2_000, bootMs: 4_000, memoryMb: 128 },
+    extract: { parseMs: 2_000, bootMs: 4_000, memoryMb: 96 },
     userAgent: 'TincazzBot/1.0 (Discord bot; +https://github.com/cazzwastaken/tincazz)',
   },
   /**

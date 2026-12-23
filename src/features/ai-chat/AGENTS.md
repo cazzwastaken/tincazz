@@ -74,11 +74,11 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
   when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace
   `runtime.pageTransport`, so no test opens a connection.
-- `extract.ts`, `extract-worker.ts`: a page is untrusted and the bot has one thread, so linkedom and
-  Readability run in a worker (one at a time, one per page) with a parsing deadline
-  and a heap limit (`aiChat.page.extract`); past either, or on abort or a crash, `stripTags` reads the
-  page. Do not bound Readability shape by shape, and keep everything on the main thread linear.
-  The worker file has no relative runtime imports (Node runs the `.ts` in tests).
+- `extract.ts`, `extract-child.ts`: a page is untrusted and the bot has one thread, so linkedom and
+  Readability run in a child process (one per page, one at a time, empty env) with a deadline and a
+  heap limit; past either, `stripTags` reads the page. Not a worker thread: its heap limit can abort
+  the bot. Never bound Readability shape by shape; keep the bot's own work linear. The child has no
+  relative runtime imports (Node runs the `.ts` in tests).
 - Reply context (`respond.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
   that is not a remembered turn gets that message (`Message#fetchReference`) as a data block right
   before the question (`PromptInput.quoted`); `wantsVerification` ("fact check this") searches its
