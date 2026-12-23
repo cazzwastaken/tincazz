@@ -1,0 +1,37 @@
+# Decisions
+
+Things the project has decided against, and choices that look like gaps but are deliberate. Read
+this before proposing one of them again. Reopening one is fine: open an issue with what has
+changed.
+
+## Decided against
+
+| What                                                        | Instead, and why                                                                                                                                                                         |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Polls (`/poll`, `?poll`)                                    | Removed in favour of Discord's built-in polls (migration `0035_remove_polls`, see [deploy](deploy.md#polls-removed)).                                                                    |
+| A starboard                                                 | The [Hall of Fame](halloffame.md) does that job: reaction-triggered, with allowed channels and an audience check.                                                                        |
+| Web dashboard (review recommendation)                       | It would open a public port (the bot only makes outbound connections today), need OAuth and add a second permission model next to Discord's. `/settings` and `/setup` configure the bot. |
+| More casino games before coin sinks (review recommendation) | Coins have faucets and games but little to spend them on. Add somewhere to spend them before another way to gamble them.                                                                 |
+| Coin transfers between members (review recommendation)      | Transfers invite farming faucets on spare accounts and trading coins outside the game.                                                                                                   |
+
+"Review recommendation" means a suggestion from the December 2026 review of the project, not yet a
+decision by the owner. The other rows are settled.
+
+## Deliberate choices
+
+- **No free-text quotes.** `/quote` only draws a real message's text ([quotes](quotes.md)).
+- **No arbitrary hosts.** Images come from an allowlist and AI chat opens only public addresses,
+  because the bot shares its host with other services (root [AGENTS.md](../AGENTS.md), "Safety").
+- **No logos, brand art or template pictures**: templates are drawn and watermarks are text-only
+  parodies.
+- **Low-volatility gamba with a small house edge**, not big headline multipliers
+  ([games](games.md)).
+- **Coins, settings and history are per server.** There is no global wallet.
+- **Uncertain moderation writes are never retried**: staff are told instead of the bot guessing.
+- **No fallback between log routes**, and routine success stays quiet.
+- **Message logging and AI chat are off until a server turns them on**; reading recent channel
+  messages for AI chat is a separate opt-in.
+- **AI chat has one built-in content rule**; persona, tone and topics belong to each server's own
+  instructions ([AI chat](ai-chat.md)).
+- **One SQLite file, forward-only migrations**, with snapshots instead of down migrations
+  ([deploy](deploy.md#backups)).

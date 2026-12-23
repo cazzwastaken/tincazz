@@ -31,6 +31,6 @@ handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the
 ## Discord notes
 
 The Appeal button and its form are used from a DM, so their handlers are listed in `dmHandlers`
-(see the root "Discord and Sapphire notes"). Imported Dyno cases never participate in appeals.
+(see `src/features/install/AGENTS.md`). Imported Dyno cases never participate in appeals.
 The decision DM names the server through `serverName` (`ui/names.ts`), the user's and staff's text
 through `staffText`.

@@ -63,15 +63,16 @@ The SQLite database is created under `./data/` on first start.
    honeypot, the Hall of Fame channel and its allowed channels) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and
-   `/settings show` rules in AGENTS.md "Conventions". A card the bot keeps posted in a channel goes
+   `/settings show` rules in `src/features/settings/AGENTS.md`. A card the bot keeps posted in a channel goes
    through `syncedCard` in `src/features/ui/card-sync.ts`.
 10. Every command and context menu takes its install types and contexts from `everywhere` or
     `serverOnly` (`src/features/install/`), and handlers follow the rules in AGENTS.md "Discord and
-    Sapphire notes". A feature that makes the bot use a new server permission adds it to
-    `botPermissions` (`src/features/install/permissions.ts`) and to the README's permission table
-    and invite integer; `test/bot-permissions.test.ts` checks they agree.
+    Sapphire" and `src/features/install/AGENTS.md`. A feature that makes the bot use a new server
+    permission adds it to `botPermissions` (`src/features/install/permissions.ts`) and to the
+    README's permission table and invite integer; `test/bot-permissions.test.ts` checks they agree.
 11. A new table with a `guild_id` column is added to `guildTables`
-    (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from.
+    (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from. A change to what is stored or
+    sent to another service also updates [docs/privacy.md](docs/privacy.md).
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
     the feature's guide in [docs/](docs/) ([games](docs/games.md) for rule or payout changes,
     [effects](docs/effects.md), [templates](docs/templates.md), [quotes](docs/quotes.md),
@@ -83,24 +84,29 @@ checked separately from the bot's, cases reserved before any Discord write, unce
 replayed, destructive actions confirmed by the same moderator). Read
 `src/features/moderation/AGENTS.md` and the AGENTS.md of the feature you change. Configuration
 changes and bot-health alerts belong in the config log, moderation actions in mod, economy events in
-economy (AGENTS.md "Logs"), and Discord errors from log sends are never logged. Message
+economy (`src/features/logs/AGENTS.md`), and Discord errors from log sends are never logged. Message
 evidence is opt-in and must not widen access to its source: bind the checked destination and
 recheck it before REST dispatch.
 
 ## Checks
 
-CI runs the chain in AGENTS.md "Before you finish", and a pull request cannot be merged until it
-passes:
+Before opening a pull request:
 
 ```sh
 pnpm check
 ```
 
-`pnpm check` is shorthand for `pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
+`pnpm check` is shorthand for `pnpm lint && pnpm typecheck && pnpm test && pnpm build`. While
+working, `pnpm test:changed` runs only the tests affected by your changes since `origin/main`.
+`pnpm lint:fix` applies Biome's formatting and safe fixes (Markdown formatting included).
 
-`pnpm lint:fix` applies Biome's formatting and safe fixes (Markdown formatting included). CI also
-fails when `drizzle/` and the schema drift apart, and builds the Docker image for every pull
-request.
+CI runs a `static` job (lint, typecheck, build, and a check that `drizzle/` matches the schema) and
+the tests in 4 shards, both gathered by the `check` job, and builds the Docker image in the
+`docker` job. `main` requires a pull request with `check` and `docker` green.
+
+Property tests use a pinned seed, so a run on an unchanged tree gives the same result. Replay a
+failure with `FUZZ_SEED=<integer>` (the seed it printed), or explore new inputs with
+`FUZZ_SEED=random`, which the nightly workflow (`nightly.yml`) does every day.
 
 ## Tests
 
@@ -141,7 +147,8 @@ Explain the reasoning (and the numbers) in the pull request.
   file. Production has no other fonts: the runtime image needs `fontconfig` and `assets/` to render
   captions, message screenshots, quotes, templates and social cards.
 - Image jobs share the bot's event loop and a 20 second timeout. Keep per-pixel work yielding
-  between pages and within the encode budget (`src/features/imaging/AGENTS.md`, "Performance").
+  between pages and within the encode budget (`src/features/imaging/AGENTS.md` and
+  [image performance](docs/internals/image-performance.md)).
 
 ## Commits
 
@@ -161,6 +168,7 @@ type(scope): imperative summary in lower case
 
 ## Pull requests
 
+- Every change to `main` goes through a pull request; `check` and `docker` must be green.
 - Fill in the pull request template, link the issue it closes (`Closes #123`) and keep the PR
   focused on one thing.
 - Include screenshots of new or changed cards and messages.

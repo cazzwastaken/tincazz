@@ -9,10 +9,19 @@ one card can accept overlapping spins. Button state lives in `custom-ids.ts`.
 ## Where to change things
 
 Changing odds: `config.ts` (also `src/features/dice/config.ts` for dice), then the `*-evaluate`
-tests, `docs/games.md` and the help cards. The payout and volatility rules are in the root
-"Economy and games".
+tests, `docs/games.md` and the help cards.
+
+- Payouts (`payoutBps` in `config.ts`) target a ~99% return before the pot, a ~1% house edge.
+  `test/gamba-evaluate.test.ts` enumerates every draw and fails outside 98.5-99.5%: keep it in
+  range when changing payouts, odds or reels. It also checks that a spin loses on average at every
+  bet however big the pot is, through `pot.maxWinPerBet`: adding a pot-paying tier or raising a cap
+  must keep (jackpot cap + sum of the other caps weighted by their odds) under the house edge.
+- Keep gamba low-volatility. Players went broke within a daily's worth of spins when a third of the
+  return sat in rare triples, so most of it now sits in the common pairs (yt pair 2x), and the
+  jackpot's real prize is the pot and the role. Do not move return back into rare tiers to make a
+  headline multiplier bigger.
 
 ## Discord notes
 
 Manage Roles is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin again/Double
-buttons); see the root "Discord and Sapphire notes".
+buttons); the bot's highest role must sit above it (`src/features/roles/AGENTS.md`).

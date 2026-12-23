@@ -45,6 +45,9 @@ The first image is published after the first push to `main`. Open the package's 
 and set its visibility to **public** (or run `docker login ghcr.io` on the VPS with a token that
 has `read:packages`).
 
+The bot and `searxng` publish no ports and only make outbound connections, so a cloud firewall (or
+the host's) needs to allow only inbound SSH.
+
 The container restarts automatically after crashes and reboots (`restart: unless-stopped`). It runs
 as a non-root user with a read-only filesystem and no extra capabilities, and its logs are rotated
 (3 files of 10 MB), so it will not fill the disk.
@@ -90,8 +93,10 @@ Notes:
 ### Report a deploy only once the bot is healthy
 
 With the command above, the deploy job succeeds as soon as the new container starts, even if the
-bot then never logs in. To make it wait for the image's healthcheck, change the forced command on
-the VPS (a manual step: CI never edits `authorized_keys`):
+bot then never logs in. Until the server's forced command waits with `--wait`, each deploy job
+carries a warning: it looks for the line Compose prints when the bot turns healthy. To wait for the
+image's healthcheck, change the forced command on the VPS (a manual step: CI never edits
+`authorized_keys`):
 
 ```
 command="cd ~/tincazz && docker compose pull && docker compose up -d --wait --wait-timeout 210 && docker image prune -f",restrict ssh-ed25519 AAAA... tincazz-ci
@@ -206,10 +211,9 @@ unset TOKEN
 Also note:
 
 - Data of a server the bot has left is now deleted 30 days after the departure is recorded,
-  including servers it left before this upgrade (counted from the first cleanup run, except that
-  the job marks nothing while it can see none of the servers with data, or when more than 3 and
-  over 20% of the unmarked ones are missing at once: see Troubleshooting).
-  Backups are not touched.
+  including servers it left before this upgrade (counted from the first cleanup run, or a week
+  later when that run is held back: see [Troubleshooting](#troubleshooting)). Backups are not
+  touched.
 - As the bot approaches 100 servers, Discord requires app verification, and the privileged
   **Message Content** and **Server Members** intents need approval. Apply early: without Server
   Members the bot cannot log in.
@@ -272,13 +276,39 @@ writable path in the container). The bot protects it in two ways, both into `/ap
 
 Both live on the same volume as the database, so they do not survive losing the volume or the host,
 and a pre-migration snapshot is gone a week after its deploy: rolling back a migration older than
-that needs a copy kept elsewhere. Copy them off the machine on a schedule, for example from the host's cron (replace the paths and
-destination):
+that needs a copy kept elsewhere.
+
+### Off the machine
+
+Copy the snapshots off the host on a schedule, for example from cron in the compose project
+(replace the destination):
 
 ```sh
-docker compose cp bot:/app/data/backups ./tincazz-backups
-rsync -a --delete ./tincazz-backups/ <user>@<backup-host>:<path>/
+rm -rf ./tincazz-backups &&
+  docker compose cp bot:/app/data/backups ./tincazz-backups &&
+  rsync -a ./tincazz-backups/ <user>@<backup-host>:<path>/
 ```
+
+Do not add `--delete`: after a lost volume the bot starts with an empty database, and mirroring its
+first snapshot would delete every good copy. Prune the backup host by age yourself, and stop pruning
+when no new snapshot arrives. The copies hold everything the database does: restrict
+who can read them, encrypt them where the storage is not yours, and remember that data the bot has
+deleted lives on in them ([privacy](privacy.md)).
+
+### Test a restore
+
+A backup you have never opened may not restore. Now and then, on the backup host, check a **copy**
+of the newest snapshot (needs `sqlite3`). This never touches the bot's database or volume:
+
+```sh
+work=$(mktemp -d)
+cp "$(ls <path>/daily-*.db | sort | tail -n 1)" "$work/restore-test.db"
+sqlite3 "$work/restore-test.db" 'PRAGMA integrity_check;'    # must print: ok
+sqlite3 "$work/restore-test.db" 'SELECT count(*) FROM __drizzle_migrations; SELECT count(*) FROM wallets;'
+rm -rf "$work"
+```
+
+### Restore
 
 To restore, stop the bot, put the snapshot in place of the database and start it again. Delete the
 `-wal` and `-shm` files next to the database first, or SQLite will replay old writes onto the copy
@@ -324,19 +354,28 @@ menus were not registered with Discord. Check that **User Install** is enabled i
 Portal (**Installation** tab), then run `docker compose up -d --force-recreate`. Do not clear old server commands while this happens (see
 Upgrade notes).
 
-**The log shows `guild cleanup:` warnings.** The daily cleanup deletes nothing it is unsure about
-and retries hourly:
+**The log shows `guild cleanup:` lines.** The daily job marks servers the bot is no longer in and
+deletes a server's data 30 days after it was marked, once Discord confirms the bot is not there.
+When too much looks missing at once, it holds back and retries hourly:
 
-- `... known servers are missing from the cache; marking none`: more than 3 servers and more than
-  20% of those with data and not already marked are gone at once. It repeats until you find out why
-  (for example the wrong token or database). If the removals are real, nothing is marked while that
-  stays true.
-- `none of ... known servers is in the cache; marking none`: the job marks nothing while it can see
-  none of the servers with data, so check the token and database. If the removal is real (such as a
-  bot with data for one server, removed while offline), the data is kept and the warning repeats
-  hourly until the job sees a server with data again, or the removal is seen live.
-- `the guild cache is empty, skipping`: the bot sees no servers, so nothing is deleted.
-- `could not confirm the bot left server`: the check with Discord failed, and the data is kept.
+- `guild cleanup: the guild cache is empty and <n> servers have data; marking none`
+- `guild cleanup: none of <n> known servers is in the cache; marking none`
+- `guild cleanup: <m> of <n> known servers are missing from the cache; marking none`: more than 3
+  and more than 20% of those not already marked.
+
+**Act on these within a week.** They usually mean a wrong token or database, or a gateway problem.
+A block that lasts 7 days (counted from the first held-back run, restarts included) is taken as
+real, for example a bot removed while it was offline: the job logs
+`guild cleanup: <reason> for over a week; marking them as removed`, and the data is purged 30 days
+later if Discord still answers that the bot is not in the server. A token for a different bot gets
+exactly that answer. A marked server seen again is unmarked.
+
+The other lines:
+
+- `guild cleanup: could not confirm the bot left server <id>`: the check with Discord failed, and
+  the data is kept.
+- `guild cleanup: server <id> can still be fetched; keeping its data`
+- `guild cleanup: deleted the data of server <id>, removed since <time>`: the purge happened.
 
 ## Rolling back
 
