@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
+import { track } from '../../shutdown.js';
 import { reminderLimits } from './config.js';
 import { type DeliveryResult, deliverReminder } from './deliver.js';
 import {
@@ -79,7 +80,7 @@ export function startReminderTimer(client: Client): () => void {
     running = true;
     retryNotBefore = undefined;
     try {
-      await deliverDue(client, () => stopped);
+      await track(deliverDue(client, () => stopped));
     } catch {
       retryNotBefore = Date.now() + reminderLimits.retryMs;
       logger.warn('Delivering reminders failed');

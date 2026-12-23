@@ -5,20 +5,30 @@ import { closeDatabase, type Db, openDatabase } from './db/index.js';
 import { createAiChatRuntime } from './features/ai-chat/index.js';
 import { clearHeartbeat } from './features/health/index.js';
 import { configureImageWork } from './features/imaging/index.js';
-import { createShutdown } from './shutdown.js';
+import { createShutdown, stopTimers, trackListeners } from './shutdown.js';
 
 const env = parseEnv(process.env);
 const client = createClient(env);
 let db: Db | undefined;
+// Before login loads the listeners, so a shutdown can wait for what they are doing.
+trackListeners();
 
 const shutdown = createShutdown({
   logger: client.logger,
-  async stop() {
+  async stopIntake() {
+    stopTimers();
+    // Only the gateway: `client.destroy()` also drops the REST token, which work in flight needs.
+    // discord.js types the method as private.
+    await (client.ws as unknown as { destroy(): Promise<void> }).destroy();
+  },
+  async close() {
     await client.destroy();
     if (db) closeDatabase(db);
   },
   exit: (code) => process.exit(code),
-  timeoutMs: 10_000,
+  // Docker sends SIGKILL 10 s after SIGTERM, so both stay under that.
+  drainMs: 7000,
+  timeoutMs: 9000,
 });
 process.on('SIGINT', () => void shutdown('SIGINT', 0));
 process.on('SIGTERM', () => void shutdown('SIGTERM', 0));

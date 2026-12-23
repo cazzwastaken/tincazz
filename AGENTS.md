@@ -76,7 +76,7 @@ src/
   index.ts        entry point: parse env, create client, size image work to the CPUs, log in,
                   shutdown and process errors (an unhandled rejection is logged; an uncaught
                   exception shuts down and exits 1)
-  shutdown.ts     `createShutdown`: runs once, with a timeout, so a stuck stop cannot hang the exit
+  shutdown.ts     `createShutdown` (once, bounded); `track` work, `stopOnShutdown` timers
   healthcheck.ts  Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
   logger.ts       `RedactingLogger`: drops Discord request bodies, masks webhook tokens
