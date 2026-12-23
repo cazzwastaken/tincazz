@@ -245,7 +245,7 @@ describe('pruneHistory', () => {
       ),
     ]);
     const history = queries.history.map(explain).join();
-    expect(history).toContain('ledger_user_time_idx');
+    expect(history).toContain('ledger_user_idx');
     expect(history).not.toContain('TEMP B-TREE');
     expect(queries.purge.map(explain)).toEqual([
       expect.stringContaining('flips_challenger_idx'),

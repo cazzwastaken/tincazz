@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "62a35714-abc6-46da-b5c7-6da241276a31",
+  "id": "b68fee6e-3fe6-49b5-9081-ed7c7065ec62",
   "prevId": "58d4bd51-fd08-48d5-83cf-16121950ffee",
   "tables": {
     "ai_chat_budget": {
@@ -1770,6 +1770,15 @@
         }
       },
       "indexes": {
+        "ledger_user_idx": {
+          "name": "ledger_user_idx",
+          "columns": [
+            "guild_id",
+            "user_id",
+            "id"
+          ],
+          "isUnique": false
+        },
         "ledger_user_time_idx": {
           "name": "ledger_user_time_idx",
           "columns": [
