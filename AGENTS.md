@@ -56,6 +56,8 @@ sharp for images, pnpm, [Biome](https://biomejs.dev), [Vitest](https://vitest.de
 - Change gamba or dice odds: see `src/features/gamba/AGENTS.md` and `src/features/dice/AGENTS.md`.
 - Add a coin faucet: see `src/features/economy/AGENTS.md` (config, claim function, ledger reason,
   `test/fuzz-economy.test.ts` op and `expectCooldownsHeld`, help `coins` page).
+- Change giveaways (rules, limits, rewards, the runner): see `src/features/giveaways/AGENTS.md`
+  and `docs/giveaways.md`.
 - Add an image source or op: see `src/features/imaging/AGENTS.md`.
 - Add an image effect: one `defineEffect` entry in `src/features/imaging/effect-registry.ts` and
   its implementation (see `src/features/imaging/AGENTS.md`); help, aliases and autocomplete follow.
@@ -118,8 +120,9 @@ src/
   config/env.ts   zod schema for environment variables
   db/             SQLite schema (Drizzle), `openDatabase`, snapshots; details: db/AGENTS.md
   commands/       one file per command, grouped in folders by category
-    admin/        staff moderation, /setup, /settings, /role, /antinuke, /giveaway, /tickets
-                  (ticket panels, types, questions and settings); details: admin/AGENTS.md
+    admin/        staff moderation, /setup, /settings, /role, /antinuke, /giveaway (create, drop,
+                  end, cancel, reroll, edit, entrants, remove, info, list), /tickets (ticket
+                  panels, types, questions and settings); details: admin/AGENTS.md
     economy/      `/balance` (also `?bal` / `?balance`), `/daily`, `/collect`, `/bailout`, `/eco`,
                   `/coins history`; the "Balance" user context menu mirrors `/balance`
     general/      `?ping` / `/ping`, `?help` / `/help` (paged card, `topic` option / argument),
@@ -155,7 +158,11 @@ src/
                   losses), hourly collect, bailout, chat; details: economy/AGENTS.md
     gamba/        slot spins, odds and the pot; details: gamba/AGENTS.md
     gate/         the join gate; details: gate/AGENTS.md
-    giveaways/    guild-scoped reaction giveaways, live entry counts, durable draw and result edits
+    giveaways/    button-entry giveaways and first-come drops: requirements, bonus entries,
+                  the optional loyalty bonus (time in the server and chat activity),
+                  verified weighted draws, rerolls, claim windows, coin prizes and winner roles,
+                  scheduled and repeating runs, and the runner that posts, draws and announces
+                  each once; details: giveaways/AGENTS.md
     guilds/       data of departed servers, `purgeGuild`; details: guilds/AGENTS.md
     halloffame/   reaction-triggered Hall of Fame; details: halloffame/AGENTS.md
     health/       the heartbeat file the container healthcheck reads (removed as the process
@@ -275,7 +282,8 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
   `gate:<user>:<joined at>`) and the same per-user guard as staff actions.
 - **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin
   again/Double buttons), `/settings autorole`, always-role assignment, the join gate's Verify
-  button, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine. The bot's highest role must sit above every role it assigns or removes. Staff
+  button, `/role`, `/lock` and `/unlock`, giveaway winner roles (best effort, never blocking a draw)
+  and anti-nuke's quarantine. The bot's highest role must sit above every role it assigns or removes. Staff
   need Manage Roles to use `/role` and both Manage Roles and Manage Server to add an always-role.
 - **Join gate role**: it can never be an auto-role, always-role or the jackpot role (each side
   refuses the other). Details and its other permissions: `src/features/gate/AGENTS.md`.
@@ -311,13 +319,16 @@ ID (see `features/gamba/custom-ids.ts`), so handlers must ignore IDs they cannot
 - `/settings` configures, the top-level moderation commands act. Settings subcommands use
   `set`/`clear` for a single value and `add`/`remove` for a list. Deliberate exceptions, each
   changing one value of a feature that is already set up:
-  - `halloffame exempt`/`unexempt` (`halloffame add` would read like `set`) and `halloffame threshold`
+  - `halloffame allow`/`disallow` (`halloffame add` would read like `set`) and `halloffame threshold`
   - `games reset`, `logs messages`, `moderation dm`, `gate age` and `import dyno`
   - `aichat set enabled:` and `aichat context enabled:` (on/off switches)
   - `aichat prompt` (a form; submitting it empty clears)
   - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
   - `honeypot rename` (an action on the channel, not a stored value) and `honeypot rotate every:`
     (`off` is the clear)
+  - `giveaways block`/`unblock` (`giveaways add` would read like adding a giveaway) and
+    `giveaways blocked` (lists the blocklist, so it stays open in an anti-nuke quarantine like
+    `show`)
 
   A new setting gets a line, naming the command that changes it, in a `settingsSections` section
   (`features/settings/cards.ts`), and its problems in that section's `problems` so the overview

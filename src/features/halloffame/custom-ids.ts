@@ -1,20 +1,20 @@
-export type ExemptAction = 'add' | 'remove';
+export type AllowAction = 'add' | 'remove';
 
-export interface ExemptSelectId {
-  action: ExemptAction;
+export interface AllowSelectId {
+  action: AllowAction;
   /** Who opened the select: only they may use it. */
   userId: string;
 }
 
-const pattern = /^hx:(add|remove):(\d{1,20})$/;
+const pattern = /^ha:(add|remove):(\d{1,20})$/;
 
-/** The ID of the channel select of `/settings halloffame exempt` and `unexempt`. */
-export function encodeExemptSelectId(action: ExemptAction, userId: string): string {
-  return `hx:${action}:${userId}`;
+/** The ID of the channel select of `/settings halloffame allow` and `disallow`. */
+export function encodeAllowSelectId(action: AllowAction, userId: string): string {
+  return `ha:${action}:${userId}`;
 }
 
-/** Decodes an exempt select ID; undefined for anything else. Never throws. */
-export function decodeExemptSelectId(customId: string): ExemptSelectId | undefined {
+/** Decodes an allow select ID; undefined for anything else. Never throws. */
+export function decodeAllowSelectId(customId: string): AllowSelectId | undefined {
   const match = pattern.exec(customId);
-  return match ? { action: match[1] as ExemptAction, userId: match[2] as string } : undefined;
+  return match ? { action: match[1] as AllowAction, userId: match[2] as string } : undefined;
 }

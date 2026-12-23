@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import {
-  guildHallExemptChannels,
+  guildHallAllowedChannels,
   guildSettings,
   type HallStatus,
   hallOfFameEntries,
@@ -70,48 +70,49 @@ export function clearHallChannelEverywhere(db: DbOrTx, channelId: string, now: n
     .map((row) => row.guildId);
 }
 
-export function hallExemptChannels(db: DbOrTx, guildId: string): string[] {
+/** The channels and categories messages can be inducted from, oldest first. Empty: none. */
+export function hallAllowedChannels(db: DbOrTx, guildId: string): string[] {
   return db
-    .select({ channelId: guildHallExemptChannels.channelId })
-    .from(guildHallExemptChannels)
-    .where(eq(guildHallExemptChannels.guildId, guildId))
-    .orderBy(asc(guildHallExemptChannels.createdAt), asc(guildHallExemptChannels.channelId))
+    .select({ channelId: guildHallAllowedChannels.channelId })
+    .from(guildHallAllowedChannels)
+    .where(eq(guildHallAllowedChannels.guildId, guildId))
+    .orderBy(asc(guildHallAllowedChannels.createdAt), asc(guildHallAllowedChannels.channelId))
     .all()
     .map((row) => row.channelId);
 }
 
-export function addHallExempt(
+export function addHallAllowed(
   db: DbOrTx,
   guildId: string,
   channelId: string,
   now: number,
 ): 'added' | 'exists' | 'full' {
-  const current = hallExemptChannels(db, guildId);
+  const current = hallAllowedChannels(db, guildId);
   if (current.includes(channelId)) return 'exists';
-  if (current.length >= config.maxExemptChannels) return 'full';
-  db.insert(guildHallExemptChannels).values({ guildId, channelId, createdAt: now }).run();
+  if (current.length >= config.maxAllowedChannels) return 'full';
+  db.insert(guildHallAllowedChannels).values({ guildId, channelId, createdAt: now }).run();
   return 'added';
 }
 
-export function removeHallExempt(db: DbOrTx, guildId: string, channelId: string): boolean {
+export function removeHallAllowed(db: DbOrTx, guildId: string, channelId: string): boolean {
   const result = db
-    .delete(guildHallExemptChannels)
+    .delete(guildHallAllowedChannels)
     .where(
       and(
-        eq(guildHallExemptChannels.guildId, guildId),
-        eq(guildHallExemptChannels.channelId, channelId),
+        eq(guildHallAllowedChannels.guildId, guildId),
+        eq(guildHallAllowedChannels.channelId, channelId),
       ),
     )
     .run();
   return result.changes > 0;
 }
 
-/** Removes a deleted channel or category from every exempt list and returns the guilds it was in. */
-export function removeExemptEverywhere(db: DbOrTx, channelId: string): string[] {
+/** Removes a deleted channel or category from every allow list and returns the guilds it was in. */
+export function removeAllowedEverywhere(db: DbOrTx, channelId: string): string[] {
   return db
-    .delete(guildHallExemptChannels)
-    .where(eq(guildHallExemptChannels.channelId, channelId))
-    .returning({ guildId: guildHallExemptChannels.guildId })
+    .delete(guildHallAllowedChannels)
+    .where(eq(guildHallAllowedChannels.channelId, channelId))
+    .returning({ guildId: guildHallAllowedChannels.guildId })
     .all()
     .map((row) => row.guildId);
 }

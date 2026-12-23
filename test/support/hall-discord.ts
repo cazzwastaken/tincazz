@@ -1,6 +1,7 @@
 import { MessageType } from 'discord.js';
 import type { Db } from '../../src/db/index.js';
 import {
+  addHallAllowed,
   type ChannelFacts,
   collectLinks,
   createHallRunner,
@@ -63,6 +64,8 @@ export class FakeHall implements HallDiscord {
   /** Users the (cached) gateway data already shows to be bots or apps. */
   public readonly knownBots = new Set<string>();
   public readonly channels = new Map<string, HallChannelInfo>();
+  /** Channels missing from the gateway cache: only a fetch (`channel`) finds them. */
+  public readonly uncached = new Set<string>();
   public readonly messages = new Map<string, HallSourceMessage>();
   public readonly reactors = new Map<string, Reactor[]>();
   public readonly posted = new Map<string, PostedCard>();
@@ -105,6 +108,7 @@ export class FakeHall implements HallDiscord {
   }
 
   public peekChannel(_guildId: string, channelId: string) {
+    if (this.uncached.has(channelId)) return undefined;
     return this.channels.get(channelId)?.facts;
   }
 
@@ -245,16 +249,20 @@ export interface Harness {
   settle(ms?: number): Promise<void>;
 }
 
-/** A runner on a fake Discord with the hall channel configured; call with fake timers installed. */
+/**
+ * A runner on a fake Discord with the hall channel configured and `allowed` (the source channel by
+ * default) as the allowed channels; call with fake timers installed.
+ */
 export function harness(
   db: Db,
   vi: typeof import('vitest').vi,
-  options: { threshold?: number } = {},
+  options: { threshold?: number; allowed?: readonly string[] } = {},
 ): Harness {
   const fake = new FakeHall();
   const warn = vi.fn();
   const debug = vi.fn();
   setHallChannel(db, guildId, hallChannelId, t0);
+  for (const id of options.allowed ?? [sourceChannelId]) addHallAllowed(db, guildId, id, t0);
   if (options.threshold !== undefined) {
     setHallThreshold(db, guildId, options.threshold, t0);
   }

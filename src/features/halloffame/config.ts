@@ -7,7 +7,7 @@ export const hallOfFame = {
   minThreshold: 2,
   maxThreshold: 50,
   defaultThreshold: 5,
-  maxExemptChannels: 50,
+  maxAllowedChannels: 50,
 
   /** Quoted message text is cut to this many characters (on a code point boundary). */
   maxTextLength: 1500,

@@ -7,6 +7,7 @@ import { restoreChallengeCards } from '../features/coinflip/index.js';
 import { loadGambaEmojis } from '../features/gamba/index.js';
 import { gatePanel } from '../features/gate/index.js';
 import { startGiveaways } from '../features/giveaways/index.js';
+import { createGiveawayPruneJob } from '../features/giveaways/job.js';
 import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
 import { startHeartbeat } from '../features/health/index.js';
@@ -63,6 +64,7 @@ export class ReadyListener extends Listener {
       createDatabaseBackupJob(),
       createAiChatPruneJob(),
       createReminderPruneJob(),
+      createGiveawayPruneJob(),
       createHoneypotRotationJob(),
       ticketAutoCloseJob,
     ]);

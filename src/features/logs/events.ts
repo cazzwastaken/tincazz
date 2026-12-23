@@ -1,8 +1,14 @@
-import type { AutoRoleTarget, GateAgeAction, HoneypotRotation } from '../../db/schema.js';
+import type {
+  AutoRoleTarget,
+  GateAgeAction,
+  GiveawayKind,
+  HoneypotRotation,
+} from '../../db/schema.js';
 import type { NukeReport } from '../antinuke/report.js';
 import type { RestoreResult } from '../antinuke/restore.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
+import type { GiveawaySettingsChange } from '../giveaways/settings.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
@@ -42,10 +48,100 @@ export type EconomyEvent =
       restored: number;
       purged: string[];
       coinsRemoved: number;
+    }
+  /** A giveaway's coin prize, minted for each winner in the draw's transaction. */
+  | {
+      type: 'giveaway_payout';
+      giveawayId: number;
+      prize: string;
+      coinsEach: number;
+      /** Paid winners (at most 25). */
+      winners: string[];
+      /** `coinsEach` times the winners paid. */
+      total: number;
     };
+
+/** What every giveaway log card names: the server's giveaway number, its prize and channel. */
+export interface GiveawayLogFacts {
+  giveawayId: number;
+  /** As the host typed it; the card escapes it. */
+  prize: string;
+  channelId: string;
+}
+
+/** A field `/giveaway edit` can change. */
+export type GiveawayEditField = 'prize' | 'description' | 'winnerCount' | 'endsAt' | 'repeat';
+
+export type GiveawayModEvent = GiveawayLogFacts &
+  (
+    | {
+        type: 'giveaway_created';
+        actorId: string;
+        kind: GiveawayKind;
+        winnerCount: number;
+        endsAt: number;
+        /** When a scheduled giveaway posts; null when it posts right away. */
+        startsAt: number | null;
+        /** Coins per winner, or null for a giveaway without a coin prize. */
+        coinPrize: number | null;
+        repeatEveryMs: number | null;
+        sponsorId: string | null;
+      }
+    | {
+        /**
+         * Staff ended it early (`actorId` set, no `winners` yet: the draw follows), or the draw ran
+         * (`actorId` null, `winners` set): on its timer or after an early end.
+         */
+        type: 'giveaway_ended';
+        actorId: string | null;
+        winnerCount: number;
+        /** The drawn winners (at most 25); absent for the early-end notice. */
+        winners?: string[];
+        entryCount?: number;
+        coinPrize: number | null;
+        /** The draw's pool fingerprint. */
+        poolHash?: string | null;
+      }
+    | {
+        /** `/giveaway reroll` (`actorId` set) or a claim window running out (`actorId` null). */
+        type: 'giveaway_rerolled';
+        actorId: string | null;
+        /** The winners taken off (at most 25). */
+        replaced: string[];
+        /** The new winners (at most 25); fewer than `replaced` when the pool ran out. */
+        winners: string[];
+        round: number;
+        poolHash?: string | null;
+      }
+    | {
+        /** Staff removed an entrant, or barred someone who had not entered (`wasEntered` false). */
+        type: 'giveaway_entrant_removed';
+        actorId: string;
+        userId: string;
+        wasEntered: boolean;
+      }
+    | {
+        /** Staff cancelled it (`actorId` set), or the bot had to (`actorId` null, with a reason). */
+        type: 'giveaway_cancelled';
+        actorId: string | null;
+        reason?: string;
+      }
+    | {
+        type: 'giveaway_edited';
+        actorId: string;
+        fields: GiveawayEditField[];
+        /** The prize before, when `fields` has `prize`. */
+        previousPrize?: string;
+        /** The values after the edit. */
+        winnerCount: number;
+        endsAt: number;
+        repeatEveryMs: number | null;
+      }
+  );
 
 export type ConfigEvent =
   | { type: 'tickets_changed'; actorId: string; change: TicketConfigChange }
+  | { type: 'giveaway_settings_changed'; actorId: string; change: GiveawaySettingsChange }
   | {
       type: 'antinuke_enabled';
       actorId: string;
@@ -116,10 +212,13 @@ export type ConfigEvent =
         | 'ai_chat_channel'
         | 'ai_chat_bypass_role'
         | 'hall_of_fame'
-        | 'hall_exempt'
+        | 'hall_allowed'
         | 'appeals_ping_role'
         | 'join_gate'
-        | 'appeals';
+        | 'appeals'
+        | 'giveaway_manager_role'
+        | 'giveaway_ping_role'
+        | 'giveaway_blocked_role';
       id: string;
       detail: string;
     }
@@ -171,7 +270,7 @@ export type ConfigEvent =
     }
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
-  | { type: 'hall_exempt_added' | 'hall_exempt_removed'; actorId: string; channelId: string }
+  | { type: 'hall_allowed_added' | 'hall_allowed_removed'; actorId: string; channelId: string }
   | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
   | {
       type: 'moderation_dm_changed';
@@ -197,7 +296,9 @@ export type ConfigEvent =
       channelId: string;
       messageId: string;
       reasons: string[];
-    };
+    }
+  /** People are reacting but the server has a hall channel and no allowed source channel. */
+  | { type: 'hall_no_allowed_channels'; guildId: string; hallChannelId: string };
 
 /** Extra facts a case card shows for some actions. */
 export type CaseDetail =
@@ -279,6 +380,7 @@ export type AiChatFailure = (
 export type AuditAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'timeout-changed' | 'untimeout';
 
 export type ModEvent =
+  | GiveawayModEvent
   | {
       type: 'reminder_created';
       userId: string;

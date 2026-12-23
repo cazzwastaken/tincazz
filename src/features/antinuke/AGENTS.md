@@ -41,7 +41,8 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
   member moderation commands, channel actions, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
-  `show`), `/setup`, `/eco`, `/giveaway` create and cancel, and `/antinuke` except `status` and
+  `show`), `/setup`, `/eco`, every `/giveaway` subcommand except `entrants`, `info` and `list`,
+  and `/antinuke` except `status` and
   `restore` on themselves. A new staff entry point calls it too.
 - Self-restore is deliberate: without it, a quarantined top administrator is stuck when the owner is
   away. `canRestoreSelf` (`restore.ts`) ranks them by the roles they hold plus the ones the quarantine

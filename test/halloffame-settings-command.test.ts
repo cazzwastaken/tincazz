@@ -10,9 +10,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
-  addHallExempt,
+  addHallAllowed,
+  hallAllowedChannels,
   hallChannelProblem,
-  hallExemptChannels,
   hallOfFame,
   hallSettings,
   setHallChannel,
@@ -131,6 +131,30 @@ describe('/settings halloffame set', () => {
     await wait(50);
     expect(logged(log)).toContain('<@9> set the Hall of Fame to <#70> (8 people)');
     expect(result.flags & 64).toBe(64);
+  });
+
+  it('says nothing is posted until a channel is allowed, and only while none is', async () => {
+    const result = await run('set', { channel: channel('70') });
+    expect(result.text).toContain(
+      'nothing is posted until you allow at least one channel or category with `/settings halloffame allow`',
+    );
+    const recheck = await run('set', { channel: channel('70') });
+    expect(recheck.text).toContain('Rechecked <#70>');
+    expect(recheck.text).toContain('`/settings halloffame allow`');
+
+    addHallAllowed(container.db, '2', '80', 1);
+    const moved = await run('set', { channel: channel('71') });
+    expect(moved.text).toContain('Set the Hall of Fame to <#71>');
+    expect(moved.text).not.toContain('/settings halloffame allow');
+  });
+
+  it('keeps the allow-list setup state out of the public intro card', async () => {
+    const hall = channel('70');
+    await run('set', { channel: hall });
+    const intro = JSON.stringify(hall.send.mock.calls);
+    expect(intro).toContain('Channels that are not allowed');
+    expect(intro).not.toContain('No allowed channels');
+    expect(intro).not.toContain('No hall channel');
   });
 
   it('keeps the current threshold when none is given', async () => {
@@ -321,31 +345,46 @@ describe('/settings halloffame clear', () => {
   });
 });
 
-describe('/settings halloffame exempt and unexempt', () => {
-  it('exempts a channel, lists the exempt channels and logs it', async () => {
+describe('/settings halloffame allow and disallow', () => {
+  it('allows a channel, lists the allowed channels and logs it', async () => {
     const log = configLog();
-    await run('exempt', { channel: channel('80') });
-    const result = await run('exempt', {
+    setHallChannel(container.db, '2', '70', 1);
+    await run('allow', { channel: channel('80') });
+    const result = await run('allow', {
       channel: channel('81', { type: ChannelType.GuildVoice }),
     });
-    expect(result.text).toContain('<#81> is exempt');
-    expect(result.text).toContain('Exempt (2/50): <#80>, <#81>.');
-    expect(hallExemptChannels(container.db, '2')).toEqual(['80', '81']);
+    expect(result.text).toContain('<#81> is allowed: its messages can be posted');
+    expect(result.text).toContain('Its threads are covered too.');
+    expect(result.text).toContain('Allowed (2/50): <#80>, <#81>.');
+    expect(result.text).not.toContain('no Hall of Fame channel yet');
+    expect(result.flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['80', '81']);
     await wait(50);
-    expect(logged(log)).toContain('<@9> exempted <#81> from the Hall of Fame');
+    expect(logged(log)).toContain('Hall of Fame allowed channel added');
+    expect(logged(log)).toContain('<@9> allowed the Hall of Fame to post messages from <#81>');
   });
 
-  it('accepts a category and says its channels are covered', async () => {
-    const result = await run('exempt', {
+  it('says a hall channel is still needed when none is set', async () => {
+    const result = await run('allow', { channel: channel('80') });
+    expect(result.text).toContain(
+      'There is no Hall of Fame channel yet, so nothing is posted until you pick one with `/settings halloffame set`.',
+    );
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['80']);
+  });
+
+  it('accepts a category, even one holding the hall, and says its channels are covered', async () => {
+    setHallChannel(container.db, '2', '70', 1);
+    setHoneypot(container.db, '2', '71', 'card', 1);
+    const result = await run('allow', {
       channel: channel('90', { type: ChannelType.GuildCategory }),
     });
-    expect(result.text).toContain('Its channels and their threads are skipped too.');
-    expect(hallExemptChannels(container.db, '2')).toEqual(['90']);
+    expect(result.text).toContain('It covers every channel in it and their threads.');
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['90']);
   });
 
   it('registers every channel type that can hold messages, but not threads', async () => {
-    const { hallExemptChannelTypes } = await import('../src/features/halloffame/index.js');
-    expect(hallExemptChannelTypes).toEqual(
+    const { hallAllowChannelTypes } = await import('../src/features/halloffame/index.js');
+    expect(hallAllowChannelTypes).toEqual(
       expect.arrayContaining([
         ChannelType.GuildText,
         ChannelType.GuildAnnouncement,
@@ -356,54 +395,74 @@ describe('/settings halloffame exempt and unexempt', () => {
         ChannelType.GuildCategory,
       ]),
     );
-    expect(hallExemptChannelTypes).not.toContain(ChannelType.PublicThread);
+    expect(hallAllowChannelTypes).not.toContain(ChannelType.PublicThread);
   });
 
-  it('refuses a channel that is already exempt', async () => {
-    addHallExempt(container.db, '2', '80', 1);
-    const result = await run('exempt', { channel: channel('80') });
-    expect(result.text).toContain('<#80> is already exempt.');
+  it('refuses a channel that is already allowed', async () => {
+    addHallAllowed(container.db, '2', '80', 1);
+    const result = await run('allow', { channel: channel('80') });
+    expect(result.text).toContain('<#80> is already allowed.');
+    expect(hallAllowedChannels(container.db, '2')).toEqual(['80']);
   });
 
   it('refuses beyond the cap', async () => {
-    for (let i = 0; i < hallOfFame.maxExemptChannels; i++) {
-      addHallExempt(container.db, '2', `c${i}`, i);
+    const log = configLog();
+    for (let i = 0; i < hallOfFame.maxAllowedChannels; i++) {
+      addHallAllowed(container.db, '2', `c${i}`, i);
     }
-    const result = await run('exempt', { channel: channel('80') });
-    expect(result.text).toContain('You can exempt at most 50 channels.');
-    expect(hallExemptChannels(container.db, '2')).not.toContain('80');
+    const result = await run('allow', { channel: channel('80') });
+    expect(result.text).toContain('You can allow at most 50 channels.');
+    expect(hallAllowedChannels(container.db, '2')).not.toContain('80');
+    await wait(50);
+    expect(log.send).not.toHaveBeenCalled();
   });
 
-  it('refuses the hall channel and the honeypot as always ignored anyway', async () => {
+  it('refuses the hall channel and the honeypot, which are never posted from', async () => {
+    const log = configLog();
     setHallChannel(container.db, '2', '70', 1);
     setHoneypot(container.db, '2', '71', 'card', 1);
-    const a = await run('exempt', { channel: channel('70') });
+    const a = await run('allow', { channel: channel('70') });
     expect(a.text).toContain(
-      '<#70> is the Hall of Fame channel, which the Hall of Fame always ignores anyway.',
+      "<#70> is the Hall of Fame channel: the Hall of Fame never posts from it, so it can't be allowed.",
     );
-    const b = await run('exempt', { channel: channel('71') });
+    const b = await run('allow', { channel: channel('71') });
     expect(b.text).toContain(
-      '<#71> is the honeypot channel, which the Hall of Fame always ignores anyway.',
+      "<#71> is the honeypot channel: the Hall of Fame never posts from it, so it can't be allowed.",
     );
-    expect(hallExemptChannels(container.db, '2')).toEqual([]);
-  });
-
-  it('unexempts, lists what is left and logs it', async () => {
-    const log = configLog();
-    addHallExempt(container.db, '2', '80', 1);
-    addHallExempt(container.db, '2', '81', 2);
-    const result = await run('unexempt', { channel: channel('80') });
-    expect(result.text).toContain('<#80> is no longer exempt.');
-    expect(result.text).toContain('Exempt (1/50): <#81>.');
-    const last = await run('unexempt', { channel: channel('81') });
-    expect(last.text).toContain('No channels are exempt.');
+    expect(hallAllowedChannels(container.db, '2')).toEqual([]);
     await wait(50);
-    expect(logged(log)).toContain('<@9> stopped exempting <#80> for the Hall of Fame');
+    expect(log.send).not.toHaveBeenCalled();
   });
 
-  it('refuses to unexempt a channel that is not listed', async () => {
-    const result = await run('unexempt', { channel: channel('80') });
-    expect(result.text).toContain("<#80> isn't exempt.");
+  it('disallows, says existing posts stay frozen, lists what is left and logs it', async () => {
+    const log = configLog();
+    addHallAllowed(container.db, '2', '80', 1);
+    addHallAllowed(container.db, '2', '81', 2);
+    const result = await run('disallow', { channel: channel('80') });
+    expect(result.text).toContain('<#80> is no longer allowed: nothing new from it is posted.');
+    expect(result.text).toContain('Its posts already in the hall stay but are no longer updated.');
+    expect(result.text).toContain('Allowed (1/50): <#81>.');
+    const last = await run('disallow', { channel: channel('81') });
+    expect(last.text).toContain('No channels are allowed: nothing is posted.');
+    expect(hallAllowedChannels(container.db, '2')).toEqual([]);
+    await wait(50);
+    expect(logged(log)).toContain('Hall of Fame allowed channel removed');
+    expect(logged(log)).toContain('<@9> stopped the Hall of Fame posting messages from <#80>');
+  });
+
+  it('refuses to disallow a channel that is not listed', async () => {
+    const result = await run('disallow', { channel: channel('80') });
+    expect(result.text).toContain("<#80> isn't allowed.");
+  });
+
+  it('needs Manage Server', async () => {
+    const result = await run(
+      'allow',
+      { channel: channel('80') },
+      { permissions: PermissionFlagsBits.SendMessages },
+    );
+    expect(result.text).toContain(settingsNeedsManageServer);
+    expect(hallAllowedChannels(container.db, '2')).toEqual([]);
   });
 });
 
@@ -456,25 +515,41 @@ describe('/settings show', () => {
   it('shows the hall as not set with its threshold and a link to what it skips', async () => {
     const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('**Hall of Fame:** not set (threshold 5 people)');
-    expect(result.text).toContain('**Hall of Fame exempt:** none');
+    expect(result.text).toContain('**Hall of Fame allowed channels:** none (nothing is posted)');
     expect(result.text).toContain('What the Hall of Fame skips and why');
     expect(result.text).toContain('docs/halloffame.md');
     expect(result.text).not.toContain('⚠️');
+    expect(result.text).not.toContain('Hall of Fame has no allowed channels');
   });
 
-  it('shows the channel, threshold and exempt channels', async () => {
+  it('shows the channel, threshold and allowed channels', async () => {
     setHallChannel(container.db, '2', '70', 1);
     setHallThreshold(container.db, '2', 8, 1);
-    addHallExempt(container.db, '2', '80', 1);
-    addHallExempt(container.db, '2', '81', 2);
+    addHallAllowed(container.db, '2', '80', 1);
+    addHallAllowed(container.db, '2', '81', 2);
     const result = await run(
       'show',
       { section: 'community' },
       { group: null, guild: guild(new Map([['70', channel('70')]])) },
     );
     expect(result.text).toContain('**Hall of Fame:** <#70> · 8 people');
-    expect(result.text).toContain('**Hall of Fame exempt:** <#80>, <#81>');
+    expect(result.text).toContain('**Hall of Fame allowed channels:** <#80>, <#81>');
     expect(result.text).not.toContain('⚠️');
+    expect(result.text).not.toContain('Hall of Fame has no allowed channels');
+  });
+
+  it('lists a set hall with no allowed channel as a problem', async () => {
+    setHallChannel(container.db, '2', '70', 1);
+    const guildWithHall = guild(new Map([['70', channel('70')]]));
+    const section = await run(
+      'show',
+      { section: 'community' },
+      { group: null, guild: guildWithHall },
+    );
+    expect(section.text).toContain('**Hall of Fame allowed channels:** none (nothing is posted)');
+    const overview = await run('show', {}, { group: null, guild: guildWithHall });
+    expect(overview.text).toContain('Hall of Fame has no allowed channels, so nothing is posted');
+    expect(overview.text).toContain('/settings halloffame allow');
   });
 
   it('warns about a missing permission and a deleted channel', async () => {
@@ -490,8 +565,8 @@ describe('/settings show', () => {
     expect(b.text).toContain('⚠️ channel no longer exists');
   });
 
-  it('summarises a long exempt list', async () => {
-    for (let i = 0; i < 20; i++) addHallExempt(container.db, '2', `${100 + i}`, i);
+  it('summarises a long allow list', async () => {
+    for (let i = 0; i < 20; i++) addHallAllowed(container.db, '2', `${100 + i}`, i);
     const result = await run('show', { section: 'community' }, { group: null, guild: guild() });
     expect(result.text).toContain('and 5 more');
   });

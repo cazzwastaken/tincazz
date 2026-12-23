@@ -401,7 +401,7 @@ export function hallRenderHash(input: HallCardInput): string {
 /* --------------------------------------------------------------------- intro */
 
 /** Guards that are about the channel being set up, not about a message, are left out of the intro. */
-const introSkipped = new Set(['hall-disabled', 'hall-unavailable']);
+const introSkipped = new Set(['hall-disabled', 'hall-unavailable', 'no-allowed-channels']);
 
 /** The post that confirms a new hall channel and says how it works, silent skips included. */
 export function hallIntroCard(

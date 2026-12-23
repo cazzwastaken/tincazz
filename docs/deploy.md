@@ -349,3 +349,8 @@ catch. Since that change, giveaway posts are edited into Components V2 messages,
 lets be turned back. An older build edits posts with embeds, which Discord rejects with a 400, so
 giveaway posts already converted stay uneditable and their results cannot appear on them. Restoring
 a database backup does not help: that state lives on Discord.
+
+Rolling back below the giveaways overhaul (migration `0049`) needs the backup taken before it:
+older builds cannot read the new giveaway tables. Giveaways created after the upgrade, and entries
+made with the **Enter** button, are lost with that backup, and their cards keep buttons an older
+build does not answer.

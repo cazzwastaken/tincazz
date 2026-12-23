@@ -6,8 +6,11 @@ log channels, auto-roles, game channels (unrestricted by default; once
 restricted, an empty list pauses games until an admin allows a channel or resets the restriction;
 `gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
 `/settings show`: `view.ts` builds the view, `cards.ts` holds the section registry (overview with
-problems first, then Logs, Moderation, Protection, Members and roles, Games and community, each
-line naming its command) and `st:section` is the menu's ID. The convention for a new setting (a
+problems first, then Logs, Moderation, Protection, Members and roles, Games and community (giveaway
+settings included, from `features/giveaways/settings.ts`), each line naming its command) and
+`st:section` is the menu's ID. A deleted role is cleared from every setting that names it in the
+`role-delete` listener (giveaway manager, ping and blocked roles included), each logged as
+`setting_auto_cleared`. The convention for a new setting (a
 line in `settingsSections`, its `problems`, the 4000 character test) is in the root "Conventions".
 
 Membership screening and the join gate (`screening.ts`, `screening-store.ts`): a join that still

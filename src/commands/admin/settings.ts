@@ -27,14 +27,21 @@ import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/s
 import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
 import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
 import {
+  giveawaysBlockCommand,
+  giveawaysBlockedCommand,
+  giveawaysClearCommand,
+  giveawaysSetCommand,
+  giveawaysUnblockCommand,
+} from '../../features/giveaways/settings-command.js';
+import {
+  hallAllowChannelTypes,
+  hallAllowCommand,
   hallChannelTypes,
   hallClearCommand,
-  hallExemptChannelTypes,
-  hallExemptCommand,
+  hallDisallowCommand,
   hallOfFame,
   hallSetCommand,
   hallThresholdCommand,
-  hallUnexemptCommand,
 } from '../../features/halloffame/index.js';
 import {
   channelNameMax,
@@ -171,7 +178,7 @@ export class SettingsCommand extends Command {
       o
         .setName('channel')
         .setDescription('One channel (leave empty to pick several at once)')
-        .addChannelTypes(...hallExemptChannelTypes);
+        .addChannelTypes(...hallAllowChannelTypes);
 
     registry.registerChatInputCommand((builder) =>
       builder
@@ -609,15 +616,79 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub
-                .setName('exempt')
-                .setDescription('Never post messages from a channel or category')
+                .setName('allow')
+                .setDescription('Post messages from a channel or category')
                 .addChannelOption(hallChannelOption),
             )
             .addSubcommand((sub) =>
               sub
-                .setName('unexempt')
-                .setDescription('Allow messages from an exempt channel or category again')
+                .setName('disallow')
+                .setDescription('Stop posting messages from an allowed channel or category')
                 .addChannelOption(hallChannelOption),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('giveaways')
+            .setDescription('Who hosts giveaways, who they ping, winner DMs and the blocklist')
+            .addSubcommand((sub) =>
+              sub
+                .setName('set')
+                .setDescription(
+                  'Set the manager role, default ping role, winner DMs or loyalty bonus',
+                )
+                .addRoleOption((o) =>
+                  o
+                    .setName('manager-role')
+                    .setDescription('Hosts and manages giveaways without Manage Messages'),
+                )
+                .addRoleOption((o) =>
+                  o
+                    .setName('ping-role')
+                    .setDescription('Pinged by new giveaways unless the host picks another role'),
+                )
+                .addBooleanOption((o) =>
+                  o.setName('dm-winners').setDescription('Also DM the winners (default: off)'),
+                )
+                .addBooleanOption((o) =>
+                  o
+                    .setName('loyalty')
+                    .setDescription(
+                      'Give new giveaways the loyalty bonus by default (default: off)',
+                    ),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('clear')
+                .setDescription('Clear the manager role or the default ping role')
+                .addStringOption((o) =>
+                  o
+                    .setName('setting')
+                    .setDescription('Which one')
+                    .setRequired(true)
+                    .addChoices(
+                      { name: 'manager-role', value: 'manager-role' },
+                      { name: 'ping-role', value: 'ping-role' },
+                    ),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('block')
+                .setDescription('Never let a member, or members with a role, enter or win')
+                .addUserOption((o) => o.setName('user').setDescription('The member'))
+                .addRoleOption((o) => o.setName('role').setDescription('The role')),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('unblock')
+                .setDescription('Let a blocked member or role enter giveaways again')
+                .addUserOption((o) => o.setName('user').setDescription('The member'))
+                .addRoleOption((o) => o.setName('role').setDescription('The role')),
+            )
+            .addSubcommand((sub) =>
+              sub.setName('blocked').setDescription('List the members and roles blocked'),
             ),
         ),
     );
@@ -647,7 +718,7 @@ export class SettingsCommand extends Command {
     }
     // Reading the settings stays open; changing them is a staff action.
     const quarantined =
-      group === null && sub === 'show'
+      (group === null && sub === 'show') || (group === 'giveaways' && sub === 'blocked')
         ? undefined
         : quarantineRefusal(this.container.db, interaction.guildId as string, interaction.user.id);
     if (quarantined) return interaction.reply(errorReply(quarantined));
@@ -713,8 +784,16 @@ export class SettingsCommand extends Command {
       if (sub === 'set') return hallSetCommand(interaction, deps);
       if (sub === 'threshold') return hallThresholdCommand(interaction, deps);
       if (sub === 'clear') return hallClearCommand(interaction, deps);
-      if (sub === 'exempt') return hallExemptCommand(interaction, deps);
-      if (sub === 'unexempt') return hallUnexemptCommand(interaction, deps);
+      if (sub === 'allow') return hallAllowCommand(interaction, deps);
+      if (sub === 'disallow') return hallDisallowCommand(interaction, deps);
+    }
+    if (group === 'giveaways') {
+      const { db } = this.container;
+      if (sub === 'set') return giveawaysSetCommand(interaction, db);
+      if (sub === 'clear') return giveawaysClearCommand(interaction, db);
+      if (sub === 'block') return giveawaysBlockCommand(interaction, db);
+      if (sub === 'unblock') return giveawaysUnblockCommand(interaction, db);
+      if (sub === 'blocked') return giveawaysBlockedCommand(interaction, db);
     }
     if (!group && sub === 'show') return this.show(interaction);
     return interaction.reply(errorReply('Unknown subcommand.'));

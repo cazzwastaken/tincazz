@@ -60,7 +60,7 @@ The SQLite database is created under `./data/` on first start.
    with `settleStake`; do not hand-roll the bet and payout ledger steps (AGENTS.md "Where to
    change things" and `src/features/animation/AGENTS.md`).
 9. Guild specifics (the command prefix, log channels, auto-roles, the jackpot role, game channels, AI chat, the
-   honeypot, the Hall of Fame channel and its exemptions) are per-guild settings in `src/features/settings/`, set by staff with
+   honeypot, the Hall of Fame channel and its allowed channels) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and
    `/settings show` rules in AGENTS.md "Conventions". A card the bot keeps posted in a channel goes

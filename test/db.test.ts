@@ -18,6 +18,7 @@ import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
   flips,
   giveaways,
+  giveawayWinners,
   guildSettings,
   ledger,
   playerStats,
@@ -63,12 +64,16 @@ describe('database', () => {
       'antinuke_trusted',
       'departed_guilds',
       'flips',
+      'giveaway_blocks',
+      'giveaway_entries',
+      'giveaway_roles',
+      'giveaway_winners',
       'giveaways',
       'guild_ai_chat_channels',
       'guild_always_roles',
       'guild_auto_roles',
       'guild_game_channels',
-      'guild_hall_exempt_channels',
+      'guild_hall_allowed_channels',
       'guild_settings',
       'hall_of_fame_entries',
       'job_runs',
@@ -368,21 +373,100 @@ describe('database', () => {
             accessFailures: 0,
             durationMs: null,
             creationId: null,
+            round: 0,
+            legacyReactions: true,
           }),
           expect.objectContaining({
             messageId: 'ended',
             status: 'ended',
             endsAt: 90,
             entryCount: 9,
-            winnerId: 'winner',
             drawnAt: 92,
             nextSyncAt: 92,
             accessFailures: 0,
             durationMs: null,
             creationId: null,
+            round: 1,
+            announcedRound: 1,
+            legacyReactions: false,
           }),
         ]),
       );
+      expect(db.select().from(giveawayWinners).all()).toEqual([
+        {
+          guildId: 'guild',
+          giveawayId: 2,
+          userId: 'winner',
+          round: 1,
+          state: 'won',
+          drawnAt: 92,
+          claimDeadline: null,
+          claimedAt: null,
+          replacedAt: null,
+          dmAt: null,
+        },
+      ]);
+    } finally {
+      closeDatabase(db);
+    }
+  });
+
+  it('moves giveaway winners to their own table and keeps running giveaways on schedule', () => {
+    const path = join(dir, 'legacy.db');
+    const legacy = new Database(path);
+    try {
+      migrate(drizzle(legacy), {
+        migrationsFolder: copyMigrationsBefore('0049_giveaways-overhaul'),
+      });
+      legacy.exec(`
+        INSERT INTO giveaways (
+          id, guild_id, channel_id, message_id, creation_id, duration_ms, host_id, prize, ends_at,
+          status, access_failures, entry_count, winner_id, drawn_at, next_sync_at
+        ) VALUES
+          (1, 'guild', 'channel', 'running', 'c1', 3600000, 'host', 'Running', 5000, 'open', 0, 3, NULL, NULL, 4000),
+          (2, 'guild', 'channel', 'won', 'c2', 60000, 'host', 'Won', 900, 'ended', 0, 4, 'winner', 905, NULL),
+          (3, 'guild', 'channel', 'empty', 'c3', 60000, 'host', 'Empty', 800, 'ended', 0, 0, NULL, 801, NULL),
+          (4, 'guild', 'channel', NULL, 'c4', 60000, 'host', 'Posting', NULL, 'publishing', 0, NULL, NULL, NULL, 10),
+          (1, 'other', 'channel', 'cancelled', 'c5', 60000, 'host', 'Off', 700, 'cancelled', 0, 2, NULL, NULL, NULL);
+      `);
+    } finally {
+      legacy.close();
+    }
+
+    const db = openDatabase(path);
+    try {
+      const rows = db.select().from(giveaways).all();
+      const byPrize = Object.fromEntries(rows.map((row) => [row.prize, row]));
+      // The open one keeps its deadline and next sync, and imports its reactions once.
+      expect(byPrize.Running).toMatchObject({
+        status: 'open',
+        endsAt: 5000,
+        durationMs: 3_600_000,
+        nextSyncAt: 4000,
+        entryCount: 3,
+        legacyReactions: true,
+        round: 0,
+        announcedRound: 0,
+        kind: 'classic',
+        winnerCount: 1,
+      });
+      expect(byPrize.Won).toMatchObject({ status: 'ended', round: 1, announcedRound: 1 });
+      expect(byPrize.Empty).toMatchObject({ status: 'ended', round: 1, announcedRound: 1 });
+      expect(byPrize.Posting).toMatchObject({
+        status: 'publishing',
+        legacyReactions: false,
+        round: 0,
+        nextSyncAt: 10,
+      });
+      expect(byPrize.Off).toMatchObject({ status: 'cancelled', legacyReactions: false, round: 0 });
+      expect(db.select().from(giveawayWinners).all()).toEqual([
+        expect.objectContaining({
+          guildId: 'guild',
+          giveawayId: 2,
+          userId: 'winner',
+          drawnAt: 905,
+        }),
+      ]);
     } finally {
       closeDatabase(db);
     }

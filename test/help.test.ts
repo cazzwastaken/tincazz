@@ -253,7 +253,10 @@ describe('help pages', () => {
     expect(text).toContain(`**${hallOfFame.defaultThreshold}** or more different people`);
     expect(text).toContain(`${hallOfFame.minThreshold} to ${hallOfFame.maxThreshold}`);
     expect(text).toContain(`up to ${hallOfFame.maxImages} pictures`);
-    expect(text).toContain(`up to ${hallOfFame.maxExemptChannels}`);
+    expect(text).toContain(`up to ${hallOfFame.maxAllowedChannels}`);
+    expect(text).toContain('`allow` / `disallow`');
+    expect(text).toContain('leave `channel` out to pick several at once');
+    expect(text).toContain('Nothing is posted until at least one channel is allowed.');
     expect(text).toContain('**people**, not reactions');
     expect(text).toContain('Messages from bots, apps and webhooks');
     expect(text).toContain('/settings halloffame set');
@@ -262,11 +265,17 @@ describe('help pages', () => {
     expect(text).toContain("through Discord's proxy");
     expect(text).toContain('not retroactive');
     for (const tier of hallTiers) expect(text).toContain(tier.emoji);
-    // Every silent skip is explained, except the two about the channel not being set up.
+    // Every silent skip is explained, except the ones about the server not being set up, which
+    // the staff part covers.
+    const setup = ['hall-disabled', 'hall-unavailable', 'no-allowed-channels'];
     for (const note of guardNotes) {
-      if (note.reason === 'hall-disabled' || note.reason === 'hall-unavailable') continue;
+      if (setup.includes(note.reason)) {
+        expect(text, note.reason).not.toContain(`**${note.title}**`);
+        continue;
+      }
       expect(text, note.reason).toContain(note.text);
     }
+    expect(text).toContain('**Channels that are not allowed**');
     expect(text).toContain('Attach Files');
     expect(text).toContain('Read Message History');
     for (const alias of ['halloffame', 'hall-of-fame', 'hof', 'hall', 'fame', 'starboard']) {

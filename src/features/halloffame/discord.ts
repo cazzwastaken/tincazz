@@ -246,10 +246,12 @@ export function createHallDiscord(client: Client<true>): HallDiscord {
     if (!guild || !channel || channel.isDMBased()) return undefined;
     const parent = channel.isThread() ? (channel.parent ?? null) : null;
     if (channel.isThread() && !parent) {
-      // Unknown parent: only its own id is certain, which is what the cheap checks use.
+      // Unknown parent, so its category is unknown too: the cheap checks may not refuse it as
+      // outside the allowed channels, the full check does with the fetched parent.
       return {
         id: channel.id,
         parentId: channel.parentId ?? undefined,
+        ancestryUnknown: true,
         isThread: true,
         isPrivateThread: channel.type === ChannelType.PrivateThread,
         nsfw: false,

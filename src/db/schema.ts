@@ -27,6 +27,7 @@ export const ledgerReasons = [
   'admin_grant',
   'admin_take',
   'pruned',
+  'giveaway', // a giveaway's coin prize, minted for each winner
 ] as const;
 // 'free' is legacy (free spins are gone); old rows keep it.
 export const spinModes = ['free', 'wager'] as const;
@@ -81,7 +82,13 @@ export const ledger = sqliteTable(
     note: text('note'),
     createdAt: integer('created_at').notNull(),
   },
-  (table) => [index('ledger_user_idx').on(table.guildId, table.userId, table.id)],
+  (table) => [
+    index('ledger_user_idx').on(table.guildId, table.userId, table.id),
+    // A member's rewarded chat messages by time: what a giveaway's loyalty bonus counts.
+    index('ledger_chat_idx')
+      .on(table.guildId, table.userId, table.createdAt)
+      .where(sql`reason = 'chat'`),
+  ],
 );
 
 export const spins = sqliteTable(
@@ -268,6 +275,14 @@ export const guildSettings = sqliteTable('guild_settings', {
   ticketAutoCloseHours: integer('ticket_auto_close_hours'),
   /** The server's own prefix for prefix commands; null means the bot's default (`COMMAND_PREFIX`). */
   commandPrefix: text('command_prefix'),
+  /** Members with this role can host and manage giveaways without Manage Messages. */
+  giveawayManagerRoleId: text('giveaway_manager_role_id'),
+  /** The role a new giveaway pings unless its host picks another. */
+  giveawayPingRoleId: text('giveaway_ping_role_id'),
+  /** Whether winners also get a DM (best effort); the channel announcement is the notice. */
+  giveawayDmWinners: integer('giveaway_dm_winners', { mode: 'boolean' }).notNull().default(false),
+  /** Whether a new giveaway has the loyalty bonus unless its host says otherwise. */
+  giveawayLoyalty: integer('giveaway_loyalty', { mode: 'boolean' }).notNull().default(false),
   updatedAt: integer('updated_at').notNull(),
 });
 
@@ -315,9 +330,9 @@ export const guildAiChatChannels = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
 );
 
-/** Channels (or categories) whose messages never enter the Hall of Fame. */
-export const guildHallExemptChannels = sqliteTable(
-  'guild_hall_exempt_channels',
+/** The only channels (or categories) whose messages can enter the Hall of Fame. */
+export const guildHallAllowedChannels = sqliteTable(
+  'guild_hall_allowed_channels',
   {
     guildId: text('guild_id').notNull(),
     channelId: text('channel_id').notNull(),
@@ -387,6 +402,28 @@ export const jobRuns = sqliteTable('job_runs', {
   lastRunAt: integer('last_run_at').notNull(),
 });
 
+export const giveawayKinds = ['classic', 'drop'] as const;
+export const giveawayStatuses = [
+  'scheduled',
+  'publishing',
+  'open',
+  'ended',
+  'cancelled',
+  'deleted',
+] as const;
+export const giveawayRoleKinds = ['required', 'blocked', 'bypass', 'bonus'] as const;
+export const giveawayWinnerStates = ['won', 'claimed', 'replaced'] as const;
+export const giveawayBlockKinds = ['user', 'role'] as const;
+export type GiveawayKind = (typeof giveawayKinds)[number];
+export type GiveawayStatus = (typeof giveawayStatuses)[number];
+export type GiveawayRoleKind = (typeof giveawayRoleKinds)[number];
+export type GiveawayWinnerState = (typeof giveawayWinnerStates)[number];
+
+/**
+ * One giveaway, numbered per server. Entries are buttons stored in `giveaway_entries`; the card's
+ * live state is read back from here, never from Discord. `status` only moves forward:
+ * scheduled -> publishing -> open -> ended, or to cancelled or deleted from any live state.
+ */
 export const giveaways = sqliteTable(
   'giveaways',
   {
@@ -394,18 +431,54 @@ export const giveaways = sqliteTable(
     guildId: text('guild_id').notNull(),
     channelId: text('channel_id').notNull(),
     messageId: text('message_id').unique(),
+    /** A snowflake: the nonce of the post and the start of the history scan that recovers it. */
     creationId: text('creation_id').unique(),
     durationMs: integer('duration_ms'),
     hostId: text('host_id').notNull(),
     prize: text('prize').notNull(),
+    description: text('description'),
+    /** A drop ends the moment `winner_count` people have entered: first come, first served. */
+    kind: text('kind', { enum: giveawayKinds }).notNull().default('classic'),
+    winnerCount: integer('winner_count').notNull().default(1),
+    /** Shown on the card and never allowed to enter. */
+    sponsorId: text('sponsor_id'),
+    /** When a scheduled giveaway posts; null once it has. */
+    startsAt: integer('starts_at'),
     endsAt: integer('ends_at'),
-    status: text('status', { enum: ['publishing', 'open', 'ended', 'cancelled', 'deleted'] })
-      .notNull()
-      .default('open'),
+    status: text('status', { enum: giveawayStatuses }).notNull().default('open'),
+    /** Pinged in the setup message that becomes the card, once, so an edit never re-pings. */
+    pingRoleId: text('ping_role_id'),
+    /** Given to each winner, best effort. */
+    winnerRoleId: text('winner_role_id'),
+    /** Coins minted for each winner at the draw; null for an ordinary prize. */
+    coinPrize: integer('coin_prize'),
+    /** Entry requirements (roles are in `giveaway_roles`). */
+    minAccountAgeMs: integer('min_account_age_ms'),
+    minMemberAgeMs: integer('min_member_age_ms'),
+    boostersOnly: integer('boosters_only', { mode: 'boolean' }).notNull().default(false),
+    /** Whether a member needs every required role, not any one of them. */
+    requireAllRoles: integer('require_all_roles', { mode: 'boolean' }).notNull().default(false),
+    /** Whether time in the server and chat activity add to an entrant's weight at the draw. */
+    loyalty: integer('loyalty', { mode: 'boolean' }).notNull().default(false),
+    /** How long a winner has to press Claim before their place is redrawn; null means no claim. */
+    claimWithinMs: integer('claim_within_ms'),
+    /** Posts the next giveaway this long after this one opens; null means it runs once. */
+    repeatEveryMs: integer('repeat_every_ms'),
+    /** Set, in the transaction that queues the next one, when a repeat has been spawned. */
+    repeatedAt: integer('repeated_at'),
     accessFailures: integer('access_failures').notNull().default(0),
     entryCount: integer('entry_count'),
-    winnerId: text('winner_id'),
+    /** Draws so far: 1 after the draw, then one more per reroll or claim expiry. */
+    round: integer('round').notNull().default(0),
+    /** The last round whose winners were announced in the channel. */
+    announcedRound: integer('announced_round').notNull().default(0),
+    /** A short fingerprint of the entry pool of the latest draw, shown on the ended card. */
+    poolHash: text('pool_hash'),
     drawnAt: integer('drawn_at'),
+    /** When the card was last edited, so edits of an old message are spaced out. */
+    cardSyncedAt: integer('card_synced_at'),
+    /** A giveaway from before button entry: its reactions are imported once, then it is a normal one. */
+    legacyReactions: integer('legacy_reactions', { mode: 'boolean' }).notNull().default(false),
     /** Null once the final edit has been delivered or the message is gone. */
     nextSyncAt: integer('next_sync_at'),
   },
@@ -414,6 +487,77 @@ export const giveaways = sqliteTable(
     index('giveaways_next_sync_idx').on(table.nextSyncAt),
     index('giveaways_guild_active_idx').on(table.guildId, table.status, table.endsAt),
   ],
+);
+
+/** A giveaway's role rules: required, blocked or bypass roles, and bonus-entry roles. */
+export const giveawayRoles = sqliteTable(
+  'giveaway_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    giveawayId: integer('giveaway_id').notNull(),
+    kind: text('kind', { enum: giveawayRoleKinds }).notNull(),
+    roleId: text('role_id').notNull(),
+    /** Extra entries a member with this role gets; 0 for every other kind. */
+    bonus: integer('bonus').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.giveawayId, table.kind, table.roleId] })],
+);
+
+/**
+ * One member's entry. `entries` is 1 plus any role bonus, fixed at entry; a loyalty bonus is added
+ * to it at the draw.
+ * `removed_at` is set when staff remove the entrant: the row stays so they cannot enter again,
+ * and a removed entry is never counted, listed or drawn.
+ */
+export const giveawayEntries = sqliteTable(
+  'giveaway_entries',
+  {
+    guildId: text('guild_id').notNull(),
+    giveawayId: integer('giveaway_id').notNull(),
+    userId: text('user_id').notNull(),
+    entries: integer('entries').notNull().default(1),
+    enteredAt: integer('entered_at').notNull(),
+    /** When they had joined the server, as of entering; null when Discord did not say. */
+    joinedAt: integer('joined_at'),
+    removedAt: integer('removed_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.giveawayId, table.userId] }),
+    index('giveaway_entries_user_idx').on(table.guildId, table.userId),
+  ],
+);
+
+/**
+ * Everyone a giveaway has drawn, replaced ones included, so a reroll never draws them again.
+ * `round` is the draw that picked them; `claim_deadline` is set only for a giveaway with a claim
+ * window; `dm_at` is stamped before the DM is tried, so a retry never sends it twice.
+ */
+export const giveawayWinners = sqliteTable(
+  'giveaway_winners',
+  {
+    guildId: text('guild_id').notNull(),
+    giveawayId: integer('giveaway_id').notNull(),
+    userId: text('user_id').notNull(),
+    round: integer('round').notNull(),
+    state: text('state', { enum: giveawayWinnerStates }).notNull().default('won'),
+    drawnAt: integer('drawn_at').notNull(),
+    claimDeadline: integer('claim_deadline'),
+    claimedAt: integer('claimed_at'),
+    replacedAt: integer('replaced_at'),
+    dmAt: integer('dm_at'),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.giveawayId, table.userId] })],
+);
+
+/** Members and roles a server never lets into a giveaway (`/settings giveaways`). */
+export const giveawayBlocks = sqliteTable(
+  'giveaway_blocks',
+  {
+    guildId: text('guild_id').notNull(),
+    kind: text('kind', { enum: giveawayBlockKinds }).notNull(),
+    targetId: text('target_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.kind, table.targetId] })],
 );
 
 export const pendingScreenings = sqliteTable(

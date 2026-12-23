@@ -127,8 +127,19 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     hallOfFame: {
       channelId: id(1),
       threshold: 50,
-      exempt: ids(50, 500),
+      allowed: ids(50, 500),
       problem: hallChannelProblem(channel, me),
+    },
+    giveaways: {
+      managerRoleId: id(8),
+      managerProblem: 'role no longer exists',
+      pingRoleId: id(9),
+      pingProblem:
+        "it can't be mentioned, so giveaways don't ping it: turn on **Allow anyone to @mention this role** in its settings",
+      dmWinners: true,
+      loyalty: true,
+      blockedUsers: 50,
+      blockedRoleIds: ids(25, 900),
     },
     moderation: {
       dm: { notify: true, includeReason: false },
@@ -182,7 +193,8 @@ function emptyView(): SettingsView {
       trusted: 0,
       quarantined: 0,
     },
-    hallOfFame: { threshold: 5, exempt: [] },
+    hallOfFame: { threshold: 5, allowed: [] },
+    giveaways: { dmWinners: false, loyalty: false, blockedUsers: 0, blockedRoleIds: [] },
     moderation: {
       dm: { notify: true, includeReason: true },
       missingPermissions: [],
@@ -222,9 +234,16 @@ describe('settings sections length', () => {
         view.honeypot.problem,
         view.honeypot.renameProblem,
         view.hallOfFame.problem,
+        view.giveaways.managerProblem,
+        view.giveaways.pingProblem,
       ]) {
         expect(text).toContain(problem);
       }
+      const blockedShown = view.giveaways.blockedRoleIds.filter((r) =>
+        text.includes(`<@&${r}>`),
+      ).length;
+      if (blockedShown < 25) expect(text).toContain(`and ${25 - blockedShown} more`);
+      expect(text).toContain('50 members');
       for (const { name } of view.moderation.missingPermissions ?? []) expect(text).toContain(name);
       expect(text).toContain('**Honeypot name:** a new one from the list, weekly');
       expect(text).toContain(
@@ -573,6 +592,22 @@ describe('settings overview', () => {
     view.logs.config = { channelId: '1' };
     expect(settingsOverviewText(view)).not.toContain('no config log');
     expect(settingsOverviewText(emptyView())).not.toContain('no config log');
+  });
+
+  it('lists a Hall of Fame with no allowed channel as a problem, only once a hall is set', () => {
+    const problem = 'Hall of Fame has no allowed channels, so nothing is posted';
+    const view = emptyView();
+    expect(settingsOverviewText(view)).not.toContain(problem);
+    expect(settingsSectionText(view, 'community')).toContain(
+      '**Hall of Fame allowed channels:** none (nothing is posted)',
+    );
+    view.hallOfFame.channelId = '6';
+    expect(settingsOverviewText(view)).toContain(`${problem} · \`/settings halloffame allow\``);
+    view.hallOfFame.allowed = ['7'];
+    expect(settingsOverviewText(view)).not.toContain(problem);
+    expect(settingsSectionText(view, 'community')).toContain(
+      '**Hall of Fame allowed channels:** <#7>',
+    );
   });
 });
 

@@ -1,6 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type ChannelFacts, eligibility } from '../src/features/halloffame/index.js';
+import {
+  type ChannelFacts,
+  channelEligibility,
+  eligibility,
+} from '../src/features/halloffame/index.js';
 
 const id = fc.constantFrom('a', 'b', 'c', 'hall', 'pot', 'cat');
 const audienceIds = fc.constantFrom('everyone', 'member', 'staff', 'user:1');
@@ -34,10 +38,10 @@ describe('fuzz: hall of fame eligibility', () => {
         fc.boolean(),
         fc.boolean(),
         fc.integer({ min: 0, max: 30 }),
-        (hallId, exempt, honeypot, source, hall, bot, webhook, type) => {
+        (hallId, allowed, honeypot, source, hall, bot, webhook, type) => {
           const result = eligibility(
             { channelId: hallId },
-            exempt,
+            allowed,
             honeypot,
             source,
             hall,
@@ -83,8 +87,41 @@ describe('fuzz: hall of fame eligibility', () => {
           expect([0, 19]).toContain(type);
           expect(source.id).not.toBe(hallId);
           expect(source.parentId).not.toBe(hallId);
-          for (const blocked of exempt) {
-            expect([source.id, source.parentId, source.categoryId]).not.toContain(blocked);
+          // Only a source in an allowed channel, a thread of one or a channel in an allowed category.
+          expect(
+            [source.id, source.parentId, source.categoryId].some(
+              (ancestor) => ancestor !== undefined && allowed.includes(ancestor),
+            ),
+          ).toBe(true);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  it('never lets the cheap check on partial facts refuse what the full facts would allow', () => {
+    fc.assert(
+      fc.property(
+        fc.option(id, { nil: undefined }),
+        fc.array(id, { maxLength: 4 }),
+        fc.option(id, { nil: undefined }),
+        facts,
+        fc.boolean(),
+        (hallId, allowed, honeypot, source, keepParent) => {
+          // What an uncached channel, or a thread whose parent is not cached, is known by.
+          const partial: ChannelFacts = {
+            id: source.id,
+            parentId: keepParent && source.isThread ? source.parentId : undefined,
+            ancestryUnknown: true,
+            isThread: source.isThread,
+            isPrivateThread: source.isPrivateThread,
+            nsfw: false,
+            audience: undefined,
+            overwrites: undefined,
+          };
+          const settings = { channelId: hallId };
+          if (channelEligibility(settings, allowed, honeypot, source).ok) {
+            expect(channelEligibility(settings, allowed, honeypot, partial)).toEqual({ ok: true });
           }
         },
       ),

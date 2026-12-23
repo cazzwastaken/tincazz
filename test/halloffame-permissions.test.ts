@@ -24,7 +24,7 @@ async function verdict(
   const facts = (id: string) => channelFactsOf(setup, [src, out], id);
   return eligibility(
     { channelId: '30' },
-    [],
+    ['20'],
     undefined,
     await facts('20'),
     await facts('30'),
@@ -198,7 +198,7 @@ describe('hall of fame guard with discord.js permission math', () => {
     expect(
       eligibility(
         { channelId: '30' },
-        [],
+        ['20'],
         undefined,
         source,
         await facts('30'),
@@ -271,7 +271,7 @@ describe('hall of fame guard with discord.js permission math', () => {
         const facts = (id: string) => channelFactsOf(setup, [source, hall], id);
         const result = eligibility(
           { channelId: '30' },
-          [],
+          ['20'],
           undefined,
           await facts('20'),
           await facts('30'),

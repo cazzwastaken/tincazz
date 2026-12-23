@@ -1,270 +1,245 @@
 import { container } from '@sapphire/framework';
 import {
-  ChannelType,
-  ComponentType,
+  ApplicationCommandOptionType,
   Events,
-  GatewayDispatchEvents,
   PermissionFlagsBits,
-  PermissionsBitField,
+  SlashCommandBuilder,
 } from 'discord.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { giveaways } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
-import { giveawayList } from '../src/features/giveaways/cards.js';
-import { giveaway } from '../src/features/giveaways/config.js';
-import { activeGiveaways, queueGiveaway, updateGiveaway } from '../src/features/giveaways/store.js';
-import { cardText } from './support/card.js';
+import { activeGiveaways } from '../src/features/giveaways/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import {
+  answerOf,
+  type GiveawayInteractionOptions,
+  giveawayInteraction,
+  ids,
+  staffBits,
+} from './support/giveaway-command.js';
 import { openGiveaway } from './support/giveaways.js';
-import { type ChatInputOptions, makeChatInput } from './support/interaction.js';
+
+vi.mock('../src/features/logs/send.js', () => ({
+  logMod: vi.fn(async () => true),
+  logConfig: vi.fn(async () => true),
+  logEconomy: vi.fn(async () => undefined),
+  sendLog: vi.fn(async () => true),
+}));
 
 const client = createClient(testEnv);
 
 beforeAll(() => client.stores.load());
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 afterAll(() => client.destroy());
 afterEach(() => closeDatabase(container.db));
 
-function interaction({
-  guildPermissions = PermissionFlagsBits.ManageMessages,
-  ...options
-}: Partial<ChatInputOptions> & { guildPermissions?: bigint } = {}) {
-  const input = makeChatInput(client, {
-    commandName: 'giveaway',
-    subcommand: 'create',
-    userId: '42',
-    permissions: PermissionFlagsBits.ManageMessages,
-    options: { prize: 'Nitro 1 month', duration: '12 hours' },
-    ...options,
-  });
-  return {
-    ...input,
-    member: { ...input.member, permissions: new PermissionsBitField(guildPermissions) },
-    id: '100',
-    appPermissions: new PermissionsBitField(PermissionsBitField.All),
-    deferReply: vi.fn(),
-    channel: { id: '3', type: ChannelType.GuildText, send: vi.fn() },
-  };
+interface OptionJson {
+  name: string;
+  description: string;
+  type: number;
+  required?: boolean;
+  autocomplete?: boolean;
+  choices?: { name: string; value: string }[];
+  options?: OptionJson[];
 }
 
-function run(input: ReturnType<typeof interaction>) {
+function registered() {
+  const builder = new SlashCommandBuilder();
+  client.stores
+    .get('commands')
+    .get('giveaway')
+    ?.registerApplicationCommands?.({
+      registerChatInputCommand: (build: (b: SlashCommandBuilder) => unknown) => build(builder),
+    } as never);
+  return builder.toJSON() as unknown as OptionJson;
+}
+
+/** Sends the interaction through the client and waits for its one answer. */
+async function dispatch(options: GiveawayInteractionOptions) {
+  const input = giveawayInteraction({ ...options, client });
   client.emit(Events.InteractionCreate, input as never);
+  await vi.waitFor(() =>
+    expect(
+      input.reply.mock.calls.length +
+        input.editReply.mock.calls.length +
+        input.respond.mock.calls.length,
+    ).toBe(1),
+  );
+  return input;
 }
 
-/** The payload of the reply (or the edited reply) the command sent. */
-function replyOf(input: ReturnType<typeof interaction>, method: 'reply' | 'editReply' = 'reply') {
-  const call = input[method].mock.calls[0];
-  return call?.[0] as unknown;
-}
-
-function add(guildId: string, channelId: string, messageId: string, prize: string) {
+function add(channelId: string, prize: string) {
   const now = Date.now();
-  return openGiveaway(container.db, guildId, channelId, messageId, prize, '81', now + 60_000, now);
+  const count = container.db.select().from(giveaways).all().length;
+  return openGiveaway(
+    container.db,
+    ids.guild,
+    channelId,
+    `70000000000000000${count}`,
+    prize,
+    ids.other,
+    now + 60_000,
+    now,
+  );
 }
 
-describe('/giveaway', () => {
+describe('/giveaway registration', () => {
+  it('has every subcommand, required options first and an autocompleted id', () => {
+    const json = registered();
+    const subs = json.options ?? [];
+    expect(subs.map((sub) => sub.name)).toEqual([
+      'create',
+      'drop',
+      'end',
+      'cancel',
+      'reroll',
+      'edit',
+      'entrants',
+      'remove',
+      'info',
+      'list',
+    ]);
+    for (const sub of subs) {
+      const options = sub.options ?? [];
+      expect(options.length, sub.name).toBeLessThanOrEqual(25);
+      const firstOptional = options.findIndex((option) => !option.required);
+      if (firstOptional >= 0) {
+        expect(
+          options.slice(firstOptional).every((option) => !option.required),
+          sub.name,
+        ).toBe(true);
+      }
+      for (const option of options) {
+        expect(option.description.length, `${sub.name} ${option.name}`).toBeLessThanOrEqual(100);
+        if (option.name === 'id') {
+          expect(option).toMatchObject({
+            type: ApplicationCommandOptionType.String,
+            required: true,
+            autocomplete: true,
+          });
+        }
+      }
+    }
+    const create = subs[0]?.options ?? [];
+    expect(create.map((option) => option.name)).toEqual([
+      'prize',
+      'duration',
+      'winners',
+      'channel',
+      'description',
+      'required-roles',
+      'role-match',
+      'bypass-roles',
+      'blocked-roles',
+      'bonus',
+      'min-account-age',
+      'min-server-time',
+      'boosters-only',
+      'claim-within',
+      'coins',
+      'ping',
+      'winner-role',
+      'sponsor',
+      'start-in',
+      'repeat',
+      'loyalty',
+    ]);
+    const drop = subs[1]?.options ?? [];
+    expect(drop.filter((option) => option.required).map((option) => option.name)).toEqual([
+      'prize',
+    ]);
+    expect(drop.map((option) => option.name)).not.toContain('claim-within');
+    expect(drop.map((option) => option.name)).not.toContain('loyalty');
+    const choices = (sub: number, name: string) =>
+      subs[sub]?.options?.find((option) => option.name === name)?.choices?.map((c) => c.value);
+    expect(choices(0, 'repeat')).toEqual(['daily', 'weekly', 'monthly']);
+    expect(choices(0, 'role-match')).toEqual(['any', 'all']);
+    expect(choices(5, 'repeat')).toEqual(['off', 'daily', 'weekly', 'monthly']);
+    expect(choices(9, 'status')).toEqual(['running', 'scheduled', 'ended']);
+  });
+});
+
+describe('/giveaway through the client', () => {
   it('refuses to create or cancel for a staff member anti-nuke quarantined', async () => {
-    const pending = add('2', '3', '30', 'Visible');
-    beginQuarantine(container.db, { guildId: '2', userId: '42', roleIds: [], now: 1 });
-    for (const input of [
-      interaction(),
-      interaction({ subcommand: 'cancel', options: { id: pending.id } }),
+    const pending = add(ids.channel, 'Visible');
+    beginQuarantine(container.db, { guildId: ids.guild, userId: ids.host, roleIds: [], now: 1 });
+    for (const options of [
+      { subcommand: 'create', options: { prize: 'Nitro', duration: '1 day' } },
+      { subcommand: 'cancel', options: { id: String(pending.id) } },
     ]) {
-      run(input);
-      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
-      expect(cardText(replyOf(input))).toContain('Anti-nuke quarantined you');
+      const input = await dispatch(options);
+      expect(answerOf(input).text).toContain('Anti-nuke quarantined you');
     }
-    expect(activeGiveaways(container.db, '2').map((row) => row.id)).toEqual([pending.id]);
+    expect(activeGiveaways(container.db, ids.guild).map((row) => row.id)).toEqual([pending.id]);
   });
 
-  it('only lets staff cancel a pending giveaway in its own channel', async () => {
-    const visible = add('2', '3', '30', 'Visible');
-    const other = add('2', '4', '31', 'Other');
-    for (const [id, guildPermissions, permissions, expected] of [
-      [visible.id, 0n, PermissionFlagsBits.ManageMessages, 'Only server staff'],
-      [visible.id, PermissionFlagsBits.ManageMessages, 0n, 'You need Manage Messages'],
-      [
-        other.id,
-        PermissionFlagsBits.ManageMessages,
-        PermissionFlagsBits.ManageMessages,
-        'No pending giveaway',
-      ],
-      [
-        visible.id,
-        PermissionFlagsBits.ManageMessages,
-        PermissionFlagsBits.ManageMessages,
-        '#1 cancelled',
-      ],
+  it('only lets staff who can view and manage messages at the server and in the channel manage', async () => {
+    const pending = add(ids.channel, 'Visible');
+    const hidden = 'There is no giveaway #1 you can manage in this server.';
+    for (const [guildPermissions, channelPermission, expected] of [
+      [PermissionFlagsBits.ViewChannel, staffBits, 'Only server staff'],
+      [staffBits, PermissionFlagsBits.ViewChannel, hidden],
+      // Discord hides a channel the member can't view, whatever else they may do in it.
+      [staffBits, PermissionFlagsBits.ManageMessages, hidden],
+      [staffBits, staffBits, '#1 cancelled'],
     ] as const) {
-      const input = interaction({
+      const input = await dispatch({
         subcommand: 'cancel',
-        options: { id },
+        options: { id: String(pending.id) },
         guildPermissions,
-        permissions,
+        channelPermissions: { [ids.channel]: channelPermission },
       });
-      run(input);
-      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
-      expect(cardText(replyOf(input))).toContain(expected);
-    }
-  });
-  it.each([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.Administrator])(
-    'persists the creation request for staff with permission %s',
-    async (permission) => {
-      const input = interaction({ guildPermissions: permission, permissions: permission });
-      run(input);
-      await vi.waitFor(() => expect(input.editReply).toHaveBeenCalledTimes(1));
-      expect(cardText(replyOf(input, 'editReply'))).toBe(
-        'Giveaway #1 queued. It will open in this channel.',
-      );
-      expect(input.deferReply).toHaveBeenCalled();
-      expect(input.channel.send).not.toHaveBeenCalled();
-
-      const [row] = container.db.select().from(giveaways).all();
-      expect(row).toMatchObject({
-        id: 1,
-        guildId: '2',
-        channelId: '3',
-        messageId: null,
-        creationId: '100',
-        hostId: '42',
-        prize: 'Nitro 1 month',
-        status: 'publishing',
-        endsAt: null,
-        durationMs: 12 * 3_600_000,
-      });
-    },
-  );
-
-  it.each([0n, PermissionFlagsBits.ManageMessages])(
-    'denies a non-staff member with channel permission %s',
-    async (permissions) => {
-      const input = interaction({ guildPermissions: 0n, permissions });
-      run(input);
-      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
-      expect(cardText(replyOf(input))).toContain('Only server staff');
-      expect(input.deferReply).not.toHaveBeenCalled();
-      expect(container.db.select().from(giveaways).all()).toEqual([]);
-    },
-  );
-
-  it('rejects invalid durations and distinguishes member from bot permissions', async () => {
-    const invalid = interaction({ options: { prize: 'Nitro', duration: '0 days' } });
-    const member = interaction({ permissions: 0n });
-    const bot = { ...interaction(), appPermissions: new PermissionsBitField(0n) };
-    for (const [input, text] of [
-      [invalid, '1 minute to 30 days'],
-      [member, 'You need Manage Messages'],
-      [bot, 'I need View Channel'],
-    ] as const) {
-      run(input);
-      await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
-      expect(cardText(replyOf(input))).toContain(text);
-      expect(input.channel.send).not.toHaveBeenCalled();
+      expect(answerOf(input).text).toContain(expected);
     }
   });
 
-  it('lists guild-scoped IDs and filters out private channels and ended giveaways', async () => {
-    const shown = add('2', '3', '30', 'Visible prize');
-    const hidden = add('2', '4', '31', 'Private prize');
-    updateGiveaway(container.db, hidden, { accessFailures: 1 });
-    const other = add('9', '9', '90', 'Other guild prize');
-    const ended = add('2', '3', '32', 'Old prize');
-    expect([shown.id, hidden.id, other.id, ended.id]).toEqual([1, 2, 1, 3]);
-    updateGiveaway(container.db, shown, { entryCount: 24, accessFailures: 1 });
-    updateGiveaway(container.db, ended, { status: 'ended', nextSyncAt: null });
+  it('creates a giveaway for staff, privately', async () => {
+    const input = await dispatch({
+      subcommand: 'create',
+      options: { prize: 'Nitro 1 month', duration: '12 hours' },
+    });
+    expect(answerOf(input)).toEqual({
+      text: `Giveaway #1 queued: it will open in <#${ids.channel}> in a moment.`,
+      ephemeral: true,
+    });
+    expect(container.db.select().from(giveaways).all()).toMatchObject([
+      { prize: 'Nitro 1 month', status: 'publishing', creationId: input.id },
+    ]);
+  });
 
-    const input = interaction({
+  it('lists only giveaways in channels the member can view and read, to anyone', async () => {
+    add(ids.channel, 'Visible prize');
+    add(ids.otherChannel, 'Private prize');
+    const input = await dispatch({
       subcommand: 'list',
       guildPermissions: 0n,
-      permissions: 0n,
-      guild: {
-        channels: {
-          cache: new Map([
-            ['3', { permissionsFor: () => new PermissionsBitField(PermissionsBitField.All) }],
-            ['4', { permissionsFor: () => new PermissionsBitField(0n) }],
-          ]),
-        },
+      channelPermissions: {
+        [ids.channel]: PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ReadMessageHistory,
+        [ids.otherChannel]: 0n,
       },
     });
-    run(input);
-    await vi.waitFor(() => expect(input.reply).toHaveBeenCalledTimes(1));
-    const output = JSON.stringify(input.reply.mock.calls);
-    expect(output).toContain('#1 · Visible prize');
-    expect(output).toContain('Hosted by <@81> · 24 entries');
-    expect(output).toContain('Bot access blocked');
-    expect(output).toContain('https://discord.com/channels/2/3/30');
-    expect(output).not.toMatch(/Private prize|Other guild prize|Old prize/);
+    const { text, ephemeral } = answerOf(input);
+    expect(ephemeral).toBe(true);
+    expect(text).toContain('#1 · Visible prize');
+    expect(text).not.toContain('Private prize');
   });
 
-  it('deduplicates creation requests and pages visible giveaways', () => {
-    const first = add('2', '3', '30', 'Original prize');
-    const duplicate = queueGiveaway(
-      container.db,
-      {
-        guildId: '2',
-        channelId: '3',
-        creationId: '30',
-        hostId: '81',
-        prize: 'Duplicate prize',
-        durationMs: 60_000,
-      },
-      Date.now(),
-    );
-    expect(duplicate).toEqual(first);
-    const rows = [
-      first,
-      ...Array.from({ length: 8 }, (_, index) =>
-        add('2', '3', String(31 + index), `Prize ${index + 2}`),
-      ),
-    ];
-
-    const page = giveawayList(rows, 2, Math.max(...rows.map((row) => row.endsAt ?? 0))).toJSON();
-    const texts = page.components.map((component) =>
-      component.type === ComponentType.TextDisplay ? component.content : '',
-    );
-    expect(texts.at(-1)).toBe('-# Page 2 of 2');
-    expect(texts.join('\n')).toContain('#9 · Prize 9');
-    expect(texts.join('\n')).toContain('Draw pending');
-  });
-
-  it('handles reaction packets for uncached messages and ignores other guilds and emojis', () => {
-    const row = add('2', '3', '30', 'Nitro');
-    const nextSyncAt = Date.now() + 50_000;
-    updateGiveaway(container.db, row, { nextSyncAt });
-    const emit = (
-      guildId: string,
-      name: string,
-      event = GatewayDispatchEvents.MessageReactionRemove,
-    ) =>
-      client.emit(
-        Events.Raw,
-        {
-          t: event,
-          d: { guild_id: guildId, message_id: row.messageId, emoji: { id: null, name } },
-        },
-        0,
-      );
-    const scheduledAt = () => container.db.select().from(giveaways).get()?.nextSyncAt;
-    emit('2', '👍');
-    emit('9', giveaway.emoji);
-    expect(scheduledAt()).toBe(nextSyncAt);
-    emit('2', giveaway.emoji);
-    expect(scheduledAt()).toBeLessThan(nextSyncAt);
-    client.emit(
-      Events.Raw,
-      {
-        t: GatewayDispatchEvents.MessageDeleteBulk,
-        d: { guild_id: '2', ids: [row.messageId] },
-      },
-      0,
-    );
-    expect(container.db.select().from(giveaways).get()).toMatchObject({
-      status: 'deleted',
-      nextSyncAt: null,
+  it('autocompletes ids for staff only', async () => {
+    add(ids.channel, 'Nitro 1 month');
+    const staff = await dispatch({ subcommand: 'end', focused: { name: 'id', value: 'nit' } });
+    expect(staff.respond).toHaveBeenCalledWith([
+      { name: '#1 · Nitro 1 month (running)', value: '1' },
+    ]);
+    const member = await dispatch({
+      subcommand: 'end',
+      focused: { name: 'id', value: '' },
+      guildPermissions: 0n,
     });
+    expect(member.respond).toHaveBeenCalledWith([]);
   });
 });

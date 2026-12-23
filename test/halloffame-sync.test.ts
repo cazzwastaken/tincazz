@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import {
-  addHallExempt,
+  addHallAllowed,
   bumpHallPeak,
   claimHallEntry,
   getHallEntry,
   hallOfFame,
   markHallPosted,
+  removeHallAllowed,
   setHallChannel,
 } from '../src/features/halloffame/index.js';
 import {
@@ -481,7 +482,7 @@ describe('hall of fame sync', () => {
   });
 
   it('removes the hall posts of threads when their parent channel is deleted', async () => {
-    const h = harness(db, vi);
+    const h = harness(db, vi, { allowed: [sourceChannelId, '22'] });
     const thread = '21';
     h.fake.channels.set(
       thread,
@@ -686,22 +687,19 @@ describe('hall of fame sync', () => {
       expect(h.debug).toHaveBeenCalledWith(expect.stringContaining(reason));
     };
 
-    it('stops copying edits once the channel is exempt', async () => {
+    it('stops copying edits once the channel is no longer allowed', async () => {
       const h = await posted();
-      addHallExempt(db, guildId, sourceChannelId, t0);
+      addHallAllowed(db, guildId, '21', t0);
+      removeHallAllowed(db, guildId, sourceChannelId);
       await edited(h);
-      frozen(h, 'exempt');
+      frozen(h, 'not-allowed');
     });
 
-    it('stops copying edits once the channel is exempt through its category', async () => {
+    it('stops copying edits once no channel is allowed at all', async () => {
       const h = await posted();
-      h.fake.channels.set(
-        sourceChannelId,
-        channelInfo(sourceChannelId, 'memes', { categoryId: '77' }),
-      );
-      addHallExempt(db, guildId, '77', t0);
+      removeHallAllowed(db, guildId, sourceChannelId);
       await edited(h);
-      frozen(h, 'exempt');
+      frozen(h, 'no-allowed-channels');
     });
 
     it('stops copying edits once the channel is private and the hall is public', async () => {
@@ -753,12 +751,17 @@ describe('hall of fame sync', () => {
       frozen(h, 'unavailable');
     });
 
-    it('resumes once the channel is eligible again', async () => {
+    it('resumes once the channel is allowed again, also through its category', async () => {
       const h = await posted();
-      addHallExempt(db, guildId, sourceChannelId, t0);
+      h.fake.channels.set(
+        sourceChannelId,
+        channelInfo(sourceChannelId, 'memes', { categoryId: '77' }),
+      );
+      addHallAllowed(db, guildId, '21', t0);
+      removeHallAllowed(db, guildId, sourceChannelId);
       await edited(h);
       expect(h.fake.log.edit).toHaveLength(0);
-      db.$client.prepare('delete from guild_hall_exempt_channels').run();
+      addHallAllowed(db, guildId, '77', t0);
       h.runner.onMessageUpdate(guildId, messageId);
       await h.settle(hallOfFame.editCooldownMs + hallOfFame.debounceMs);
       expect(JSON.stringify(h.fake.log.edit.at(-1)?.post.card.toJSON())).toContain(
@@ -769,7 +772,7 @@ describe('hall of fame sync', () => {
     it('still deletes the hall post when the source is deleted', async () => {
       const h = await posted();
       const hallId = entry()?.hallMessageId as string;
-      addHallExempt(db, guildId, sourceChannelId, t0);
+      removeHallAllowed(db, guildId, sourceChannelId);
       h.fake.messages.delete(messageId);
       h.runner.onMessageUpdate(guildId, messageId);
       await h.settle();
@@ -777,7 +780,7 @@ describe('hall of fame sync', () => {
       expect(h.fake.posted.has(hallId)).toBe(false);
 
       const again = await posted();
-      addHallExempt(db, guildId, sourceChannelId, t0);
+      removeHallAllowed(db, guildId, sourceChannelId);
       const row = entry()?.hallMessageId as string;
       await again.runner.onSourceMessagesDeleted(guildId, [messageId]);
       expect(entry()).toBeUndefined();

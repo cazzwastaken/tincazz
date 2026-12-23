@@ -77,7 +77,18 @@ export interface SettingsView {
   jackpotRole: { roleId?: string; problem?: string };
   /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
   prefix: { custom?: string; default: string };
-  hallOfFame: { channelId?: string; threshold: number; exempt: string[]; problem?: string };
+  hallOfFame: { channelId?: string; threshold: number; allowed: string[]; problem?: string };
+  /** Giveaway settings: the manager and default ping roles with why each can't work, winner DMs, the loyalty bonus default and the blocklist. */
+  giveaways: {
+    managerRoleId?: string;
+    managerProblem?: string;
+    pingRoleId?: string;
+    pingProblem?: string;
+    dmWinners: boolean;
+    loyalty: boolean;
+    blockedUsers: number;
+    blockedRoleIds: string[];
+  };
   moderation: {
     dm: ModerationDmDefaults;
     /** How many text channels pass the message log privacy check; undefined while it is off. */
@@ -125,8 +136,8 @@ export interface SettingsView {
 /** Discord's limit for the text of one message. */
 const maxLength = 4000;
 
-/** Exempt channels listed before saying how many more there are. */
-const exemptShown = 15;
+/** Hall of Fame allowed channels listed before saying how many more there are. */
+const hallAllowedShown = 15;
 
 /** Problems listed on the overview before pointing at the sections for the rest. */
 const problemsShown = 8;
@@ -246,6 +257,36 @@ function gateState(gate: SettingsView['gate']): string {
 
 function hallPeople(threshold: number) {
   return count(threshold, 'person', 'people');
+}
+
+function giveawaysState({ giveaways }: SettingsView): string {
+  const parts = [
+    ...(giveaways.managerRoleId ? [`managers <@&${giveaways.managerRoleId}>`] : []),
+    ...(giveaways.pingRoleId ? [`pings <@&${giveaways.pingRoleId}>`] : []),
+    ...(giveaways.dmWinners ? ['winner DMs'] : []),
+    ...(giveaways.loyalty ? ['loyalty bonus'] : []),
+  ];
+  const blocked = giveaways.blockedUsers + giveaways.blockedRoleIds.length;
+  if (blocked > 0) parts.push(`${blocked.toLocaleString('en-US')} blocked`);
+  return parts.length > 0 ? parts.join(', ') : 'defaults';
+}
+
+function giveawayLines({ giveaways }: SettingsView, listShown: number): string[] {
+  const { managerRoleId, pingRoleId, blockedUsers, blockedRoleIds } = giveaways;
+  const blocked = [
+    ...(blockedRoleIds.length > 0
+      ? [`roles ${mentionList(blockedRoleIds, listShown, 'role')}`]
+      : []),
+    ...(blockedUsers > 0 ? [count(blockedUsers, 'member')] : []),
+  ];
+  return [
+    `**Giveaway managers:** ${managerRoleId ? `<@&${managerRoleId}> (no Manage Messages needed)${warn(giveaways.managerProblem)}` : 'not set (staff with Manage Messages host)'}${cmd('/settings giveaways set')}`,
+    `**Giveaway ping:** ${pingRoleId ? `<@&${pingRoleId}>${warn(giveaways.pingProblem)}` : 'nobody unless the host picks a role'}${cmd('/settings giveaways set')}`,
+    `**Giveaway winner DMs:** ${giveaways.dmWinners ? 'on' : 'off (the announcement mentions the winners)'}${cmd('/settings giveaways set')}`,
+    `**Giveaway loyalty bonus:** ${giveaways.loyalty ? 'on for new giveaways' : 'off unless the host turns it on'}${cmd('/settings giveaways set')}`,
+    `**Giveaway blocklist:** ${blocked.length > 0 ? blocked.join(', ') : 'nobody'}${cmd('/settings giveaways block')}`,
+    '-# `/settings giveaways clear` removes a role; `/settings giveaways blocked` lists everyone blocked.',
+  ];
 }
 
 /** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
@@ -612,7 +653,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'community',
     label: 'Games and community',
-    description: 'The prefix, jackpot role, game channels, AI chat and the Hall of Fame',
+    description: 'The prefix, jackpot role, game channels, AI chat, Hall of Fame and giveaways',
     features: (view) => [
       {
         on: view.prefix.custom !== undefined,
@@ -655,6 +696,12 @@ export const settingsSections: readonly SectionSpec[] = [
           : 'off',
         command: '/settings halloffame set',
       },
+      {
+        on: giveawaysState(view) !== 'defaults',
+        name: 'Giveaways',
+        state: giveawaysState(view),
+        command: '/settings giveaways set',
+      },
     ],
     problems: (view) => {
       const problems: string[] = [];
@@ -683,14 +730,30 @@ export const settingsSections: readonly SectionSpec[] = [
           `Hall of Fame <#${hall.channelId}>: ${hall.problem}${cmd('/settings halloffame set')}`,
         );
       }
+      if (hall.channelId && hall.allowed.length === 0) {
+        problems.push(
+          `Hall of Fame has no allowed channels, so nothing is posted${cmd('/settings halloffame allow')}`,
+        );
+      }
+      const { giveaways } = view;
+      if (giveaways.managerRoleId && giveaways.managerProblem) {
+        problems.push(
+          `Giveaway manager role <@&${giveaways.managerRoleId}>: ${giveaways.managerProblem}${cmd('/settings giveaways set')}`,
+        );
+      }
+      if (giveaways.pingRoleId && giveaways.pingProblem) {
+        problems.push(
+          `Giveaway ping role <@&${giveaways.pingRoleId}>: ${giveaways.pingProblem}${cmd('/settings giveaways set')}`,
+        );
+      }
       return problems;
     },
     lines: (view, { listShown }) => {
       const hall = view.hallOfFame;
-      const exempt =
-        hall.exempt.length === 0
-          ? 'none'
-          : mentionList(hall.exempt, Math.min(exemptShown, listShown), 'channel');
+      const allowed =
+        hall.allowed.length === 0
+          ? 'none (nothing is posted)'
+          : mentionList(hall.allowed, Math.min(hallAllowedShown, listShown), 'channel');
       const { roleId: jackpot, problem: jackpotProblem } = view.jackpotRole;
       return [
         `**Command prefix:** ${view.prefix.custom ? `\`${view.prefix.custom}\` (default \`${view.prefix.default}\`)` : `\`${view.prefix.default}\` (the default)`}${cmd('/settings prefix set')}`,
@@ -703,8 +766,9 @@ export const settingsSections: readonly SectionSpec[] = [
         `**AI chat bypass role:** ${view.aiChat.bypassRole ? `<@&${view.aiChat.bypassRole.roleId}> (answered in every channel)${warn(view.aiChat.bypassRole.problem)}` : 'not set'}${cmd('/settings aichat bypass')}`,
         `**AI chat reads recent messages:** ${view.aiChat.channelContext ? 'on (only for questions about the conversation)' : 'off'}${cmd('/settings aichat context')}`,
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
-        `**Hall of Fame exempt:** ${exempt}${cmd('/settings halloffame exempt')}`,
+        `**Hall of Fame allowed channels:** ${allowed}${cmd('/settings halloffame allow')}`,
         hallGuide,
+        ...giveawayLines(view, listShown),
       ];
     },
   },

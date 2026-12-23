@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
-import { addHallExempt, hallOfFame } from '../src/features/halloffame/index.js';
+import { addHallAllowed, hallOfFame, removeHallAllowed } from '../src/features/halloffame/index.js';
 import { configLogCard } from '../src/features/logs/cards.js';
 import {
   channelInfo,
@@ -146,14 +146,15 @@ describe('hall of fame blocked notices', () => {
     expect(reasons(h)).toContain(text);
   });
 
-  it('stays quiet about exempt channels and messages that post', async () => {
+  it('stays quiet about channels that are not allowed and messages that post', async () => {
     const h = harness(db, vi);
     h.fake.addMessage();
     h.fake.react(messageId, '⭐', people(0, 5));
     await reactAndSettle(h);
     expect(h.fake.log.send).toHaveLength(1);
 
-    addHallExempt(db, guildId, sourceChannelId, t0);
+    addHallAllowed(db, guildId, '21', t0);
+    removeHallAllowed(db, guildId, sourceChannelId);
     await reactAndSettle(h, '2001');
     expect(h.report).not.toHaveBeenCalled();
   });
@@ -173,6 +174,6 @@ describe('hall of fame blocked notices', () => {
     );
     expect(card).toContain('https://discord.com/channels/10/20/100');
     expect(card).toContain('because');
-    expect(card).toContain('/settings halloffame exempt');
+    expect(card).toContain('/settings halloffame disallow');
   });
 });

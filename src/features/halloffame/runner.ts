@@ -47,7 +47,7 @@ import {
   deleteHallEntry,
   getHallEntry,
   type HallEntry,
-  hallExemptChannels,
+  hallAllowedChannels,
   hallSettings,
   hallUploadedImages,
   markHallMessagesRemoved,
@@ -160,7 +160,10 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   const report =
     deps.report ??
     ((guildId: string, event: ConfigEvent, at: number) => void logConfig(guildId, event, at));
-  /** Source channels staff were just told about, so a busy channel does not flood the config log. */
+  /**
+   * Source channels (`guild:channel`) and guilds with no allowed channel (`guild:none`) staff were
+   * just told about, so a busy channel or server does not flood the config log.
+   */
   const noticed = new TtlLru<true>(1000, config.blockedNoticeMs, now);
   type ChannelPair = [HallChannelInfo | undefined, HallChannelInfo | undefined];
   /** Share a pending permission recheck and limit repeat REST lookups on a persistent mismatch. */
@@ -257,6 +260,14 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     if (noticed.get(key)) return;
     noticed.set(key, true);
     report(guildId, { type: 'hall_blocked', guildId, channelId, messageId, reasons }, now());
+  }
+
+  /** Tells staff that people react in a server whose hall has no allowed channel to induct from. */
+  function noticeNoAllowedChannels(guildId: string, hallChannelId: string) {
+    const key = `${guildId}:none`;
+    if (noticed.get(key)) return;
+    noticed.set(key, true);
+    report(guildId, { type: 'hall_no_allowed_channels', guildId, hallChannelId }, now());
   }
 
   /* ----------------------------------------------------------------- Discord I/O */
@@ -446,12 +457,12 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
 
     let source = await channelInfo(guildId, channelId);
     let hall = await channelInfo(guildId, hallChannelId);
-    const exempt = hallExemptChannels(db, guildId);
+    const allowed = hallAllowedChannels(db, guildId);
     const potId = honeypot(db, guildId).channelId;
     const check = (from: HallChannelInfo, to: HallChannelInfo) =>
       eligibility(
         settings,
-        exempt,
+        allowed,
         potId,
         from.facts,
         to.facts,
@@ -529,7 +540,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
 
     const after = eligibility(
       settings,
-      exempt,
+      allowed,
       potId,
       source.facts,
       hall.facts,
@@ -736,8 +747,9 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     lastSync.set(key, now());
     if (recount) lastCount.set(key, now());
 
-    // The channel may have changed since the induction (made private, age-restricted or exempt,
-    // or the hall opened to the public): never copy a later edit out of it. The post stays as is.
+    // The channel may have changed since the induction (made private or age-restricted, no longer
+    // allowed, or the hall opened to the public): never copy a later edit out of it. The post
+    // stays as is, and follows edits again once the channel is allowed again.
     const source = await channelInfo(guildId, entry.channelId);
     const hall = await channelInfo(guildId, entry.hallChannelId);
     const verdict =
@@ -745,7 +757,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
         ? eligibility(
             // The post lives where it was made, even when the hall channel changed since.
             { channelId: entry.hallChannelId },
-            hallExemptChannels(db, guildId),
+            hallAllowedChannels(db, guildId),
             honeypot(db, guildId).channelId,
             source.facts,
             hall.facts,
@@ -893,8 +905,10 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       return;
     }
 
+    // Not cached: only the id is certain, so its parent or category may still be allowed.
     const facts: ChannelFacts = discord.peekChannel(guildId, channelId) ?? {
       id: channelId,
+      ancestryUnknown: true,
       isThread: false,
       isPrivateThread: false,
       nsfw: false,
@@ -903,11 +917,16 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     };
     const verdict = channelEligibility(
       settings,
-      hallExemptChannels(db, guildId),
+      hallAllowedChannels(db, guildId),
       honeypot(db, guildId).channelId,
       facts,
     );
-    if (!verdict.ok) return;
+    if (!verdict.ok) {
+      if (verdict.reason === 'no-allowed-channels') {
+        noticeNoAllowedChannels(guildId, settings.channelId);
+      }
+      return;
+    }
 
     const entry = getHallEntry(db, guildId, messageId);
     if (entry && entry.status !== 'posted') return;

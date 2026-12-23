@@ -91,13 +91,19 @@ Where AI chat is on, a mention followed by an image, template or social command 
 
 ### Community
 
-- Giveaways: staff host timed reaction giveaways with `/giveaway create`, cancel a pending draw
-  with `/giveaway cancel`, and anyone finds draws in channels they can read with `/giveaway list`. See
-  [giveaways](docs/giveaways.md).
+- Giveaways: members enter with a button and get a private checklist when a rule keeps them out.
+  Staff run `/giveaway create` with up to 25 winners, role, account age, server time and booster
+  rules, bonus entries for roles, an optional loyalty bonus (better odds for long-time, active
+  members), claim windows with automatic redraws, coin prizes, winner roles,
+  a scheduled start or a repeat, or `/giveaway drop` for first-come prizes; then end, cancel,
+  edit, reroll (never the same winner twice) and manage entrants. Every winner is re-checked at the
+  draw, and the ended card shows a fingerprint of the entries. `/settings giveaways` sets a
+  manager role, a ping role, winner DMs, the loyalty default and a blocklist. See [giveaways](docs/giveaways.md).
 - Hall of Fame: when enough different people react to a message (5 by default), Tincazz posts it
   in a channel of your choice as a card with the author, the text, pictures and a link back, with
-  an icon that grows with the count. Messages from bots, apps and webhooks are never inducted, and
-  bot reactions never count. Set it up with `/settings halloffame`. See
+  an icon that grows with the count. Only messages from the channels and categories staff allow
+  are inducted. Messages from bots, apps and webhooks are never inducted, and bot reactions never
+  count. Set it up with `/settings halloffame` (`set` for the hall, `allow` for its sources). See
   [Hall of Fame](docs/halloffame.md).
 - Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and the "Remind me"
   message menu) reminds you in the channel or by DM, once or repeating, with snooze buttons.
@@ -224,26 +230,26 @@ For a server admin adding a Tincazz someone already runs. To run your own, start
    It adds the bot (the `bot` scope, needed for every server feature) and its slash commands
    (`applications.commands`), with permission integer `1494917180662`: exactly these.
 
-   | Permission                   | Used for                                                                                                                                          |
-   | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | **View Channels**            | Seeing channels: `?` commands, logs, panels and everything else it posts                                                                          |
-   | **Send Messages**            | Replies, logs, panels, giveaways, the Hall of Fame and AI chat answers                                                                            |
-   | **Send Messages in Threads** | The same in threads and tickets; `/lock` denies it                                                                                                |
-   | **Embed Links**              | AI chat answers (plain text without it)                                                                                                           |
-   | **Attach Files**             | Image results, Hall of Fame copies, uploads in message logs, ticket transcripts                                                                   |
-   | **Add Reactions**            | The giveaway entry reaction, the honeypot's 🍯 for staff, AI chat's busy reaction                                                                 |
-   | **Read Message History**     | Replying to messages, `/purge`, message logs, the Hall of Fame and giveaways                                                                      |
-   | **Manage Roles**             | The jackpot role, auto-roles, always-roles, the join gate's verification role, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine         |
-   | **Ban Members**              | `/ban` and `/unban`, timed bans, ban escalation, accepted ban appeals, honeypot softbans                                                          |
-   | **Kick Members**             | `/kick`, kick escalation, the join gate's age kick                                                                                                |
-   | **Moderate Members**         | `/timeout` and `/untimeout`, timeout escalation (Timeout Members in Discord's role settings)                                                      |
-   | **Manage Messages**          | `/purge` and the honeypot                                                                                                                         |
-   | **Manage Channels**          | `/slowmode`, renaming the honeypot, ticket channels                                                                                               |
-   | **Manage Threads**           | Locking and archiving ticket threads                                                                                                              |
-   | **Create Public Threads**    | Only so `/lock` can deny it                                                                                                                       |
-   | **Create Private Threads**   | Ticket threads; `/lock` denies it                                                                                                                 |
-   | **View Audit Log**           | Mod log cards for kicks, bans and timeouts made outside Tincazz, naming who deleted a message, noticing a timed ban lifted by hand, and anti-nuke |
-   | **Manage Server**            | Only to receive AutoMod events for the mod log                                                                                                    |
+   | Permission                   | Used for                                                                                                                                                         |
+   | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **View Channels**            | Seeing channels: `?` commands, logs, panels and everything else it posts                                                                                         |
+   | **Send Messages**            | Replies, logs, panels, giveaways, the Hall of Fame and AI chat answers                                                                                           |
+   | **Send Messages in Threads** | The same in threads and tickets; `/lock` denies it                                                                                                               |
+   | **Embed Links**              | AI chat answers (plain text without it)                                                                                                                          |
+   | **Attach Files**             | Image results, Hall of Fame copies, uploads in message logs, ticket transcripts                                                                                  |
+   | **Add Reactions**            | The honeypot's 🍯 for staff, AI chat's busy reaction                                                                                                             |
+   | **Read Message History**     | Replying to messages, `/purge`, message logs, the Hall of Fame and giveaways                                                                                     |
+   | **Manage Roles**             | The jackpot role, auto-roles, always-roles, the join gate's verification role, giveaway winner roles, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine |
+   | **Ban Members**              | `/ban` and `/unban`, timed bans, ban escalation, accepted ban appeals, honeypot softbans                                                                         |
+   | **Kick Members**             | `/kick`, kick escalation, the join gate's age kick                                                                                                               |
+   | **Moderate Members**         | `/timeout` and `/untimeout`, timeout escalation (Timeout Members in Discord's role settings)                                                                     |
+   | **Manage Messages**          | `/purge` and the honeypot                                                                                                                                        |
+   | **Manage Channels**          | `/slowmode`, renaming the honeypot, ticket channels                                                                                                              |
+   | **Manage Threads**           | Locking and archiving ticket threads                                                                                                                             |
+   | **Create Public Threads**    | Only so `/lock` can deny it                                                                                                                                      |
+   | **Create Private Threads**   | Ticket threads; `/lock` denies it                                                                                                                                |
+   | **View Audit Log**           | Mod log cards for kicks, bans and timeouts made outside Tincazz, naming who deleted a message, noticing a timed ban lifted by hand, and anti-nuke                |
+   | **Manage Server**            | Only to receive AutoMod events for the mod log                                                                                                                   |
 
    Untick the ones for features you won't use. Discord only lets a bot deny a permission in a
    channel (as `/lock` does) when it has that permission itself.
