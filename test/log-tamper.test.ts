@@ -85,9 +85,19 @@ beforeEach(() => {
   setLogChannel(container.db, ids.guildId, 'mod', ids.modLogId, 1);
   setLogChannel(container.db, ids.guildId, 'config', ids.configLogId, 1);
   logTamperLimits.auditDelayMs = 1;
+  container.logTamperRosters = undefined;
+  quiet();
 });
 
+/** Ends every burst, as a window without deletions does, so the next delete alerts at once. */
+function quiet() {
+  for (const { timer } of container.logTamperBursts?.values() ?? []) clearTimeout(timer);
+  container.logTamperBursts = undefined;
+}
+
 afterEach(() => {
+  quiet();
+  vi.useRealTimers();
   closeDatabase(container.db);
   container.logTamperPorts = undefined;
 });
@@ -389,19 +399,19 @@ it.each([{ channelId: ids.ordinaryId }, { targetId: ids.plainId }])(
   },
 );
 
-it('names neither of two overlapping deletes when one count increase cannot cover both', async () => {
+it('names no deleter in the first alert when a second delete overlaps one count increase', async () => {
   roster = owner;
   const older = { at: Date.now() - 60_000 };
   const before = [auditEntry({ ...older, count: 1 })];
   const after = [auditEntry({ ...older, count: 2 })];
-  // Both deletes read the log before the increase and after it. One may be the author's own,
-  // which the audit log never records, and nothing says which.
-  auditReads(before, before, after, after);
+  // One of the two may be the author's own, which the audit log never records, and nothing says
+  // which. The second is held for the summary.
+  auditReads(before, after);
   await Promise.all([
     onLogMessageDelete(message() as never),
     onLogMessageDelete(message({ id: '500000000000000013' }) as never),
   ]);
-  expect(dmTexts()).toHaveLength(2);
+  expect(dmTexts()).toHaveLength(1);
   expect(dmTexts().filter(named)).toHaveLength(0);
 });
 
@@ -411,6 +421,7 @@ it('names a later delete for the next increase of the same entry', async () => {
   const counted = (count: number) => [auditEntry({ ...older, count })];
   auditReads(counted(1), counted(2), counted(2), counted(3));
   await onLogMessageDelete(message() as never);
+  quiet();
   await onLogMessageDelete(message({ id: '500000000000000013' }) as never);
   expect(dmTexts().map(named)).toEqual([true, true]);
 });
@@ -422,6 +433,7 @@ it.each([undefined, Number.NaN, 0])(
     const entry = auditEntry({ count });
     auditReads([], [entry], [entry], [entry]);
     await onLogMessageDelete(message() as never);
+    quiet();
     await onLogMessageDelete(message({ id: '500000000000000013' }) as never);
     const [first, second] = dmTexts();
     expect(named(first)).toBe(true);
@@ -463,6 +475,7 @@ it('names a bulk audit entry for one bulk deletion only', async () => {
       { id: ids.modLogId, guild } as never,
     );
   await bulk();
+  quiet();
   await bulk();
   const [first, second] = dmTexts();
   expect(first).toContain(`**Deleted by:** <@${ids.secondAdminId}>`);
@@ -642,6 +655,7 @@ it('shows the deleted text as typed, in a code block nothing in it can close', a
 it('never lets a deleted message forge the card, a deleter or a link', async () => {
   for (const content of [forged, `\`\`\`\n${forged}`, `x\`\`\`\n${forged}\n\`\`\`\`\`\``]) {
     sendDm.mockClear();
+    quiet();
     await onLogMessageDelete(message({ content }) as never);
     const text = dmTexts()[0] ?? '';
     const live = outsideFences(text);
@@ -675,6 +689,7 @@ it('cuts a long deleted text, not the card: the fence and the real link survive'
     `${'é'.repeat(3000)}${'`'.repeat(3000)}`,
   ]) {
     sendDm.mockClear();
+    quiet();
     await onLogMessageDelete(message({ content }) as never);
     const text = dmTexts()[0] ?? '';
     expect(text.length).toBeLessThanOrEqual(logTamperLimits.maxCardLength);
@@ -760,6 +775,97 @@ describe('deletes of one author that overlap', () => {
   });
 });
 
+describe('a burst of deletions', () => {
+  const window = () => logTamperLimits.burstWindowMs;
+  /** How many messages one DM counts: a summary says, a single alert is one. */
+  const counted = (text: string) => Number(/\*\*Messages deleted:\*\* (\d+)/.exec(text)?.[1] ?? 1);
+  const total = (texts: string[]) => texts.reduce((sum, text) => sum + counted(text), 0);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    roster = owner;
+  });
+
+  it('alerts the first at once and counts every later one into one summary per window', async () => {
+    const reads = vi.fn(async () => audit);
+    ports.audit = reads;
+    const started = Date.now();
+    const first = onLogMessageDelete(message() as never);
+    await vi.advanceTimersByTimeAsync(logTamperLimits.auditDelayMs);
+    await first;
+    expect(sendDm).toHaveBeenCalledTimes(1);
+
+    for (let i = 1; i < 200; i++) {
+      await onLogMessageDelete(message() as never);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    await vi.advanceTimersByTimeAsync(3 * window());
+    const elapsed = Date.now() - started;
+    const texts = dmTexts();
+    expect(total(texts)).toBe(200);
+    expect(texts.length).toBeGreaterThan(2);
+    expect(texts.length).toBeLessThanOrEqual(1 + Math.ceil(elapsed / window()));
+    expect(texts.at(-1)).toContain('(200 since the first)');
+    for (const text of texts) {
+      expect(text.length).toBeLessThanOrEqual(logTamperLimits.maxCardLength);
+    }
+    // Two reads for the first alert and one for each summary, not two for every deletion.
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(texts.length + 1);
+    // A quiet window forgets the server, and the next deletion alerts at once again.
+    expect(container.logTamperBursts?.size).toBe(0);
+  });
+
+  it('says who the audit log shows deleting, where, and what was written', async () => {
+    const entry = (count: number) => auditEntry({ at: Date.now() - 60_000, count });
+    auditReads([entry(1)], [entry(1)], [entry(4)]);
+    const sends = [
+      onLogMessageDelete(message() as never),
+      onLogMessageDelete(message({ content: 'held line' }) as never),
+      onLogMessageDelete(message({ channelId: ids.configLogId }) as never),
+    ];
+    await vi.advanceTimersByTimeAsync(window() + logTamperLimits.auditDelayMs);
+    await Promise.all(sends);
+    const summary = dmTexts()[1] ?? '';
+    expect(summary).toContain('**Messages deleted:** 2');
+    expect(summary).toContain(`<#${ids.modLogId}>: 1`);
+    expect(summary).toContain(`<#${ids.configLogId}>: 1`);
+    expect(summary).toContain(`**Audit log shows deletions by:** <@${ids.adminId}>`);
+    expect(summary).toContain(`**Original authors:** <@${ids.authorId}> (2)`);
+    expect(summary).toContain('held line');
+  });
+
+  it('counts bulk deletions held during the window', async () => {
+    const bulk = () =>
+      onLogMessageBulkDelete(
+        new Collection([
+          [ids.messageId, message()],
+          ['500000000000000013', message({ id: '500000000000000013' })],
+        ]) as never,
+        { id: ids.modLogId, guild } as never,
+      );
+    const sends = [bulk(), bulk(), bulk()];
+    await vi.advanceTimersByTimeAsync(window() + logTamperLimits.auditDelayMs);
+    await Promise.all(sends);
+    expect(dmTexts().map(counted)).toEqual([2, 4]);
+  });
+
+  it('keeps servers apart', async () => {
+    const otherId = '600000000000000001';
+    const other = { ...guild, id: otherId, ownerId: '600000000000000002' };
+    ports.destinations = () => [{ kind: 'mod', channelId: ids.modLogId }];
+    roster = [];
+    const sends = [
+      onLogMessageDelete(message() as never),
+      onLogMessageDelete(message({ guild: other, guildId: otherId }) as never),
+      onLogMessageDelete(message() as never),
+    ];
+    await vi.advanceTimersByTimeAsync(window() + logTamperLimits.auditDelayMs);
+    await Promise.all(sends);
+    expect(dmUsers().filter((id) => id === other.ownerId)).toHaveLength(1);
+    expect(dmUsers().filter((id) => id === ids.ownerId)).toHaveLength(2);
+  });
+});
+
 describe('cachedRoster', () => {
   const member = (id: string, administrator: boolean) => ({
     id,
@@ -777,6 +883,19 @@ describe('cachedRoster', () => {
     expect(await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs - 1)).toBe(first);
     expect(fetch).toHaveBeenCalledTimes(1);
     await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one fetch between lookups that overlap and keeps no failure', async () => {
+    const fetch = vi
+      .fn(async () => [member('1', true)])
+      .mockRejectedValueOnce(new Error('no roster'));
+    const guild = { id: 'g1', members: { fetch } } as never;
+    const failed = await Promise.allSettled([cachedRoster(guild, 0), cachedRoster(guild, 0)]);
+    expect(failed.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [first, second] = await Promise.all([cachedRoster(guild, 1), cachedRoster(guild, 1)]);
+    expect(second).toBe(first);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

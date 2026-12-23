@@ -54,6 +54,11 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
   space after every backtick, so it cannot close the fence) and is cut to the room the card
   leaves, never the card itself: the closing fence and the real channel link always survive.
+- Log tamper alerts are throttled per server (`log-tamper.ts`): the first is sent at once, then
+  every deletion is counted synchronously (before any await) into a summary per
+  `burstWindowMs`. Held deletions do no per-message audit lookup (one read per summary) and are
+  never settled in `recordDelete`. Keep pending state to counts and a few short samples, and the
+  timer unref'd. Overlapping roster lookups share one fetch; a failed one is not cached.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
 - Automatic actions (timed ban expiry `expire:<case>`, warning escalation
   `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic
