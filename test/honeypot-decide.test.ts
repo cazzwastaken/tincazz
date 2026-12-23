@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type AuthorFacts,
@@ -21,8 +21,8 @@ describe('classifyAuthor', () => {
   it.each(['isBot', 'isWebhook', 'isSystem', 'isSelf'])('ignores when %s', (flag) =>
     expect(classifyAuthor({ ...none, [flag]: true })).toBe('ignore'),
   );
-  it('notifies exempt humans and ignores automated messages even if exempt', () =>
-    fc.assert(
+  it('notifies exempt humans and ignores automated messages even if exempt', async () =>
+    await fc.assert(
       fc.property(
         fc.record({
           isBot: fc.boolean(),
@@ -54,8 +54,8 @@ describe('banProblem', () => {
     expect(banProblem(ok)).toBeUndefined();
     expect(banProblem({ ...ok, targetHighest: undefined })).toBeUndefined();
   });
-  it('bans only below the bot, never the owner, only with Ban Members', () =>
-    fc.assert(
+  it('bans only below the bot, never the owner, only with Ban Members', async () =>
+    await fc.assert(
       fc.property(
         fc.boolean(),
         fc.boolean(),

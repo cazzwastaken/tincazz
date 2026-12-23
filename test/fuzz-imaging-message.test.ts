@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   cleanMessageText,
@@ -68,8 +68,8 @@ const texts = fc.array(fragment, { maxLength: 40 }).map((parts) => parts.join(''
 const bigTexts = fc.array(fragment, { maxLength: 400 }).map((parts) => parts.join(''));
 
 describe('cleanMessageText properties', () => {
-  it('never throws and stays within the caps', () => {
-    fc.assert(
+  it('never throws and stays within the caps', async () => {
+    await fc.assert(
       fc.property(fc.oneof(texts, bigTexts), (raw) => {
         const runs = cleanMessageText(raw, names);
         const out = runsText(runs);
@@ -84,8 +84,8 @@ describe('cleanMessageText properties', () => {
     );
   });
 
-  it('leaves no raw markup once escaped, the way the renderer escapes it', () => {
-    fc.assert(
+  it('leaves no raw markup once escaped, the way the renderer escapes it', async () => {
+    await fc.assert(
       fc.property(texts, (raw) => {
         for (const run of cleanMessageText(raw, names)) {
           const escaped = escapeMarkup(run.text);
@@ -96,8 +96,8 @@ describe('cleanMessageText properties', () => {
     );
   });
 
-  it('escapes every user value in the markup', () => {
-    fc.assert(
+  it('escapes every user value in the markup', async () => {
+    await fc.assert(
       fc.property(fc.string(), texts, (name, raw) => {
         const markup = messageMarkup({
           name: cleanName(name),
@@ -114,8 +114,8 @@ describe('cleanMessageText properties', () => {
 });
 
 describe('cleanName and nameColor properties', () => {
-  it('cleanName is one non-empty line of at most 33 characters', () => {
-    fc.assert(
+  it('cleanName is one non-empty line of at most 33 characters', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (name) => {
         const out = cleanName(name);
         expect(out.length).toBeGreaterThan(0);
@@ -125,8 +125,8 @@ describe('cleanName and nameColor properties', () => {
     );
   });
 
-  it('nameColor is always a lower case #rrggbb', () => {
-    fc.assert(
+  it('nameColor is always a lower case #rrggbb', async () => {
+    await fc.assert(
       fc.property(fc.option(fc.string()), (hex) => {
         expect(nameColor(hex)).toMatch(/^#[0-9a-f]{6}$/);
       }),
@@ -135,8 +135,8 @@ describe('cleanName and nameColor properties', () => {
 });
 
 describe('formatTimestamp properties', () => {
-  it('always has the MM/DD/YYYY h:mm AM shape', () => {
-    fc.assert(
+  it('always has the MM/DD/YYYY h:mm AM shape', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 4_102_444_800_000 }), (ms) => {
         expect(formatTimestamp(ms)).toMatch(/^\d{2}\/\d{2}\/\d{4} (1[0-2]|[1-9]):[0-5]\d (AM|PM)$/);
       }),
@@ -147,15 +147,15 @@ describe('formatTimestamp properties', () => {
 const snowflake = fc.bigInt({ min: 10n ** 16n, max: 10n ** 19n - 1n }).map(String);
 
 describe('parseMessageLink properties', () => {
-  it('never throws', () => {
-    fc.assert(
+  it('never throws', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), fc.string({ unit: 'binary' })), (raw) => {
         parseMessageLink(raw);
       }),
     );
   });
 
-  it('round trips links on every host', () => {
+  it('round trips links on every host', async () => {
     const hosts = fc.constantFrom(
       'discord.com',
       'ptb.discord.com',
@@ -164,7 +164,7 @@ describe('parseMessageLink properties', () => {
       'ptb.discordapp.com',
       'canary.discordapp.com',
     );
-    fc.assert(
+    await fc.assert(
       fc.property(hosts, snowflake, snowflake, snowflake, (host, g, c, m) => {
         const link = messageLinkUrl(g, c, m).replace('discord.com', host);
         expect(parseMessageLink(link)).toEqual({ guildId: g, channelId: c, messageId: m });
@@ -173,8 +173,8 @@ describe('parseMessageLink properties', () => {
     );
   });
 
-  it('round trips bare IDs and channel-message pairs', () => {
-    fc.assert(
+  it('round trips bare IDs and channel-message pairs', async () => {
+    await fc.assert(
       fc.property(snowflake, snowflake, (c, m) => {
         expect(parseMessageLink(m)).toEqual({ guildId: null, channelId: null, messageId: m });
         expect(parseMessageLink(`${c}-${m}`)).toEqual({
@@ -186,8 +186,8 @@ describe('parseMessageLink properties', () => {
     );
   });
 
-  it('only gives IDs made of digits', () => {
-    fc.assert(
+  it('only gives IDs made of digits', async () => {
+    await fc.assert(
       fc.property(fc.string(), (raw) => {
         const link = parseMessageLink(raw);
         if (!link) return;
@@ -205,8 +205,8 @@ describe('messageSource and removeUrl properties', () => {
     contentType: fc.constantFrom(null, 'image/png', 'video/mp4', 'text/plain'),
     spoiler: fc.boolean(),
   });
-  it('never throws, and a screenshot always has text', () => {
-    fc.assert(
+  it('never throws, and a screenshot always has text', async () => {
+    await fc.assert(
       fc.property(texts, fc.array(attachment, { maxLength: 3 }), (content, attachments) => {
         const source = messageSource({ content, attachments, embeds: [], stickers: [] });
         if (source.kind === 'screenshot') {
@@ -216,8 +216,8 @@ describe('messageSource and removeUrl properties', () => {
     );
   });
 
-  it('never uses a spoiler attachment as a bare image', () => {
-    fc.assert(
+  it('never uses a spoiler attachment as a bare image', async () => {
+    await fc.assert(
       fc.property(texts, fc.array(attachment, { maxLength: 3 }), (content, attachments) => {
         const reply = { content, attachments, embeds: [], stickers: [] };
         // the attachment the picker takes: the first allowed image (or untyped) one
@@ -233,8 +233,8 @@ describe('messageSource and removeUrl properties', () => {
     );
   });
 
-  it('removeUrl never throws and never adds text', () => {
-    fc.assert(
+  it('removeUrl never throws and never adds text', async () => {
+    await fc.assert(
       fc.property(texts, fc.string(), (text, target) => {
         expect(removeUrl(text, target).length).toBeLessThanOrEqual(text.length);
       }),

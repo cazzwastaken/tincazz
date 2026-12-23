@@ -1,5 +1,5 @@
 import { PermissionFlagsBits } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type BotFacts,
@@ -68,7 +68,7 @@ describe('validateAutoRole', () => {
     ).toBe(moderatorText);
   });
 
-  it('flags any dangerous permission, whatever else is set', () => {
+  it('flags any dangerous permission, whatever else is set', async () => {
     const flags = [
       PermissionFlagsBits.Administrator,
       PermissionFlagsBits.ManageGuild,
@@ -89,7 +89,7 @@ describe('validateAutoRole', () => {
       PermissionFlagsBits.MoveMembers,
       PermissionFlagsBits.ViewAuditLog,
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.subarray(flags, { minLength: 1 }),
         fc.bigInt({ min: 0n, max: (1n << 50n) - 1n }),

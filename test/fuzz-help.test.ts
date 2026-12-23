@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type HelpPage,
@@ -145,8 +145,8 @@ describe('parseTopic properties', () => {
     expect(new Set(known.map(([alias]) => alias))).toEqual(new Set(topicAliases));
   });
 
-  it('never throws and always returns a valid help page', () => {
-    fc.assert(
+  it('never throws and always returns a valid help page', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(fc.string(), fc.string({ unit: 'binary' }), fc.constant(undefined)),
         (input) => {
@@ -158,8 +158,8 @@ describe('parseTopic properties', () => {
     );
   });
 
-  it('maps every known alias, in any case, with a prefix and surrounding whitespace', () => {
-    fc.assert(
+  it('maps every known alias, in any case, with a prefix and surrounding whitespace', async () => {
+    await fc.assert(
       fc.property(
         fc
           .constantFrom(...known)
@@ -173,9 +173,9 @@ describe('parseTopic properties', () => {
     );
   });
 
-  it('sends unknown words home', () => {
+  it('sends unknown words home', async () => {
     const aliases = new Set(known.map(([alias]) => alias));
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string().filter(
           (s) =>

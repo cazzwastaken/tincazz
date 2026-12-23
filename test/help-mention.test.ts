@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { helpClaimsMention, mentionHelpRest } from '../src/features/help/index.js';
 
@@ -30,8 +30,8 @@ describe('helpClaimsMention', () => {
       expect(helpClaimsMention(rest), rest).toBe(false);
   });
 
-  it('never claims text with more than one word', () => {
-    fc.assert(
+  it('never claims text with more than one word', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (a, b) => {
         const first = a.replace(/\s+/g, '') || 'x';
         const second = b.replace(/\s+/g, '') || 'y';

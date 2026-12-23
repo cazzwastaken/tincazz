@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   applyEffect,
@@ -372,8 +372,8 @@ describe('mirror and shape', () => {
     expect(parseEffectArgs('-360', 'rotate')).toMatchObject({ error: 'value' });
   });
 
-  it('rotate keeps any angle within the given width, page height and pixel count', () => {
-    fc.assert(
+  it('rotate keeps any angle within the given width, page height and pixel count', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2048 }),
         fc.integer({ min: 1, max: 2048 }),
@@ -512,7 +512,7 @@ describe('motion', () => {
     },
   );
 
-  it('turns a tall still into fewer, longer frames that the encode budget keeps', () => {
+  it('turns a tall still into fewer, longer frames that the encode budget keeps', async () => {
     const rainbowStill = { frames: 24, delay: 50 };
     const at = (width: number, pageHeight: number, still = rainbowStill) =>
       motionFrames({ width, pageHeight, pages: 1, delay: [0] }, still);
@@ -528,7 +528,7 @@ describe('motion', () => {
     expect(at(512, 2048, { frames: 6, delay: 100 }).delay).toEqual(
       Array.from({ length: 6 }, () => 100),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 512 }),
         fc.integer({ min: 1, max: limits.maxPageHeight }),
@@ -549,7 +549,7 @@ describe('motion', () => {
     );
   });
 
-  it('fits an animation to the encode budget: sampled when long, repeated whole when short', () => {
+  it('fits an animation to the encode budget: sampled when long, repeated whole when short', async () => {
     const rainbowStill = { frames: 24, delay: 50 };
     const anim = (pages: number, width = 512, pageHeight = 1024, loop = 0) => ({
       width,
@@ -579,7 +579,7 @@ describe('motion', () => {
     expect(new Set(long.delay)).toEqual(new Set([300, 400]));
     // one that stops ends on its last frame
     expect(motionFrames(anim(100, 512, 512, 1), rainbowStill).source.at(-1)).toBe(99);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2, max: limits.maxFrames }),
         fc.integer({ min: 16, max: 512 }),
@@ -624,10 +624,10 @@ describe('motion', () => {
     expect((360 * turns) / source.length).toBeLessThanOrEqual(60);
   });
 
-  it('spreads a loop over whole centiseconds as evenly as it can', () => {
+  it('spreads a loop over whole centiseconds as evenly as it can', async () => {
     expect(spreadDelay(1200, 12)).toEqual(Array.from({ length: 12 }, () => 100));
     expect(spreadDelay(1260, 8)).toEqual([160, 160, 150, 160, 160, 160, 150, 160]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 10, max: 10_000 }),
         fc.integer({ min: 1, max: 100 }),
@@ -655,7 +655,7 @@ describe('motion', () => {
     expect(loopCycles(1200, 1200, 24)).toBe(1);
     expect(loopCycles(36_000, 1200, 18)).toBe(3);
     expect(loopCycles(100, 1200, 2)).toBe(1);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 1_000_000 }),
         fc.integer({ min: 100, max: 5000 }),
@@ -744,8 +744,8 @@ describe('boomerang and jumble', () => {
     expect((await applyEffect(gradient(4, 4, 4), 'jumble')).pages).toBe(4);
   });
 
-  it('boomerang samples a long animation down to what the encode keeps, turning on its end', () => {
-    fc.assert(
+  it('boomerang samples a long animation down to what the encode keeps, turning on its end', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2, max: limits.maxFrames }),
         fc.integer({ min: 16, max: 512 }),
@@ -801,7 +801,7 @@ describe('boomerang and jumble', () => {
   });
 
   it('jumble shuffles every frame once, never looping as the original, the same every time', async () => {
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 4, max: limits.maxSourcePages }), (count) => {
         const order = jumbleOrder(count);
         expect([...order].sort((a, b) => a - b)).toEqual(

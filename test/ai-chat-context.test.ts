@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatScene } from '../src/features/ai-chat/index.js';
 
@@ -95,9 +95,9 @@ describe('formatScene', () => {
 });
 
 describe('formatScene names (property)', () => {
-  it('keeps every name on one short line without control or invisible characters', () => {
+  it('keeps every name on one short line without control or invisible characters', async () => {
     const text = fc.string({ unit: 'binary', maxLength: 300 });
-    fc.assert(
+    await fc.assert(
       fc.property(text, text, text, (guild, channel, display) => {
         const lines = formatScene({
           guild: { name: guild },

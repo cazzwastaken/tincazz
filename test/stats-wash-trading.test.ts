@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { flips, playerStats, wallets } from '../src/db/schema.js';
@@ -98,8 +98,8 @@ describe('wash trading flips', () => {
     );
   });
 
-  it('keeps the bot columns equal to the sum of bot flips for any play sequence', () => {
-    fc.assert(
+  it('keeps the bot columns equal to the sum of bot flips for any play sequence', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

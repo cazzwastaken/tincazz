@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   colourNames,
@@ -60,8 +60,8 @@ const side = fc
   .map((words) => words.join(' '));
 
 describe('effect args fuzz', () => {
-  it('never throws on any string', () => {
-    fc.assert(
+  it('never throws on any string', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), effect, fc.boolean(), (x, e, alias) => {
         parseEffectArgs(x, alias ? e : undefined);
         parseTopBottomArgs(x);
@@ -71,8 +71,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('parses an effect with an optional source in any order and case', () => {
-    fc.assert(
+  it('parses an effect with an optional source in any order and case', async () => {
+    await fc.assert(
       fc.property(
         effect,
         fc.option(url, { nil: undefined }),
@@ -93,8 +93,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('an alias takes no effect name, and a missing or repeated one is a usage error', () => {
-    fc.assert(
+  it('an alias takes no effect name, and a missing or repeated one is a usage error', async () => {
+    await fc.assert(
       fc.property(effect, effect, (alias, other) => {
         expect(parseEffectArgs('', alias)).toEqual({ effect: alias });
         // Right after an effect that takes a value, another effect name is a bad value instead.
@@ -113,8 +113,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('unknown words are a usage error, or a value error after an effect with a value', () => {
-    fc.assert(
+  it('unknown words are a usage error, or a value error after an effect with a value', async () => {
+    await fc.assert(
       fc.property(
         effect,
         fc.stringMatching(/^[a-z]{1,12}$/).filter((w) => !isEffectName(w) && !parseColour(w)),
@@ -130,8 +130,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('the first word after the effect name that is not a source is its value', () => {
-    fc.assert(
+  it('the first word after the effect name that is not a source is its value', async () => {
+    await fc.assert(
       fc.property(
         valued,
         fc.option(url, { nil: undefined }),
@@ -161,8 +161,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('a link or user where the value would be is a source, and the default is used', () => {
-    fc.assert(
+  it('a link or user where the value would be is a source, and the default is used', async () => {
+    await fc.assert(
       fc.property(valued, url, userId, ({ effect: e }, link, user) => {
         expect(parseEffectArgs(`${e} ${user}`)).toEqual({ effect: e, userId: user });
         expect(parseEffectArgs(`<${link}> ${user}`, e)).toEqual({
@@ -174,8 +174,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('/effect options: any case, the value checked against the parameter', () => {
-    fc.assert(
+  it('/effect options: any case, the value checked against the parameter', async () => {
+    await fc.assert(
       fc.property(effect, fc.string(), fc.boolean(), (e, text, upper) => {
         const name = upper ? ` ${e.toUpperCase()} ` : e;
         const param = effectParam(e);
@@ -190,7 +190,7 @@ describe('effect args fuzz', () => {
         }
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), fc.string(), (name, text) => {
         const result = parseEffectOptions(name, text);
         if (!resolveEffectName(name)) {
@@ -201,8 +201,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('top and bottom split on the first lone pipe, never inside a spoiler', () => {
-    fc.assert(
+  it('top and bottom split on the first lone pipe, never inside a spoiler', async () => {
+    await fc.assert(
       fc.property(side, side, fc.option(url, { nil: undefined }), (top, bottom, link) => {
         const text = `${link ? `${link} ` : ''}${top} | ${bottom}`;
         const parsed = parseTopBottomArgs(text);
@@ -220,8 +220,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('petpet takes nothing, one link or one user', () => {
-    fc.assert(
+  it('petpet takes nothing, one link or one user', async () => {
+    await fc.assert(
       fc.property(url, userId, fc.constantFrom('', '<@', '<@!'), (link, user, open) => {
         const token = open ? `${open}${user}>` : user;
         expect(parsePetpetArgs('')).toEqual({});
@@ -232,10 +232,10 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('a pipe inside a spoiler never splits it, so the spoiler stays hidden', () => {
+  it('a pipe inside a spoiler never splits it, so the spoiler stays hidden', async () => {
     expect(parseTopBottomArgs('||secret|plan||')).toEqual({ top: '||secret|plan||', bottom: '' });
     expect(parseTopBottomArgs('||a|b|| | c')).toEqual({ top: '||a|b||', bottom: 'c' });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[a-z]{1,5}$/),
         fc.stringMatching(/^[a-z]{1,5}$/),
@@ -249,8 +249,8 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('the split index is a lone pipe outside every spoiler, or none', () => {
-    fc.assert(
+  it('the split index is a lone pipe outside every spoiler, or none', async () => {
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a|| ]{0,20}$/), (text) => {
         const index = topBottomSplitIndex(text);
         if (index === undefined) return;
@@ -261,13 +261,13 @@ describe('effect args fuzz', () => {
     );
   });
 
-  it('mentionPrefixed is true only for a bare user or role mention', () => {
+  it('mentionPrefixed is true only for a bare user or role mention', async () => {
     expect(mentionPrefixed('<@123456789012345678>')).toBe(true);
     expect(mentionPrefixed('<@!123456789012345678>')).toBe(true);
     expect(mentionPrefixed('<@&123456789012345678>')).toBe(true);
     expect(mentionPrefixed('?')).toBe(false);
     expect(mentionPrefixed(/x/)).toBe(false);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), (x) => {
         if (mentionPrefixed(x)) expect(x).toMatch(/^<@[!&]?\d+>$/);
       }),

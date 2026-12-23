@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
 
@@ -89,8 +89,8 @@ describe('parseEnv', () => {
     }
   });
 
-  it('accepts IMAGE_CONCURRENCY only as plain digits worth 1 to 8', () => {
-    fc.assert(
+  it('accepts IMAGE_CONCURRENCY only as plain digits worth 1 to 8', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(fc.string({ maxLength: 6 }), fc.stringMatching(/^[0-9]{1,3}$/)),
         (value) => {

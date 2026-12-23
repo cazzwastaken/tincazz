@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { flipSides } from '../src/db/schema.js';
 import { wager } from '../src/features/coinflip/config.js';
@@ -53,16 +53,16 @@ const mutated = valid.chain((id) =>
 );
 
 describe('coinflip fuzz', () => {
-  it('never throws while decoding arbitrary or mutated input', () => {
-    fc.assert(
+  it('never throws while decoding arbitrary or mutated input', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 120 }), mutated), (customId) => {
         decodeCoinflipId(customId);
       }),
     );
   });
 
-  it('round-trips every valid flip again id within 100 characters', () => {
-    fc.assert(
+  it('round-trips every valid flip again id within 100 characters', async () => {
+    await fc.assert(
       fc.property(flipAgain, (id) => {
         const encoded = encodeFlipAgainId(id);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -71,8 +71,8 @@ describe('coinflip fuzz', () => {
     );
   });
 
-  it('round-trips every valid challenge id within 100 characters', () => {
-    fc.assert(
+  it('round-trips every valid challenge id within 100 characters', async () => {
+    await fc.assert(
       fc.property(challenge, (id) => {
         const encoded = encodeChallengeId(id);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -81,8 +81,8 @@ describe('coinflip fuzz', () => {
     );
   });
 
-  it('keeps the rake between 1 and the bet, and a win above the stake', () => {
-    fc.assert(
+  it('keeps the rake between 1 and the bet, and a win above the stake', async () => {
+    await fc.assert(
       fc.property(bet, (value) => {
         const rake = flipRake(value);
         expect(rake).toBeGreaterThanOrEqual(1);

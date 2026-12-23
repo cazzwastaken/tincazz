@@ -1,7 +1,7 @@
 // Vitest setup file: every property test without its own seed uses the same one, so a run on an
 // unchanged tree gives an unchanged result. FUZZ_SEED=<integer> picks another seed and
 // FUZZ_SEED=random lets fast-check choose (the nightly workflow). A failure prints its seed.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 export const pinnedSeed = 20_261_223;
 

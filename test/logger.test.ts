@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 import { LogLevel } from '@sapphire/framework';
 import { DiscordAPIError, RESTJSONErrorCodes } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { RedactingLogger, redactLogValue } from '../src/logger.js';
@@ -120,8 +120,8 @@ describe('redactLogValue', () => {
     expect(inspect(copy)).not.toContain(secret);
   });
 
-  it('returns anything without a request body as it is', () => {
-    fc.assert(
+  it('returns anything without a request body as it is', async () => {
+    await fc.assert(
       fc.property(
         fc.anything({
           withNullPrototype: true,

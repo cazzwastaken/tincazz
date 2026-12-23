@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -84,8 +84,8 @@ describe('fitImage', () => {
   it('fits the height', () => {
     expect(fitImage(200, 700, 512, 350)).toEqual({ width: 100, height: 350 });
   });
-  it('always fits and keeps at least one pixel', () => {
-    fc.assert(
+  it('always fits and keeps at least one pixel', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 10_000 }),
         fc.integer({ min: 1, max: 10_000 }),
@@ -135,12 +135,12 @@ describe('layoutScreenshot', () => {
     expect(room.avatar.top).toBe(plain.avatar.top + top);
   });
 
-  it('keeps every box inside the canvas', () => {
+  it('keeps every box inside the canvas', async () => {
     const size = fc.record({
       width: fc.integer({ min: 1, max: 2000 }),
       height: fc.integer({ min: 1, max: 2000 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(size, fc.option(size), fc.boolean(), (text, image, headroom) => {
         const layout = layoutScreenshot(text, image, { headroom });
         for (const box of [layout.avatar, layout.text, layout.image]) {
@@ -163,8 +163,8 @@ describe('bubbleHeadroom', () => {
     expect(g.tipY).toBeLessThan(bubbleHeadroom + screenshot.padding);
   });
 
-  it('keeps that fit at every width the size ladder scales the screenshot to', () => {
-    fc.assert(
+  it('keeps that fit at every width the size ladder scales the screenshot to', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 64, max: screenshot.width }), (width) => {
         const scale = width / screenshot.width;
         const g = bubbleGeometry(width, width, 'message');

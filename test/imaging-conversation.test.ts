@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
@@ -57,12 +57,12 @@ describe('conversation markup', () => {
 });
 
 describe('layoutConversation', () => {
-  it('stacks rows top to bottom without overlap, centred on a card at least 320 tall', () => {
+  it('stacks rows top to bottom without overlap, centred on a card at least 320 tall', async () => {
     const size = fc.record({
       width: fc.integer({ min: 1, max: 600 }),
       height: fc.integer({ min: 1, max: 400 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.record({ header: size, text: size }), { minLength: 1, maxLength: 5 }),
         (rows) => {
@@ -132,8 +132,8 @@ describe('conversationPlan', () => {
     );
   });
 
-  it('samples a taller card down to the pixel bound, playing as long and ending finished', () => {
-    fc.assert(
+  it('samples a taller card down to the pixel bound, playing as long and ending finished', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: limits.quoteChainMessages }),
         fc.integer({ min: conversationCard.minHeight, max: limits.maxPageHeight }),
@@ -314,8 +314,8 @@ describe('firstLineInset', () => {
     expect(firstLineInset(inked(20, 20, []), 26)).toBe(0);
   });
 
-  it('only ever looks at the first line', () => {
-    fc.assert(
+  it('only ever looks at the first line', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 19 }),
         fc.array(fc.tuple(fc.integer({ min: 0, max: 19 }), fc.integer({ min: 30, max: 59 }))),

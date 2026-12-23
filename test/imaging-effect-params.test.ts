@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   acceptedValues,
@@ -53,8 +53,8 @@ describe('colour values', () => {
     }
   });
 
-  it('reads a bare code only with a digit in it, so a word is never a colour', () => {
-    fc.assert(
+  it('reads a bare code only with a digit in it, so a word is never a colour', async () => {
+    await fc.assert(
       fc.property(fc.stringMatching(/^[0-9a-fA-F]{6}$/), (code) => {
         expect(parseColour(code) !== undefined).toBe(/\d/.test(code));
         expect(parseColour(`#${code}`)).toBeDefined();
@@ -67,14 +67,14 @@ describe('colour values', () => {
     for (const name of colourNames) expect(parseColour(name), name).toBeDefined();
   });
 
-  it('a hex code round trips, and nothing throws', () => {
-    fc.assert(
+  it('a hex code round trips, and nothing throws', async () => {
+    await fc.assert(
       fc.property(fc.nat(255), fc.nat(255), fc.nat(255), (r, g, b) => {
         expect(parseColour(hexOf({ r, g, b }))).toEqual({ r, g, b });
         expect(parseColour(hexOf({ r, g, b }).toUpperCase())).toEqual({ r, g, b });
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (text) => {
         parseColour(text);
         const parsed = parseEffectValue({ kind: 'colour', default: 'red' }, text);
@@ -121,8 +121,8 @@ describe('integer values', () => {
     expect(paramSuggestions(angle, '-45').map((c) => c.value)).toEqual(['-45']);
   });
 
-  it('parses exactly the numbers in range, for any range', () => {
-    fc.assert(
+  it('parses exactly the numbers in range, for any range', async () => {
+    await fc.assert(
       fc.property(range, fc.integer({ min: -1000, max: 1000 }), fc.boolean(), (param, n, plus) => {
         const text = plus && n >= 0 ? `+${n}` : String(n);
         const parsed = parseEffectValue(param, text);
@@ -170,8 +170,8 @@ describe('value suggestions', () => {
     ).toEqual(['3', '6', '9']);
   });
 
-  it('never offers more than 25 or an invalid value', () => {
-    fc.assert(
+  it('never offers more than 25 or an invalid value', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.boolean(), range, (text, useColour, numbers) => {
         const param = useColour ? colour : numbers;
         const choices = paramSuggestions(param, text);
@@ -228,8 +228,8 @@ describe('tint', () => {
     expect((plain.data[0] ?? 0) > (plain.data[2] ?? 0)).toBe(true);
   });
 
-  it('preserves brightness for any colour and level', () => {
-    fc.assert(
+  it('preserves brightness for any colour and level', async () => {
+    await fc.assert(
       fc.property(fc.nat(255), fc.nat(255), fc.nat(255), fc.nat(255), (r, g, b, level) => {
         const ramp = tintRamp({ r, g, b });
         const out = luma(ramp[level * 3] ?? 0, ramp[level * 3 + 1] ?? 0, ramp[level * 3 + 2] ?? 0);

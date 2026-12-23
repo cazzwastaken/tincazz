@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   commandRemainder,
@@ -33,8 +33,8 @@ const quoteTokens = fc
   .map((tokens) => tokens.join(' '));
 
 describe('args fuzz', () => {
-  it('never throws on any string', () => {
-    fc.assert(
+  it('never throws on any string', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), fc.string(), (x, p) => {
         parseBubbleArgs(x);
         parseAvatarArgs(x);
@@ -46,8 +46,8 @@ describe('args fuzz', () => {
     );
   });
 
-  it('avatar accepts one user ID or mention and nothing more', () => {
-    fc.assert(
+  it('avatar accepts one user ID or mention and nothing more', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[0-9]{17,20}$/),
         fc.constantFrom('', '<@', '<@!'),
@@ -60,8 +60,8 @@ describe('args fuzz', () => {
     );
   });
 
-  it('gif accepts a single URL with optional angle brackets and surrounding whitespace', () => {
-    fc.assert(
+  it('gif accepts a single URL with optional angle brackets and surrounding whitespace', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[a-z0-9_-]{1,40}$/),
         fc.boolean(),
@@ -76,8 +76,8 @@ describe('args fuzz', () => {
     );
   });
 
-  it('bubble results always carry valid style and tail', () => {
-    fc.assert(
+  it('bubble results always carry valid style and tail', async () => {
+    await fc.assert(
       fc.property(fc.string(), (x) => {
         const r = parseBubbleArgs(x);
         if ('error' in r) return;
@@ -87,9 +87,9 @@ describe('args fuzz', () => {
     );
   });
 
-  it('valid token permutations parse to their values', () => {
+  it('valid token permutations parse to their values', async () => {
     const pick = (opts: string[]) => fc.constantFrom(...opts);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           style: pick(['white', 'transparent', 'WHITE', 'Transparent']),
@@ -120,8 +120,8 @@ describe('args fuzz', () => {
     );
   });
 
-  it('quote yields only a message link, a theme and a chain count, each from its own token', () => {
-    fc.assert(
+  it('quote yields only a message link, a theme and a chain count, each from its own token', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary' }), quoteTokens), (x) => {
         const r = parseQuoteArgs(x);
         if ('error' in r) return;
@@ -146,12 +146,12 @@ describe('args fuzz', () => {
     );
   });
 
-  it('quote accepts its tokens in any order and rejects any extra word', () => {
+  it('quote accepts its tokens in any order and rejects any extra word', async () => {
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 10n ** 19n - 1n }).map(String);
     const word = fc
       .stringMatching(/^\S{1,20}$/)
       .filter((w) => 'error' in parseQuoteArgs(w) && !parseMessageLink(w));
-    fc.assert(
+    await fc.assert(
       fc.property(
         snowflake,
         snowflake,

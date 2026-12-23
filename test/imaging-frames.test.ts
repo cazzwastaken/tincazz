@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -138,7 +138,7 @@ describe('encodeGif', () => {
     });
     expect(back.delay).toEqual([20, 20, 20, 30, 40]);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 20, max: 60_000 }), { maxLength: 50 }), (delays) => {
         const out = gifDelays(delays);
         expect(out.every((d) => d % 10 === 0 && d >= minGifDelayMs)).toBe(true);
@@ -146,7 +146,7 @@ describe('encodeGif', () => {
         expect(Math.abs(sum(out) - sum(delays))).toBeLessThanOrEqual(5);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 60_000 }), { maxLength: 50 }),
         fc.integer({ min: 40, max: 60_000 }),

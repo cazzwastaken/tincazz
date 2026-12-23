@@ -1,5 +1,5 @@
 import { ChannelType } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   antinukePermissions,
@@ -612,12 +612,12 @@ describe('settings overview', () => {
 });
 
 describe('settings section custom IDs', () => {
-  it('opens only known sections from its own menu', () => {
+  it('opens only known sections from its own menu', async () => {
     expect(isSettingsSectionId(encodeSettingsSectionId())).toBe(true);
     for (const section of settingsSectionIds) {
       expect(decodeSettingsSection(section)).toBe(section);
     }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const decoded = decodeSettingsSection(text);
         if (decoded !== undefined) expect(settingsSectionIds).toContain(decoded);

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { InsufficientFundsError } from '../src/features/economy/errors.js';
 import { InvalidBetError, parseBet } from '../src/features/gamba/bet.js';
@@ -98,8 +98,8 @@ function expected(input: string, balance: number): Outcome {
 }
 
 describe('parseBet fuzz', () => {
-  it('returns an affordable whole bet within the limits, or throws a bet error', () => {
-    fc.assert(
+  it('returns an affordable whole bet within the limits, or throws a bet error', async () => {
+    await fc.assert(
       fc.property(anyBet, anyBalance, (input, balance) => {
         const result = outcome(input, balance);
         if (typeof result === 'number') {
@@ -112,8 +112,8 @@ describe('parseBet fuzz', () => {
     );
   });
 
-  it('agrees with an independent BigInt model of the rules', () => {
-    fc.assert(
+  it('agrees with an independent BigInt model of the rules', async () => {
+    await fc.assert(
       fc.property(anyBet, anyBalance, (input, balance) => {
         expect(outcome(input, balance)).toEqual(expected(input, balance));
       }),
@@ -121,7 +121,7 @@ describe('parseBet fuzz', () => {
     );
   });
 
-  it('never accepts non-ASCII digits, signs, exponents or separators', () => {
+  it('never accepts non-ASCII digits, signs, exponents or separators', async () => {
     const foreign = fc
       .tuple(
         fc.stringMatching(/^\d{0,4}$/),
@@ -129,7 +129,7 @@ describe('parseBet fuzz', () => {
         fc.stringMatching(/^\d{0,4}$/),
       )
       .map((parts) => parts.join(''));
-    fc.assert(
+    await fc.assert(
       fc.property(foreign, (input) => {
         expect(outcome(input, 1e9)).toBe('format');
       }),
@@ -138,8 +138,8 @@ describe('parseBet fuzz', () => {
 });
 
 describe('bad bet echo fuzz', () => {
-  it('echoes at most 20 visible characters on one line, with no backticks', () => {
-    fc.assert(
+  it('echoes at most 20 visible characters on one line, with no backticks', async () => {
+    await fc.assert(
       fc.property(fc.oneof(betLike, fc.string({ unit: 'binary', maxLength: 200 })), (input) => {
         const shown = echoBetInput(input);
         expect([...shown].length).toBeLessThanOrEqual(20);
@@ -150,8 +150,8 @@ describe('bad bet echo fuzz', () => {
     );
   });
 
-  it('keeps the reply to its own code spans', () => {
-    fc.assert(
+  it('keeps the reply to its own code spans', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (input) => {
         const text = spinErrorText(new InvalidBetError('format', input, wager)) as string;
         const shown = echoBetInput(input);

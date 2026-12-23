@@ -9,7 +9,7 @@ import {
   OverwriteType,
   PermissionFlagsBits,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
@@ -161,7 +161,7 @@ describe('message log audience with discord.js permission math', () => {
     expect(w.logs()).toBe(false);
   });
 
-  it('never posts where someone can read who could not read the source (random overwrites)', () => {
+  it('never posts where someone can read who could not read the source (random overwrites)', async () => {
     const ids = ['member', 'restricted', 'staff'] as const;
     const bits = fc.constantFrom(
       [0n, 0n],
@@ -193,7 +193,7 @@ describe('message log audience with discord.js permission math', () => {
       ids.filter((_id, index) => (mask >> index) & 1),
     );
     let logged = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(bases, overwriteSet, overwriteSet, (roles, src, dst) => {
         const w = world(roles, toSpecs(src), toSpecs(dst));
         if (!w.logs()) return;

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   decodeHelpId,
@@ -32,8 +32,8 @@ describe('help custom IDs', () => {
     }
   });
 
-  it('round trips every page for any owner', () => {
-    fc.assert(
+  it('round trips every page for any owner', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...helpPages), snowflake, (page, ownerId) => {
         expect(decodeHelpId(encodeHelpPageId(page, ownerId))).toEqual({
           kind: 'page',
@@ -45,8 +45,8 @@ describe('help custom IDs', () => {
     );
   });
 
-  it('never throws on arbitrary strings, and anything it decodes re-encodes to itself', () => {
-    fc.assert(
+  it('never throws on arbitrary strings, and anything it decodes re-encodes to itself', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(fc.string(), fc.string({ unit: 'binary' }), fc.constant('hp:home:1')),
         (input) => {

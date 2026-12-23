@@ -8,7 +8,7 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
@@ -482,7 +482,7 @@ it('names a bulk audit entry for one bulk deletion only', async () => {
   expect(second).toContain('Unknown');
 });
 
-it('names no more deletes than an audit entry covers, however many deletes saw it', () => {
+it('names no more deletes than an audit entry covers, however many deletes saw it', async () => {
   const cases = {
     // Written after the baseline read: every delete it counts.
     new: (count: number) => ({ before: [], after: [covering(count, 0)], covers: count }),
@@ -505,7 +505,7 @@ it('names no more deletes than an audit entry covers, however many deletes saw i
       covers: 0,
     }),
   };
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('new', 'raised', 'recent', 'old'),
       fc.integer({ min: 1, max: 5 }),
@@ -525,8 +525,8 @@ it('names no more deletes than an audit entry covers, however many deletes saw i
   );
 });
 
-it('names every delete whose own wait saw the count rise, and none that did not', () => {
-  fc.assert(
+it('names every delete whose own wait saw the count rise, and none that did not', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 12 }),
       (rises) => {

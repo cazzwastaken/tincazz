@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type EconomyEvent,
@@ -187,8 +187,8 @@ describe('giveaway log cards', () => {
     }
   });
 
-  it('never shows a prize as markup, a mention or a masked link', () => {
-    fc.assert(
+  it('never shows a prize as markup, a mention or a masked link', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ unit: 'grapheme', maxLength: 100 }),

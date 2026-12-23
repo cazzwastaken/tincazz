@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
 import { ImagingError, messages } from '../src/features/imaging/errors.js';
@@ -54,8 +54,8 @@ function attempt(raw: string, mentionNames: MentionNames = noMentionNames): stri
 }
 
 describe('quoteText (property)', () => {
-  it('never throws anything but an ImagingError, and respects the limits', () => {
-    fc.assert(
+  it('never throws anything but an ImagingError, and respects the limits', async () => {
+    await fc.assert(
       fc.property(fc.oneof(...texts), fc.boolean(), (raw, withNames) => {
         const text = attempt(raw, withNames ? names : noMentionNames);
         if (text === undefined) return;
@@ -75,11 +75,11 @@ describe('quoteText (property)', () => {
     );
   });
 
-  it('never shows what a spoiler hides', () => {
+  it('never shows what a spoiler hides', async () => {
     // the secret uses letters the surrounding text never does
     const plain = fc.string({ unit: fc.constantFrom(...'abc .,!?\n') });
     const secret = fc.string({ unit: fc.constantFrom(...'XYZ <@1>'), minLength: 1, maxLength: 40 });
-    fc.assert(
+    await fc.assert(
       fc.property(plain, secret, plain, fc.boolean(), (before, hidden, after, closed) => {
         const raw = `${before}||${hidden}${closed ? '||' : ''}${after}`;
         const text = attempt(raw, names);
@@ -91,9 +91,9 @@ describe('quoteText (property)', () => {
     );
   });
 
-  it('is never cut: an accepted quote keeps every word of a plain text', () => {
+  it('is never cut: an accepted quote keeps every word of a plain text', async () => {
     const word = fc.string({ unit: fc.constantFrom(...'abcdefgh'), minLength: 1, maxLength: 12 });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(word, { minLength: 1, maxLength: 80 }), (words) => {
         const raw = words.join(' ');
         const text = attempt(raw);
@@ -103,8 +103,8 @@ describe('quoteText (property)', () => {
     );
   });
 
-  it('escapes everything it puts in markup', () => {
-    fc.assert(
+  it('escapes everything it puts in markup', async () => {
+    await fc.assert(
       fc.property(fc.oneof(...texts), (raw) => {
         const text = attempt(raw, names);
         if (text === undefined) return;
@@ -119,12 +119,12 @@ describe('quoteText (property)', () => {
 });
 
 describe('layoutQuote (property)', () => {
-  it('never places anything outside the card', () => {
+  it('never places anything outside the card', async () => {
     const size = fc.record({
       width: fc.integer({ min: 1, max: 5000 }),
       height: fc.integer({ min: 1, max: 5000 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(size, size, size, (q, s, m) => {
         const layout = layoutQuote(q, s, m);
         for (const box of [layout.quote, layout.signature, layout.meta]) {

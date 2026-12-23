@@ -6,7 +6,7 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
@@ -622,7 +622,7 @@ describe('/antinuke restore', () => {
     it('never acts on any other words', async () => {
       world.guild.fetch.mockClear();
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc
             .array(fc.oneof(fc.constantFrom('restore', 'RESTORE', 'trust'), fc.string()))
             .filter((words) => words.length !== 1 || words[0]?.toLowerCase() !== 'restore'),

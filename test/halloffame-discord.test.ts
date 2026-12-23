@@ -8,7 +8,7 @@ import {
   Routes,
   TextDisplayBuilder,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   classifyHallError,
@@ -433,7 +433,7 @@ describe('hall of fame discord adapter', () => {
     ).rejects.toThrow();
   });
 
-  it('collects every link of a component tree', () => {
+  it('collects every link of a component tree', async () => {
     const tree = [
       {
         type: 17,
@@ -449,12 +449,12 @@ describe('hall of fame discord adapter', () => {
       },
     ];
     expect(collectLinks(tree)).toEqual(['https://a/1', 'https://a/2']);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.jsonValue(), (value) => {
         expect(() => collectLinks(value)).not.toThrow();
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.webUrl(), { maxLength: 6 }), (urls) => {
         const nested = urls.reduce<unknown>((inner, url) => ({ components: [inner, { url }] }), {});
         expect(collectLinks(nested).sort()).toEqual([...urls].sort());

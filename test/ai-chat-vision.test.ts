@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -142,10 +142,10 @@ describe('messagePictures', () => {
     ]);
   });
 
-  it('only ever returns allowlisted media URLs (property)', () => {
+  it('only ever returns allowlisted media URLs (property)', async () => {
     const anyUrl = fc.oneof(fc.webUrl(), fc.string(), fc.constant(cdn('x.png')));
     const part = fc.record({ url: fc.option(anyUrl), proxyURL: fc.option(anyUrl) });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.record({ image: fc.option(part), thumbnail: fc.option(part) })),
         fc.array(fc.record({ url: anyUrl, format: fc.integer({ min: 1, max: 4 }) })),

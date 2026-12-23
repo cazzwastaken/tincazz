@@ -1,5 +1,5 @@
 import { AttachmentBuilder, type Message, MessageReferenceType } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { prefixQuoteReply, replyParentId } from '../src/features/imaging/index.js';
 
@@ -38,9 +38,9 @@ describe('replyParentId', () => {
     expect(replyParentId(withReference(otherGuild))).toBeNull();
   });
 
-  it('only ever follows a default reference in its own channel and server', () => {
+  it('only ever follows a default reference in its own channel and server', async () => {
     const ids = fc.constantFrom(guildId, channelId, '500000000000000005', '600000000000000006');
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record(
           {

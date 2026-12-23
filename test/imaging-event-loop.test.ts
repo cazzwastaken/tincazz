@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyEffect,
@@ -124,7 +124,7 @@ describe('mapBytes', () => {
 
   it('maps every pixel of every page as a whole-strip loop would', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 9 }),
         fc.integer({ min: 1, max: 9 }),
         fc.integer({ min: 1, max: 5 }),
@@ -216,7 +216,7 @@ describe('meme and poster pages', () => {
 describe('row slices', () => {
   it('covers every row once, in slices of whole blocks of about slicePixels', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 4096 }),
         fc.integer({ min: 1, max: 600 }),
         fc.integer({ min: 1, max: 40 }),

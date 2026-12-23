@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { limits } from '../src/features/imaging/config.js';
 import { decodeCaptionModalId } from '../src/features/imaging/custom-ids.js';
@@ -25,8 +25,8 @@ const button: fc.Arbitrary<RestyleButton> = fc.record({
 });
 
 describe('restyle button custom IDs', () => {
-  it('round-trips every state and fits in 100 characters', () => {
-    fc.assert(
+  it('round-trips every state and fits in 100 characters', async () => {
+    await fc.assert(
       fc.property(button, (state) => {
         const id = encodeRestyleButton(state);
         expect(id.length).toBeLessThanOrEqual(100);
@@ -37,8 +37,8 @@ describe('restyle button custom IDs', () => {
     );
   });
 
-  it('never throws, and decodes only well-formed IDs', () => {
-    fc.assert(
+  it('never throws, and decodes only well-formed IDs', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (raw) => {
         const decoded = decodeRestyleButton(raw);
         if (decoded) expect(encodeRestyleButton(decoded)).toBe(raw);
@@ -66,8 +66,8 @@ describe('restyle button custom IDs', () => {
     }
   });
 
-  it('a one-character change decodes to a state that re-encodes to it, or to nothing', () => {
-    fc.assert(
+  it('a one-character change decodes to a state that re-encodes to it, or to nothing', async () => {
+    await fc.assert(
       fc.property(button, fc.nat(), fc.string({ minLength: 1, maxLength: 1 }), (state, at, c) => {
         const id = encodeRestyleButton(state);
         const i = at % id.length;
@@ -80,8 +80,8 @@ describe('restyle button custom IDs', () => {
 });
 
 describe('restyledTheme', () => {
-  it('goes to the next theme, or a random other one', () => {
-    fc.assert(
+  it('goes to the next theme, or a random other one', async () => {
+    await fc.assert(
       fc.property(button, fc.double({ min: 0, max: 0.999999, noNaN: true }), (state, r) => {
         const theme = restyledTheme(state, () => r);
         if (state.action === 'next') expect(theme).toBe(nextQuoteTheme(state.theme));
@@ -140,9 +140,9 @@ describe('takeRestyleSlot', () => {
     expect(takeRestyleSlot('910000000000005999', now + 1)).toBe(false);
   });
 
-  it('matches a model of one restyle per cooldown per person', () => {
+  it('matches a model of one restyle per cooldown per person', async () => {
     let clock = 20_000_000_000;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.record({ user: fc.integer({ min: 0, max: 4 }), wait: fc.nat({ max: 4000 }) }), {
           maxLength: 60,

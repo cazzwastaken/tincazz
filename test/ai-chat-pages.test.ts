@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
@@ -91,9 +91,9 @@ describe('isPublicIp', () => {
     expect(isPublicIp('::ffff:192.168.0.1')).toBe(false);
   });
 
-  it('refuses every address of the private ranges (property)', () => {
+  it('refuses every address of the private ranges (property)', async () => {
     const octet = fc.integer({ min: 0, max: 255 });
-    fc.assert(
+    await fc.assert(
       fc.property(octet, octet, octet, (a, b, c) => {
         expect(isPublicIp(`10.${a}.${b}.${c}`)).toBe(false);
         expect(isPublicIp(`127.${a}.${b}.${c}`)).toBe(false);
@@ -105,8 +105,8 @@ describe('isPublicIp', () => {
     );
   });
 
-  it('never throws (property)', () => {
-    fc.assert(
+  it('never throws (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 60 }), (text) => {
         expect(typeof isPublicIp(text)).toBe('boolean');
       }),
@@ -156,8 +156,8 @@ describe('checkPageUrl', () => {
     }
   });
 
-  it('never throws (property)', () => {
-    fc.assert(
+  it('never throws (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 100 }), (text) => {
         expect(typeof checkPageUrl(text).ok).toBe('boolean');
       }),

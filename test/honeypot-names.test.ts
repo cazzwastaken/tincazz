@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   channelNameMax,
@@ -51,8 +51,8 @@ describe('parseChannelName', () => {
     }
   });
 
-  it('only ever returns a lower case name without spaces, within the limit, stable on reparse', () => {
-    fc.assert(
+  it('only ever returns a lower case name without spaces, within the limit, stable on reparse', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 140 }), (input) => {
         const result = parseChannelName(input);
         if (!result.ok) {
@@ -72,11 +72,11 @@ describe('parseChannelName', () => {
 });
 
 describe('honeypotNameSuggestions', () => {
-  it('offers names containing what was typed, spaces as dashes, at most 25', () => {
+  it('offers names containing what was typed, spaces as dashes, at most 25', async () => {
     expect(honeypotNameSuggestions('')).toHaveLength(Math.min(25, honeypotNames.length));
     expect(honeypotNameSuggestions('Do Not')).toContain('do-not-post');
     expect(honeypotNameSuggestions('zzz')).toEqual([]);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 120 }), (typed) => {
         const out = honeypotNameSuggestions(typed);
         expect(out.length).toBeLessThanOrEqual(25);
@@ -87,10 +87,10 @@ describe('honeypotNameSuggestions', () => {
 });
 
 describe('pickHoneypotName', () => {
-  it('picks a listed name other than the current one, for any random value', () => {
+  it('picks a listed name other than the current one, for any random value', async () => {
     const current = fc.constantFrom<string | undefined>(undefined, 'general', ...honeypotNames);
     const random = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true });
-    fc.assert(
+    await fc.assert(
       fc.property(current, random, (now, r) => {
         const name = pickHoneypotName(now, () => r);
         expect(honeypotNames).toContain(name);

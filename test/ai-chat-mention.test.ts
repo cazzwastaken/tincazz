@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   aiChat,
@@ -70,8 +70,8 @@ describe('startsWithMention', () => {
     expect(startsWithMention(`<@&${bot}> hi`, bot)).toBe(false);
   });
 
-  it('never matches without a mention', () => {
-    fc.assert(
+  it('never matches without a mention', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (content) => {
         if (startsWithMention(content, bot))
           expect(parseQuestion(`${content} x`, bot)).toBeDefined();
@@ -86,8 +86,8 @@ describe('parseQuestion properties', () => {
   const text = fc.string({ unit: 'binary', maxLength: 1500 });
   const mention = fc.constantFrom(`<@${bot}>`, `<@!${bot}>`);
 
-  it('never leaves a mention, never exceeds the limit, and is trimmed', () => {
-    fc.assert(
+  it('never leaves a mention, never exceeds the limit, and is trimmed', async () => {
+    await fc.assert(
       fc.property(text, mention, text, (before, at, after) => {
         const result = parseQuestion(`${before}${at}${after}`, bot);
         if (result === undefined) return;
@@ -100,8 +100,8 @@ describe('parseQuestion properties', () => {
     );
   });
 
-  it('is undefined exactly when there is no mention or nothing is left', () => {
-    fc.assert(
+  it('is undefined exactly when there is no mention or nothing is left', async () => {
+    await fc.assert(
       fc.property(text, (content) => {
         const hasMention = new RegExp(`<@!?${bot}>`).test(content);
         const leftover = content.replace(new RegExp(`<@!?${bot}>`, 'g'), ' ').trim();
@@ -114,9 +114,9 @@ describe('parseQuestion properties', () => {
     );
   });
 
-  it('keeps arbitrary mention soup free of the mention', () => {
+  it('keeps arbitrary mention soup free of the mention', async () => {
     const piece = fc.constantFrom('<@', '>', '!', bot, '<@!', ' ', 'a');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(piece, { maxLength: 30 }), (pieces) => {
         const result = parseQuestion(`${pieces.join('')}<@${bot}>`, bot);
         expect(result ?? '').not.toMatch(new RegExp(`<@!?${bot}>`));
@@ -124,8 +124,8 @@ describe('parseQuestion properties', () => {
     );
   });
 
-  it('truncateChars returns at most max code points and a prefix of the input', () => {
-    fc.assert(
+  it('truncateChars returns at most max code points and a prefix of the input', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'binary', maxLength: 200 }),
         fc.integer({ min: 0, max: 50 }),

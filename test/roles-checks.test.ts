@@ -1,5 +1,5 @@
 import { PermissionFlagsBits } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   assignProblem,
@@ -149,11 +149,11 @@ describe('roleActionProblem', () => {
     expect(problem(action, { isAlwaysRole: true })).toBeUndefined();
   });
 
-  it('never lets a dangerous role be given to or taken from everyone', () => {
+  it('never lets a dangerous role be given to or taken from everyone', async () => {
     const flags = Object.values(PermissionFlagsBits).filter(
       (flag) => (flag & memberRoleForbiddenPermissions) !== 0n,
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.bigInt({ min: 0n, max: (1n << 53n) - 1n }),
         fc.constantFrom(...flags),

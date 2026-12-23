@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   distinctScore,
@@ -21,8 +21,8 @@ const emojis = fc.array(
 ) satisfies fc.Arbitrary<EmojiReactors[]>;
 
 describe('fuzz: hall of fame score', () => {
-  it('never counts the author or bots, and never exceeds the distinct humans', () => {
-    fc.assert(
+  it('never counts the author or bots, and never exceeds the distinct humans', async () => {
+    await fc.assert(
       fc.property(emojis, (input) => {
         const score = distinctScore(input, 'author');
         const humans = new Set(
@@ -41,8 +41,8 @@ describe('fuzz: hall of fame score', () => {
     );
   });
 
-  it('does not depend on the order of emoji or users', () => {
-    fc.assert(
+  it('does not depend on the order of emoji or users', async () => {
+    await fc.assert(
       fc.property(emojis, fc.nat(), (input, seed) => {
         const shuffled = [...input]
           .map((e) => ({ ...e, users: [...e.users].reverse() }))
@@ -58,8 +58,8 @@ describe('fuzz: hall of fame score', () => {
     );
   });
 
-  it('stopping early is a lower bound that reaches the threshold when full does', () => {
-    fc.assert(
+  it('stopping early is a lower bound that reaches the threshold when full does', async () => {
+    await fc.assert(
       fc.property(emojis, fc.integer({ min: 1, max: 8 }), (input, stopAt) => {
         const full = distinctScore(input, 'author');
         const early = distinctScore(input, 'author', { stopAt });
@@ -69,8 +69,8 @@ describe('fuzz: hall of fame score', () => {
     );
   });
 
-  it('counts down to a fetch in exactly the needed adds', () => {
-    fc.assert(
+  it('counts down to a fetch in exactly the needed adds', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 2, max: 50 }), fc.integer({ min: 0, max: 60 }), (t, d) => {
         expect(reactionsNeeded(t, d)).toBeGreaterThanOrEqual(1);
         if (d < t) expect(reactionsNeeded(t, d)).toBe(t - d);
@@ -78,8 +78,8 @@ describe('fuzz: hall of fame score', () => {
     );
   });
 
-  it('tiers rise monotonically with the peak', () => {
-    fc.assert(
+  it('tiers rise monotonically with the peak', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2, max: 50 }),
         fc.nat(5000),

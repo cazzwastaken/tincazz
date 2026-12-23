@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   hideSpoilers,
@@ -52,8 +52,8 @@ function isWellFormed(value: string): boolean {
 }
 
 describe('fuzz: hall of fame content', () => {
-  it('truncation never exceeds the limit, splits a pair or a token, and balances fences', () => {
-    fc.assert(
+  it('truncation never exceeds the limit, splits a pair or a token, and balances fences', async () => {
+    await fc.assert(
       fc.property(text, fc.integer({ min: 0, max: 80 }), (input, max) => {
         const out = truncateText(input, max);
         expect(out.length).toBeLessThanOrEqual(Math.max(0, max));
@@ -80,13 +80,13 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('never leaves a spoiler open after a cut, and never hides from a preview', () => {
+  it('never leaves a spoiler open after a cut, and never hides from a preview', async () => {
     const spoilerPiece = fc.oneof(
       fc.string({ maxLength: 8 }).map((value) => value.replace(/[\\`]/gu, '')),
       fc.constantFrom('||', '|', ' ', '\n', '```', '```js\n', '😀', '<@123456789012345678>', '…'),
     );
     const spoilerText = fc.array(spoilerPiece, { maxLength: 40 }).map((parts) => parts.join(''));
-    fc.assert(
+    await fc.assert(
       fc.property(spoilerText, fc.integer({ min: 1, max: 60 }), (input, max) => {
         const out = truncateText(input, max);
         expect(out.length).toBeLessThanOrEqual(max);
@@ -98,8 +98,8 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('keeps spoiler text hidden around cut single- and double-backtick spans', () => {
-    fc.assert(
+  it('keeps spoiler text hidden around cut single- and double-backtick spans', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('`', '``'),
         fc.integer({ min: 1, max: 80 }),
@@ -113,8 +113,8 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('is idempotent on its own output', () => {
-    fc.assert(
+  it('is idempotent on its own output', async () => {
+    await fc.assert(
       fc.property(text, fc.integer({ min: 1, max: 60 }), (input, max) => {
         const once = truncateText(input, max);
         expect(truncateText(once, max)).toBe(once);
@@ -122,8 +122,8 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('quotes every line and respects the quoted limit', () => {
-    fc.assert(
+  it('quotes every line and respects the quoted limit', async () => {
+    await fc.assert(
       fc.property(text, fc.integer({ min: 1, max: 200 }), (input, max) => {
         const quoted = quoteText(input);
         if (input === '') expect(quoted).toBe('');
@@ -136,13 +136,13 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('respects a tight quoted limit for any text', () => {
+  it('respects a tight quoted limit for any text', async () => {
     // The counterexample ["\n", 1] (quoted limit 2) once gave seven characters.
     const cases: [string, number][] = [['\n', 1]];
     for (const [input, max] of cases) {
       expect(quoteExcerpt(input, max, max * 2).length).toBeLessThanOrEqual(max * 2);
     }
-    fc.assert(
+    await fc.assert(
       fc.property(
         text,
         fc.integer({ min: 1, max: 6 }),
@@ -155,8 +155,8 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('snippets are one line and short', () => {
-    fc.assert(
+  it('snippets are one line and short', async () => {
+    await fc.assert(
       fc.property(text, (input) => {
         const snippet = replySnippet(input, false, 40);
         expect(snippet).not.toMatch(/[\r\n]/u);
@@ -166,8 +166,8 @@ describe('fuzz: hall of fame content', () => {
     );
   });
 
-  it('safe file names carry no control characters or backticks', () => {
-    fc.assert(
+  it('safe file names carry no control characters or backticks', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 100 }), (name) => {
         const safe = safeFileName(name);
         expect(safe).not.toMatch(/[\p{Cc}`]/u);
@@ -189,8 +189,8 @@ describe('fuzz: hall of fame content', () => {
     );
     const before = fc.array(neutral, { maxLength: 6 }).map((parts) => parts.join(' '));
 
-    it('never shows the text between a balanced || pair', () => {
-      fc.assert(
+    it('never shows the text between a balanced || pair', async () => {
+      await fc.assert(
         fc.property(
           before,
           words,
@@ -207,22 +207,22 @@ describe('fuzz: hall of fame content', () => {
       );
     });
 
-    it('hides an unclosed || to the end', () => {
-      fc.assert(
+    it('hides an unclosed || to the end', async () => {
+      await fc.assert(
         fc.property(before, words, (head, tail) => {
           expect(replySnippet(`${head} ||ZQX ${tail}`, false, 400)).not.toContain('ZQX');
         }),
       );
     });
 
-    it('flags media that follows any || marker as a spoiler', () => {
+    it('flags media that follows any || marker as a spoiler', async () => {
       const url = 'https://example.com/cat.png';
       const embed = {
         type: 'image',
         url,
         image: { url, proxyUrl: 'https://images-ext-1.discordapp.net/external/h/cat.png' },
       };
-      fc.assert(
+      await fc.assert(
         fc.property(before, words, words, fc.boolean(), (head, mid, tail, closed) => {
           const content = `${head} ||${mid}${closed ? '||' : ''} ${url} ${tail}`;
           expect(pickEmbedMedia([embed], content, 1)[0]?.spoiler).toBe(true);

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { sniffImage } from '../src/features/imaging/fetch.js';
@@ -102,11 +102,11 @@ describe('contrast', () => {
     expect(hexRgb('#0a1b2c')).toEqual([10, 27, 44]);
   });
 
-  it('is symmetric and between 1 and 21', () => {
+  it('is symmetric and between 1 and 21', async () => {
     const hex = fc
       .array(fc.integer({ min: 0, max: 255 }), { minLength: 3, maxLength: 3 })
       .map((c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`);
-    fc.assert(
+    await fc.assert(
       fc.property(hex, hex, (a, b) => {
         const ratio = contrastRatio(a, b);
         expect(ratio).toBeCloseTo(contrastRatio(b, a), 10);
@@ -129,8 +129,8 @@ describe('theme cycling', () => {
     expect(theme).toBe(defaultQuoteTheme);
   });
 
-  it('surprises with another valid theme, whatever the random number', () => {
-    fc.assert(
+  it('surprises with another valid theme, whatever the random number', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...quoteThemeNames),
         fc.double({ min: 0, max: 1, noNaN: true }),

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   colourNames,
@@ -107,15 +107,15 @@ describe('pipe text', () => {
     }
   });
 
-  it('never throws on any string', () => {
-    fc.assert(
+  it('never throws on any string', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (text) => {
         parsePipeChain(text);
         parsePipeArgs(text);
         pipeChoices(text);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z0-9 >|,#+=→＞<@:/.-]{0,60}$/), (text) => {
         parsePipeChain(text);
         parsePipeArgs(text);
@@ -124,8 +124,8 @@ describe('pipe text', () => {
     );
   });
 
-  it('parses steps between any separators, in any case, empty steps left out', () => {
-    fc.assert(
+  it('parses steps between any separators, in any case, empty steps left out', async () => {
+    await fc.assert(
       fc.property(chain(1, maxPipeSteps), ({ steps, text }) => {
         const parsed = parsePipeChain(text);
         if ('error' in parsed) throw new Error(`${text}: ${parsed.error}`);
@@ -138,15 +138,15 @@ describe('pipe text', () => {
     );
   });
 
-  it('refuses more steps than the cap, and no step at all', () => {
-    fc.assert(
+  it('refuses more steps than the cap, and no step at all', async () => {
+    await fc.assert(
       fc.property(chain(maxPipeSteps + 1, maxPipeSteps + 4), ({ steps, text }) => {
         expect(parsePipeChain(text)).toEqual({
           error: `A pipe takes at most ${maxPipeSteps} effects, and that one has ${steps.length}.`,
         });
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(separator, { maxLength: 4 }), (seps) => {
         expect(parsePipeChain(seps.join(''))).toEqual({
           error: expect.stringContaining('Name at least one effect'),
@@ -156,8 +156,8 @@ describe('pipe text', () => {
     );
   });
 
-  it('names the step that does not parse', () => {
-    fc.assert(
+  it('names the step that does not parse', async () => {
+    await fc.assert(
       fc.property(
         fc.array(written, { minLength: 0, maxLength: maxPipeSteps - 1 }),
         fc.oneof(
@@ -235,8 +235,8 @@ function isStep(word: string): boolean {
 }
 
 describe('?pipe words', () => {
-  it('takes a link and a user from anywhere around the pipe, their > not a separator', () => {
-    fc.assert(
+  it('takes a link and a user from anywhere around the pipe, their > not a separator', async () => {
+    await fc.assert(
       fc.property(
         chain(1, maxPipeSteps),
         fc.option(url, { nil: undefined }),
@@ -264,8 +264,8 @@ describe('?pipe words', () => {
     );
   });
 
-  it('takes a link and a user glued to a separator, or to a step with a space', () => {
-    fc.assert(
+  it('takes a link and a user glued to a separator, or to a step with a space', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(written, separator), { minLength: 1, maxLength: maxPipeSteps }),
         fc.option(fc.tuple(url, fc.boolean()), { nil: undefined }),
@@ -379,8 +379,8 @@ describe('/pipe autocomplete', () => {
     expect(values(`${full.slice(0, -' > jpeg'.length)} > jpeg s`)).toEqual([]);
   });
 
-  it('offers choices whose name is their value, within Discord limits, that parse as typed', () => {
-    fc.assert(
+  it('offers choices whose name is their value, within Discord limits, that parse as typed', async () => {
+    await fc.assert(
       fc.property(
         chain(0, maxPipeSteps - 1),
         fc.oneof(
@@ -408,8 +408,8 @@ describe('/pipe autocomplete', () => {
     );
   });
 
-  it('offers the typed step itself when it is whole', () => {
-    fc.assert(
+  it('offers the typed step itself when it is whole', async () => {
+    await fc.assert(
       fc.property(chain(1, maxPipeSteps), ({ text }) => {
         // A pipe that ends with a separator is offered its next step instead.
         fc.pre(pipeSegments(text).at(-1) !== '');

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { leadingPages } from '../src/features/imaging/decode.js';
@@ -130,8 +130,8 @@ describe('template timelines and frame budgets', () => {
     expect(short.delay.reduce((a, b) => a + b, 0)).toBe(1000);
   });
 
-  it('keeps every source page in range and the length about the same', () => {
-    fc.assert(
+  it('keeps every source page in range and the length about the same', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 10, max: 2000 }), { minLength: 2, maxLength: 120 }),
         fc.integer({ min: 1, max: 100 }),
@@ -153,11 +153,11 @@ describe('template timelines and frame budgets', () => {
 });
 
 describe('wanted rewards', () => {
-  it('gives each user the same two-figure bounty every time', () => {
+  it('gives each user the same two-figure bounty every time', async () => {
     const a = defaultBounty('123456789012345678');
     expect(defaultBounty('123456789012345678')).toBe(a);
     expect(defaultBounty('123456789012345679')).not.toBe(a);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), (id) => {
         const bounty = defaultBounty(id);
         expect(bounty).toBeGreaterThanOrEqual(100);
@@ -178,8 +178,8 @@ describe('wanted rewards', () => {
     expect(rewardText('  ', '42')).toBe(formatBounty(defaultBounty('42')));
   });
 
-  it('never throws and never returns nothing', () => {
-    fc.assert(
+  it('never throws and never returns nothing', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 60 }), fc.string(), (text, id) => {
         expect(rewardText(text, id).length).toBeGreaterThan(0);
       }),

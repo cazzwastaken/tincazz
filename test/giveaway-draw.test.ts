@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   drawVerified,
@@ -25,8 +25,8 @@ const poolArb = fc.uniqueArray(
 );
 
 describe('drawWeighted', () => {
-  it('never draws a user twice nor more than the pool or the count', () => {
-    fc.assert(
+  it('never draws a user twice nor more than the pool or the count', async () => {
+    await fc.assert(
       fc.property(poolArb, fc.integer({ min: 0, max: 80 }), fc.integer(), (pool, count, seed) => {
         const winners = drawWeighted(pool, count, seededPick(seed));
         expect(new Set(winners).size).toBe(winners.length);
@@ -37,8 +37,8 @@ describe('drawWeighted', () => {
     );
   });
 
-  it('gives each user exactly as many first picks as they have entries', () => {
-    fc.assert(
+  it('gives each user exactly as many first picks as they have entries', async () => {
+    await fc.assert(
       fc.property(
         poolArb.filter((pool) => pool.length > 0),
         (pool) => {
@@ -115,8 +115,8 @@ describe('drawWeighted', () => {
     expect(new Set(all).size).toBe(pool.length);
   });
 
-  it('is deterministic for a given pick', () => {
-    fc.assert(
+  it('is deterministic for a given pick', async () => {
+    await fc.assert(
       fc.property(poolArb, fc.integer(), (pool, seed) => {
         expect(drawWeighted(pool, 5, seededPick(seed))).toEqual(
           drawWeighted(pool, 5, seededPick(seed)),
@@ -129,7 +129,7 @@ describe('drawWeighted', () => {
 describe('drawVerified', () => {
   it('draws the same eligible people after narrowing the pool', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(fc.string({ minLength: 1 }), { maxLength: 30 }),
         fc.integer({ min: 1, max: 5 }),
         fc.integer({ min: 1, max: 5 }),
@@ -154,7 +154,7 @@ describe('drawVerified', () => {
 
   it('drops picks that fail verification and keeps drawing', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         poolArb,
         fc.integer({ min: 0, max: 30 }),
         fc.integer(),
@@ -200,8 +200,8 @@ describe('drawVerified', () => {
 });
 
 describe('poolFingerprint', () => {
-  it('is 12 hex digits, independent of order, and changes with any weight', () => {
-    fc.assert(
+  it('is 12 hex digits, independent of order, and changes with any weight', async () => {
+    await fc.assert(
       fc.property(
         poolArb.filter((pool) => pool.length > 0),
         fc.integer(),

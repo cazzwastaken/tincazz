@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   blendNames,
@@ -20,8 +20,8 @@ const messyText = fc.oneof(
 );
 
 describe('ship properties', () => {
-  it('is symmetric, stable and within 0-100', () => {
-    fc.assert(
+  it('is symmetric, stable and within 0-100', async () => {
+    await fc.assert(
       fc.property(snowflake, snowflake, (a, b) => {
         const p = shipPercent(a, b);
         expect(Number.isInteger(p)).toBe(true);
@@ -36,8 +36,8 @@ describe('ship properties', () => {
 });
 
 describe('name properties', () => {
-  it('a blended name is never empty, short, and free of control and bidi characters', () => {
-    fc.assert(
+  it('a blended name is never empty, short, and free of control and bidi characters', async () => {
+    await fc.assert(
       fc.property(messyText, messyText, (a, b) => {
         const name = blendNames(a, b);
         expect(name.length).toBeGreaterThan(0);
@@ -48,8 +48,8 @@ describe('name properties', () => {
     );
   });
 
-  it('only uses whole graphemes of the two cleaned names', () => {
-    fc.assert(
+  it('only uses whole graphemes of the two cleaned names', async () => {
+    await fc.assert(
       fc.property(anyText, anyText, (a, b) => {
         const name = graphemes(blendNames(a, b));
         const pool = new Set([
@@ -61,9 +61,9 @@ describe('name properties', () => {
     );
   });
 
-  it('starts with the first name and ends with the second for plain names', () => {
+  it('starts with the first name and ends with the second for plain names', async () => {
     const word = fc.stringMatching(/^[a-z]{1,12}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(word, word, (a, b) => {
         const name = blendNames(a, b);
         expect(name.startsWith(a.slice(0, Math.ceil(a.length / 2)))).toBe(true);
@@ -130,8 +130,8 @@ describe('name properties', () => {
     return true;
   }
 
-  it('markdown names never carry a link, mention or unescaped markdown', () => {
-    fc.assert(
+  it('markdown names never carry a link, mention or unescaped markdown', async () => {
+    await fc.assert(
       fc.property(fc.oneof(messyText, linkyText), (raw) => {
         // The social default, and a DM's server name (`serverName`: longer, another fallback).
         for (const options of [undefined, { maxGraphemes: 100, fallback: 'the server' }]) {
@@ -146,7 +146,7 @@ describe('name properties', () => {
     );
   });
 
-  it('a name with nothing visible becomes someone', () => {
+  it('a name with nothing visible becomes someone', async () => {
     const invisible = fc.constantFrom(
       ' ',
       '\u3164',
@@ -167,7 +167,7 @@ describe('name properties', () => {
       '\u{e0080}',
       '\u{1d159}',
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(invisible, { maxLength: 12 }), (parts) => {
         expect(cleanDisplayName(parts.join(''))).toBe('someone');
       }),
@@ -180,8 +180,8 @@ describe('parseUserArgs properties', () => {
     fc.constantFrom(`<@${id}>`, `<@!${id}>`, id).map((token) => ({ id, token })),
   );
 
-  it('reads up to max mentions or IDs in order', () => {
-    fc.assert(
+  it('reads up to max mentions or IDs in order', async () => {
+    await fc.assert(
       fc.property(fc.array(mention, { maxLength: 2 }), (users) => {
         const parsed = parseUserArgs(users.map((u) => u.token).join('  '), 2);
         expect(parsed).toEqual({ userIds: users.map((u) => u.id) });
@@ -189,21 +189,21 @@ describe('parseUserArgs properties', () => {
     );
   });
 
-  it('refuses too many users or any other word', () => {
-    fc.assert(
+  it('refuses too many users or any other word', async () => {
+    await fc.assert(
       fc.property(fc.array(mention, { minLength: 3, maxLength: 5 }), (users) => {
         expect(parseUserArgs(users.map((u) => u.token).join(' '), 2)).toEqual({ error: 'usage' });
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z]{1,10}$/), mention, (word, user) => {
         expect(parseUserArgs(`${user.token} ${word}`, 2)).toEqual({ error: 'usage' });
       }),
     );
   });
 
-  it('never throws on any input', () => {
-    fc.assert(
+  it('never throws on any input', async () => {
+    await fc.assert(
       fc.property(messyText, fc.integer({ min: 0, max: 3 }), (rest, max) => {
         const parsed = parseUserArgs(rest, max);
         if ('userIds' in parsed) expect(parsed.userIds.length).toBeLessThanOrEqual(max);
@@ -226,8 +226,8 @@ describe('blendNames with Thai and Lao (fuzz)', () => {
     maxLength: 8,
   });
 
-  it('never cuts a leading vowel from its consonant', () => {
-    fc.assert(
+  it('never cuts a leading vowel from its consonant', async () => {
+    await fc.assert(
       fc.property(thai, lao, (a, b) => {
         const first = graphemes(a.join(''));
         const second = graphemes(b.join(''));
@@ -262,8 +262,8 @@ describe('blendNames with joining scripts (fuzz)', () => {
     .array(fc.constantFrom('မ', 'ာ', 'န်', 'ြ', 'ခ'), { minLength: 1, maxLength: 8 })
     .filter((parts) => !/^\p{M}/u.test(parts[0] ?? ''));
 
-  it('never cuts after a joining mark or before a mark', () => {
-    fc.assert(
+  it('never cuts after a joining mark or before a mark', async () => {
+    await fc.assert(
       fc.property(kannada, myanmar, (a, b) => {
         const first = graphemes(a.join(''));
         const second = graphemes(b.join(''));

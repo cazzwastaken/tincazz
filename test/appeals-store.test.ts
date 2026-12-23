@@ -5,7 +5,7 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
 } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import {
@@ -104,9 +104,9 @@ describe('appeal custom IDs', () => {
     }
   });
 
-  it('round-trips the History button, which names the banned user', () => {
+  it('round-trips the History button, which names the banned user', async () => {
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
-    fc.assert(
+    await fc.assert(
       fc.property(snowflake, fc.integer({ min: 1, max: 999_999_999 }), snowflake, (g, c, u) => {
         const id = { kind: 'history', guildId: g, caseId: c, userId: u } as const;
         const encoded = encodeAppealId(id);
@@ -125,13 +125,13 @@ describe('appeal custom IDs', () => {
     }
   });
 
-  it('fuzz: never throws, and only decodes what it encodes', () => {
+  it('fuzz: never throws, and only decodes what it encodes', async () => {
     const snowflake = fc.bigInt({ min: 10n ** 16n, max: 2n ** 64n - 1n }).map(String);
     const caseId = fc.integer({ min: 1, max: 999_999_999 });
     const interaction = fc
       .tuple(snowflake, fc.boolean())
       .map(([id, escalated]) => (escalated ? `escalate:${id}` : id));
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('open', 'form'),
         snowflake,
@@ -146,13 +146,13 @@ describe('appeal custom IDs', () => {
         },
       ),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 120 }), (raw) => {
         const decoded = decodeAppealId(raw);
         if (decoded) expect(encodeAppealId(decoded)).toBe(raw);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.oneof(fc.constantFrom('ap', 'o', 'a', guildId, '1', ''), fc.string()), {
           maxLength: 6,
@@ -355,8 +355,8 @@ describe('appeal text', () => {
     expect(plainText('😀😀😀', 2)).toBe('😀😀');
   });
 
-  it('fuzz: bounded, trimmed, and free of control and invisible characters', () => {
-    fc.assert(
+  it('fuzz: bounded, trimmed, and free of control and invisible characters', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 300 }), fc.nat(200), (raw, max) => {
         const text = plainText(raw, max);
         expect(Array.from(text).length).toBeLessThanOrEqual(max);
@@ -481,9 +481,9 @@ describe('the appeal card', () => {
     expect(short).not.toContain('…');
   });
 
-  it('fuzz: keeps the appeal inside its code block, whatever it holds', () => {
+  it('fuzz: keeps the appeal inside its code block, whatever it holds', async () => {
     const unit = fc.constantFrom('`', 'a', '\n', '😀', '*', '<@&1>', '## ');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit, maxLength: 2500 }), (raw) => {
         const text = plainText(raw, appealLimits.textMax);
         const displays = texts(appealCard({ ...appeal, text }, ban));

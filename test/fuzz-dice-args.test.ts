@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { encodeCall, parseDiceArgs } from '../src/features/dice/index.js';
 
@@ -17,8 +17,8 @@ const validUnits = fc
   .map(([call, b]) => [...(call ? [call] : []), ...(b ? [[b]] : [])]);
 
 describe('fuzz: parseDiceArgs', () => {
-  it('never throws on arbitrary tokens', () => {
-    fc.assert(
+  it('never throws on arbitrary tokens', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string()), (tokens) => {
         expect(() => parseDiceArgs(tokens)).not.toThrow();
       }),
@@ -26,20 +26,20 @@ describe('fuzz: parseDiceArgs', () => {
     );
   });
 
-  it('never throws on tokens built from the grammar', () => {
+  it('never throws on tokens built from the grammar', async () => {
     const token = fc.oneof(
       fc.constantFrom('exact', '=', '=7', '=13', '7', '12', 'high', 'low', 'all', '', 'D'),
       fc.string(),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(token, { maxLength: 6 }), (tokens) => {
         expect(() => parseDiceArgs(tokens)).not.toThrow();
       }),
     );
   });
 
-  it('parses a valid set the same in every order of its units', () => {
-    fc.assert(
+  it('parses a valid set the same in every order of its units', async () => {
+    await fc.assert(
       fc.property(
         validUnits.chain((units) =>
           fc.record({
@@ -57,8 +57,8 @@ describe('fuzz: parseDiceArgs', () => {
     );
   });
 
-  it('keeps the bet text and an exact target from the tokens', () => {
-    fc.assert(
+  it('keeps the bet text and an exact target from the tokens', async () => {
+    await fc.assert(
       fc.property(callUnit, bet, (unit, b) => {
         const parsed = parseDiceArgs([...unit, b]);
         expect(parsed?.bet).toBe(b);
@@ -77,13 +77,13 @@ describe('fuzz: parseDiceArgs', () => {
     );
   });
 
-  it('rejects any second call or second bet', () => {
-    fc.assert(
+  it('rejects any second call or second bet', async () => {
+    await fc.assert(
       fc.property(callUnit, callUnit, (a, b) => {
         expect(parseDiceArgs([...a, ...b])).toBeUndefined();
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(bet, bet, (a, b) => {
         // Two bet tokens, unless one of them is the lone seven call.
         if (a === '7' && b === '7') return;
@@ -93,8 +93,8 @@ describe('fuzz: parseDiceArgs', () => {
     );
   });
 
-  it('never reads a bare number as an exact call', () => {
-    fc.assert(
+  it('never reads a bare number as an exact call', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 99999 }).filter((n) => n !== 7),
         (n) => {

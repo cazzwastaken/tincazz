@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
@@ -99,7 +99,7 @@ describe('giveaway settings store', () => {
     expect(blockFromGiveaways(db, '1', 'role', 'one-too-many')).toBe('added');
   });
 
-  it('matches a set model under any sequence of blocks and unblocks', () => {
+  it('matches a set model under any sequence of blocks and unblocks', async () => {
     const kind = fc.constantFrom<GiveawayBlockKind>('user', 'role');
     const op = fc.record({
       block: fc.boolean(),
@@ -107,7 +107,7 @@ describe('giveaway settings store', () => {
       kind,
       id: fc.integer({ min: 0, max: 70 }).map(String),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(op, { maxLength: 200 }), (ops) => {
         const db = testDatabase();
         const model = new Map<string, string[]>();

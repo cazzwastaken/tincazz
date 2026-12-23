@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type NukeReport,
@@ -216,8 +216,8 @@ const linky = fc
 const name = fc.oneof(linky, fc.string({ unit: 'grapheme', maxLength: 120 }));
 
 describe('serverName', () => {
-  it('is markdownName with a 100-grapheme limit and "the server" fallback', () => {
-    fc.assert(
+  it('is markdownName with a 100-grapheme limit and "the server" fallback', async () => {
+    await fc.assert(
       fc.property(name, (raw) => {
         expect(serverName(raw)).toBe(
           markdownName(raw, { maxGraphemes: 100, fallback: 'the server' }),
@@ -226,8 +226,8 @@ describe('serverName', () => {
     );
   });
 
-  it('never carries a link, an invite or mention markup into any member DM', () => {
-    fc.assert(
+  it('never carries a link, an invite or mention markup into any member DM', async () => {
+    await fc.assert(
       fc.property(name, (raw) => {
         const safe = serverName(raw);
         expect(safe.length).toBeGreaterThan(0);
@@ -316,8 +316,8 @@ describe('role names in the anti-nuke owner DMs', () => {
     });
   }
 
-  it('keeps role names safe for any name', () => {
-    fc.assert(
+  it('keeps role names safe for any name', async () => {
+    await fc.assert(
       fc.property(name, (raw) => {
         const role = { id: '7', name: raw };
         for (const text of [roleNameText(role), namedRoles([role])]) {

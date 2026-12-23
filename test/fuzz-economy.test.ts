@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { closeDatabase, type Db } from '../src/db/index.js';
 import { flipSides, flips, ledger, pots, rolls, spins, wallets } from '../src/db/schema.js';
@@ -551,7 +551,7 @@ function expectCooldownsHeld(db: Db): void {
 describe('economy fuzz', () => {
   it('keeps every wallet consistent and non-negative under random play', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 2_000_000_000_000 }),
         fc.array(op, { minLength: 1, maxLength: 50 }),
         async (start, steps) => {
@@ -604,12 +604,12 @@ describe('economy fuzz', () => {
     );
   }, 30_000);
 
-  it('stores moderator reasons verbatim, whatever SQL they contain', () => {
+  it('stores moderator reasons verbatim, whatever SQL they contain', async () => {
     const db = testDatabase();
     const tables = () =>
       db.$client.prepare("select name from sqlite_master where type = 'table' order by name").all();
     const before = tables();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(fc.constantFrom(...sqlPayloads), fc.string({ unit: 'grapheme', maxLength: 200 })),
         (text) => {
@@ -637,14 +637,14 @@ describe('economy fuzz', () => {
     expectLedgerConsistent(db);
   });
 
-  it('treats hostile guild and user ids as plain values in every query', () => {
+  it('treats hostile guild and user ids as plain values in every query', async () => {
     const hostile = fc.oneof(
       fc.constantFrom(...sqlPayloads),
       fc.string({ unit: 'grapheme', minLength: 1, maxLength: 40 }),
     );
     const db = testDatabase();
     try {
-      fc.assert(
+      await fc.assert(
         fc.property(hostile, hostile, (guildId, userId) => {
           // Restore the initial state between samples without rerunning every migration.
           db.$client.exec('savepoint fuzz_ids');

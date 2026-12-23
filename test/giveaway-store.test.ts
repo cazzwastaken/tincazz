@@ -1,5 +1,5 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDatabase, type Db } from '../src/db/index.js';
 import { giveawayEntries, giveaways, ledger, wallets } from '../src/db/schema.js';
@@ -232,8 +232,8 @@ describe('queueGiveaway', () => {
 });
 
 describe('creation IDs', () => {
-  it('are snowflakes created at the given time, distinct for each attempt', () => {
-    fc.assert(
+  it('are snowflakes created at the given time, distinct for each attempt', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: Date.UTC(2016, 0, 1), max: Date.UTC(2100, 0, 1) }),
         fc.stringMatching(/^\d{1,20}$/),

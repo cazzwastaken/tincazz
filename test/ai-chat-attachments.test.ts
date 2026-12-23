@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   aiChat,
@@ -83,8 +83,8 @@ describe('decodeText', () => {
     });
   });
 
-  it('never throws, never keeps a NUL, never exceeds the limit', () => {
-    fc.assert(
+  it('never throws, never keeps a NUL, never exceeds the limit', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 600 }), fc.integer({ min: 1, max: 200 }), (b, max) => {
         const result = decodeText(b, max);
         if (!result.ok) return;

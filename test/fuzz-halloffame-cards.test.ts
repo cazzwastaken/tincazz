@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type HallCardInput,
@@ -120,8 +120,8 @@ const input: fc.Arbitrary<HallCardInput> = body.chain((b) =>
 );
 
 describe('hallCard fuzz', () => {
-  it('never throws and stays within the text and component budgets', () => {
-    fc.assert(
+  it('never throws and stays within the text and component budgets', async () => {
+    await fc.assert(
       fc.property(input, (value) => {
         const card = hallCard(value);
         expect(componentCount(card)).toBeLessThan(hallComponentBudget);
@@ -143,8 +143,8 @@ describe('hallCard fuzz', () => {
     );
   });
 
-  it('references exactly the attachments the helper lists', () => {
-    fc.assert(
+  it('references exactly the attachments the helper lists', async () => {
+    await fc.assert(
       fc.property(input, (value) => {
         const card = hallCard(value);
         expect(referencedAttachments(card)).toEqual(hallAttachmentNames(value));
@@ -156,8 +156,8 @@ describe('hallCard fuzz', () => {
     );
   });
 
-  it('puts author text on one line that cannot start a heading or mention', () => {
-    fc.assert(
+  it('puts author text on one line that cannot start a heading or mention', async () => {
+    await fc.assert(
       fc.property(text, text, (displayName, username) => {
         const value: HallCardInput = {
           author: { id: '1', displayName, username, avatarUrl: 'https://cdn.discordapp.com/a.png' },
@@ -189,8 +189,8 @@ describe('hallCard fuzz', () => {
     );
   });
 
-  it('inlineText is one bounded line without mention brackets', () => {
-    fc.assert(
+  it('inlineText is one bounded line without mention brackets', async () => {
+    await fc.assert(
       fc.property(text, fc.integer({ min: 1, max: 60 }), (value, max) => {
         const result = inlineText(value, max);
         expect(result).not.toMatch(/[\r\n<>]/u);
@@ -200,8 +200,8 @@ describe('hallCard fuzz', () => {
     );
   });
 
-  it('hashes equal input equally and never throws', () => {
-    fc.assert(
+  it('hashes equal input equally and never throws', async () => {
+    await fc.assert(
       fc.property(input, (value) => {
         expect(hallRenderHash(value)).toBe(hallRenderHash(structuredClone(value)));
       }),

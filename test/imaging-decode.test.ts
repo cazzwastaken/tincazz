@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -226,8 +226,8 @@ describe('decode geometry', () => {
     expect(decodeChunkPages(4096, 4096 * 2)).toBe(1);
   });
 
-  it('keeps every geometry and chunk inside the limits', () => {
-    fc.assert(
+  it('keeps every geometry and chunk inside the limits', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: limits.maxSourceSide }),
         fc.integer({ min: 1, max: limits.maxSourceSide }),

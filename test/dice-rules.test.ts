@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   callLabel,
@@ -133,8 +133,8 @@ describe('call codes', () => {
     }
   });
 
-  it('only decodes codes that encode back to themselves', () => {
-    fc.assert(
+  it('only decodes codes that encode back to themselves', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(fc.string({ maxLength: 6 }), fc.stringMatching(/^e[0-9]{0,3}$/)),
         (code) => {

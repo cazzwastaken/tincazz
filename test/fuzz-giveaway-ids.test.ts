@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   decodeGiveawayId,
@@ -40,8 +40,8 @@ const nearIds = fc
   .map((parts) => parts.join(':'));
 
 describe('giveaway custom IDs', () => {
-  it('decodes what it encodes, within Discord’s 100 characters', () => {
-    fc.assert(
+  it('decodes what it encodes, within Discord’s 100 characters', async () => {
+    await fc.assert(
       fc.property(giveawayIds, (id) => {
         const encoded = encodeGiveawayId(id);
         expect(encoded.length).toBeLessThanOrEqual(100);
@@ -50,8 +50,8 @@ describe('giveaway custom IDs', () => {
     );
   });
 
-  it('never throws, and accepts only IDs it would encode itself', () => {
-    fc.assert(
+  it('never throws, and accepts only IDs it would encode itself', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), nearIds), (raw) => {
         const decoded = decodeGiveawayId(raw);
         if (decoded !== null) expect(encodeGiveawayId(decoded)).toBe(raw);

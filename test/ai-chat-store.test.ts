@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import {
@@ -161,8 +161,8 @@ describe('server instructions', () => {
     expect(Array.from(cleanServerPrompt('😀'.repeat(5000))).length).toBe(aiChat.maxPromptChars);
   });
 
-  it('are always clean, short, trimmed and stable under cleaning again (property)', () => {
-    fc.assert(
+  it('are always clean, short, trimmed and stable under cleaning again (property)', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 5000 }), (raw) => {
         const out = cleanServerPrompt(raw);
         expect(Array.from(out).length).toBeLessThanOrEqual(aiChat.maxPromptChars);
