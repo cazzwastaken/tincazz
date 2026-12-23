@@ -228,5 +228,12 @@ export async function extractReadable(
   // A fragment without a root (or a body cut at the byte cap) still needs a document around it.
   const source = /<(?:html|body)[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`;
   const page = await inTurn(() => runChild(source, limits, signal), signal);
-  return page ? readable(page) : stripTags(source);
+  if (!page) return stripTags(source);
+  const read = readable(page);
+  if (read.text.length >= aiChat.page.minChars) return read;
+  // linkedom gives some valid pages an empty body (one with a second `<body>`, say).
+  const plain = stripTags(source);
+  return plain.text.length > read.text.length
+    ? { title: read.title || plain.title, text: plain.text }
+    : read;
 }

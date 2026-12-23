@@ -91,6 +91,16 @@ describe('extractReadable', () => {
     expect(await extractReadable('<<<>>>')).toEqual({ title: '', text: '<<<>>>' });
   });
 
+  it('reads a page whose parsed body comes out empty', async () => {
+    const words = 'The parser reads the text of this page. '.repeat(20).trim();
+    // No `<html>` around the body: linkedom's `document.body` is then empty.
+    const { text } = await extractReadable(`<body><p>${words}</p></body>`);
+    expect(text).toBe(words);
+    // A page that needs JavaScript still has next to nothing to read.
+    const app = `<html><body><div id="root"></div><script>${words}</script></body></html>`;
+    expect((await extractReadable(app)).text).toBe('');
+  });
+
   it('never rejects, whatever the markup', async () => {
     const piece = fc.constantFrom(
       ...['<', '>', '/', '"', '=', ' ', 'x', '&amp;', '<!--', '-->', '<!', '<?', '<html>'],
