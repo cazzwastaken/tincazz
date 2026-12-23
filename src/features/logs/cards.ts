@@ -465,7 +465,9 @@ function giveawayModCard(event: GiveawayModEvent, now: number): ContainerBuilder
           prize,
           winners.length > 0
             ? `**Winners (${winners.length} of ${event.winnerCount}):** ${giveawayUsers(winners)}`
-            : 'Nobody eligible entered, so nobody won.',
+            : event.missingRoleIds
+              ? `Nobody could qualify: the required role (ID ${event.missingRoleIds.join(', ')}) no longer exists.`
+              : 'Nobody eligible entered, so nobody won.',
           ...(event.coinPrize && winners.length > 0
             ? [
                 `Each winner was paid ${coins(event.coinPrize)} coins (${coins(event.coinPrize * winners.length)} in total).`,

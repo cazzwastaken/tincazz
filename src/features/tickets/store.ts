@@ -539,7 +539,10 @@ export type TicketReservation = { ticket: Ticket; created: boolean } | { full: T
 const byGuildAndId = (guildId: string, id: number) =>
   and(eq(tickets.guildId, guildId), eq(tickets.id, id));
 
-/** The member's open tickets, and opens still in progress (not abandoned by a crash). */
+/**
+ * The member's open tickets, and opens still in progress (not abandoned by a crash). A `closing`
+ * ticket doesn't count: its close is decided, and finishing it is the bot's job.
+ */
 export function activeTicketsOf(
   db: DbOrTx,
   guildId: string,
@@ -689,8 +692,11 @@ export function openTicketChannels(
     .flatMap(({ channelId, ...rest }) => (channelId ? [{ ...rest, channelId }] : []));
 }
 
-/** `open` to `closed`; the closed row, or undefined when it was not open (the first close wins). */
-export function closeTicketRow(
+/**
+ * `open` to `closing`, with who closed it and why; the row, or undefined when it was not open (the
+ * first close wins).
+ */
+export function beginTicketClose(
   db: DbOrTx,
   guildId: string,
   id: number,
@@ -699,10 +705,28 @@ export function closeTicketRow(
 ): Ticket | undefined {
   return db
     .update(tickets)
-    .set({ status: 'closed', closedAt: now, closedBy: close.closedBy, closeReason: close.reason })
+    .set({ status: 'closing', closedAt: now, closedBy: close.closedBy, closeReason: close.reason })
     .where(and(byGuildAndId(guildId, id), eq(tickets.status, 'open')))
     .returning()
     .get();
+}
+
+/** `closing` to `closed`, once nothing is left to do with its thread or channel. */
+export function finishTicketCloseRow(db: DbOrTx, guildId: string, id: number): void {
+  db.update(tickets)
+    .set({ status: 'closed' })
+    .where(and(byGuildAndId(guildId, id), eq(tickets.status, 'closing')))
+    .run();
+}
+
+/** Every close still to be finished, longest waiting first. */
+export function closingTickets(db: DbOrTx): Pick<Ticket, 'guildId' | 'id'>[] {
+  return db
+    .select({ guildId: tickets.guildId, id: tickets.id })
+    .from(tickets)
+    .where(eq(tickets.status, 'closing'))
+    .orderBy(asc(tickets.closedAt))
+    .all();
 }
 
 /** Closes the open tickets of a deleted thread or channel, with no transcript; returns them. */

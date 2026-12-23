@@ -7,8 +7,12 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     groups:
+      # Biome releases change lint and format results, so they get their own pull request.
+      biome:
+        patterns: ["@biomejs/biome"]
       minor-and-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["@biomejs/biome"]
 
   - package-ecosystem: github-actions
     directory: /

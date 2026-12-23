@@ -69,11 +69,16 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   IP literals, local names), `guardedLookup` (the `lookup` of `http.request`: every resolved address
   must be public, any shape `all: true` asks for), `createTransport` (`agent: false`, one socket per
   request), `fetchPage` (manual redirects, each hop rechecked, one shared deadline, content type
-  and encoding checks, a byte cap, Readability through linkedom for HTML, `thin` pages dropped; `tooComplex` sends deep or huge markup to plain text, since Readability stalls the event loop on it) and
+  and encoding checks, a byte cap, `extractReadable` for HTML, `thin` pages dropped) and
   `fetchPages` (links in the question all kept, the first `keepResults` result pages that worked).
   `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
   when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace
   `runtime.pageTransport`, so no test opens a connection.
+- `extract.ts`, `extract-child.ts`: a page is untrusted and the bot has one thread, so linkedom and
+  Readability run in a child process (one per page, one at a time, empty env) with a deadline and a
+  heap limit; past either, `stripTags` reads the page. Not a worker thread: its heap limit can abort
+  the bot. Never bound Readability shape by shape; keep the bot's own work linear. The child has no
+  relative runtime imports (Node runs the `.ts` in tests).
 - Reply context (`respond.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
   that is not a remembered turn gets that message (`Message#fetchReference`) as a data block right
   before the question (`PromptInput.quoted`); `wantsVerification` ("fact check this") searches its

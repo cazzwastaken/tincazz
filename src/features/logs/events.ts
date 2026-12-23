@@ -101,6 +101,8 @@ export type GiveawayModEvent = GiveawayLogFacts &
         coinPrize: number | null;
         /** The draw's pool fingerprint. */
         poolHash?: string | null;
+        /** Deleted required roles that left nobody able to qualify. */
+        missingRoleIds?: string[];
       }
     | {
         /** `/giveaway reroll` (`actorId` set) or a claim window running out (`actorId` null). */

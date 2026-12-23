@@ -114,6 +114,10 @@ export interface HeaderFacts {
   answers: readonly TicketAnswer[];
 }
 
+/** Whether a ticket's close has been decided: it shows as closed while it is being finished. */
+const isClosed = ({ status }: Pick<Ticket, 'status'>) =>
+  status === 'closing' || status === 'closed';
+
 /** Who closed a ticket, for its cards: a member, or the bot on its own. */
 function closedLine(ticket: HeaderFacts['ticket']): string {
   const when = ticket.closedAt ? ` ${discordTime(ticket.closedAt)}` : '';
@@ -140,12 +144,10 @@ export function ticketHeaderCard(facts: HeaderFacts): ContainerBuilder {
     lines.push('', `**${staffText(question)}**`, quoted(answer ? answerText(answer) : '-'));
   }
   if (ticket.claimedBy) lines.push('', `🙋 Claimed by <@${ticket.claimedBy}>`);
-  if (ticket.status === 'closed') lines.push('', closedLine(ticket));
-  const container = longCard(
-    ticket.status === 'closed' ? accents.loss : accents.brand,
-    lines.join('\n'),
-  );
-  if (ticket.status === 'closed') return container;
+  const closed = isClosed(ticket);
+  if (closed) lines.push('', closedLine(ticket));
+  const container = longCard(closed ? accents.loss : accents.brand, lines.join('\n'));
+  if (closed) return container;
   const ref = { guildId: ticket.guildId, ticketId: ticket.id };
   const claim = ticket.claimedBy
     ? new ButtonBuilder()

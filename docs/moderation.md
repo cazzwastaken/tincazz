@@ -644,9 +644,19 @@ render as part of the alert; a long text is cut, never the rest of the card. It 
 **Open log channel** link and shows no message ID. Audit entries do not contain a message
 ID, so Tincazz matches conservatively by action, channel, author and time (a bulk deletion also by
 its message count); ambiguous or unavailable evidence is reported as **Unknown**, never guessed.
-Bulk deletions produce one alert per recipient, listing the count and the first five messages. The
-bot needs **View Audit Log** to identify the deleter, and recipients must allow direct messages.
-These alerts are a tamper warning, not a complete evidence archive.
+Bulk deletions produce one alert per recipient, listing the count and the first five messages.
+
+The first deletion alerts at once. Deletions in the same server during the next 30 seconds,
+single or bulk, are collected into one summary DM per recipient, and as long as they go on, another
+follows every 30 seconds. Every deleted message is counted. A summary shows the count since the
+last alert and since the first, the time span, each log channel with its count and link, the
+original authors (up to 10 by name, the rest counted) and the text of up to three messages. Its
+**Audit log shows deletions by** line names who the audit log records deleting in those channels
+since the first alert; it does not say which deletion was whose. Counts waiting for a summary are
+lost if Tincazz restarts.
+
+The bot needs **View Audit Log** to identify the deleter, and recipients
+must allow direct messages. These alerts are a tamper warning, not a complete evidence archive.
 
 Use a staff-only log channel. A message or AutoMod event is logged only when everyone who can see
 the mod log channel could already see the source channel and read its history, judged from the

@@ -64,7 +64,11 @@ export interface GiveawayView {
   entryCount: number;
   /** Everyone ever drawn, replaced ones included (`giveawayWinners`). */
   winners: GiveawayWinner[];
+  /** The draw found nobody could qualify because required roles were deleted. */
+  rolesGone?: boolean;
 }
+
+const rolesGoneLine = 'A required role no longer exists in this server, so nobody can qualify.';
 
 // --- Shared pieces --------------------------------------------------------------------------
 
@@ -322,6 +326,7 @@ function endedCard(view: GiveawayView): ContainerBuilder {
     titleOf(row, '🏆 Giveaway ended', '💧 Drop ended'),
     description(row),
     current.length > 0 ? winnersBlock(view.winners, false) : 'No one eligible entered.',
+    current.length === 0 && view.rolesGone ? rolesGoneLine : null,
     outcome.join('\n'),
     facts.join('\n'),
     row.poolHash === null ? null : `-# Draw fingerprint \`${row.poolHash}\``,
@@ -375,6 +380,7 @@ export function announcementMessage(view: GiveawayView, round: number): Announce
   const lines = [round > 1 ? '### 🔁 New winners' : '### 🎉 Congratulations'];
   if (users.length === 0) {
     lines.push(`No one eligible could be drawn for **${prize}**.`);
+    if (view.rolesGone) lines.push(rolesGoneLine);
   } else {
     lines.push(`${mentionList(users)} won **${prize}**!`);
   }

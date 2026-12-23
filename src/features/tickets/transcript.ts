@@ -1,4 +1,4 @@
-import { ComponentType } from 'discord.js';
+import { ComponentType, DiscordAPIError, HTTPError } from 'discord.js';
 import { ticketLimits } from './config.js';
 import { type Ticket, ticketAnswers } from './store.js';
 
@@ -31,6 +31,8 @@ export interface Transcript {
   messages: number;
   /** Whether it stopped at the message or size bound (or a page failed) before the end. */
   truncated: boolean;
+  /** The last message it holds. */
+  lastId?: string;
 }
 
 const utc = (ms: number) => `${new Date(ms).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
@@ -109,18 +111,34 @@ export function transcriptHeader({ ticket, label, server, names }: TranscriptHea
 }
 
 /**
+ * Whether Discord answered with a refusal, which trying again won't change. A server error, rate
+ * limit, timeout or dropped connection is no answer.
+ */
+export function discordRefused(error: unknown): boolean {
+  return (
+    (error instanceof DiscordAPIError || error instanceof HTTPError) &&
+    error.status < 500 &&
+    error.status !== 429
+  );
+}
+
+/**
  * Reads the channel oldest first, `historyPageSize` messages a request, until its end or the
- * message or byte bound. A page that fails after the first ends the transcript early; the first
- * failing throws, since there is nothing to show.
+ * message or byte bound. A page Discord refuses after the first ends the transcript early; the
+ * first one refused throws, since there is nothing to show, and so does any page Discord didn't
+ * answer, so the read can be tried again.
  */
 export async function collectTranscript(
   channel: TranscriptChannel,
   header: string,
+  /** Only messages newer than this one; '0' for all of them. */
+  from = '0',
 ): Promise<Transcript> {
   const lines = [header];
   let bytes = Buffer.byteLength(header);
   let messages = 0;
-  let after = '0';
+  let after = from;
+  let lastId: string | undefined;
   let stopped: string | undefined;
   reading: for (;;) {
     let page: TranscriptMessage[];
@@ -132,7 +150,7 @@ export async function collectTranscript(
       });
       page = [...fetched.values()].sort(byId);
     } catch (error) {
-      if (messages === 0) throw error;
+      if (messages === 0 || !discordRefused(error)) throw error;
       stopped = 'I could not read the rest';
       break;
     }
@@ -149,11 +167,13 @@ export async function collectTranscript(
       lines.push(line);
       bytes += size;
       messages += 1;
+      lastId = message.id;
     }
     const last = page.at(-1);
     if (!last || page.length < ticketLimits.historyPageSize) break;
     after = last.id;
   }
   if (stopped) lines.push('', `--- The transcript stops here: ${stopped}. ---`);
-  return { text: lines.join('\n'), messages, truncated: stopped !== undefined };
+  const truncated = stopped !== undefined;
+  return { text: lines.join('\n'), messages, truncated, ...(lastId ? { lastId } : {}) };
 }

@@ -1,9 +1,11 @@
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { LedgerReason } from '../../db/schema.js';
 import { accents, card, coins, discordTime } from '../ui/index.js';
 import type { AdminAction } from './admin.js';
 import type { BailoutResult } from './bailout.js';
 import type { CollectResult } from './collect.js';
 import { bailout } from './config.js';
+import { type EconomyButton, encodeEconomyButton } from './custom-ids.js';
 import type { DailyResult } from './daily.js';
 import {
   AlreadyClaimedError,
@@ -70,14 +72,25 @@ export function coinHistoryCard(entries: CoinHistoryEntry[]) {
   );
 }
 
-export function dailyCard(result: DailyResult) {
+/** The daily claim's card; its Collect and Remind me buttons work for `userId` only. */
+export function dailyCard(result: DailyResult, userId: string) {
   const unit = result.streak === 1 ? 'day' : 'days';
+  const button = (action: EconomyButton['action'], label: string) =>
+    new ButtonBuilder()
+      .setCustomId(encodeEconomyButton({ action, userId }))
+      .setLabel(label)
+      .setStyle(ButtonStyle.Secondary);
   return card(
     accents.win,
     '## Daily claimed',
     `+${coins(result.amount)} coins · streak ${result.streak} ${unit}`,
     ...(result.cashback > 0 ? [`+${coins(result.cashback)} cashback on yesterday's losses`] : []),
     `-# Balance: ${coins(result.balance)} · next claim ${discordTime(result.nextAt)}`,
+  ).addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      button('collect', 'Collect'),
+      button('remind', 'Remind me'),
+    ),
   );
 }
 

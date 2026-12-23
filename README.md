@@ -30,7 +30,8 @@ Rules and payouts: [games](docs/games.md).
 ### Coins and stats
 
 - `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for
-  chatting.
+  chatting. Also `?balance` / `?bal`, `?daily`, `?collect` and `?bailout`. The daily card has
+  **Collect** and **Remind me** buttons.
 - `/coins history`: privately see your latest 10 coin changes in this server.
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or
   Stats for theirs). Also `?stats` / `?rank` / `?profile` and `?top` / `?lb` / `?leaderboard`
@@ -207,14 +208,14 @@ Tincazz can be added to a server or to your own Discord account.
 ### Your server's data
 
 Each server has its own coins, settings and history. When the bot is removed from a server, that
-data is kept for 30 days and then deleted, after Discord confirms the bot is no longer there (if
-the bot is removed from every server it answers for while it cannot tell, it still drains that
-data after at most a week once it can see the cache is normal again, so nothing is kept forever by
-accident). Add the bot back within the 30 days to keep it. A departed member's own coins and stats
+data is kept for 30 days and then deleted, after Discord confirms the bot is no longer there. A
+removal the bot missed while offline is recorded at the next daily check, or after a week when so
+many servers look missing at once that it could be a fault. Add the bot back within the 30 days to
+keep the data. A departed member's own coins and stats
 are deleted the same way, 30 days after they leave. AI chat memory is dropped after 6 hours, and
 its daily spending record after 2 days. The operator's own database backups rotate out on their own
 schedule (the newest 7 daily copies, and a pre-migration copy for at most a week) and are not
-otherwise touched.
+otherwise touched. See [privacy](docs/privacy.md) and [terms of use](docs/terms.md).
 
 ## Add it to your server
 
@@ -297,11 +298,13 @@ For Docker, a VPS and automatic deploys, see [docs/deploy.md](docs/deploy.md).
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request,
-and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately through
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request
+([decisions](docs/decisions.md) lists what was already decided against), and follow the
+[Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately through
 [GitHub's private vulnerability reporting](https://github.com/cazzwastaken/tincazz/security/advisories/new),
 not in public issues.
 
 ## License
 
 Released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
+[Privacy](docs/privacy.md) · [Terms of use](docs/terms.md)

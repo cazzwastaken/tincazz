@@ -125,7 +125,7 @@ describe('claimDaily with cashback', () => {
       { reason: 'daily', delta: 475 },
       { reason: 'cashback', delta: 200 },
     ]);
-    expect(JSON.stringify(dailyCard(result).toJSON())).toContain(
+    expect(JSON.stringify(dailyCard(result, u).toJSON())).toContain(
       "+200 cashback on yesterday's losses",
     );
     expectLedgerConsistent(db);
@@ -137,7 +137,7 @@ describe('claimDaily with cashback', () => {
     expect(
       db.$client.prepare("select count(*) from ledger where reason = 'cashback'").pluck().get(),
     ).toBe(0);
-    expect(JSON.stringify(dailyCard(result).toJSON())).not.toContain('cashback');
+    expect(JSON.stringify(dailyCard(result, u).toJSON())).not.toContain('cashback');
   });
 });
 

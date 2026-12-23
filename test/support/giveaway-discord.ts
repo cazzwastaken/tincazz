@@ -89,7 +89,19 @@ export function fakeGiveawayDiscord(clock: () => number, guildId = '10') {
   });
   const reactors = vi.fn((_query: URLSearchParams) => [] as { id: string; bot?: boolean }[]);
 
+  /** A page of the member list: ascending IDs after the cursor, departed members left out. */
+  const memberList = (query: URLSearchParams) => {
+    const after = BigInt(query.get('after') ?? 0);
+    return [...members]
+      .filter(([userId, found]) => !(found instanceof Error) && BigInt(userId) > after)
+      .sort(([a], [b]) => (BigInt(a) > BigInt(b) ? 1 : -1))
+      .slice(0, Number(query.get('limit') ?? 1))
+      .map(([userId]) => member(userId));
+  };
+
   const get = vi.fn(async (route: string, options?: { query?: URLSearchParams }) => {
+    if (route === Routes.guildMembers(guildId))
+      return memberList(options?.query ?? new URLSearchParams());
     const channelMessages = /^\/channels\/([^/]+)\/messages$/.exec(route);
     if (channelMessages)
       return history(channelMessages[1] as string, options?.query ?? new URLSearchParams());
@@ -166,13 +178,18 @@ export function fakeGiveawayDiscord(clock: () => number, guildId = '10') {
   /** The gateway caches: members of the server and users, by ID. */
   const cachedMembers = new Map<string, { displayName: string }>();
   const cachedUsers = new Map<string, { globalName: string | null; username: string }>();
+  const guild: {
+    name: string;
+    members: { cache: typeof cachedMembers };
+    available?: boolean;
+    memberCount?: number;
+    roles?: { cache: Set<string> };
+  } = { name: 'Test server', members: { cache: cachedMembers } };
   const client = {
     user: { id: botId, bot: true },
     rest: { get, post, patch, put, delete: remove },
     isReady: () => true,
-    guilds: {
-      cache: new Map([[guildId, { name: 'Test server', members: { cache: cachedMembers } }]]),
-    },
+    guilds: { cache: new Map([[guildId, guild]]) },
     users: { cache: cachedUsers },
   } as unknown as Client<true>;
 
@@ -209,6 +226,13 @@ export function fakeGiveawayDiscord(clock: () => number, guildId = '10') {
     dmBlocked,
     cachedMembers,
     cachedUsers,
+    /** The server as the gateway caches it; unset fields are unknown to the bot. */
+    guild,
+    /** Makes the server available with exactly these roles cached. */
+    haveRoles: (...roleIds: string[]) => {
+      guild.available = true;
+      guild.roles = { cache: new Set(roleIds) };
+    },
     seed,
     /** The channel posts that reply to a giveaway post: winner announcements. */
     announcements: () => posts.filter((p) => p.body.message_reference !== undefined),

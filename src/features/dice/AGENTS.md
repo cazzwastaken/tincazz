@@ -7,5 +7,5 @@ the sharp-drawn dice pictures (`render.ts`, glyph fallback).
 ## Where to change things
 
 Changing odds: `config.ts` (`returnBps`), then `test/dice-evaluate.test.ts`, `docs/games.md` and
-the help cards. The return rule (99%, test fails outside 98.5-99.5%) is in the root "Economy and
-games".
+the help cards. Payouts (`returnBps`) return 99%; `test/dice-evaluate.test.ts` fails outside
+98.5-99.5%.

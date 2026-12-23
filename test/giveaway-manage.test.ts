@@ -400,6 +400,7 @@ describe('/giveaway reroll', () => {
     const input = await run('reroll', { id: '1' });
     expect(rerollGiveaway).toHaveBeenCalledWith(input.client, expect.objectContaining({ id: 1 }), {
       now,
+      clock: Date.now,
     });
     expect(answerOf(input).text).toBe('Rerolled giveaway #1. New winners: <@803>, <@804>.');
     expect(modEvents()).toEqual([
@@ -427,7 +428,7 @@ describe('/giveaway reroll', () => {
     expect(rerollGiveaway).toHaveBeenLastCalledWith(
       one.client,
       expect.objectContaining({ id: 1 }),
-      { replace: '801', now },
+      { replace: '801', now, clock: Date.now },
     );
     expect(answerOf(one).text).toBe('<@805> replaces <@801> in giveaway #1.');
 

@@ -954,12 +954,14 @@ export function recordReroll(
  * `winners` start a new round; every other expired winner keeps the place with no deadline, so
  * nothing retries it. Both lists empty: no one could replace them (or the redraws ran out), and all
  * expired winners are kept. Undefined when nothing expired or the giveaway moved on since `row`.
+ * Deadlines are judged at `now`; the new round is stamped (and its windows run) from `drawnAt`.
  */
 export function recordClaimRedraw(
   db: Db,
   row: Pick<Giveaway, 'guildId' | 'id' | 'round'>,
   redrawn: Redraw,
   now: number,
+  drawnAt = now,
 ): Giveaway | undefined {
   return db.transaction((tx) => {
     const current = tx.select().from(giveaways).where(identity(row)).get();
@@ -970,12 +972,12 @@ export function recordClaimRedraw(
 
     let next: Giveaway | undefined;
     if (redrawn.replaced.length > 0 || redrawn.winners.length > 0) {
-      next = redraw(tx, row, redrawn, now, (winner) => expiredIds.has(winner.userId));
+      next = redraw(tx, row, redrawn, drawnAt, (winner) => expiredIds.has(winner.userId));
       if (!next) return undefined;
     } else {
       next = tx
         .update(giveaways)
-        .set({ nextSyncAt: now, cardSyncedAt: null, accessFailures: 0 })
+        .set({ nextSyncAt: drawnAt, cardSyncedAt: null, accessFailures: 0 })
         .where(and(identity(row), eq(giveaways.status, 'ended')))
         .returning()
         .get();

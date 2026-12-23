@@ -4,13 +4,16 @@ Player-facing rules for the games. The `/help` command in Discord always shows t
 (it is built from the same config as the games), so trust it if this page ever disagrees.
 
 Everyone starts with 1,000 coins. Earn more with `/daily`, `/collect`, `/bailout` and by chatting;
-see `/help topic:coins`. `/daily` also pays back 10% of the previous UTC day's net gambling loss,
-at most 0.5% of what you staked that day and 1,000 coins, so it softens a bad day without making
-big losing bets pay. Games are available in every channel by default. Server admins can limit
-them to certain channels with `/settings games add`; threads follow their parent channel.
-Removing or deleting the last allowed channel pauses games across the server. To resume, allow
-another channel or use `/settings games reset` to allow every channel again. The bot notifies the
-configured config log when a game channel is deleted, unless that log channel was deleted too.
+see `/help topic:coins`. `?daily`, `?collect` and `?bailout` work too (with your server's prefix).
+The daily card has a **Collect** button and a **Remind me** button (see
+[reminders](reminders.md#daily-reminder)), which only the person who claimed can press. `/daily`
+also pays back 10% of the previous UTC day's net gambling loss, at most 0.5% of what you staked that
+day and 1,000 coins, so it softens a bad day without making big losing bets pay. Games are available
+in every channel by default. Server admins can limit them to certain channels with `/settings games
+add`; threads follow their parent channel. Removing or deleting the last allowed channel pauses
+games across the server. To resume, allow another channel or use `/settings games reset` to allow
+every channel again. The bot notifies the configured config log when a game channel is deleted,
+unless that log channel was deleted too.
 
 ## Gamba
 

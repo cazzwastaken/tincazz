@@ -1,8 +1,20 @@
 # logs: log channels, event types and cards
 
 Log channels (`config`, `mod`, `economy`; may share one): event types and cards, fire-and-forget
-`sendLog`, economy events (admin adjustments, jackpots and member events). Which route gets what
-is in the root "Logs".
+`sendLog`, economy events (admin adjustments, jackpots and member events).
+
+## Routes
+
+- `config` gets Tincazz settings changes and bot-health alerts: a setting the bot cannot carry out
+  and an admin has to fix in settings or permissions (an auto-role or always-role it can't give, an
+  always-role something keeps removing, a Hall of Fame channel it can't post from).
+- `mod` gets staff actions and enforcement, including what the bot does to members on its own
+  (cases, Discord audit log and AutoMod events, honeypot softbans, role changes, always-roles given
+  back, message logs).
+- Coin events go to `economy`.
+
+There is no fallback between routes, and routine success stays quiet (a bulk role run logs only
+when it finishes). Never log Discord errors from log sends (root "Safety").
 
 ## Where to change things
 

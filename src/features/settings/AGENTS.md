@@ -10,8 +10,34 @@ problems first, then Logs, Moderation, Protection, Members and roles, Games and 
 settings included, from `features/giveaways/settings.ts`), each line naming its command) and
 `st:section` is the menu's ID. A deleted role is cleared from every setting that names it in the
 `role-delete` listener (giveaway manager, ping and blocked roles included), each logged as
-`setting_auto_cleared`. The convention for a new setting (a
-line in `settingsSections`, its `problems`, the 4000 character test) is in the root "Conventions".
+`setting_auto_cleared`.
+
+## Command conventions
+
+`/settings` configures, the top-level moderation commands act. Subcommands use `set`/`clear` for a
+single value and `add`/`remove` for a list. Deliberate exceptions, each changing one value of a
+feature that is already set up:
+
+- `halloffame allow`/`disallow` (`halloffame add` would read like `set`) and `halloffame threshold`
+- `games reset`, `logs messages`, `moderation dm`, `gate age` and `import dyno`
+- `aichat set enabled:` and `aichat context enabled:` (on/off switches)
+- `aichat prompt` (a form; submitting it empty clears)
+- `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
+- `honeypot rename` (an action on the channel, not a stored value) and `honeypot rotate every:`
+  (`off` is the clear)
+- `giveaways block`/`unblock` (`giveaways add` would read like adding a giveaway) and
+  `giveaways blocked` (lists the blocklist, so it stays open in an anti-nuke quarantine like
+  `show`)
+
+## A new setting
+
+It gets a line, naming the command that changes it, in a `settingsSections` section (`cards.ts`),
+and its problems in that section's `problems` so the overview lists them first. Keep
+`test/settings-card.test.ts`'s maximal configuration under 4000 characters per section. A line
+outside the logs section also gets a `groupDetails` entry (`features/setup/cards.ts`) for its
+`/setup` page; `test/setup-cards.test.ts` checks it.
+
+## Screening
 
 Membership screening and the join gate (`screening.ts`, `screening-store.ts`): a join that still
 needs roles gets a row keyed by server, user and join time: `gatePending` while the gate's age

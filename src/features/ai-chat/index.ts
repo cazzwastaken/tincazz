@@ -10,6 +10,7 @@ export * from './cost.js';
 export * from './custom-ids.js';
 export * from './deps.js';
 export * from './edit.js';
+export * from './extract.js';
 export * from './format.js';
 export * from './history.js';
 export * from './images.js';

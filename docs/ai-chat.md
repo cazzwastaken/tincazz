@@ -288,7 +288,7 @@ fetches those URLs. A page is only opened when:
   the address that was checked and DNS rebinding cannot swap it afterwards;
 - every redirect hop passes the same checks, within one 6 second deadline and at most 3 hops.
 
-Only HTML, plain text, markdown and JSON are read, uncompressed, at most 600 KB. HTML nested deeper than 100 levels or with more than 20,000 tags is read as plain text without Readability, which can stall the whole bot for minutes on such input. Pages that need
+Only HTML, plain text, markdown and JSON are read, uncompressed, at most 600 KB. HTML is parsed in a separate short-lived process with a 2 second deadline and a memory limit, one page at a time, so no page can stall or crash the bot; one that takes too long or too much memory is read as plain text with the markup removed. That process gets none of the bot's environment (token and keys), and takes up to about 300 MB of memory while it runs. Pages that need
 JavaScript to show anything (little or no text) are dropped, and so are pages that block bots. The
 bot identifies itself honestly in its `User-Agent` (`TincazzBot/1.0`). A page that cannot be opened
 only costs a log line with the failure kind and a count (`pages not opened (network x1)`), never

@@ -106,15 +106,34 @@ describe('repo invariants', () => {
     ).toEqual([]);
   });
 
+  it('keeps every AGENTS.md small enough to read whole', () => {
+    // Agents load these whole before working in a folder, so they stay rules and pointers.
+    const tooBig = ['AGENTS.md', ...srcFiles.filter((file) => file.endsWith('/AGENTS.md'))]
+      .map((file) => ({
+        file,
+        bytes: statSync(join(root, file)).size,
+        limit: file === 'AGENTS.md' ? 22_000 : 20_000,
+      }))
+      .filter(({ bytes, limit }) => bytes > limit)
+      .map(({ file, bytes, limit }) => `${file}: ${bytes} bytes, limit ${limit}`);
+    expect(
+      tooBig,
+      'Trim the file instead of raising the limit: keep rules and where to change things, move feature detail into the nested AGENTS.md or a topic file in docs/internals/ linked from it, and state each rule once.',
+    ).toEqual([]);
+  });
+
   it('only points at docs and nested AGENTS.md files that exist', () => {
     const missing: string[] = [];
     const docs = [
       'AGENTS.md',
       'README.md',
       'CONTRIBUTING.md',
-      ...readdirSync(join(root, 'docs'))
-        .filter((name) => name.endsWith('.md'))
-        .map((name) => `docs/${name}`),
+      // Top-level guides and docs/internals; docs/superpowers is local scratch, not in git.
+      ...['docs', 'docs/internals'].flatMap((dir) =>
+        readdirSync(join(root, dir))
+          .filter((name) => name.endsWith('.md'))
+          .map((name) => `${dir}/${name}`),
+      ),
       ...srcFiles.filter((file) => file.endsWith('/AGENTS.md')),
     ];
     for (const doc of docs) {

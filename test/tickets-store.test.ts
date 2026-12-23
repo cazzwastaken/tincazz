@@ -8,13 +8,14 @@ import {
   addTicketCategory,
   addTicketQuestion,
   addTicketStaffRole,
+  beginTicketClose,
   type CategoryInput,
   claimTicketRow,
-  closeTicketRow,
   closeTicketsInChannel,
   createTicketPanel,
   deleteTicketPanel,
   deleteTicketPanelsIn,
+  finishTicketCloseRow,
   getTicket,
   getTicketCategory,
   markTicketOpen,
@@ -93,6 +94,19 @@ function openOne(db: Db, overrides: Partial<TicketOpening> = {}, maxOpen = 10, n
   return getTicket(db, ticket.guildId, ticket.id) as Ticket;
 }
 
+/** A whole close as the store sees it: decided, then finished. */
+function closeRow(
+  db: Db,
+  guildId: string,
+  id: number,
+  close: { closedBy: string | null; reason: string | null },
+  now: number,
+) {
+  if (!beginTicketClose(db, guildId, id, close, now)) return undefined;
+  finishTicketCloseRow(db, guildId, id);
+  return getTicket(db, guildId, id);
+}
+
 describe('ticket numbering', () => {
   it('numbers panels, ticket types and tickets per server', () => {
     const db = testDatabase();
@@ -155,7 +169,7 @@ describe('ticket reservation', () => {
     // A higher limit lets them open another; closing one frees a place.
     expect(reserveTicket(db, opening(), 2, 2_000)).toMatchObject({ created: true });
     expect('full' in reserveTicket(db, opening(), 2, 2_000)).toBe(true);
-    closeTicketRow(db, guildA, first.id, { closedBy: 'opener', reason: null }, 3_000);
+    closeRow(db, guildA, first.id, { closedBy: 'opener', reason: null }, 3_000);
     expect(reserveTicket(db, opening(), 2, 3_000)).toMatchObject({ created: true });
   });
 
@@ -207,7 +221,7 @@ describe('ticket reservation', () => {
             } else if (id !== undefined && op === 'release') {
               releaseTicket(db, guildA, id);
             } else if (id !== undefined) {
-              closeTicketRow(db, guildA, id, { closedBy: null, reason: null }, 1);
+              closeRow(db, guildA, id, { closedBy: null, reason: null }, 1);
             }
             for (const member of ['u1', 'u2']) {
               expect(activeTicketsOf(db, guildA, member, 1).length).toBeLessThanOrEqual(maxOpen);
@@ -226,8 +240,8 @@ describe('ticket state changes', () => {
   it('lets the first close win and keeps its closer and reason', () => {
     const db = testDatabase();
     const ticket = openOne(db);
-    const first = closeTicketRow(db, guildA, ticket.id, { closedBy: 'staff', reason: 'Done' }, 5);
-    const second = closeTicketRow(db, guildA, ticket.id, { closedBy: 'other', reason: 'Late' }, 6);
+    const first = closeRow(db, guildA, ticket.id, { closedBy: 'staff', reason: 'Done' }, 5);
+    const second = closeRow(db, guildA, ticket.id, { closedBy: 'other', reason: 'Late' }, 6);
     expect(first).toMatchObject({ status: 'closed', closedBy: 'staff', closeReason: 'Done' });
     expect(second).toBeUndefined();
     expect(getTicket(db, guildA, ticket.id)).toMatchObject({
@@ -238,9 +252,9 @@ describe('ticket state changes', () => {
     // An open still in progress can't be closed.
     const reserved = reserveTicket(db, opening({ openerId: 'other' }), 1, 1);
     if ('full' in reserved) throw new Error('full');
-    expect(
-      closeTicketRow(db, guildA, reserved.ticket.id, { closedBy: null, reason: null }, 7),
-    ).toBe(undefined);
+    expect(closeRow(db, guildA, reserved.ticket.id, { closedBy: null, reason: null }, 7)).toBe(
+      undefined,
+    );
   });
 
   it('closes only the open tickets of a deleted thread or channel', () => {
@@ -263,10 +277,10 @@ describe('ticket state changes', () => {
     expect(claimTicketRow(db, guildA, ticket.id, 'staff-2')).toMatchObject({
       claimedBy: 'staff-2',
     });
-    closeTicketRow(db, guildA, ticket.id, { closedBy: null, reason: null }, 1);
+    closeRow(db, guildA, ticket.id, { closedBy: null, reason: null }, 1);
     expect(unclaimTicketRow(db, guildA, ticket.id, 'staff-2')).toBeUndefined();
     const other = openOne(db, { openerId: 'other' });
-    closeTicketRow(db, guildA, other.id, { closedBy: null, reason: null }, 1);
+    closeRow(db, guildA, other.id, { closedBy: null, reason: null }, 1);
     expect(claimTicketRow(db, guildA, other.id, 'staff-1')).toBeUndefined();
   });
 
@@ -387,7 +401,7 @@ describe('ticket type parts', () => {
     openOne(db, { guildId: guildB, categoryId: there.id });
     openOne(db, { categoryId: here.id, openerId: 'channel ticket', mode: 'channel' });
     const closed = openOne(db, { categoryId: here.id, openerId: 'closed one' });
-    closeTicketRow(db, guildA, closed.id, { closedBy: null, reason: null }, 1);
+    closeRow(db, guildA, closed.id, { closedBy: null, reason: null }, 1);
     // Still opening: it has no thread yet.
     reserveTicket(db, opening({ openerId: 'opening' }), 10, 1_000);
 

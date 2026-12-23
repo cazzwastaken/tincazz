@@ -1,7 +1,8 @@
 # interaction-handlers: component and modal handlers
 
 One file per handler, auto-loaded. Handlers: gamba, coinflip, dice and help buttons and menu, the
-dice Change call menu, leaderboard paging and category select, the caption modal, the Hall of Fame
+dice Change call menu, the daily card's Collect and Remind me
+buttons (`economy-buttons.ts`, owner only), leaderboard paging and category select, the caption modal, the Hall of Fame
 allow channel select (`hall-allow-select.ts`), the `/setup` controls, the `/settings show` section menu, the purge
 Confirm/Cancel buttons, the `/history` Older/Newer buttons, the message log's Get User ID button
 (`message-log-user.ts`), the join gate Verify button, the ban
@@ -18,4 +19,4 @@ Surprise me buttons (`quote-restyle.ts`: only the quote's maker; a server handle
 the message again), and the reminder
 Snooze and Stop buttons (`reminder-buttons.ts`) and "Remind me" form (`reminder-modal.ts`), both
 in `utilityHandlers`, so they also work in DMs and servers without the bot. Server handlers extend
-`ServerInteractionHandler` (see the root "Discord and Sapphire notes").
+`ServerInteractionHandler` (see `src/features/install/AGENTS.md`).

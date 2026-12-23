@@ -74,6 +74,24 @@ export function evaluateEntry(
   return { ok: true, weight: entryWeight(rules, held) };
 }
 
+/**
+ * The required roles that are gone when that leaves nobody able to meet the rules: one of them with
+ * `requireAllRoles`, all of them otherwise, and no bypass role left either. Empty when someone
+ * still could.
+ */
+export function unreachableRequiredRoles(
+  row: Pick<GiveawayRequirementFields, 'requireAllRoles'>,
+  rules: GiveawayRoleRules,
+  roleExists: (roleId: string) => boolean,
+): string[] {
+  const required = rules.requiredRoleIds;
+  const missing = required.filter((id) => !roleExists(id));
+  const impossible = row.requireAllRoles
+    ? missing.length > 0
+    : missing.length > 0 && missing.length === required.length;
+  return impossible && !rules.bypassRoleIds.some(roleExists) ? missing : [];
+}
+
 function bypassRole(rules: GiveawayRoleRules, held: ReadonlySet<string>): string | undefined {
   return rules.bypassRoleIds.find((id) => held.has(id));
 }

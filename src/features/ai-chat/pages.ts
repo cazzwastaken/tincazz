@@ -2,9 +2,8 @@ import { lookup as dnsLookup } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import { Readability } from '@mozilla/readability';
-import { parseHTML } from 'linkedom';
 import { aiChat } from './config.js';
+import { extractReadable, tidy } from './extract.js';
 
 /**
  * Opening web pages for the model. This is an SSRF boundary: the bot runs next to other services
@@ -265,100 +264,6 @@ function decode(bytes: Uint8Array, contentType: string): string {
   }
 }
 
-const tidy = (text: string) =>
-  text
-    .replace(/\r/g, '')
-    .replace(/[^\S\n]+/g, ' ')
-    .replace(/ ?\n ?/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-/** Readable text and title of an HTML document. */
-const voidTags = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
-
-/**
- * Whether markup is too deeply nested or too big in tags for Readability, whose running time
- * grows far faster than the size of the page (10 KB of nested divs takes it 15 seconds, on the
- * one thread the whole bot runs on). A cheap single pass with no recursion and no DOM.
- */
-export function tooComplex(html: string): boolean {
-  let depth = 0;
-  let tags = 0;
-  for (const match of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)[^>]*?(\/?)>/gi)) {
-    if (++tags > aiChat.page.maxTags) return true;
-    const name = (match[2] ?? '').toLowerCase();
-    if (match[1] === '/') depth = Math.max(0, depth - 1);
-    else if (match[3] !== '/' && !voidTags.has(name) && ++depth > aiChat.page.maxDepth) return true;
-  }
-  return false;
-}
-
-/** Text of markup without building a tree: linear time, for pages `tooComplex` rejects. */
-function stripTags(html: string): { title: string; text: string } {
-  const decode = (text: string) =>
-    text
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#0?39;|&apos;/g, "'")
-      .replace(/&amp;/g, '&');
-  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '';
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(
-      /<\/?(?:p|div|br|li|tr|h[1-6]|section|article|ul|ol|table|blockquote|pre)\b[^>]*>/gi,
-      '\n',
-    )
-    .replace(/<[^>]*>/g, ' ');
-  return { title: tidy(decode(title)).replace(/\s+/g, ' '), text: tidy(decode(text)) };
-}
-
-export function extractReadable(html: string): { title: string; text: string } {
-  try {
-    // A fragment without a root (or a body cut at the byte cap) still needs a document around it.
-    const source = /<(?:html|body)[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`;
-    if (tooComplex(source)) return stripTags(source);
-    const { document } = parseHTML(source);
-    for (const element of document.querySelectorAll(
-      'script, style, noscript, svg, template, iframe, form',
-    ))
-      element.remove();
-    let title = tidy(document.title ?? '').replace(/\s+/g, ' ');
-    let text = '';
-    try {
-      const article = new Readability(document as never, { charThreshold: 100 }).parse();
-      if (article?.textContent) {
-        text = tidy(article.textContent);
-        title = tidy(article.title ?? '').replace(/\s+/g, ' ') || title;
-      }
-    } catch {
-      // Fall through to the plain body text below.
-    }
-    if (text.length < aiChat.page.minChars) text = tidy(document.body?.textContent ?? '');
-    return { title, text };
-  } catch {
-    // The parser refuses some markup outright (an empty document): that is just no text.
-    return { title: '', text: '' };
-  }
-}
-
 export interface FetchPageOptions {
   url: string;
   transport?: Transport;
@@ -412,7 +317,7 @@ export async function fetchPage({
       const body = decode(bytes, contentType);
       const { title, text } =
         mime === 'text/html' || mime === 'application/xhtml+xml'
-          ? extractReadable(body)
+          ? await extractReadable(body, { signal })
           : { title: '', text: tidy(body) };
       if (text.length < aiChat.page.minChars) return { kind: 'error', reason: 'thin' };
       return {

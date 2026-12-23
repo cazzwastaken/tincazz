@@ -12,6 +12,13 @@ called inside the draw's transaction, or the one of the entry that fills a drop)
 the player-visible `/coins history`, and
 `rounding.ts` unbiased whole-coin rounding (coinflip rake, dice).
 
+`claims.ts` `runClaim` is the one claim path of the slash commands, `?daily` / `?collect` /
+`?bailout` and the daily card's Collect button. `custom-ids.ts` has the card's `eco:*` button IDs
+(owner only, handled by `interaction-handlers/economy-buttons.ts`). `daily-reminder.ts` is its
+Remind me button: one DM reminder through `saveReminder`, due at the next UTC midnight, worked out
+from the wallet (never the card) and not duplicated per server and day. It is not exported from
+`index.ts`, so the economy core does not load the reminders feature.
+
 ## Where to change things
 
 - Amounts, cooldowns and caps: `config.ts`, then the `/help` coins page (built from it, but check the

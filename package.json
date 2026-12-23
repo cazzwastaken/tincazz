@@ -18,6 +18,7 @@
     "lint:fix": "biome check --write .",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/main",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

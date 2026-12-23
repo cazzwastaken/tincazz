@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { container } from '@sapphire/framework';
-import type { Client, RESTGetAPIChannelMessageResult } from 'discord.js';
+import type { APIGuildMember, Client, RESTGetAPIChannelMessageResult } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { logEconomy, logMod } from '../logs/send.js';
 import { announcementMessage, type GiveawayView, showsGiveaway, winnerDm } from './cards.js';
@@ -16,6 +16,7 @@ import {
   isGiveawayMessageGone,
   isRoleUnusable,
   legacyReactors,
+  memberPages,
   postAnnouncement,
   recoverOrPostGiveaway,
   sendDirectMessage,
@@ -23,7 +24,12 @@ import {
 } from './discord.js';
 import { drawVerified, type PoolEntry, poolFingerprint } from './draw.js';
 import { drawPool } from './loyalty.js';
-import { evaluateEntry, factsFromApiMember, rejoinedSince } from './requirements.js';
+import {
+  evaluateEntry,
+  factsFromApiMember,
+  rejoinedSince,
+  unreachableRequiredRoles,
+} from './requirements.js';
 import { giveawayBlocklist, giveawaySettings } from './settings.js';
 import {
   canRedrawClaims,
@@ -56,9 +62,17 @@ import {
 interface Run {
   client: Client<true>;
   db: Db;
+  /** When this sync started; a draw moves it to when its result is recorded. */
   now: number;
+  /** The time now, read again after a draw, which can take a while. */
+  clock: () => number;
   /** The giveaway as this sync last read or wrote it. */
   row: Giveaway;
+  /**
+   * This sync's draw found deleted required roles that rule everyone out: its card and
+   * announcement say so. Never worked out again later, when a role deleted since could be blamed.
+   */
+  rolesGone: boolean;
   /**
    * The `nextSyncAt` this sync holds the giveaway at (its retry time if it stops midway). Any
    * other value means something asked for a sync while this one ran: an entry, an edit, a claim.
@@ -80,10 +94,11 @@ export async function syncGiveaway(
   db: Db,
   row: Pick<Giveaway, 'guildId' | 'id'>,
   now: number,
+  clock: () => number = () => now,
 ): Promise<void> {
   const current = getGiveaway(db, row.guildId, row.id);
   if (!current) return;
-  const run: Run = { client, db, now, row: current, lease: null };
+  const run: Run = { client, db, now, clock, row: current, rolesGone: false, lease: null };
   try {
     for (let step = 0; step < maxSteps; step++) {
       const fresh = getGiveaway(db, row.guildId, row.id);
@@ -352,36 +367,71 @@ async function refreshOpenCard(run: Run, endsAt: number): Promise<boolean> {
 }
 
 /**
+ * The required roles deleted from the server when that leaves no entrant able to qualify (empty
+ * otherwise, and whenever the bot cannot tell: only an available server's role cache is trusted).
+ */
+function goneRequiredRoles(client: Client<true>, db: Db, row: Giveaway): string[] {
+  const guild = client.guilds.cache.get(row.guildId);
+  if (!guild?.available) return [];
+  const rules = giveawayRules(db, row.guildId, row.id);
+  return unreachableRequiredRoles(row, rules, (roleId) => guild.roles.cache.has(roleId));
+}
+
+/**
  * Draws up to `count` winners from `pool`, weighted by entries. Each pick is confirmed first:
  * still entered, still in the server (fetched over REST) without having left since they entered,
  * and still meeting the rules, bypass roles honoured and blocks never; a pick that fails is dropped
- * and another drawn. Any lookup error other than a departed member throws, so nobody is skipped
- * over a passing failure.
+ * and another drawn. After `giveaway.maxRefusedPicks` of those the server's member list cuts the
+ * rest of the pool down to who qualifies (when that takes fewer requests than one per entrant).
+ * Nobody is fetched when deleted required roles rule everyone out: `missingRoleIds` names them
+ * (else it is empty). Any lookup error other than a departed member throws, so nobody is skipped over a passing failure.
  */
-export function drawWinners(
+export async function drawWinners(
   client: Client<true>,
   db: Db,
   row: Giveaway,
   pool: readonly PoolEntry[],
   count: number,
   now: number,
-): Promise<string[]> {
+): Promise<{ winners: string[]; missingRoleIds: string[] }> {
+  const missingRoleIds = goneRequiredRoles(client, db, row);
+  if (missingRoleIds.length > 0) return { winners: [], missingRoleIds };
   const rules = giveawayRules(db, row.guildId, row.id);
   const blocks = giveawayBlocklist(db, row.guildId);
-  return drawVerified(
+  const qualifies = (userId: string, member: APIGuildMember) => {
+    const entry = entryOf(db, row, userId);
+    if (!entry) return false;
+    const facts = factsFromApiMember(member);
+    if (rejoinedSince(row, entry, facts.joinedAt)) return false;
+    return evaluateEntry(row, rules, blocks, facts, now).ok;
+  };
+  const narrow = async (rest: readonly PoolEntry[]) => {
+    const members = client.guilds.cache.get(row.guildId)?.memberCount;
+    if (members !== undefined && rest.length <= Math.ceil(members / giveaway.memberPageSize)) {
+      return rest;
+    }
+    const waiting = new Set(rest.map((entry) => entry.userId));
+    const eligible = new Set<string>();
+    for await (const page of memberPages(client, row.guildId)) {
+      for (const member of page) {
+        const userId = member.user.id;
+        if (waiting.has(userId) && qualifies(userId, member)) eligible.add(userId);
+      }
+    }
+    return rest.filter((entry) => eligible.has(entry.userId));
+  };
+  const winners = await drawVerified(
     pool,
     count,
     (max) => randomInt(max),
     async (userId) => {
-      const entry = entryOf(db, row, userId);
-      if (!entry) return false;
+      if (!entryOf(db, row, userId)) return false;
       const member = await fetchMember(client, row.guildId, userId);
-      if (!member) return false;
-      const facts = factsFromApiMember(member);
-      if (rejoinedSince(row, entry, facts.joinedAt)) return false;
-      return evaluateEntry(row, rules, blocks, facts, now).ok;
+      return member !== null && qualifies(userId, member);
     },
+    { after: giveaway.maxRefusedPicks, narrow },
   );
+  return { winners, missingRoleIds };
 }
 
 /**
@@ -393,10 +443,20 @@ async function draw(run: Run): Promise<boolean> {
   const { client, db, row, now } = run;
   await fetchGiveawayMessage(client, postOf(row));
   const pool = drawPool(db, row, now);
-  const winners = await drawWinners(client, db, row, pool, row.winnerCount, now);
+  const { winners, missingRoleIds } = await drawWinners(
+    client,
+    db,
+    row,
+    pool,
+    row.winnerCount,
+    now,
+  );
   const poolHash = poolFingerprint(pool);
-  const ended = recordDraw(db, row, { winners, entryCount: pool.length, poolHash }, now);
+  // Claim windows run from here, not from before a slow draw.
+  run.now = run.clock();
+  const ended = recordDraw(db, row, { winners, entryCount: pool.length, poolHash }, run.now);
   if (!ended) return true;
+  run.rolesGone = missingRoleIds.length > 0;
   void logMod(row.guildId, {
     type: 'giveaway_ended',
     actorId: null,
@@ -408,6 +468,7 @@ async function draw(run: Run): Promise<boolean> {
     entryCount: pool.length,
     coinPrize: row.coinPrize,
     poolHash,
+    ...(missingRoleIds.length > 0 ? { missingRoleIds } : {}),
   });
   if (row.coinPrize !== null && winners.length > 0) {
     void logEconomy(row.guildId, {
@@ -438,7 +499,13 @@ async function deliver(run: Run): Promise<boolean> {
     if (editAt > now) cardDueAt = editAt;
     else {
       try {
-        if (await editCard(run, viewOf(db, run.row, run.row.entryCount ?? 0))) cardSynced(run);
+        if (
+          await editCard(run, {
+            ...viewOf(db, run.row, run.row.entryCount ?? 0),
+            rolesGone: run.rolesGone,
+          })
+        )
+          cardSynced(run);
         else cardDueAt = now + giveaway.oldCardRefreshMs;
       } catch (error) {
         // A deleted post leaves nothing to edit; the winners are still announced.
@@ -482,7 +549,12 @@ async function announce(run: Run, round: number): Promise<void> {
   );
   if (round < row.round && !standing) return;
   try {
-    await postAnnouncement(client, row, round, announcementMessage(view, round));
+    await postAnnouncement(
+      client,
+      row,
+      round,
+      announcementMessage({ ...view, rolesGone: run.rolesGone }, round),
+    );
   } catch (error) {
     // The channel is gone: there is nowhere to announce.
     if (!isGiveawayMessageGone(error)) throw error;
@@ -578,7 +650,7 @@ async function redrawClaims(run: Run, expired: readonly GiveawayWinner[]): Promi
     await fetchGiveawayMessage(client, postOf(row));
     const drawnBefore = new Set(giveawayWinners(db, row.guildId, row.id).map((w) => w.userId));
     const pool = drawPool(db, row, now, drawnBefore);
-    const winners = await drawWinners(client, db, row, pool, redrawable.length, now);
+    const { winners } = await drawWinners(client, db, row, pool, redrawable.length, now);
     if (winners.length > 0) {
       redraw = {
         replaced: redrawable.slice(0, winners.length).map((winner) => winner.userId),
@@ -587,7 +659,8 @@ async function redrawClaims(run: Run, expired: readonly GiveawayWinner[]): Promi
       };
     }
   }
-  const next = recordClaimRedraw(db, row, redraw, now);
+  run.now = run.clock();
+  const next = recordClaimRedraw(db, row, redraw, now, run.now);
   if (next && redraw.winners.length > 0) {
     void logMod(row.guildId, {
       type: 'giveaway_rerolled',
@@ -654,7 +727,7 @@ export function startGiveaways(client: Client<true>): () => void {
         if (inFlight.has(key)) continue;
         if (inFlight.size >= giveaway.maxConcurrentSyncs) break;
         inFlight.add(key);
-        void syncGiveaway(client, db, row, now)
+        void syncGiveaway(client, db, row, now, Date.now)
           .catch((error) =>
             logger.warn(`Giveaway #${row.id} in guild ${row.guildId} sync failed`, error),
           )

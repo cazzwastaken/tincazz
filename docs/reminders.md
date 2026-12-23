@@ -24,6 +24,14 @@ Right-click (or long-press) a message, then Apps, then **Remind me**. It asks wh
 optional note. The reminder links back to that message. If the reminder cannot be posted in that
 channel, it comes by DM instead.
 
+## Daily reminder
+
+The card of a successful `/daily` (or `?daily`) has a **Remind me** button, for the person who
+claimed. It saves one reminder, by DM, for when your next daily opens (midnight UTC). It says until
+when you can claim it to keep your streak: the end of that UTC day. Pressing it again does not make
+a second one. It is an ordinary reminder: it counts toward your 25, and `/remind list` and
+`/remind cancel` work on it. Keep DMs from the server open, or it cannot reach you.
+
 ## When it arrives
 
 A channel reminder pings only you. If, when it is due, you have left the server, are timed out, or

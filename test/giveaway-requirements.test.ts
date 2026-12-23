@@ -13,6 +13,7 @@ import {
   factsFromGuildMember,
   type GiveawayRequirementFields,
   type Unmet,
+  unreachableRequiredRoles,
 } from '../src/features/giveaways/requirements.js';
 import type { GiveawayRoleRules } from '../src/features/giveaways/store.js';
 
@@ -77,6 +78,30 @@ const strictRules: GiveawayRoleRules = {
 
 const kinds = (verdict: EntryVerdict) =>
   verdict.ok ? [] : verdict.unmet.map((reason) => reason.kind);
+
+describe('unreachableRequiredRoles', () => {
+  const roleId = fc.constantFrom<string>('1', '2', '3', '4', '5', '6');
+
+  it('reports missing roles exactly when nobody holding existing roles could qualify', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(roleId),
+        fc.uniqueArray(roleId),
+        fc.uniqueArray(roleId),
+        fc.boolean(),
+        (required, bypassing, existing, requireAllRoles) => {
+          const row = { ...open, requireAllRoles };
+          const rules = { ...noRules, requiredRoleIds: required, bypassRoleIds: bypassing };
+          const gone = unreachableRequiredRoles(row, rules, (id) => existing.includes(id));
+          // The best-placed member holds every role there is.
+          const best = evaluateEntry(row, rules, noBlocks, facts({ roleIds: existing }), now);
+          expect(gone.length === 0).toBe(best.ok);
+          expect(gone.every((id) => required.includes(id) && !existing.includes(id))).toBe(true);
+        },
+      ),
+    );
+  });
+});
 
 describe('evaluateEntry', () => {
   it('lets anyone into a giveaway without rules, with one entry', () => {

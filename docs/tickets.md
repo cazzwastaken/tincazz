@@ -189,6 +189,15 @@ The first close wins. Closing:
 When the ticket stays (a thread, or a channel kept as below), whoever closed it is told privately
 whether the transcript was posted and whether the DM reached the member.
 
+**If Discord doesn't answer** during a close (an outage, a dropped connection), the ticket is left
+closing: it has no controls, can't be claimed or closed again and no longer counts against the
+member's limit. Tincazz finishes it at its next hourly check or when it restarts, and the thread or
+channel stays until then. Before it tries again to delete a channel, anything written there since
+the transcript is saved as a second file (in the transcript channel, or by DM to the member when
+there is none); if that file can't be posted, the channel is kept. A step is not repeated once it worked, except that after a restart in the
+middle of a close the transcript, the DM or the closing note can arrive a second time. A thread or
+channel that no longer exists, or that the bot can no longer see, is closed without a transcript.
+
 **The transcript** is a `.txt` file: the ticket number and type, the server, who opened, closed and
 claimed it (names and IDs), the close reason and the form answers, then every message with its time
 (UTC), author name and ID and text, files as their name and link, embeds and stickers. It stops at
@@ -233,7 +242,7 @@ after a while, so save any file you need before closing.
 
 A ticket that was halfway open when the bot restarted is dropped and no longer counts against the
 member's limit, and a ticket whose thread or channel was deleted while the bot was offline is
-closed at startup, with no transcript. When Tincazz leaves a server, its tickets and panels are
+closed at startup, with no transcript. A close cut off by a restart is finished at startup. When Tincazz leaves a server, its tickets and panels are
 deleted with the rest of the server's data after 30 days.
 
 ## Permissions

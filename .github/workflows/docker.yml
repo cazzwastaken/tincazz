@@ -71,5 +71,11 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # pipefail keeps ssh's exit status through tee, so a failed deploy still fails the job.
+          set -o pipefail
           ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" deploy
+            "$VPS_USER@$VPS_HOST" deploy 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          # `docker compose up --wait` prints this line once the bot's healthcheck passes.
+          if ! grep -Eq 'Container [^[:space:]]*bot-1[[:space:]]+Healthy' "$RUNNER_TEMP/deploy.log"; then
+            echo "::warning::The server's forced command did not report a healthy bot, so it may not wait for health. See 'Report a deploy only once the bot is healthy' in docs/deploy.md."
+          fi
