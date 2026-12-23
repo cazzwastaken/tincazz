@@ -30,12 +30,7 @@ import { joinGate } from './store.js';
 
 /** What happened to one young account. */
 export type GateKickOutcome =
-  | 'kicked'
-  | 'unconfirmed'
-  | 'failed'
-  | 'not-kicked'
-  | 'stale'
-  | 'retry-check';
+  'kicked' | 'unconfirmed' | 'failed' | 'not-kicked' | 'stale' | 'retry-check';
 
 interface Burst {
   /** Case cards posted in this window. */

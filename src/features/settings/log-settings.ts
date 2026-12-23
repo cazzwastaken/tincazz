@@ -21,8 +21,7 @@ import { logChannelId, messageLogsMode, setLogChannel, setMessageLogsMode } from
 
 export type LogRoute = LogKind | 'all';
 export type LogSettingsResult =
-  | { ok: true; text: string }
-  | { ok: false; text: string; unauthorized?: true };
+  { ok: true; text: string } | { ok: false; text: string; unauthorized?: true };
 
 /** Who is changing settings, and how to read the server again, for `authorizedGuild`. */
 export interface SettingsWriteContext {

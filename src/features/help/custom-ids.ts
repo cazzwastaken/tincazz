@@ -1,8 +1,7 @@
 import { type HelpPage, isHelpPage } from './topics.js';
 
 export type HelpId =
-  | { kind: 'page'; page: HelpPage; ownerId: string }
-  | { kind: 'menu'; ownerId: string };
+  { kind: 'page'; page: HelpPage; ownerId: string } | { kind: 'menu'; ownerId: string };
 
 const prefix = 'hp';
 const owner = /^\d{1,20}$/;

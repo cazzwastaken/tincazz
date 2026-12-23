@@ -147,8 +147,7 @@ export interface EffectArgs {
 
 /** Why `?effect` words did not parse: bad words, or a bad value for the effect's parameter. */
 export type EffectArgsError =
-  | { error: 'usage' }
-  | { error: 'value'; effect: EffectName; message: string };
+  { error: 'usage' } | { error: 'value'; effect: EffectName; message: string };
 
 /**
  * Parses the words after `?effect` (an effect name, then an optional link or user, in any order) or

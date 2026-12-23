@@ -124,12 +124,7 @@ export interface DeletedText {
 
 /** Why the deleter is not named. */
 export type DeleterReason =
-  | 'known'
-  | 'unreadable'
-  | 'ambiguous'
-  | 'contested'
-  | 'no-match'
-  | 'no-executor';
+  'known' | 'unreadable' | 'ambiguous' | 'contested' | 'no-match' | 'no-executor';
 
 export interface DeleterFact {
   executorId?: string | undefined;

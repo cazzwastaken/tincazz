@@ -49,8 +49,7 @@ export type RenameOutcome = 'renamed' | 'rate-limited' | 'refused' | 'unknown';
 
 /** With `renamed`, the name Discord saved. */
 export type RenameResult =
-  | { outcome: 'renamed'; name: string }
-  | { outcome: Exclude<RenameOutcome, 'renamed'> };
+  { outcome: 'renamed'; name: string } | { outcome: Exclude<RenameOutcome, 'renamed'> };
 
 /**
  * Renames the channel without waiting out a rate limit: discord.js would otherwise hold the request

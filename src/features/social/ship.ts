@@ -85,14 +85,7 @@ export function blendNames(a: string, b: string): string {
 }
 
 export type ShipBand =
-  | 'self'
-  | 'zero'
-  | 'low'
-  | 'meh'
-  | 'maybe'
-  | 'sparks'
-  | 'soulmates'
-  | 'perfect';
+  'self' | 'zero' | 'low' | 'meh' | 'maybe' | 'sparks' | 'soulmates' | 'perfect';
 
 /** The verdict lines of each band; a pair always gets the same one. */
 export const shipVerdicts: Record<ShipBand, readonly string[]> = {

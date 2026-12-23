@@ -42,8 +42,7 @@ export type TicketAction = 'claim' | 'unclaim' | 'close' | 'add' | 'remove' | 'r
 
 /** A done action's note for the ticket (posted for everyone in it), or why it wasn't done. */
 export type ActionResult =
-  | { ok: true; text: string; ping?: string[] }
-  | { ok: false; text: string };
+  { ok: true; text: string; ping?: string[] } | { ok: false; text: string };
 
 export const notInTicket = 'Use this inside an open ticket.';
 export const staffOnly = 'Only the staff of this ticket can do that.';

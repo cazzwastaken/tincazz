@@ -129,8 +129,7 @@ export interface HallClaim {
 }
 
 export type ClaimResult =
-  | { kind: 'claimed'; entry: HallEntry }
-  | { kind: 'existing'; entry: HallEntry };
+  { kind: 'claimed'; entry: HallEntry } | { kind: 'existing'; entry: HallEntry };
 
 export function getHallEntry(
   db: DbOrTx,
