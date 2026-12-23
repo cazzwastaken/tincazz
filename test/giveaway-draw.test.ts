@@ -127,6 +127,31 @@ describe('drawWeighted', () => {
 });
 
 describe('drawVerified', () => {
+  it('draws the same eligible people after narrowing the pool', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.string({ minLength: 1 }), { maxLength: 30 }),
+        fc.integer({ min: 1, max: 5 }),
+        fc.integer({ min: 1, max: 5 }),
+        fc.integer(),
+        async (users, count, after, seed) => {
+          const pool = users.map((userId) => ({ userId, weight: userId.length }));
+          const eligible = new Set(users.filter((_, i) => i % 3 === 0));
+          const winners = await drawVerified(
+            pool,
+            count,
+            seededPick(seed),
+            async (userId) => eligible.has(userId),
+            { after, narrow: async (rest) => rest.filter((e) => eligible.has(e.userId)) },
+          );
+          expect(winners).toHaveLength(Math.min(count, eligible.size));
+          expect(new Set(winners).size).toBe(winners.length);
+          expect(winners.every((userId) => eligible.has(userId))).toBe(true);
+        },
+      ),
+    );
+  });
+
   it('drops picks that fail verification and keeps drawing', async () => {
     await fc.assert(
       fc.asyncProperty(

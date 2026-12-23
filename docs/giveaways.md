@@ -158,7 +158,19 @@ twice. Before a pick counts, Tincazz checks them again over Discord: still enter
 server, not blocked, and still meeting every rule (bypass roles honoured). A pick that fails is
 dropped and another drawn, until all places are filled or nobody eligible is left. If fewer
 people qualify than there are places, the giveaway ends with fewer winners ("No one eligible
-entered" when there is none).
+entered" when there is none). A claim window starts when the winners are recorded, so a draw that
+takes a while never shortens it.
+
+When many picks in a row fail, Tincazz reads the server's member list once and draws among the
+entrants on it who qualify, with the same odds; each winner is still checked again. A large draw
+ends up no different, only quicker.
+
+If required roles have been deleted so that nobody can qualify (any one of them with
+`role-match:all`, all of them otherwise, and no bypass role left), the giveaway ends with no
+winners without checking entrants one by one. The card, the announcement and the mod log say the
+role no longer exists, and `/giveaway reroll` refuses for the same reason. If Discord delays the
+card or announcement and the bot posts it on a later try, it can leave the reason out; the mod log
+keeps it.
 
 ### Using the loyalty bonus
 
@@ -424,7 +436,7 @@ the rules, the blocklist, `/giveaway remove` before the end and a reroll after i
 | The role wasn't pinged                              | The role must be mentionable. Check `/settings show` for the ping role's problem.                                                                |
 | A winner didn't get the winner role                 | Manage Roles, and the bot's highest role must sit above the winner role.                                                                         |
 | A winner got no DM                                  | DMs are off by default (`/settings giveaways set dm-winners`), and closed DMs get nothing. The announcement still pings them.                    |
-| "No one eligible entered"                           | Nobody entered, or every entrant left, was blocked or no longer met the rules at the draw.                                                       |
+| "No one eligible entered"                           | Nobody entered, or every entrant left, was blocked or no longer met the rules at the draw. The mod log says so when a required role was deleted. |
 | A reroll says nobody else can win                   | Everyone left was drawn before, left the server, no longer qualifies, or the entries were deleted 30 days after the end.                         |
 | `/giveaway create` says the server has 25 giveaways | End or cancel one: scheduled and running giveaways count.                                                                                        |
 | The `id` autocomplete is empty                      | You don't pass the staff check for any giveaway's channel, or none fits the subcommand (only ended ones can be rerolled, for example).           |

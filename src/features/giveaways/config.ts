@@ -50,6 +50,13 @@ export const giveaway = {
   /** Scheduled, publishing and open giveaways a server may have at once. */
   maxLivePerServer: 25,
   maxEntries: 50_000,
+  /**
+   * Picks refused at a draw (each one member lookup) before the draw lists the server's members
+   * instead, so a pool of mostly ineligible entrants cannot hold a sync slot for one request each.
+   */
+  maxRefusedPicks: 100,
+  /** Members per page of the server's member list (Discord's maximum). */
+  memberPageSize: 1000,
   minCoinPrize: 1,
   /** Coins per winner. */
   maxCoinPrize: 1_000_000,

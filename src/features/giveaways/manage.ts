@@ -275,6 +275,8 @@ export function rerollRefusal(reason: RerollRefusal, row: Giveaway, replace?: st
       return 'A drop is won by grabbing it first, so it cannot be rerolled.';
     case 'no-eligible':
       return `Nobody else can win ${name}: every other entrant already won, left or no longer qualifies.`;
+    case 'roles-gone':
+      return `Nobody can win ${name}: a required role no longer exists in this server.`;
     case 'not-a-winner':
       return `${replace ? `<@${replace}>` : 'That member'} isn't a current winner of ${name}.`;
     case 'busy':
@@ -285,7 +287,12 @@ export function rerollRefusal(reason: RerollRefusal, row: Giveaway, replace?: st
 }
 
 /** `/giveaway reroll id [winner]`: every current winner, or only `winner`, is redrawn. */
-export async function giveawayRerollCommand(interaction: Cached, db: Db, now = Date.now()) {
+export async function giveawayRerollCommand(
+  interaction: Cached,
+  db: Db,
+  now = Date.now(),
+  clock: () => number = Date.now,
+) {
   const row = target(interaction, db, true);
   if (typeof row === 'string') return interaction.reply(errorReply(row));
   const replace = interaction.options.getUser('winner')?.id;
@@ -293,7 +300,7 @@ export async function giveawayRerollCommand(interaction: Cached, db: Db, now = D
   const result = await rerollGiveaway(
     interaction.client,
     row,
-    replace ? { replace, now } : { now },
+    replace ? { replace, now, clock } : { now, clock },
   );
   if (!result.ok) {
     const current = getGiveaway(db, row.guildId, row.id) ?? row;

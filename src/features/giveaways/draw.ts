@@ -83,23 +83,43 @@ export function drawWeighted(pool: readonly PoolEntry[], count: number, pick: Pi
   return winners;
 }
 
+/** Cuts the pool down once picking people one by one has failed too often. */
+export interface Narrowing {
+  /** `narrow` runs once, after this many failed picks. */
+  after: number;
+  /**
+   * The entries still worth drawing out of `rest` (those not picked yet). It may only drop entries
+   * `verify` would refuse, so every eligible entrant keeps the same odds.
+   */
+  narrow: (rest: readonly PoolEntry[]) => Promise<readonly PoolEntry[]>;
+}
+
 /**
  * Like `drawWeighted`, but each pick must pass `verify` (still in the server, still eligible)
  * before it wins. A failed pick is dropped from the pool and another one drawn, until `count`
- * winners or the pool is empty. `verify` runs once per pick, in order; if it throws, so does this.
+ * winners or the pool is empty. `verify` runs once per pick, in order; if it (or `narrowing`)
+ * throws, so does this.
  */
 export async function drawVerified(
   pool: readonly PoolEntry[],
   count: number,
   pick: PickIndex,
   verify: (userId: string) => Promise<boolean>,
+  narrowing?: Narrowing,
 ): Promise<string[]> {
-  const weighted = new WeightedPool(pool);
+  let weighted = new WeightedPool(pool);
+  const picked = new Set<string>();
   const winners: string[] = [];
+  let failures = 0;
   while (winners.length < count) {
     const userId = weighted.take(pick);
     if (userId === undefined) break;
+    picked.add(userId);
     if (await verify(userId)) winners.push(userId);
+    else if (++failures === narrowing?.after) {
+      const rest = pool.filter((entry) => !picked.has(entry.userId));
+      weighted = new WeightedPool(await narrowing.narrow(rest));
+    }
   }
   return winners;
 }

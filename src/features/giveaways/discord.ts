@@ -8,6 +8,7 @@ import {
   type RESTGetAPIChannelMessageReactionUsersResult,
   type RESTGetAPIChannelMessageResult,
   type RESTGetAPIChannelMessagesResult,
+  type RESTGetAPIGuildMembersResult,
   RESTJSONErrorCodes,
   type RESTPostAPIChannelMessageResult,
   type RESTPostAPICurrentUserCreateDMChannelResult,
@@ -161,6 +162,31 @@ export async function setMemberRole(
   const route = Routes.guildMemberRole(target.guildId, target.userId, target.roleId);
   if (add) await client.rest.put(route, { reason });
   else await client.rest.delete(route, { reason });
+}
+
+/** Every member of the server, a page at a time (needs the Server Members intent). */
+export async function* memberPages(
+  client: Client<true>,
+  guildId: string,
+): AsyncGenerator<APIGuildMember[]> {
+  let after = 0n;
+  for (;;) {
+    const query = new URLSearchParams({
+      limit: String(giveaway.memberPageSize),
+      after: after.toString(),
+    });
+    const members = (await client.rest.get(Routes.guildMembers(guildId), {
+      query,
+    })) as RESTGetAPIGuildMembersResult;
+    yield members;
+    if (members.length < giveaway.memberPageSize) return;
+    const cursor = after;
+    for (const { user } of members) {
+      const id = BigInt(user.id);
+      if (id > after) after = id;
+    }
+    if (after === cursor) throw new Error('Discord returned a member page without advancing');
+  }
 }
 
 /** Not in the server: left or banned (Unknown Member), or the account was deleted (Unknown User). */

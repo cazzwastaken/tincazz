@@ -13,8 +13,9 @@ Player and staff guide: `docs/giveaways.md` (keep it in step with every behavior
 - `requirements.ts`: `evaluateEntry` (the one rule check, at entry and at the draw),
   `entryChecklist` (the ✅/❌ lines), `describeRules` (the card's lines), facts from a cached or an
   API member. Pure.
-- `draw.ts`: `drawWeighted`, `drawVerified` (re-verifies each pick, drops failures, continues) and
-  `poolFingerprint`. Pure; the runner passes `randomInt` from `node:crypto`.
+- `draw.ts`: `drawWeighted`, `drawVerified` (re-verifies each pick, drops failures, continues, and
+  after enough failures lets `narrowing` cut the rest of the pool once) and `poolFingerprint`.
+  Pure; the runner passes `randomInt` from `node:crypto`.
 - `loyalty.ts`: the loyalty bonus (`giveaways.loyalty`): `loyaltyBonus` (pure), the message counts
   read from the ledger's `chat` rows, and `drawPool`, `drawTotals` and `memberLoyalty`.
 - `store.ts`: every read and write of the giveaway tables. A multi-statement change is one
@@ -98,6 +99,18 @@ and clears `cardSyncedAt`.
 - Entrants are verified over REST at every draw, reroll and claim redraw (`drawWinners`: still
   entered, `fetchMember`, `rejoinedSince`, `evaluateEntry`); a lookup error other than Unknown
   Member/User throws so nobody is skipped over a passing failure.
+- A draw never holds a sync slot for one request per entrant: after `maxRefusedPicks` refused
+  picks, `drawWinners` lists the server's members (`memberPages`) and keeps only who qualifies.
+  Narrowing may only drop entrants verification would refuse, and there is no cap that ends a draw
+  with no winners.
+- When deleted required roles leave nobody able to qualify (`unreachableRequiredRoles`, trusting
+  the role cache of an available server only), nobody is looked up. `drawWinners` returns the
+  `missingRoleIds` it acted on; they decide the reroll refusal `roles-gone`, the log, and the card
+  and announcement of that same sync (`Run.rolesGone`). Never work them out again at render time:
+  a role deleted after the draw would be blamed, so a later render omits the reason.
+- A draw can be slow: claim deadlines and `drawnAt` come from the `clock` read after it
+  (`syncGiveaway` and `rerollGiveaway` take one; the scan and the command pass `Date.now`), while
+  expired claims are still judged at the sync's `now`.
 - Leaving the server ends an entry. `giveaway-member-leave.ts` deletes it; when the bot was offline
   for the leave, `rejoinedSince` finds it by a newer join date, at the draw and on Enter and
   Details. Coming back after the end keeps it for rerolls, as a leave after the end does.

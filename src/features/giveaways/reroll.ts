@@ -12,7 +12,7 @@ import {
 } from './store.js';
 
 export type RerollRefusal =
-  'not-ended' | 'coins' | 'drop' | 'no-eligible' | 'not-a-winner' | 'busy';
+  'not-ended' | 'coins' | 'drop' | 'no-eligible' | 'roles-gone' | 'not-a-winner' | 'busy';
 
 export type RerollResult =
   { ok: true; winners: string[]; replaced: string[] } | { ok: false; reason: RerollRefusal };
@@ -21,6 +21,8 @@ export interface RerollOptions {
   /** Replace only this current winner; without it every current winner is redrawn. */
   replace?: string;
   now: number;
+  /** The time when the draw is recorded, after its member lookups. Defaults to `now`. */
+  clock?: () => number;
 }
 
 /**
@@ -33,7 +35,7 @@ export interface RerollOptions {
 export async function rerollGiveaway(
   client: Client<true>,
   row: GiveawayKey,
-  { replace, now }: RerollOptions,
+  { replace, now, clock = () => now }: RerollOptions,
 ): Promise<RerollResult> {
   const { db } = container;
   const current = getGiveaway(db, row.guildId, row.id);
@@ -50,15 +52,17 @@ export async function rerollGiveaway(
   if (current.announcedRound < current.round) return { ok: false, reason: 'busy' };
   const pool = drawPool(db, current, now, new Set(drawn.map((winner) => winner.userId)));
   const slots = replace === undefined ? current.winnerCount : 1;
-  const winners = await drawWinners(client, db, current, pool, slots, now);
-  if (winners.length === 0) return { ok: false, reason: 'no-eligible' };
+  const { winners, missingRoleIds } = await drawWinners(client, db, current, pool, slots, now);
+  if (winners.length === 0) {
+    return { ok: false, reason: missingRoleIds.length > 0 ? 'roles-gone' : 'no-eligible' };
+  }
 
   const replaced = replace === undefined ? holders.slice(0, winners.length) : [replace];
   const next = recordReroll(
     db,
     current,
     { replaced, winners, poolHash: poolFingerprint(pool) },
-    now,
+    clock(),
   );
   return next ? { ok: true, winners, replaced } : { ok: false, reason: 'busy' };
 }
