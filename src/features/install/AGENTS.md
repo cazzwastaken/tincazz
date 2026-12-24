@@ -22,6 +22,7 @@
 
 `permissions.ts` is the one list of server permissions the bot uses (`botPermissions`, each with
 the setup areas it blocks when missing), the invite link's integer (`botPermissionBits`) and
-`inviteUrl`. The README's "Add it to your server" table and integer must match it, and every
-permission `moderation/permissions.ts` checks must be in it under the same name;
+`inviteUrl`. A feature that makes the bot use a new server permission adds it there; the README's
+"Add it to your server" table and integer must match it, and every permission
+`moderation/permissions.ts` checks must be in it under the same name;
 `test/bot-permissions.test.ts` checks both. Request a permission only for code that uses it.

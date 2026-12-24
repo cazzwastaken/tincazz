@@ -198,7 +198,9 @@ thread reads.
   it, whether or not the feature is in use. A server that removes the bot loses its
   rows with everything else (`purgeGuild`), and a channel the bot cannot read never sees them sent
   anywhere else.
-- A failure reply is not remembered, and an answer the bot could not post is not remembered either.
+- A failure reply is remembered like an answer (see "Replying to another message" below). An
+  answer the bot could not post is not remembered, and neither are the out-of-budget notice and
+  the "AI chat is disabled" notice.
 - A reply is a follow-up only when the answered message is a remembered turn of the same
   server and within its time to live. Discord reports the replied-to author whether or not the
   reply pinged, so that alone never counts. Forwards and other non-reply references are ignored.
@@ -297,10 +299,13 @@ the address. The sites it visits see the VPS's IP.
 ### How the budget works
 
 Before each call the bot reserves its worst case (the prompt's UTF-8 bytes, including the scene,
-the search results and the remembered turns, as input tokens plus 4000 output tokens) in one atomic
-SQLite update, and refuses when that would pass the cap. A long conversation therefore reserves
-more than a first question: at the 16,000-token cap a call reserves under $0.002 (the prompt plus up to 4000 answer
-tokens), so the default $1 a day still allows several hundred of them even at the worst case, and
+the search results and the remembered turns, as input tokens plus 8000 output tokens) in one atomic
+SQLite update, and refuses when that would pass the cap. The 8000 output tokens alone are $0.00128
+(at $0.16 per million), so a first question with a few kilobytes of prompt reserves about $0.0015
+to $0.002. A long conversation reserves more: with the 16,000-token memory cap full (64,000
+characters, counted as one input token per byte at $0.05 per million) a call reserves about
+$0.005, and attached files, pictures and opened pages add to that. The default $1 a day therefore
+allows about 200 calls at the full memory cap and 500 to 700 first questions at the worst case, and
 far more at what calls really cost. After the call it settles to the `usage` the response reports: input,
 cached input and completion tokens (reasoning tokens bill as completion). Money is stored as whole
 pico-USD in `ai_chat_budget`, one row per UTC day.
@@ -316,13 +321,25 @@ pico-USD in `ai_chat_budget`, one row per UTC day.
 
 ### What is logged
 
-Only the HTTP status or a failure kind (`timeout`, `network`, `invalid`), and for a search the
-same kinds with its status. Never the message, the API key or a response body.
+Only kinds and numbers: the HTTP status or a failure kind (`timeout`, `network`, `invalid`,
+`empty`), the provider's short error code and request ID, the time taken, the finish reason and the
+completion tokens of an empty answer; for a search its failure kind or HTTP status, and for pages
+and attachments a kind and a count. Never the message, the API key, a URL or a response body.
 
 ### When every answer fails
 
-Members then get the generic failure reply. Check `docker logs`: `the provider answered HTTP <n>`
-is a refusal by the provider (a 403 can be its firewall blocking the bot's IP, a 401 a wrong key),
-`the request failed (timeout|network|invalid)` is a transport problem, and `the answer was empty`
-means the model spent all `max_tokens` on reasoning. An answer that stopped at the token cap is
-posted with a trailing `…`.
+Members then get a failure reply. Check `docker compose logs bot`: every failed call logs one
+line, `AI chat: attempt <n> failed (<what>, ...)`, where `<what>` is one of:
+
+- `HTTP <status>`: a refusal by the provider (a 403 can be its firewall blocking the bot's IP, a
+  401 a wrong key);
+- `timeout`, `network` or `invalid`: a transport problem (no answer in 180 seconds, no connection,
+  or a body that could not be read);
+- `empty`: the model returned no text. With `finish length` after it, it spent all `max_tokens`
+  on reasoning.
+
+The rest of the line is what was known: `code <provider code>`, `<n> ms`, `finish <reason>`,
+`<n> completion tokens`, `request <id>` and `<n> in flight`. Other lines: `AI chat: the reply
+failed (<error name>)` (Discord refused the reply), `AI chat: streaming turned off (refused)` or
+`(no usage reported)`, `AI chat: the web search failed (<reason>)` and `AI chat: pages not opened
+(<kind> x<count>)`. An answer that stopped at the token cap is posted with a trailing `…`.

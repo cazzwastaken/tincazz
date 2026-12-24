@@ -11,8 +11,8 @@ buttons), `/settings autorole`, always-role assignment, the join gate's Verify b
 quarantine. The bot's highest role must sit above every role it assigns or removes. The join gate
 role can never be an auto-role, always-role or the jackpot role (`src/features/gate/AGENTS.md`).
 
-An anti-nuke quarantined caller is refused by `/role`, and a staff bulk run stops once its starter
-is quarantined (`stopReason`); always-role runs have no actor and are not affected.
+A staff bulk run stops once its starter is anti-nuke quarantined (`stopReason`); always-role runs
+have no actor and are not affected. What quarantine refuses: `src/features/antinuke/AGENTS.md`.
 
 The hourly job (`job.ts`) lists members over REST a page at a time (`guild.members.list` with
 `cache: false`, pages one after another), never `guild.members.fetch()`: that keeps the whole

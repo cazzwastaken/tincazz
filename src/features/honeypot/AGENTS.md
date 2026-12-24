@@ -22,7 +22,7 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
-- Both DMs name the server through `serverName` (`ui/names.ts`), never the raw name.
+- Both DMs name the server as `src/features/ui/AGENTS.md` says, never by the raw name.
 - The bot-wide DM budget (`takeDm`) is for softban DMs only. Exempt members' DMs have their own
   per-member cooldown (`tryNotify`, `notifyCooldownMs`), so staff posting there can't use up the
   DMs meant for a raid.
@@ -58,6 +58,6 @@ The bot needs Ban Members, and so does the staff member running `/settings honey
 softbans on their behalf). The bot also needs View Channel, Send Messages and
 Manage Messages in the honeypot channel, and Manage Channels there to rename it. It softbans with
 `deleteMessageSeconds: 3600` and cannot ban members whose highest role is at or above the bot's.
-A ban with `deleteMessageSeconds` above 0 calls `markOwnBanPurge` first, and every message delete
-calls `markOwnDelete` first (see the root notes). Channel renames are not counted by anti-nuke or
+Its ban and its message deletes are marked as the bot's own first (the rule is in
+`src/features/moderation/AGENTS.md`). Channel renames are not counted by anti-nuke or
 logged from the audit log.

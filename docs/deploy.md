@@ -28,6 +28,23 @@ while the bot is online; if the bot leaves or the server is deleted, only the ow
 
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 
+## CI and dependency updates
+
+- `ci.yml` runs a `static` job (lint, typecheck, build, and a check that `pnpm db:generate`
+  leaves `drizzle/` unchanged) and the tests in 4 shards, gathered by the `check` job; on pull
+  requests `docker` also builds the image. `nightly.yml` runs the tests daily with a random
+  `FUZZ_SEED`.
+- `main` takes changes through a pull request with `check` and `docker` green. Keep the `check`
+  job's name, and list every job that must pass in its `needs`.
+- `docker.yml` (pushes to `main` and `v*` tags) runs CI, publishes the image and, for `main`,
+  deploys it. Only its `publish` job may write packages.
+- Actions are pinned to a commit SHA with the version as a comment.
+- Dependabot opens weekly pull requests with conventional prefixes (`chore(deps)` for npm,
+  `ci(deps)` for actions, `build(deps)` for Docker).
+- Node majors are upgraded by hand, only to LTS releases, in `.node-version`, the `engines` of
+  `package.json` and the Dockerfile together. Newer images can drop tools the Dockerfile relies
+  on: `node:25` no longer ships corepack, so `corepack enable` fails there.
+
 ## One-time VPS setup
 
 After [installing Docker](https://docs.docker.com/engine/install/):

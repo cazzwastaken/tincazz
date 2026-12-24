@@ -18,7 +18,9 @@ Player and staff guide: `docs/giveaways.md` (keep it in step with every behavior
   Pure; the runner passes `randomInt` from `node:crypto`.
 - `loyalty.ts`: the loyalty bonus (`giveaways.loyalty`): `loyaltyBonus` (pure), the message counts
   read from the ledger's `chat` rows, and `drawPool`, `drawTotals` and `memberLoyalty`.
-- `store.ts`: every read and write of the giveaway tables. A multi-statement change is one
+- `store.ts`: every write of `giveaways`, entries and winners, and most reads (`loyalty.ts`
+  reads entries for its sums, `create.ts` looks a replayed command up by `creationId`, and
+  `settings.ts` owns `giveaway_blocks` and the settings columns). A multi-statement change is one
   transaction; every status change is guarded by the status it was read with.
 - `settings.ts`: the server's manager role, default ping role, winner DMs, loyalty default and blocklist;
   `settings-command.ts` is `/settings giveaways`.
@@ -40,9 +42,10 @@ giveaways go). `cleanup.ts` (run by `role-delete.ts`) clears a deleted role from
 
 Statuses only move forward: `scheduled` → `publishing` → `open` → `ended`, or `cancelled` /
 `deleted`. `nextSyncAt` is the one scheduling column: the scan syncs every row due, at most
-`maxConcurrentSyncs` at once, open ones past their end first. Anything that needs the card or the
-result re-rendered sets `nextSyncAt` (`requestGiveawayCardRefresh`, debounced by `cardRefreshAt`)
-and clears `cardSyncedAt`.
+`maxConcurrentSyncs` at once, open ones past their end first. An entry-count change only
+brings `nextSyncAt` forward (`requestGiveawayCardRefresh`, debounced by `cardRefreshAt`): the
+open step compares the count. Any other change to the card or the result must also clear
+`cardSyncedAt`, as the writes in `store.ts` do.
 
 `syncGiveaway` takes one row as far as it can go now (`advance`, up to `maxSteps`):
 
@@ -52,8 +55,9 @@ and clears `cardSyncedAt`.
   (`endsAt` = the card edit's time + duration).
 - `open`: imports legacy reactors once (`legacyReactions`), refreshes the card when the entry
   count moved, draws at `endsAt`.
-- `ended`: delivers each part once: the ended card, the announcement of the latest round, winner
-  DMs, the winner role, the repeat, claim deadline redraws.
+- `ended`: delivers each part once (`deliver`): the ended card; then per round not announced
+  yet, the winner role, the announcement, the winner DMs; then the repeat and claim deadline
+  redraws.
 - `cancelled`: edits the card to say so (posts the note first if it was publishing).
 
 ## Idempotency (every step can run again after a crash)
@@ -89,9 +93,9 @@ and clears `cardSyncedAt`.
 - Claim windows: a round past `maxClaimRedraws` (rerolls count) is final and its winners get no
   claim deadline, since nothing could replace them. A reroll is refused (`busy`) while the
   previous round is not announced yet (`announcedRound < round`).
-- The staff check (`giveawayStaffProblem`) needs View Channel plus Manage Messages in the
-  giveaway's channel (or the manager role with View Channel and Send Messages); its refusals and
-  the autocomplete never tell a non-staff member which giveaway numbers exist.
+- The staff check is `giveawayStaffProblem`; who passes it is stated once, in
+  `src/commands/admin/AGENTS.md`. Its refusals and the autocomplete never tell a non-staff member
+  which giveaway numbers exist.
 - An explicit `ping` role that is not mentionable needs Mention Everyone for both the bot and the
   host in the channel; the server's default ping role only needs the bot's.
 - Every message the bot sends sets explicit `allowed_mentions`: the setup note allows only its

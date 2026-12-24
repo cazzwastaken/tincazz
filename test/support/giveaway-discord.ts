@@ -1,6 +1,7 @@
-import { type Client, DiscordAPIError, RESTJSONErrorCodes, Routes } from 'discord.js';
+import { type Client, RESTJSONErrorCodes, Routes } from 'discord.js';
 import { vi } from 'vitest';
 import { giveaway } from '../../src/features/giveaways/config.js';
+import { apiError } from './discord-errors.js';
 
 export const botId = '1';
 const discordEpoch = 1_420_070_400_000n;
@@ -10,14 +11,7 @@ export function snowflakeAt(time: number, n = 0): string {
   return ((BigInt(time) - discordEpoch) * 4_194_304n + BigInt(n)).toString();
 }
 
-export function apiError(
-  code: number,
-  status: number,
-  method = 'GET',
-  route = '/',
-): DiscordAPIError {
-  return new DiscordAPIError({ message: `Error ${code}`, code }, code, status, method, route, {});
-}
+export { apiError };
 
 export const unknownMessage = () => apiError(RESTJSONErrorCodes.UnknownMessage, 404);
 export const missingAccess = () => apiError(RESTJSONErrorCodes.MissingAccess, 403);

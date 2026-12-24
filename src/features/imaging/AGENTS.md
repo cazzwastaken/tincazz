@@ -66,8 +66,14 @@ The detail is in `docs/internals/`. Read the file before changing its area:
   and `test/fuzz-imaging-templates.test.ts` for its arguments.
 - **A quote theme**: add it to `quoteThemes`; it must pass the contrast test. Its name is a prefix
   token and a slash choice, so one short lowercase word. Player rules: `docs/quotes.md`.
-- **An effect**: one `defineEffect` entry in `effect-registry.ts` (help, aliases, autocomplete and
-  usage derive from it) with its implementation, and a row in `docs/effects.md`. Steps below.
+- **An effect**: follow the steps and the contract in
+  [image-effects.md](../../../docs/internals/image-effects.md). Not to forget: one `defineEffect`
+  entry in `effect-registry.ts` (help, aliases, autocomplete and usage derive from it; the
+  implementation never imports the registry); output no wider than `maxWidth` and `budget` passed
+  to anything that makes frames; `frameWise: true` only when each output frame comes from its own
+  source frame alone; randomness from `seededRandom`; a name that is one lower-case word no other
+  command uses (`test/image-effect-commands.test.ts`); a test in `test/imaging-effects.test.ts`
+  or `test/imaging-more-effects.test.ts`; a row in `docs/effects.md`.
 - **A warp**: its field, a function calling `poseWarp` or `motionWarp`, a `warp` family entry, the
   tables of `test/imaging-warps.test.ts`, a `docs/effects.md` row
   ([image-warps.md](../../../docs/internals/image-warps.md)).
@@ -113,29 +119,6 @@ that started keeps it, failed or not. A branch that makes no image but should st
 `keepImageCooldown()` (`/act stats`). "Caption message" is not wrapped: its modal renders later,
 outside the command, so opening it is what the cooldown limits. The denial text is still
 Sapphire's, sent by `listeners/command-denied.ts`. `test/image-cooldown.test.ts` covers it.
-
-## Adding an effect
-
-1. Write `(frames: Frames, ...) => Frames | Promise<Frames>` in any file of this folder, using
-   `effect-kit.ts` (`mapPages`, `mapBytes`, `mapPagePixels`, `animate`, `motionFrames`, ...).
-   Never import the registry from it.
-2. Add one entry to `registry` under its family's comment (a new family also goes in
-   `effectFamilies`). `apply` gets `{ value, signal, maxWidth, budget }`: keep the output no wider
-   than `maxWidth` (the size ladder rung) and pass `budget` to anything that makes frames.
-3. For a value, set `param` (colour or integer); parsing and suggestions come from
-   `effect-params.ts`.
-4. Set `frameWise: true` only when every output frame comes from its own source frame alone, at one
-   size whatever the frame count.
-5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts`, and for a new value
-   kind `effect-params.ts`'s.
-
-Prefer a sharp operation per page (`mapPages`; restore alpha with `copyAlpha` after one that
-changes it). Anything random comes from `seededRandom`, drawn before pages render, so output is the
-same every time. A still turned into motion loops forever (`motionLoop`); an animation keeps its
-loop count. The name is one lower-case word no other command uses as a name or alias
-(`test/image-effect-commands.test.ts`). Add a favourite to `popularPicks` (`effect-choices.ts`)
-if it deserves it, and take one out: the list is full at 25. The full contract (sampling, `outputPage`, loop cycles, value
-parsing) is in [image-effects.md](../../../docs/internals/image-effects.md).
 
 ## Pipes
 

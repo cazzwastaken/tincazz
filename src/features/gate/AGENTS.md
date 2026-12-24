@@ -22,6 +22,6 @@ that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `setting
   other), and `/settings gate` needs Manage Server and Manage Roles (and Kick Members to turn the
   age kick on).
 - Channel permissions stay the admin's job.
-- The age kick DM names the server through `serverName` (`ui/names.ts`): never a raw name.
+- The age kick DM names the server as `src/features/ui/AGENTS.md` says: never a raw name.
 - Successful verifications are not logged; age kicks are automatic cases, the first few per minute
   with a card and the rest in one `gate_kicks` summary.

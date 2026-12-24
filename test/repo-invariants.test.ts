@@ -18,6 +18,9 @@ function walk(dir: string): string[] {
 }
 
 const srcFiles = walk('src');
+const testFiles = walk('test');
+/** Every nested guide: the ones under `src/`, and the tests' own. */
+const nestedGuides = [...srcFiles, ...testFiles].filter((file) => file.endsWith('/AGENTS.md'));
 const stripComments = (code: string) =>
   code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
@@ -87,28 +90,29 @@ describe('repo invariants', () => {
   });
 
   it('pairs every nested AGENTS.md with a CLAUDE.md that imports it', () => {
-    const nested = srcFiles.filter((file) => file.endsWith('/AGENTS.md'));
+    const nested = nestedGuides;
     expect(nested.length).toBeGreaterThan(0);
+    expect(nested, 'test/AGENTS.md is the guide to writing tests').toContain('test/AGENTS.md');
     const bad = nested.filter((file) => {
       const sibling = join(root, dirname(file), 'CLAUDE.md');
       return !existsSync(sibling) || readFileSync(sibling, 'utf8').trim() !== '@AGENTS.md';
     });
     expect(
       bad,
-      'Each src/**/AGENTS.md needs a sibling CLAUDE.md containing exactly "@AGENTS.md".',
+      'Each nested AGENTS.md needs a sibling CLAUDE.md containing exactly "@AGENTS.md".',
     ).toEqual([]);
-    const orphans = srcFiles.filter(
+    const orphans = [...srcFiles, ...testFiles].filter(
       (file) => file.endsWith('/CLAUDE.md') && !nested.includes(`${dirname(file)}/AGENTS.md`),
     );
     expect(
       orphans,
-      'A src/**/CLAUDE.md without a sibling AGENTS.md: add the AGENTS.md or remove it.',
+      'A nested CLAUDE.md without a sibling AGENTS.md: add the AGENTS.md or remove it.',
     ).toEqual([]);
   });
 
   it('keeps every AGENTS.md small enough to read whole', () => {
     // Agents load these whole before working in a folder, so they stay rules and pointers.
-    const tooBig = ['AGENTS.md', ...srcFiles.filter((file) => file.endsWith('/AGENTS.md'))]
+    const tooBig = ['AGENTS.md', ...nestedGuides]
       .map((file) => ({
         file,
         bytes: statSync(join(root, file)).size,
@@ -134,7 +138,7 @@ describe('repo invariants', () => {
           .filter((name) => name.endsWith('.md'))
           .map((name) => `${dir}/${name}`),
       ),
-      ...srcFiles.filter((file) => file.endsWith('/AGENTS.md')),
+      ...nestedGuides,
     ];
     for (const doc of docs) {
       const text = read(doc);
@@ -145,7 +149,8 @@ describe('repo invariants', () => {
         if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) refs.add(join(dirname(doc), target));
       }
       for (const m of text.matchAll(/`(docs\/[\w./-]+\.md)`/g)) refs.add(m[1] as string);
-      for (const m of text.matchAll(/(src\/[\w./-]*AGENTS\.md)/g)) refs.add(m[1] as string);
+      for (const m of text.matchAll(/((?:src|test)\/[\w./-]*AGENTS\.md)/g))
+        refs.add(m[1] as string);
       for (const ref of refs) {
         if (!existsSync(resolve(root, ref))) missing.push(`${doc}: ${ref}`);
       }
@@ -153,6 +158,38 @@ describe('repo invariants', () => {
     expect(
       missing,
       'These paths are referenced but do not exist. Fix the link or create the file.',
+    ).toEqual([]);
+  });
+
+  it('names only identifiers that exist in the developer guides', () => {
+    // A backticked camelCase name (`settleStake`, `runAnimatedGame()`) in an AGENTS.md or in
+    // docs/internals must be a word somewhere in the code, the tests or a config file: a guide
+    // that names a renamed or removed function sends its reader looking for nothing.
+    const code = [
+      ...[...srcFiles, ...testFiles].filter((file) => !file.endsWith('.md')),
+      'biome.json',
+      'tsconfig.json',
+      'pnpm-workspace.yaml',
+    ]
+      .map(read)
+      .join('\n');
+    const known = new Set(code.match(/[A-Za-z_$][\w$]*/g));
+    const guides = [
+      'AGENTS.md',
+      ...nestedGuides,
+      ...readdirSync(join(root, 'docs/internals'))
+        .filter((name) => name.endsWith('.md'))
+        .map((name) => `docs/internals/${name}`),
+    ];
+    const unknown = guides.flatMap((guide) =>
+      [...read(guide).matchAll(/`([a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+)(?:\([^`\n]*\))?`/g)]
+        .map((m) => m[1] as string)
+        .filter((name) => !known.has(name))
+        .map((name) => `${guide}: ${name}`),
+    );
+    expect(
+      unknown,
+      'These guides name an identifier that is nowhere in src/, test/ or the config files. It was renamed or removed: fix the guide.',
     ).toEqual([]);
   });
 

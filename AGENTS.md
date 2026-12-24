@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Most folders under `src/` have their own AGENTS.md: read it before changing that folder. Put
-feature detail there or in `docs/internals/`, and state each rule once (sizes are tested).
+Most folders under `src/`, and `test/`, have their own AGENTS.md: read it before changing that
+folder. Put feature detail there or in `docs/internals/`, and state each rule once (sizes are
+tested).
 
 ## Project
 
@@ -15,30 +16,46 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 
 ## Commands
 
-`pnpm dev` (tsx watch, loads `.env`), `pnpm build` (to `dist/`), `pnpm start` (compiled bot),
-`pnpm check` (lint, typecheck, test, build), `pnpm lint` / `pnpm lint:fix` (Biome: TS, JSON,
-Markdown format), `pnpm typecheck` (`src/` and `test/`), `pnpm test` (Vitest;
-`pnpm test test/<name>.test.ts`, `pnpm test -t "<name>"`), `pnpm test:changed` (tests affected
-since `origin/main`), `pnpm db:generate` (migration from `src/db/schema.ts`).
+- `pnpm check`: lint, typecheck, test, build. `pnpm lint` / `pnpm lint:fix` (Biome: TS, JSON and
+  Markdown format), `pnpm typecheck` (`src/` and `test/`), `pnpm build` (to `dist/`).
+- `pnpm test test/<name>.test.ts` or `pnpm test -t "<name>"`: one file takes a few seconds, so
+  run the files you touch as you go. `pnpm test` is the whole suite, about 4 minutes locally (CI
+  splits it into 4 shards); `pnpm test:changed` runs the tests affected since `origin/main`.
+- `FUZZ_SEED=<integer> pnpm test ...` replays a failed property test (see `test/AGENTS.md`).
+- `pnpm db:generate --name <change>`: a migration from `src/db/schema.ts`.
+- `pnpm dev` (tsx watch, loads `.env`) and `pnpm start` (compiled bot) need a real
+  `DISCORD_TOKEN`: there is no offline mode, so verify a change with tests, not by running the bot.
 
 ## Where to change things
 
-- Add a slash command: `src/commands/<category>/<name>.ts` (prefix aliases are `aliases` in its
-  constructor options), logic in `src/features/<name>/`, a test in `test/`.
-- Add a game: `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, one
-  transactional settle using `settleStake`), a command and button handler in
-  `src/interaction-handlers/` running through `runAnimatedGame`, game-channel gate
-  (`gameChannelDenied`), `test/<game>-evaluate.test.ts`, `/help` topic, `docs/games.md`.
-- Add an env variable: zod schema in `src/config/env.ts`, `.env.example`, `test/env.test.ts`.
-- Show or parse the command prefix: `serverPrefix(guildId)` (`src/features/settings/prefix.ts`),
-  never `client.options.defaultPrefix` or a hard-coded `?`: `COMMAND_PREFIX` is only the default,
-  and each server can replace it with `/settings prefix set` (resolved by `fetchPrefix` in
-  `src/client.ts`). A prefix command's arguments start after `args.commandContext.commandPrefix`.
-- Make the bot use a new server permission: `botPermissions` in
-  `src/features/install/permissions.ts` (with the setup areas it blocks), the README's "Add it to
-  your server" table and invite integer (`test/bot-permissions.test.ts`), and, for a moderation
-  tool, `moderation/permissions.ts` under the same name.
-- Add a listener or handler: one file in `src/listeners/` or `src/interaction-handlers/`.
+- A slash command: `src/commands/<category>/<name>.ts` (prefix aliases are `aliases` in its
+  constructor options), `everywhere` or `serverOnly` for its install types (a utility also goes in
+  `utilityCommands`: `src/features/install/AGENTS.md`), logic in `src/features/<name>/`, a test in
+  `test/`, its `/help` topic and the README feature list.
+- A game: read [docs/decisions.md](docs/decisions.md) first (more casino games are recommended
+  against). Then `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, a settle as
+  `src/features/animation/AGENTS.md` says), a command and a button handler behind
+  `gameChannelDenied`, `test/<game>-evaluate.test.ts`, a `/help` topic, `docs/games.md`.
+- An image command: `src/commands/image/AGENTS.md` (`runPrefixImage` for the prefix form,
+  `imageCooldown` around the others).
+- A `/settings` subcommand: a handler `(interaction, deps: SettingsDeps)` in the owning feature's
+  `settings-command.ts`, added to `handlers` in `src/commands/admin/settings.ts`; then
+  `pnpm test test/settings-registration.test.ts -u`. Rules: `src/features/settings/AGENTS.md`.
+- A destructive staff command: a Confirm prompt through `src/features/ui/confirm.ts` (a kind in
+  `confirmKinds`, its action in `src/interaction-handlers/confirm-buttons.ts`).
+- A scheduled job: a `Job` added to `startJobs` in `src/listeners/ready.ts`
+  (`src/features/scheduler/AGENTS.md`).
+- A table with a row per member: `src/features/members/AGENTS.md` (departed members are purged).
+- An env variable: the zod schema in `src/config/env.ts`, `.env.example` (same commit) and
+  `test/env.test.ts`. Read configuration only through `parseEnv`, never `process.env` elsewhere.
+- Showing or parsing the command prefix: `serverPrefix(guildId)`
+  (`src/features/settings/prefix.ts`), never `client.options.defaultPrefix` or a hard-coded `?`:
+  `COMMAND_PREFIX` is only the default, and each server can replace it with `/settings prefix set`
+  (resolved by `fetchPrefix` in `src/client.ts`). A prefix command's arguments start after
+  `args.commandContext.commandPrefix`.
+- A new server permission for the bot: `botPermissions` and the README table
+  (`src/features/install/AGENTS.md`), and, for a moderation tool, `moderation/permissions.ts`.
+- A listener or handler: one file in `src/listeners/` or `src/interaction-handlers/`.
 
 Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and update its guide.
 
@@ -52,88 +69,85 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
 - Moderation: `moderation` and `src/commands/admin/AGENTS.md`. Join gate `gate`, ban appeals
   `appeals`, anti-nuke `antinuke`; all in `docs/moderation.md`.
 - AI chat (prompt, model, prices, budget): `ai-chat`; `docs/ai-chat.md`.
-- Tickets: `tickets`; `docs/tickets.md`.
-- Log event or route: `logs`. `/settings` or a new per-server setting: `settings`. Commands usable
-  as a user app: `install`.
+- Tickets: `tickets`; `docs/tickets.md`. Reminders: `reminders`; `docs/reminders.md`.
+- Leaderboards and `/stats`: `stats`. Log event or route: `logs`. `/settings` or a new per-server
+  setting: `settings`. `/setup`: `setup`. `/role` and always-roles: `roles`. Commands usable as a
+  user app: `install`.
+- Shared: game playback `animation`, cards, names and Confirm prompts `ui`, duration parsing
+  `duration`, periodic jobs `scheduler`, data of departed servers `guilds` and members `members`.
 
 ## Before you finish
 
-1. `pnpm check` passes. CI runs these steps, plus a check that `pnpm db:generate` leaves
+1. `pnpm check` passes. CI runs the same steps, plus a check that `pnpm db:generate` leaves
    `drizzle/` unchanged.
-2. New behavior and bug fixes have tests in `test/`; anything parsing user input has fast-check
-   tests; anything moving coins is in `test/fuzz-economy.test.ts`.
+2. New behavior and bug fixes have tests (`test/AGENTS.md` says which kinds).
 3. Docs match the change: the layout below, the README feature list, the `/help` topic, the
-   feature's guide in `docs/` (`games.md` for rule changes), `docs/privacy.md` when what is stored
-   or sent elsewhere changes, `.env.example`, and `CONTRIBUTING.md` for a changed convention.
-4. Commits follow "Git rules".
+   feature's guide in `docs/` (`games.md` for rule changes) and its AGENTS.md, `docs/privacy.md`
+   when what is stored or sent elsewhere changes, and `CONTRIBUTING.md` (the human-facing summary
+   of these rules) for a changed convention.
+4. Commits follow "Git and secrets".
 
 ## Layout
 
-A feature's detail is in its AGENTS.md where it has one.
+A path marked `*` has an AGENTS.md saying what it holds; "Where to change things" says which
+feature a topic belongs to.
 
 ```
 src/
-  index.ts        entry point: parse env, create client, size image work to the CPUs, log in,
-                  shutdown and process errors (an unhandled rejection is logged; an uncaught
-                  exception shuts down and exits 1)
+  index.ts        entry point: env, client, image concurrency, login, shutdown, process errors
+                  (an unhandled rejection is logged; an uncaught exception exits 1)
   shutdown.ts     `createShutdown` (once, bounded); `track` work, `stopOnShutdown` timers
   healthcheck.ts  Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
-  client.ts       builds the SapphireClient (intents, logger, mention policy, piece path)
+  client.ts       builds the SapphireClient (intents, caches, logger, mention policy, piece path)
   logger.ts       `RedactingLogger`: drops Discord request bodies, masks webhook tokens
   config/env.ts   zod schema for environment variables
-  db/             SQLite schema (Drizzle), `openDatabase`, snapshots
-  commands/       one file per command, grouped in folders by category
-    admin/        staff moderation, /setup, /settings, /role, /antinuke, /giveaway, /tickets
-    economy/      /balance, /daily, /collect, /bailout (and `?` forms), /eco, /coins history
-    general/      /ping, /help, /remind, /explain (slash only), /ticket (checks at runtime)
-    image/        image, effect, avatar template and social commands
-    misc/         gamba, coinflip, dice
-    stats/        /stats, /leaderboard
-  features/       plain feature logic, one folder per feature (not auto-loaded)
-    ai-chat/      LLM answers to @-mentions and `/explain`
-    antinuke/     anti-nuke tracker, quarantine, alerts
-    animation/    shared game frame playback, `runAnimatedGame`
-    appeals/      ban appeals
+  db/             * SQLite schema (Drizzle), `openDatabase`, snapshots
+  commands/       one file per command, in folders by category: `admin/` *, `economy/`,
+                  `general/`, `image/` *, `misc/` * (games), `stats/`
+  features/       plain feature logic, one folder per feature (not auto-loaded); `*` has a guide
+    ai-chat/      *
+    animation/    *
+    antinuke/     *
+    appeals/      *
     backup/       the daily `database-backup` job (snapshots into `backups/`, newest 7 kept)
-    coinflip/     coinflip challenges and rake
-    dice/         2d6 dice game
-    duration/     the shared duration parser (`30m`, `7d`; compound `1h30m` for reminders), used
-                  by giveaways, moderation and reminders, and `durationText`
-    economy/      wallets and ledger (`settleStake`); the only code that changes balances
-                  (`features/guilds` `purgeGuild` deletes a departed server's rows)
-    gamba/        slot spins, odds and the pot
-    gate/         the join gate
-    giveaways/    giveaways and drops, verified weighted draws and their runner
-    guilds/       data of departed servers, `purgeGuild`
-    halloffame/   reaction-triggered Hall of Fame
-    health/       the heartbeat file the healthcheck reads (removed as the process starts, touched
-                  every 30 s while the gateway is ready)
-    help/         the paged `/help` card and topics
-    honeypot/     honeypot channel softban, warning card and name rotation
-    imaging/      image commands' logic, URL allowlist, avatar templates
-    install/      install types, utility lists, handler base class, bot permissions and invite
-    logs/         log routes, events and cards
-    members/      departed members: hidden from boards, daily reconcile, purge after 30 days
-    moderation/   cases, member and channel actions, mod log
+    coinflip/     *
+    dice/         *
+    duration/     *
+    economy/      *
+    gamba/        *
+    gate/         *
+    giveaways/    *
+    guilds/       *
+    halloffame/   *
+    health/       the heartbeat file the healthcheck reads (removed at startup, touched every
+                  30 s while the gateway is ready) and the gateway watchdog (`gatewayReady`,
+                  restart after a long outage)
+    help/         *
+    honeypot/     *
+    imaging/      *
+    install/      *
+    logs/         *
+    members/      *
+    moderation/   *
     presence/     the bot's rotating status
-    reminders/    personal reminders, delivery timer and prune job
-    roles/        always-roles, `/role`
-    scheduler/    the hourly tick that runs periodic jobs (started from the ready listener)
-    settings/     per-guild settings store (command prefix included) and `/settings show`
-    setup/        the private `/setup` card and the welcome card
-    social/       `/ship` and `/act`
-    stats/        read-only profile, recent plays and leaderboard queries, `lb:*` custom IDs, cards
-    tickets/      support tickets: panels, actions, transcripts, auto-close
-    ui/           shared Components V2 card helpers, `card-sync.ts`, `names.ts`
+    reminders/    *
+    roles/        *
+    scheduler/    *
+    settings/     *
+    setup/        *
+    social/       *
+    stats/        *
+    tickets/      *
+    ui/           * (shared cards, `card-sync.ts`, `confirm.ts`, `names.ts`)
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands without the bot
-  interaction-handlers/  component and modal handlers
-  listeners/      Discord and Sapphire event listeners
+  interaction-handlers/  * component and modal handlers
+  listeners/      * Discord and Sapphire event listeners
 assets/           `fonts/` (OFL), `petpet/` hand sprites, `effects/` CC0 overlay sheets
 drizzle/          generated SQL migrations, committed and shipped in the image
-test/             Vitest tests (`test/support/` has shared helpers)
+test/             * Vitest tests (`test/support/` has shared helpers)
 docs/             player, staff and operator guides (`deploy.md`), `privacy.md`, `terms.md`,
-                  `decisions.md`, `moderation-live-test.md` (checklist before a moderation
-                  rollout), `internals/` (developer detail linked from nested AGENTS.md)
+                  `decisions.md`, `moderation-live-test.md` (before a moderation rollout),
+                  `internals/` (developer detail linked from the guides)
 .github/          CI, image publishing, Dependabot, issue forms, PR template, CODEOWNERS
 ```
 
@@ -146,16 +160,18 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 
 - SQLite through better-sqlite3 and Drizzle. `better-sqlite3` must stay `true` in `allowBuilds` in
   `pnpm-workspace.yaml`, or its native binary is never built.
-- Change `src/db/schema.ts`, then run `pnpm db:generate --name <change>` and commit both. CI fails
-  when the schema and the migrations drift apart.
+- Change `src/db/schema.ts`, then run `pnpm db:generate --name <change>` and commit both.
 - Migrations from `drizzle/` are applied on startup and only move forward, and a push to `main`
   deploys them with no rollback, so keep each one safe to run once. `openDatabase` snapshots an
   existing database into `backups/` before applying pending ones and throws (the bot does not
-  start) when it cannot. `test/db-backup.test.ts` upgrades a database from an old release.
+  start) when it cannot. `test/db-backup.test.ts` upgrades a database from an old release. More in
+  `src/db/AGENTS.md`.
 - Coin amounts and timestamps (epoch milliseconds, UTC) are integers.
-- Every table with a `guild_id` column is added to `guildTables` (`src/features/guilds/purge.ts`),
-  so `purgeGuild` deletes it with the rest of a departed server's data
-  (`test/guild-cleanup.test.ts` checks this).
+- Every table with a `guild_id` column is deleted with a departed server's data:
+  `src/features/guilds/AGENTS.md`.
+- Every column storing a channel or role ID is cleared by a cleanup registered in
+  `src/features/settings/cleanup.ts`, or listed with its reason in `notCleared` in
+  `test/settings-cleanup.test.ts`, which checks both.
 
 ## Discord and Sapphire
 
@@ -168,10 +184,6 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
   set (one server, development only); install types and contexts apply to global commands only.
   Commands implement `registerApplicationCommands` and `chatInputRun` (plus `contextMenuRun` for a
   context menu). Prefer slash commands for new user-facing features.
-- **Every command and context menu picks `everywhere` or `serverOnly`** (`features/install`), so
-  enabling User Install cannot expose a server command by default; a utility also goes in
-  `utilityCommands`. Server components and modals extend `ServerInteractionHandler`. Rules,
-  including utility and DM handlers: `src/features/install/AGENTS.md`.
 - **Intents** (`src/client.ts`): Guilds, GuildModeration, GuildMessages, GuildMessageReactions,
   AutoModerationExecution, MessageContent and GuildMembers. Request only what a feature needs.
   `MessageContent` (prefix commands) and `GuildMembers` (joins, leaves, member fetches) are
@@ -180,30 +192,32 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 - **Partials** (`src/client.ts`): `Partials.Message` lets the delete events include an uncached
   honeypot card so it can be re-posted, and `Partials.GuildMember` lets `guildMemberRemove` fire
   for an uncached member (after a restart, say). Do not remove either.
-- **The bot's own deletes and bans**: anything that makes the bot delete a user's message calls
-  `markOwnDelete` first, and any ban it sends with `deleteMessageSeconds` above 0 calls
-  `markOwnBanPurge(guildId, userId)` first (`moderation/own-deletes.ts`). Bans and kicks by staff
-  commands count toward anti-nuke in `writeCheckedMember` (`src/features/antinuke/AGENTS.md`).
-- **Roles**: anything that assigns or removes a role needs Manage Roles and the bot's highest role
-  above it; see `src/features/roles/AGENTS.md` and, for the join gate role,
-  `src/features/gate/AGENTS.md`.
+- **Caches** are bounded by `cacheLimits` in `src/client.ts`: messages only. Never limit or sweep
+  members: `guild.members.cache` is read as the current membership. A periodic job reads a roster
+  in REST pages (`guild.members.list` with `cache: false`, as `memberPages` does), never
+  `guild.members.fetch()`, which keeps every member in memory.
+- **Connectivity**: never read `client.ws.status` (it stays ready after the connection is lost);
+  use `gatewayReady` from `src/features/health/`.
+- **Imports**: a piece imports a feature through its `index.ts`, unless the feature's guide keeps
+  a file out of it.
+- **Rules kept in their guides**: install types and handler base classes
+  (`src/features/install/AGENTS.md`); marking the bot's own deletes and ban purges
+  (`src/features/moderation/AGENTS.md`); what counts toward anti-nuke
+  (`src/features/antinuke/AGENTS.md`); assigning or removing roles
+  (`src/features/roles/AGENTS.md`, `src/features/gate/AGENTS.md`).
+- **One process**: jobs, timers and in-memory state assume it, and Discord requires sharding at
+  2,500 servers: [docs/internals/scaling.md](docs/internals/scaling.md).
 
 ## Conventions
 
-- `CONTRIBUTING.md` is the human-facing summary of these rules. When a convention here changes,
-  update it there too.
 - Use `.js` extensions in relative imports (NodeNext ESM), and `import type` for type-only imports.
   `pnpm lint` enforces both (`useImportExtensions` with `forceJsExtensions`, `useImportType`).
 - Write erasable TypeScript only (`erasableSyntaxOnly`, so `pnpm typecheck` enforces it): no
   parameter properties, `enum` or `namespace`; use plain fields and a `const` object or a union of
-  strings. `tsx` and the build would accept them, but Sapphire loads pieces with Node's `import()`,
-  which in Vitest reads `.ts` through type stripping (`test/support/resolve-ts.ts`) and rejects
-  them, so the piece fails to load.
-- `/settings` configures, the top-level moderation commands act. Settings subcommands use
-  `set`/`clear` for a single value and `add`/`remove` for a list; the exceptions and the rules for
-  a new setting are in `src/features/settings/AGENTS.md`.
-- Read configuration only through `parseEnv` in `src/config/env.ts`. Add new variables to the zod
-  schema **and** to `.env.example` in the same commit. Do not read `process.env` elsewhere.
+  strings. Sapphire loads pieces with Node's `import()`, which in Vitest strips types
+  (`test/support/resolve-ts.ts`) and rejects anything else, so the piece fails to load.
+- `/settings` configures, the top-level moderation commands act
+  (`src/features/settings/AGENTS.md`).
 - Feature logic goes in `src/features/<name>/` with an `index.ts` public surface; commands and
   listeners stay thin and call into it. Game/feature config (emojis, odds, role IDs) lives in the
   feature folder.
@@ -214,19 +228,16 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 
 ## Economy and games
 
-- Rule changes also update `docs/games.md` and the `/help` cards (built from config, but check the
-  prose).
-- Payout targets and volatility rules: `src/features/gamba/AGENTS.md`,
-  `src/features/dice/AGENTS.md`. Faucets, cashback and new ledger reasons:
-  `src/features/economy/AGENTS.md`. Faucets are sized so players can keep playing at small bets.
-- A new way to move coins with user impact should consider an economy log event. Logging is
-  fire-and-forget after the transaction commits: it must never block or fail the action.
+Payout targets and volatility: `src/features/gamba/AGENTS.md`, `src/features/dice/AGENTS.md`.
+Faucets, cashback, ledger reasons and economy log events: `src/features/economy/AGENTS.md`.
+Faucets are sized so players can keep playing at small bets. A rule change also updates the
+`/help` cards (built from config, but check the prose).
 
 ## Safety
 
 - Image commands fetch sources only from the allowlist in `src/features/imaging/urls.ts` (Discord,
-  Tenor, Giphy and Klipy media hosts, https only, every redirect hop checked). Never widen it to
-  arbitrary hosts: that is an SSRF hole.
+  Tenor, Giphy and Klipy media hosts, plus `tenor.com` and `giphy.com` GIF pages, https only,
+  every redirect hop checked). Never widen it to arbitrary hosts: that is an SSRF hole.
 - AI chat opens web pages (links in a question, the top search results) only through
   `src/features/ai-chat/pages.ts`: public addresses only, checked at connection time and on every
   redirect hop, default ports, size and time bounds. Never call `fetch` on a URL from a message or
@@ -240,64 +251,33 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 
 ## Tests
 
-- New behavior and bug fixes come with tests in `test/`. To test a command end to end, build the
-  client with `createClient`, load the stores, emit `Events.MessageCreate` with a stubbed message
-  and assert on the replies (see `test/ping.test.ts`). No network or real token is needed.
-- Tests use `openDatabase(':memory:')` and assign `container.db`; one that opens many databases
-  uses `testDatabase()` (`test/support/db.ts`, a copy of one migrated per file), since migrating
-  each time is what timed tests out on a loaded machine.
-- Anything that parses user input (bet strings, custom IDs, option strings) also gets fast-check
-  property tests (see `test/fuzz-*.test.ts`). Code that moves coins is covered by the model-based
-  run in `test/fuzz-economy.test.ts`: extend it for a new way to earn or spend.
-- Property tests use a pinned seed. Replay a failure with `FUZZ_SEED=<integer>`, or explore with
-  `FUZZ_SEED=random` (as `nightly.yml` does daily).
-- `test/repo-invariants.test.ts` guards this file's promises (env reads, `.env.example`, the
-  Layout, AGENTS.md/CLAUDE.md pairs and sizes, doc links, migration journal order, loadable
-  pieces). When it fails, fix the code or doc it names; do not loosen the test.
+How to write them, the helpers, property tests and snapshots: `test/AGENTS.md`.
+`test/repo-invariants.test.ts` guards this file's promises (env reads, `.env.example`, the Layout,
+AGENTS.md/CLAUDE.md pairs and sizes, doc links, named identifiers, migration journal order,
+loadable pieces). When it
+fails, fix the code or doc it names; do not loosen the test.
 
 ## CI/CD and deploys
 
-- `ci.yml`: a `static` job (lint, typecheck, build, migration drift) and the tests in 4 shards,
-  gathered by the `check` job; on pull requests `docker` also builds the image. `nightly.yml` runs
-  the tests with a random seed.
-- `main` takes changes through a pull request with `check` and `docker` green. Keep the `check`
-  job's name and list every job that must pass in its `needs`.
-- `docker.yml` (pushes to `main` and `v*` tags) runs CI, publishes
-  `ghcr.io/cazzwastaken/tincazz` and, for `main`, deploys over SSH (`production` environment).
-  Deploys are automatic and do not roll back.
-- Enable the **Server Members Intent** in the Developer Portal **before** merging or deploying to
-  `main`; the bot cannot log in without it.
-- CI does not update `docker-compose.yml` or `.env` on the server: those are manual steps.
-- The deploy key is pinned to a forced command, so CI cannot run extra steps over it. Secrets live
-  in the `production` environment, never in the repo. Set `VPS_SSH_KEY` from the key file
-  (`gh secret set VPS_SSH_KEY --env production < <path>`), never `echo` secrets or enable shell
-  tracing in the job. Setup, troubleshooting, backups and rollback: [docs/deploy.md](docs/deploy.md).
-- Dependabot opens weekly PRs with conventional prefixes (`chore(deps)`, `ci(deps)`,
-  `build(deps)`). Actions are pinned to a commit SHA with its version as a comment; only the
-  `publish` job may write packages.
-- Node majors are upgraded by hand, only to LTS releases (`.node-version`, `package.json` engines
-  and the Dockerfile together). Newer images can drop tools the Dockerfile relies on: `node:25` no
-  longer ships corepack, so `corepack enable` fails there.
+Merging to `main` publishes the image and deploys it, with no rollback. `main` takes changes
+through a pull request with the `check` and `docker` jobs green. Enable the **Server Members
+Intent** in the Developer Portal before deploying; the bot cannot log in without it. CI does not
+update `docker-compose.yml` or `.env` on the server. The workflows, the deploy key, secrets,
+Dependabot, Node upgrades, backups and rollback: [docs/deploy.md](docs/deploy.md).
 
-## Git rules
+## Git and secrets
 
 - Commit in logical units: one coherent change per commit, each passing `lint`, `typecheck`,
   `test` and `build`.
-- [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with types
-  `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
-  Summary is imperative, lower case, no trailing period, about 72 characters or fewer. Explain
-  _why_ in the body when not obvious; mark breaking changes with `!` and a `BREAKING CHANGE:`
-  footer.
+- [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, imperative,
+  lower case, no trailing period, about 72 characters or fewer; the types and the breaking-change
+  form are in `CONTRIBUTING.md`. Explain _why_ in the body when not obvious.
 - Work on a branch and open a pull request; do not force-push `main`.
 - Do not commit generated output (`dist/`, `node_modules/`) or anything in `.gitignore`.
-
-## Secrets and security
-
-This repository is **public**. Never commit tokens, keys, `.env` files, real hosts, usernames or
-IPs, private server or user IDs, or logs containing them.
-
-- Real values live only in the gitignored `.env` (locally and on the server); `.env.example` has
-  empty or safe placeholders. The Docker image has no secrets (`env_file` injects them).
+- This repository is **public**. Never commit tokens, keys, `.env` files, real hosts, usernames or
+  IPs, private server or user IDs, or logs containing them. Real values live only in the
+  gitignored `.env` (locally and on the server); `.env.example` has empty or safe placeholders,
+  and the Docker image has no secrets (`env_file` injects them).
 - Never log the token or print the full environment.
 - A token committed or pasted anywhere public is compromised: reset it in the Discord Developer
   Portal at once (removing it from git history is not enough).

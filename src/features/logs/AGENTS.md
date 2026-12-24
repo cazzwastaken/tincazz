@@ -5,12 +5,17 @@ Log channels (`config`, `mod`, `economy`; may share one): event types and cards,
 
 ## Routes
 
-- `config` gets Tincazz settings changes and bot-health alerts: a setting the bot cannot carry out
-  and an admin has to fix in settings or permissions (an auto-role or always-role it can't give, an
-  always-role something keeps removing, a Hall of Fame channel it can't post from).
+- `config` gets Tincazz settings changes and the alerts about a setting the bot cannot carry out
+  and an admin has to fix in settings or permissions: an auto-role or always-role it can't give
+  (`autorole_failed`, `alwaysrole_failed`), an always-role something keeps removing
+  (`alwaysrole_restore_stopped`), a Hall of Fame channel it can't post from (`hall_blocked`,
+  `hall_no_allowed_channels`), `appeals_blocked`, `honeypot_rotation_blocked`, and a setting
+  cleared because its channel or role was deleted (`setting_auto_cleared`).
 - `mod` gets staff actions and enforcement, including what the bot does to members on its own
   (cases, Discord audit log and AutoMod events, honeypot softbans, role changes, always-roles given
-  back, message logs).
+  back, message logs). The alerts about enforcement or members go here too, not to `config`:
+  `temp_ban_blocked`, `antinuke_protection`, `escalation_skipped`, `ai_chat_failed`, and
+  `reminder_created` (a channel reminder, so staff see who set it).
 - Coin events go to `economy`.
 
 There is no fallback between routes, and routine success stays quiet (a bulk role run logs only
