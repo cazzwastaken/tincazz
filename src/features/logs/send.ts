@@ -2,9 +2,11 @@ import { container } from '@sapphire/framework';
 import { type ContainerBuilder, type MessageCreateOptions, MessageFlags } from 'discord.js';
 import { ModerationDispatchRefused, withModerationDispatch } from '../moderation/rest.js';
 import { logChannelId } from '../settings/store.js';
-import { configLogCard, economyLogCard, modLogCard } from './cards.js';
 import type { LogKind } from './config.js';
+import { configLogCard } from './config-cards.js';
+import { economyLogCard } from './economy-cards.js';
 import type { ConfigEvent, EconomyEvent, ModEvent } from './events.js';
+import { modLogCard } from './mod-cards.js';
 
 /** Posts a card; returns false on failure or if a protected delivery is no longer allowed. */
 export async function sendLog(

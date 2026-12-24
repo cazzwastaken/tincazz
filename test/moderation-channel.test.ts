@@ -18,8 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
 import { beginQuarantine, endQuarantine, quarantinedText } from '../src/features/antinuke/store.js';
-import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
+import { modLogCard } from '../src/features/logs/mod-cards.js';
 import {
   modChannelCommand,
   purgeButton,
