@@ -13,6 +13,11 @@ rolls, flips and ledger rows go, in bounded batches; `player_stats` keeps the to
 `chat` rows before both the cutoff and `oldestLoyaltyOpening`, the newest `messagesTarget` stay, so
 bonuses are unchanged (raising that target cannot bring pruned rows back). Play tables are pruned
 from the lowest id, so their rows must be inserted in time order.
+`chat.ts` `rewardChat` runs on every message, so it remembers in memory when each member was last
+paid and answers inside the cooldown without a query. The wallet's `last_chat_reward_at` stays the
+truth: the memory holds committed values only, is filled from the wallet when it has no entry
+(after a restart), and `watchRowChanges` (`src/db/AGENTS.md`) drops an entry when anything deletes
+the wallet or writes that column.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and
