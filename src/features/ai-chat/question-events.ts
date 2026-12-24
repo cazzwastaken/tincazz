@@ -4,7 +4,8 @@ import { aiChat } from './config.js';
 import { editPayload } from './edit.js';
 import { forgetQuestions, turnForQuestion } from './history.js';
 import { parseQuestion, truncateChars } from './mention.js';
-import type { AiChatDeps, AiChatMessage, AnswerOutcome, ReplyOptions } from './respond.js';
+import type { ReplyOptions } from './reply-options.js';
+import type { AiChatDeps, AiChatMessage, AnswerOutcome } from './respond.js';
 import { answerMention } from './respond.js';
 import { markQuestionsGone } from './taken-back.js';
 

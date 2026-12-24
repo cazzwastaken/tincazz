@@ -27,7 +27,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   reply is claimed once a day in the same table; once it is out, `reserve` refuses for the rest
   of the day, so the bot never starts answering again after saying it is done.
 - `mention.ts` (a mention is the literal `<@id>` in the content, so `@everyone` and role mentions
-  never count; `respond.ts` also takes a reply to a remembered answer, which is a follow-up; never
+  never count; `preflight.ts` also takes a reply to a remembered answer, which is a follow-up; never
   `mentions.repliedUser`, which Discord sets for a reply to any bot message), `request.ts` (messages:
   the system prompt with the scene appended, then the stored turns as a user/assistant exchange,
   then the question, preceded by the search results as untrusted data in the same user message; zod response, reasoning-block
@@ -61,7 +61,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   `docker-compose.yml` with its JSON format enabled by an inline config; no key, no quota). `shouldSearch` gates it to
   questions that name a source or ask about something recent, so a plain question costs no query;
   the four top results, titles and URLs, go in front of the question, never in the system message, and their
-  bytes are reserved with the rest of the prompt. `respond.ts` checks `budgetState` first, so a day
+  bytes are reserved with the rest of the prompt. `preflight.ts` checks `budgetState` first, so a day
   that is out of budget spends no search either. A failed search is logged by kind and the answer runs
   without it.
 - `pages.ts`: opening pages for the model, an SSRF boundary (see "Opening pages" in
@@ -71,7 +71,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   request), `fetchPage` (manual redirects, each hop rechecked, one shared deadline, content type
   and encoding checks, a byte cap, `extractReadable` for HTML, `thin` pages dropped) and
   `fetchPages` (links in the question all kept, the first `keepResults` result pages that worked).
-  `respond.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
+  `prompt-context.ts` `webContext`/`pagesContext` put the text after the search results; both are on only
   when `SEARXNG_URL` is set, and a failed page logs its kind and count, never the URL. Tests replace
   `runtime.pageTransport`, so no test opens a connection.
 - `extract.ts`, `extract-child.ts`: a page is untrusted and the bot has one thread, so linkedom and
@@ -79,7 +79,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   heap limit; past either, `stripTags` reads the page. Not a worker thread: its heap limit can abort
   the bot. Never bound Readability shape by shape; keep the bot's own work linear. The child has no
   relative runtime imports (Node runs the `.ts` in tests).
-- Reply context (`respond.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
+- Reply context (`prompt-context.ts` `fetchQuoted`, `quotedBlock`): a mention that replies to a message
   that is not a remembered turn gets that message (`Message#fetchReference`) as a data block right
   before the question (`PromptInput.quoted`); `wantsVerification` ("fact check this") searches its
   text when `searchableText` allows (short, no code block, as for `planSearch`), and its links are opened. The stored question carries a short excerpt. Every posted reply,
@@ -97,7 +97,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   25 messages before it, as a data block (other bots, webhooks, system messages left out), never
   stored. It sends other members' text to the provider: keep it opt-in and gated, and only for an
   asker who can read the history themselves (`askerCanRead`). The keyword gates (`gate` in
-  `respond.ts`) read the person's own words: a bot-written `options.question` (the menu, Shorter)
+  `preflight.ts`) read the person's own words: a bot-written `options.question` (the menu, Shorter)
   triggers none of them unless `gateQuestion` is given (`ownWords` strips the stored
   `[replying to ...]` excerpt). Text put inside a `"""` block goes through `defang`.
 - `answerMention(message, deps, options)` returns an `AnswerOutcome` (`answered`, or `skipped` with
@@ -149,7 +149,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   channel, so nobody is left without a reply). Other commands still win the mention.
 - Answers past 4096 characters go out as `answer.md` (`fileReplyOptions`, needs Attach Files,
   falling back to a cut embed, then a plain message); `cleanAnswer` cuts at `maxFileChars`.
-- `respond.ts` only remembers a real answer the bot actually posted (the reply's message ID), never
+- `respond.ts` only remembers a real answer the bot posted (the reply's message ID), never
   a failure reply. A reply to an answer is recognised by `isTurn` alone (same server, in time), a reference that is not a plain reply
   (a forward) is ignored, and a follow-up that starts with the command prefix is left to the command.
 - Streaming (always on in production, `runtime.stream`; tests leave it off unless they set it): `askModel` asks for
@@ -179,7 +179,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   are answered outside the list; `aiChatAllowed`, which every entry point calls with the asker:
   `respond.ts` (`askerRoles ?? member`, so an interaction's raw member still counts),
   `aiChatTakesMention` (so help and AI chat agree on "@bot help me ...") and `menu.ts`; unknown
-  roles count as not having it, nothing is fetched; when the server has it off, `respond.ts`
+  roles count as not having it, nothing is fetched; when the server has it off, `preflight.ts`
   `sendDisabledNotice` replies to a message that starts with the mention (`startsWithMention`; never an interaction, a given question, an
   edited question or "@bot help ...", which the help command answers) that
   AI chat is off: how to turn it on for Manage Server, "ask an admin" for others. A message reply
@@ -190,7 +190,7 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   `runtime.ts` (`container.aiChat`: key, model, cap, fetch, limits and the optional search key;
   unset without `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in
   `channel-delete.ts`, a deleted bypass role in `role-delete.ts`.
-- `respond.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
+- `preflight.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
   Message History) before reserving, so a channel it cannot answer in costs nothing. Every reply
   goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer starting with
   `EMBED: <title>`, or over `maxReplyChars`, goes through `embedReplyOptions` instead (`format.ts`,
