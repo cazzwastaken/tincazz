@@ -67,7 +67,7 @@ Every `/tickets` command needs **Manage Server** (checked again when it runs, ev
 command to more people in **Server Settings > Integrations**) and replies privately; each change
 goes to the config log. Opening and closing tickets is not logged: the transcript channel is the
 record. A staff member quarantined by [anti-nuke](moderation.md#anti-nuke) can only use the
-read-only `panel list` and `question list`. `/settings show` has a **Tickets** section listing every
+read-only `panel list` and `question list`, and can't [handle tickets](#handling-a-ticket) either. `/settings show` has a **Tickets** section listing every
 panel, ticket type and setting, with anything that stops tickets from working first.
 
 ## Panels
@@ -75,14 +75,19 @@ panel, ticket type and setting, with anything that stops tickets from working fi
 A panel is a card with a title, a text, and a button per ticket type (five a row) or, with
 `style:Menu`, one menu listing them. A server can have up to 10 panels.
 
-| Command                                                                     | What it does                                                                                                                                 |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/tickets panel create channel title [description] [style]`                 | Posts a new panel (title up to 80 characters, text up to 1,000). It has no ticket types yet: add them with `/tickets category add`.          |
-| `/tickets panel edit panel [title] [description] [style] [channel] [clear]` | Changes it. A new `channel` posts it there and deletes the old card; open tickets stay where they are. `clear:Description` removes the text. |
-| `/tickets panel delete panel`                                               | Deletes the panel and its ticket types, with their questions. Tickets already open stay open until someone closes them.                      |
-| `/tickets panel list`                                                       | Every panel and ticket type (mode, staff roles, questions), and the transcript channel, limit and auto-close.                                |
+| Command                                                                     | What it does                                                                                                                                              |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/tickets panel create channel title [description] [style]`                 | Posts a new panel (title up to 80 characters, text up to 1,000). It has no ticket types yet: add them with `/tickets category add`.                       |
+| `/tickets panel edit panel [title] [description] [style] [channel] [clear]` | Changes it. A new `channel` posts it there and deletes the old card; open tickets stay where they are. `clear:Description` removes the text.              |
+| `/tickets panel delete panel`                                               | Deletes the panel and its ticket types, with their questions, after you press **Delete panel**. Tickets already open stay open until someone closes them. |
+| `/tickets panel list`                                                       | Every panel and ticket type (mode, staff roles, questions), and the transcript channel, limit and auto-close.                                             |
 
 The `panel` and `category` options suggest the server's panels and ticket types as you type.
+
+`panel delete` and `category remove` can't be undone, so each first shows what would go (the
+ticket types, staff roles and questions) with a confirm and a **Cancel** button. Only you can
+press them, within 2 minutes, and your permissions are checked again when you confirm. Removing
+one question or one staff role is not asked about: one command puts it back.
 
 Tincazz keeps each panel posted: if someone deletes the card or purges it, it is posted again in the
 same channel, and every panel is checked at startup. A panel can't go in a log channel, the
@@ -110,7 +115,8 @@ on one panel.
 | `ping`        | Ping its staff roles when a ticket opens (default yes).                                            |
 
 `/tickets category edit` changes any of these, and its `clear` option removes the emoji,
-description, welcome or parent. `/tickets category remove` removes the type and its questions.
+description, welcome or parent. `/tickets category remove` removes the type and its questions,
+once you press **Remove ticket type**.
 Tickets already open keep the way they were opened.
 
 ## Threads or channels
@@ -174,7 +180,9 @@ same and more, inside the ticket:
 | `/ticket rename name`    | Staff                                | Renames the thread or channel (Discord allows two renames every 10 minutes).                              |
 
 Refusals are private; what staff do is said in the ticket for everyone in it. Who counts as staff
-is read from the interaction itself, so a role given or taken a moment ago already counts. In a
+is read from the interaction itself, so a role given or taken a moment ago already counts. Staff
+quarantined by [anti-nuke](moderation.md#anti-nuke) are refused all of it, buttons included, until
+they are restored; like any member, they can still close a ticket they opened themselves. In a
 channel ticket, `add` and `remove` need the bot to have **Manage Roles** in that channel.
 
 ## Closing and transcripts

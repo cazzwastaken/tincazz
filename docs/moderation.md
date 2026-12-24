@@ -379,7 +379,11 @@ What stays the admin's job:
   channels (or categories) behind the gate and allow it for the role; keep the panel's channel
   visible to `@everyone`. `set` and `/settings show section:Protection` say this too.
 - **Members already in the server** don't have the role. Give it with `/role add-all` (or `/role
-  add` for one member) before you close the channels.
+  add` for one member) before you close the channels. `add-all` and `remove-all` first show the
+  role, who they reach and the server's member count (the most that can change) and wait for you
+  to confirm within 2 minutes; the mod log shows the result. If Tincazz restarts mid-run, that
+  result says so with how many were changed: run the command again, and members already done are
+  skipped.
 - **Auto-roles and always-roles** are still given on join, before anyone verifies. Make sure none of
   them opens the gated channels; `set` and the settings section warn while any are set.
 
@@ -468,9 +472,12 @@ offline.
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
   quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
-  `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`) and every `/antinuke`
-  subcommand but `status` and restoring themselves (reading cases and `/settings show` still work;
-  a bulk role run they started stops).
+  `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`), `/tickets` (all but
+  `panel list` and `question list`), the staff side of `/ticket` and a ticket's buttons (claiming,
+  unclaiming, adding, removing, renaming, and closing someone else's ticket; they can still open a
+  ticket and close their own) and every `/antinuke` subcommand but `status` and restoring
+  themselves (reading cases, `/settings show` and `/settings giveaways blocked` still work; a bulk
+  role run they started stops, and so does a Confirm prompt they had open).
   Only the owner or a highest-role administrator can restore them. Auto-roles and always-roles
   never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
