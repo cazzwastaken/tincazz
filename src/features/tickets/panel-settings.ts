@@ -3,6 +3,7 @@ import type { Db } from '../../db/index.js';
 import type { TicketPanelStyle } from '../../db/schema.js';
 import { plainText, staffText } from '../moderation/staff-text.js';
 import { fetchCaller } from '../roles/commands.js';
+import { type ConfirmAction, confirmPrompt, holdConfirm } from '../ui/confirm.js';
 import { accents, cardReply, longCard } from '../ui/index.js';
 import {
   type TicketChannelLike,
@@ -10,6 +11,7 @@ import {
   ticketPanelConflict,
 } from './checks.js';
 import {
+  countOf,
   done,
   logTicketChange,
   manageTickets,
@@ -17,6 +19,7 @@ import {
   panelSyncText,
   refuse,
   type TicketCommandDeps,
+  ticketChangeRefusal,
 } from './command-kit.js';
 import { ticketLimits } from './config.js';
 import { ticketModeText } from './log-text.js';
@@ -26,6 +29,7 @@ import {
   deleteTicketPanel,
   getTicketPanel,
   type PanelInput,
+  type TicketPanel,
   ticketCategoryList,
   ticketPanelList,
   ticketQuestionList,
@@ -161,24 +165,76 @@ export async function panelEditCommand(
   );
 }
 
-/** `/tickets panel delete panel`: its ticket types go with it; open tickets stay open. */
+/** A `/tickets panel delete` waiting for Confirm. */
+interface PanelDeleteRequest {
+  panelId: number;
+}
+
+/** What the delete prompt says: the panel, and the ticket types and questions that go with it. */
+export function panelDeletePromptLines(db: Db, panel: TicketPanel): string[] {
+  const categories = ticketCategoryList(db, panel.guildId, panel.id);
+  const questions = categories.reduce(
+    (sum, category) => sum + ticketQuestionList(db, panel.guildId, category.id).length,
+    0,
+  );
+  const types =
+    categories.length === 0
+      ? 'It has no ticket types.'
+      : `Its ${countOf(categories.length, 'ticket type')} (${categories.map((category) => `**${staffText(category.label)}**`).join(', ')}) ${categories.length === 1 ? 'goes' : 'go'} with it, with ${categories.length === 1 ? 'its' : 'their'} staff roles and ${countOf(questions, 'question')}.`;
+  return [
+    `**Delete the panel ${staffText(panel.title)} in <#${panel.channelId}>?**`,
+    types,
+    'Its card is deleted too, and none of it can be restored: you would set it up again. Tickets already open stay open until someone closes them.',
+  ];
+}
+
+/** Confirm on the prompt: the caller is checked again, then the panel and its card go. */
+export const panelDeleteConfirm: ConfirmAction<PanelDeleteRequest> = {
+  kind: 'panel',
+  async run(interaction, { panelId }, db) {
+    const { guild } = interaction;
+    const refusal = await ticketChangeRefusal(db, guild, interaction.user.id);
+    if (refusal) return { ok: false, text: refusal };
+    const panel = deleteTicketPanel(db, guild.id, panelId);
+    if (!panel) return { ok: false, text: noPanel };
+    if (panel.messageId) void deleteTicketPanelCard(panel.channelId, panel.messageId);
+    logTicketChange(guild.id, interaction.user.id, {
+      kind: 'panel_deleted',
+      title: panel.title,
+      channelId: panel.channelId,
+    });
+    return {
+      ok: true,
+      text: `Deleted the panel **${staffText(panel.title)}** in <#${panel.channelId}> with its ticket types. Tickets already open stay open until someone closes them.`,
+    };
+  },
+};
+
+/**
+ * `/tickets panel delete panel`: asks first. Confirm deletes it; its ticket types go with it and
+ * open tickets stay open.
+ */
 export async function panelDeleteCommand(
   interaction: ChatInputCommandInteraction,
   { db }: TicketCommandDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   if (!(await fetchCaller(interaction, guild, manageTickets))) return;
-  const panel = deleteTicketPanel(db, guild.id, interaction.options.getInteger('panel', true));
+  const panel = getTicketPanel(db, guild.id, interaction.options.getInteger('panel', true));
   if (!panel) return refuse(interaction, noPanel);
-  if (panel.messageId) void deleteTicketPanelCard(panel.channelId, panel.messageId);
-  logTicketChange(guild.id, interaction.user.id, {
-    kind: 'panel_deleted',
-    title: panel.title,
-    channelId: panel.channelId,
+  const expiresAt = holdConfirm(panelDeleteConfirm, interaction.id, {
+    guildId: guild.id,
+    actorId: interaction.user.id,
+    data: { panelId: panel.id },
   });
-  return done(
-    interaction,
-    `Deleted the panel **${staffText(panel.title)}** in <#${panel.channelId}> with its ticket types. Tickets already open stay open until someone closes them.`,
+  return interaction.editReply(
+    cardReply(
+      confirmPrompt('panel', interaction.id, {
+        lines: panelDeletePromptLines(db, panel),
+        label: 'Delete panel',
+        expiresAt,
+      }),
+    ),
   );
 }
 

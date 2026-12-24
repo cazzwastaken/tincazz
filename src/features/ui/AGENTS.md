@@ -5,6 +5,16 @@ for one per guild (the honeypot card and the join gate panel), `syncedCards` for
 under their own keys (ticket panels, `<guildId>:<panelId>`). A new card the bot keeps posted goes
 through one of them rather than a copy of its edit and re-post logic.
 
+`confirm.ts` is the Confirm/Cancel prompt of a destructive staff command (`cf:<y|n>:<kind>:<token>`,
+handled by `interaction-handlers/confirm-buttons.ts`): `/role add-all` and `remove-all`,
+`/giveaway cancel`, `/tickets panel delete` and `/tickets category remove`. The command holds its
+request under its interaction ID for 2 minutes (`holdConfirm`, in memory) and answers privately
+with `confirmPrompt`; only the same member can press, once, and the feature's `ConfirmAction.run`
+repeats every permission and quarantine check before it acts. A new prompt adds a name to
+`confirmKinds`, an action to the handler's list and a line to the prompt saying what is lost; ask
+only where one command can't put back what is destroyed. `/purge` predates it and keeps its own
+copy (`moderation/purge-requests.ts`), which also leaves its own messages out of the purge.
+
 `names.ts` makes names safe to show: `cleanDisplayName` and `markdownName` (no link, invite embed,
 mention markup or formatting in the bot's voice; details in `src/features/social/AGENTS.md`), with
 `NameOptions` for a longer limit or another fallback than a social name's. Every user or server

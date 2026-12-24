@@ -1,4 +1,5 @@
 import {
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Guild,
   MessageFlags,
@@ -12,8 +13,9 @@ import { logConfig, logMod } from '../logs/send.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { logChannelId } from '../settings/store.js';
+import { type ConfirmAction, confirmPrompt, holdConfirm } from '../ui/confirm.js';
 import { accents, card, cardReply } from '../ui/index.js';
-import { queueRetroRun, startRoleRun } from './bulk.js';
+import { isRunActive, queueRetroRun, startRoleRun } from './bulk.js';
 import { type Caller, type RoleAction, roleActionProblem } from './checks.js';
 import { alwaysRoles, type RoleTarget } from './config.js';
 import { addAlwaysRole, alwaysRoleIds, removeAlwaysRole } from './store.js';
@@ -44,32 +46,36 @@ export const kickMembers: Requirement = [
 ];
 
 /**
- * Defers, then reads the caller from a freshly fetched member. Answers and returns undefined when
- * they can't be fetched or lack a required permission server-wide.
+ * The caller from a freshly fetched member, or the refusal when they can't be fetched or lack a
+ * required permission server-wide.
  */
+export async function callerOf(
+  guild: Guild,
+  userId: string,
+  ...required: Requirement[]
+): Promise<Caller | string> {
+  const member = await guild.members.fetch({ user: userId, force: true }).catch(() => undefined);
+  if (!member) return "I couldn't check your permissions. Try again.";
+  const missing = required.find(([permission]) => !member.permissions.has(permission));
+  if (missing) return missing[1];
+  return {
+    highest: member.roles.highest.position,
+    isOwner: guild.ownerId === userId,
+    permissions: member.permissions.bitfield,
+  };
+}
+
+/** Defers, then reads the caller (`callerOf`). Answers and returns undefined on a refusal. */
 export async function fetchCaller(
   interaction: ChatInputCommandInteraction,
   guild: Guild,
   ...required: Requirement[]
 ): Promise<Caller | undefined> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const member = await guild.members
-    .fetch({ user: interaction.user.id, force: true })
-    .catch(() => undefined);
-  if (!member) {
-    await refuse(interaction, "I couldn't check your permissions. Try again.");
-    return undefined;
-  }
-  const missing = required.find(([permission]) => !member.permissions.has(permission));
-  if (missing) {
-    await refuse(interaction, missing[1]);
-    return undefined;
-  }
-  return {
-    highest: member.roles.highest.position,
-    isOwner: guild.ownerId === interaction.user.id,
-    permissions: member.permissions.bitfield,
-  };
+  const caller = await callerOf(guild, interaction.user.id, ...required);
+  if (typeof caller !== 'string') return caller;
+  await refuse(interaction, caller);
+  return undefined;
 }
 
 function problemWith(
@@ -140,6 +146,67 @@ async function changeMember(
   );
 }
 
+/** A `/role add-all` or `remove-all` waiting for Confirm. */
+interface RoleRunRequest {
+  roleId: string;
+  action: 'add' | 'remove';
+  target: RoleTarget;
+}
+
+const runBusy = 'A role run is already going in this server. Try again when it finishes.';
+
+/** Why `userId` can't start the run now, or undefined. Asked at the command and again at Confirm. */
+async function roleRunProblem(
+  db: Db,
+  guild: Guild,
+  userId: string,
+  { roleId, action }: RoleRunRequest,
+): Promise<string | undefined> {
+  const caller = await callerOf(guild, userId, manageRoles);
+  if (typeof caller === 'string') return caller;
+  if (isQuarantined(db, guild.id, userId)) return quarantinedStaffText(db, guild.id);
+  const problem = problemWith(db, guild, roleId, caller, `${action}-all`);
+  if (problem) return problem;
+  return isRunActive(guild.id) ? runBusy : undefined;
+}
+
+const everyTarget = {
+  humans: 'every member who is not a bot',
+  bots: 'every bot',
+  both: 'every member and bot',
+} as const satisfies Record<RoleTarget, string>;
+
+/** What the prompt says: the role, the action, who it reaches and the most that can change. */
+export function roleRunPromptLines(
+  { roleId, action, target }: RoleRunRequest,
+  memberCount: number,
+): string[] {
+  const adding = action === 'add';
+  return [
+    `**${adding ? 'Add' : 'Remove'} <@&${roleId}> ${adding ? 'to' : 'from'} ${everyTarget[target]}?**`,
+    `This server has ${memberCount.toLocaleString('en-US')} members, bots included: that is the most this can change. Whoever ${adding ? 'already has' : "doesn't have"} the role is skipped.`,
+    'It changes one member at a time, so a large server takes a while, and it is not undone in one step. The mod log shows the result.',
+  ];
+}
+
+/** Confirm on the prompt: every check again, then the run starts. */
+export const roleRunConfirm: ConfirmAction<RoleRunRequest> = {
+  kind: 'role',
+  async run(interaction: ButtonInteraction<'cached'>, request, db) {
+    const { guild } = interaction;
+    const actorId = interaction.user.id;
+    const problem = await roleRunProblem(db, guild, actorId, request);
+    if (problem) return { ok: false, text: problem };
+    const result = startRoleRun({ guild, ...request, actorId, retro: false });
+    if (result === 'busy') return { ok: false, text: runBusy };
+    const hint = logChannelId(db, guild.id, 'mod')
+      ? ''
+      : ' No mod log is set, so set one with `/settings logs set` to see it.';
+    return { ok: true, text: `Started. The mod log shows the result.${hint}` };
+  },
+};
+
+/** `/role add-all|remove-all`: nothing changes until the caller confirms the prompt. */
 async function changeEveryone(
   interaction: ChatInputCommandInteraction,
   { db }: RoleCommandDeps,
@@ -148,32 +215,25 @@ async function changeEveryone(
   const guild = interaction.guild as Guild;
   const role = interaction.options.getRole('role', true) as Role;
   const target = (interaction.options.getString('target') ?? 'humans') as RoleTarget;
-  const caller = await fetchCaller(interaction, guild, manageRoles);
-  if (!caller) return;
-  if (isQuarantined(db, guild.id, interaction.user.id)) {
-    return refuse(interaction, quarantinedStaffText(db, guild.id));
-  }
-  const problem = problemWith(db, guild, role.id, caller, `${action}-all`);
+  const request: RoleRunRequest = { roleId: role.id, action, target };
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  // Checked now so the prompt is not offered in vain, and again at Confirm.
+  const problem = await roleRunProblem(db, guild, interaction.user.id, request);
   if (problem) return refuse(interaction, problem);
-
-  const result = startRoleRun({
-    guild,
-    roleId: role.id,
-    action,
-    target,
+  const expiresAt = holdConfirm(roleRunConfirm, interaction.id, {
+    guildId: guild.id,
     actorId: interaction.user.id,
-    retro: false,
+    data: request,
   });
-  if (result === 'busy') {
-    return refuse(
-      interaction,
-      'A role run is already going in this server. Try again when it finishes.',
-    );
-  }
-  const hint = logChannelId(db, guild.id, 'mod')
-    ? ''
-    : ' No mod log is set, so set one with `/settings logs set` to see it.';
-  return done(interaction, `Started. The mod log shows the result.${hint}`);
+  return interaction.editReply(
+    cardReply(
+      confirmPrompt('role', interaction.id, {
+        lines: roleRunPromptLines(request, guild.memberCount),
+        label: action === 'add' ? 'Add the role' : 'Remove the role',
+        expiresAt,
+      }),
+    ),
+  );
 }
 
 /** `/role add|remove|add-all|remove-all` */

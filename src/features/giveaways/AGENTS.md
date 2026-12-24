@@ -150,6 +150,9 @@ and clears `cardSyncedAt`.
   `docs/giveaways.md`. Changing it also changes rerolls of giveaways that already ended.
 - A limit: `config.ts`, its hint text, the option bounds in `commands/admin/giveaway.ts`, and the
   limits table in `docs/giveaways.md`.
+- `/giveaway cancel` only cancels from the Confirm button of its prompt (`giveawayCancelConfirm`,
+  `ui/confirm.ts`), which repeats the staff, quarantine and channel checks: `id` also matches
+  prize text, and a cancelled giveaway stays cancelled.
 - A new staff action: `manage.ts`, the staff check through `target` (pass `change: true` so the
   anti-nuke quarantine refuses it), a `GiveawayModEvent` in `features/logs/events.ts`, the
   autocomplete statuses in `autocomplete.ts`.
