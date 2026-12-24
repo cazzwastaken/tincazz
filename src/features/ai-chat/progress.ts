@@ -1,7 +1,7 @@
 import { aiChat } from './config.js';
 import { editPayload } from './edit.js';
-import type { ReplyOptions } from './respond.js';
-import { replyOptions } from './respond.js';
+import type { ReplyOptions } from './reply-options.js';
+import { replyOptions } from './reply-options.js';
 
 /** What a word the model may be in the middle of writing could still turn into. */
 const startsAs = (text: string, word: string) =>

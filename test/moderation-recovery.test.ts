@@ -1,8 +1,8 @@
 import { container } from '@sapphire/framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
-import { modLogCard } from '../src/features/logs/cards.js';
 import { logMod } from '../src/features/logs/index.js';
+import { modLogCard } from '../src/features/logs/mod-cards.js';
 import { getCase, reserveCase } from '../src/features/moderation/cases.js';
 import {
   logRecoveredCases,

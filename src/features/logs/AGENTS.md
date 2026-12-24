@@ -19,7 +19,9 @@ when it finishes). Never log Discord errors from log sends (root "Safety").
 ## Where to change things
 
 Adding a log event: pick the route (`logConfig`, `logMod` or `logEconomy`), add the event type in
-`events.ts` and the card in `cards.ts`, and emit after the transaction.
+`events.ts` and the card in its route's file (`config-cards.ts`, `mod-cards.ts`, `economy-cards.ts`;
+giveaway staff cards in `giveaway-cards.ts`, shared line helpers in `card-kit.ts`), and emit after
+the transaction.
 
 Giveaways: staff actions and draws (`GiveawayModEvent`: created, ended, rerolled, entrant removed,
 cancelled, edited; a null `actorId` means the bot did it) go to `logMod`, coin prizes
