@@ -29,7 +29,7 @@ select.
   `hall_no_allowed_channels` config-log event at most once per `blockedNoticeMs` per server;
   `forgetHallFailures` (run by `/settings halloffame set`) resets it with the per-channel notices.
 - Deleting an allowed channel or category removes it from every allow list
-  (`removeAllowedEverywhere`, `listeners/channel-delete.ts`) and logs the clean-up.
+  (`hallAllowedCleanup` in `cleanup.ts`, run by the channel delete listener) and logs the clean-up.
 
 ## Where to change things
 

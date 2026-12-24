@@ -188,8 +188,8 @@ is fully off without `REFUSELESS_API_KEY`, and each server opts in with `/settin
   `perChannelMs`; a channel off the allowlist
   stays silent), `settings-command.ts` (`/settings aichat`), and
   `runtime.ts` (`container.aiChat`: key, model, cap, fetch, limits and the optional search key;
-  unset without `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel is removed in
-  `channel-delete.ts`, a deleted bypass role in `role-delete.ts`.
+  unset without `REFUSELESS_API_KEY`, which turns the feature fully off). A deleted channel or bypass
+  role is cleared by `cleanup.ts`.
 - `respond.ts` checks the bot can post (Send Messages or Send Messages in Threads, and Read
   Message History) before reserving, so a channel it cannot answer in costs nothing. Every reply
   goes through `replyOptions`: no pings, no link embeds, `failIfNotExists: false`. An answer starting with

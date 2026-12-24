@@ -4,14 +4,12 @@ Per-guild settings store: the command prefix (`prefix.ts`: `parsePrefix`, the st
 `serverPrefix`, a leaf module every feature may import; `/settings prefix` in `prefix-command.ts`),
 log channels (`/settings logs` in `logs-command.ts`, over the writes `/setup` shares in
 `log-settings.ts`), auto-roles (`autorole-command.ts`), game channels (`games-command.ts`;
-unrestricted by default; once restricted, an empty list pauses games until an admin allows a channel or resets the restriction;
-`gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
+unrestricted by default; once restricted, an empty list pauses games until an admin allows a
+channel or resets the restriction; `gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
 `/settings show`: `view.ts` builds the view, `cards.ts` holds the section registry (overview with
 problems first, then Logs, Moderation, Protection, Members and roles, Games and community (giveaway
 settings included, from `features/giveaways/settings.ts`), each line naming its command) and
-`st:section` is the menu's ID. A deleted role is cleared from every setting that names it in the
-`role-delete` listener (giveaway manager, ping and blocked roles included), each logged as
-`setting_auto_cleared`.
+`st:section` is the menu's ID.
 
 ## Command conventions
 
@@ -54,6 +52,22 @@ handlers in its `handlers` table:
 - A subcommand that only reads is added to the quarantine exemption in `chatInputRun`.
 - `test/settings-registration.test.ts` snapshots the registered command: update it with
   `pnpm test test/settings-registration.test.ts -u` in the commit that changes an option.
+
+## Deleted channels and roles
+
+`cleanup.ts` is the registry of what happens to stored IDs when a channel or role is deleted. The
+`channel-delete` and `role-delete` listeners only walk it and send the notices
+(`setting_auto_cleared`). A feature that stores a channel or role ID exports a `ChannelCleanup` or
+`RoleCleanup` from its `cleanup.ts` (each names the `table.column`s it clears) and adds it to the
+list; do not edit the listeners.
+
+- `channelCleanups` run in order in one transaction and must not touch Discord; their notices are
+  sent in the same order after the commit (a `detail` function is read then). `channelFollowUps`
+  (tickets) run after that with their own transactions and log lines.
+- `roleCleanups` run in order, each on its own, with its notices sent before the next one runs.
+- `test/settings-cleanup.test.ts` fails for a `*channel_id`, `parent_id` or `*role_id` column that
+  no cleanup names (or that its `notCleared` list does not explain), and checks that each cleanup
+  really removes the ID from the columns it names.
 
 ## Screening
 
