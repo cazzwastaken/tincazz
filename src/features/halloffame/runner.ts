@@ -2,37 +2,33 @@ import { container } from '@sapphire/framework';
 import { type Client, MessageType } from 'discord.js';
 import { honeypot } from '../honeypot/store.js';
 import { blockedReasons, missingPermissions, noticedReasons } from './blocked.js';
-import {
-  type HallCardInput,
-  hallAttachmentNames,
-  hallCard,
-  hallRenderHash,
-  hallUploadName,
-  isRenderableEmoji,
-} from './cards.js';
+import { type HallCardInput, hallCard, hallRenderHash } from './cards.js';
 import { hallOfFame as config } from './config.js';
-import { describeMessage, type HallImage, replySnippet } from './content.js';
 import { createHallDiscord } from './discord.js';
 import { type ChannelFacts, channelEligibility, eligibility } from './eligibility.js';
 import {
   type HallChannelInfo,
-  type HallFile,
   type HallPost,
   type HallSourceMessage,
   hallErrorKind,
 } from './port.js';
 import { Debouncer, JobQueue } from './queue.js';
 import { dropAbandonedClaim, findPostedCard, recover } from './recover.js';
+import {
+  attachImages,
+  cardInput,
+  downloadImages,
+  type Tallied,
+  tallyReactors,
+  uploadedImageIds,
+} from './runner-cards.js';
 import { createHallState, type HallJob, type HallRunnerDeps, keyOf } from './runner-state.js';
 import {
   countdown,
   type EmojiCount,
-  emojisToFetch,
   mightQualify,
   normalReactionTotal,
-  ReactorTally,
   reactionsNeeded,
-  topBreakdown,
 } from './score.js';
 import {
   bumpHallPeak,
@@ -96,14 +92,6 @@ const mergeJobs = (a: HallJob, b: HallJob): HallJob => ({
   refresh: a.refresh || b.refresh,
 });
 
-interface Tallied {
-  tally: ReactorTally;
-  /** Counting stopped at the threshold, so the count is a lower bound. */
-  early: boolean;
-  /** Some emoji or users were not fetched, so the count may be low. */
-  truncated: boolean;
-}
-
 export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   const now = deps.now ?? Date.now;
 
@@ -160,133 +148,6 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     channelInfo,
     discardHallMessage,
   } = state;
-
-  /** Counts distinct people over the emoji of a message; throws if a fetch fails. */
-  async function tallyReactors(
-    message: HallSourceMessage,
-    stopAt: number | undefined,
-  ): Promise<Tallied> {
-    const tally = new ReactorTally(message.author.id);
-    const byEmoji = new Map(message.reactions.map((reaction) => [reaction.emoji, reaction]));
-    const withReactors = message.reactions.filter((reaction) => reaction.normal > 0);
-    const picked = emojisToFetch(message.reactions);
-    let early = false;
-    let truncated = withReactors.length > picked.length;
-    for (const entry of picked) {
-      if (stopAt !== undefined && tally.enough(stopAt)) {
-        early = true;
-        break;
-      }
-      const reaction = byEmoji.get(entry.emoji);
-      if (!reaction) continue;
-      const users = await discord.fetchReactors(
-        message.channelId,
-        message.id,
-        reaction.key,
-        config.reactorPageSize,
-      );
-      if (users.length >= config.reactorPageSize) truncated = true;
-      // Bots never count (the API flags them); this bot's own seeding reactions are left out by
-      // id too, in case a user object ever came without the flag.
-      tally.add(
-        reaction.emoji,
-        users.filter((user) => user.id !== discord.botId),
-      );
-    }
-    return { tally, early, truncated };
-  }
-
-  /* ---------------------------------------------------------------------- cards */
-
-  async function cardInput(
-    message: HallSourceMessage,
-    options: {
-      guildId: string;
-      peak: number;
-      threshold: number;
-      perEmoji: readonly EmojiCount[];
-      channelName: string | undefined;
-    },
-  ): Promise<HallCardInput> {
-    const { author } = message;
-    let profile: { displayName: string; avatarUrl: string } | undefined;
-    try {
-      profile = await discord.profile(options.guildId, author.id);
-    } catch {
-      profile = undefined;
-    }
-    const body = describeMessage(message.facts);
-    return {
-      author: {
-        id: author.id,
-        displayName: profile?.displayName ?? author.displayName,
-        username: author.username,
-        avatarUrl: profile?.avatarUrl ?? author.avatarUrl,
-      },
-      source: {
-        guildId: options.guildId,
-        channelId: message.channelId,
-        messageId: message.id,
-        channelName: options.channelName,
-        createdAt: message.createdAt,
-      },
-      body,
-      reply: message.reply
-        ? {
-            authorName: message.reply.authorName,
-            snippet: replySnippet(message.reply.content, message.reply.hasMedia),
-          }
-        : undefined,
-      peak: options.peak,
-      threshold: options.threshold,
-      breakdown: topBreakdown(options.perEmoji, undefined, isRenderableEmoji),
-      // Planned: every image. `attachImages` narrows it to what was actually uploaded.
-      uploaded: body.images.map((image, index) => hallUploadName(image, index)),
-    };
-  }
-
-  /**
-   * Downloads the images. One that fails to download is in `failed` (it may work next time); one
-   * that breaks the size caps is skipped for good and is not.
-   */
-  async function downloadImages(
-    images: readonly HallImage[],
-  ): Promise<{ files: HallFile[]; failed: HallImage[] }> {
-    const results = await Promise.allSettled(images.map((image) => discord.download(image.url)));
-    const files: HallFile[] = [];
-    const failed: HallImage[] = [];
-    let total = 0;
-    results.forEach((result, index) => {
-      const image = images[index];
-      if (!image) return;
-      if (result.status !== 'fulfilled') {
-        failed.push(image);
-        return;
-      }
-      const size = result.value.length;
-      if (size === 0 || size > config.maxImageBytes || total + size > config.maxImageBytesTotal) {
-        return;
-      }
-      total += size;
-      files.push({ name: hallUploadName(image, index), data: result.value });
-    });
-    return { files, failed };
-  }
-
-  /** Narrows `input.uploaded` to the files and returns exactly those the card references. */
-  function attachImages(input: HallCardInput, files: readonly HallFile[]): HallFile[] {
-    input.uploaded = files.map((file) => file.name);
-    const referenced = new Set(hallAttachmentNames(input));
-    return files.filter((file) => referenced.has(file.name));
-  }
-
-  /** The ids of the source images the card shows as uploaded files. */
-  function uploadedImageIds(input: HallCardInput): string[] {
-    const names = new Set(hallAttachmentNames(input));
-    return input.body.images
-      .filter((image, index) => names.has(hallUploadName(image, index)))
-      .map((image) => image.id);
-  }
 
   /* ---------------------------------------------------------------------- induct */
 
@@ -431,7 +292,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     }
     let tallied: Tallied;
     try {
-      tallied = await tallyReactors(message, threshold);
+      tallied = await tallyReactors(discord, message, threshold);
     } catch (error) {
       logger.warn(`Hall of Fame could not count the reactions on ${messageId}`, error);
       return;
@@ -464,14 +325,14 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     let input: HallCardInput;
     let post: HallPost;
     try {
-      input = await cardInput(message, {
+      input = await cardInput(discord, message, {
         guildId,
         peak: tally.distinct,
         threshold,
         perEmoji: tally.score().perEmoji,
         channelName: source.name,
       });
-      const files = attachImages(input, (await downloadImages(input.body.images)).files);
+      const files = attachImages(input, (await downloadImages(discord, input.body.images)).files);
       post = { card: hallCard(input), files, nonce: messageId.slice(0, 25) };
     } catch (error) {
       // Nothing was sent yet, so the claim can go.
@@ -638,7 +499,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     let tallied: Tallied | undefined;
     if (recount && (countsForEdit || hallSettings(db, guildId).channelId !== undefined)) {
       try {
-        tallied = await tallyReactors(message, undefined);
+        tallied = await tallyReactors(discord, message, undefined);
       } catch (error) {
         // A partial count would change the breakdown and hash, so leave the card as it is.
         logger.warn(`Hall of Fame could not count the reactions on ${messageId}`, error);
@@ -665,7 +526,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     const row = getHallEntry(db, guildId, messageId);
     if (row?.status !== 'posted' || !row.hallMessageId) return;
 
-    const input = await cardInput(message, {
+    const input = await cardInput(discord, message, {
       guildId,
       peak,
       threshold: hallSettings(db, guildId).threshold,
@@ -674,7 +535,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     });
     // An unchanged card (an embed that resolved, a reaction that changed nothing) is not edited.
     if (hallRenderHash(input) === row.lastRenderedHash) return;
-    const downloaded = await downloadImages(input.body.images);
+    const downloaded = await downloadImages(discord, input.body.images);
     // An edit lists exactly the files it carries, so one whose download failed would be dropped
     // from the post. If it was in the card (or it is not known what was), keep the card as it is
     // and try again, a few times per trigger: the next one starts afresh. An image that never made
