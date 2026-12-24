@@ -11,6 +11,7 @@ import { closeDatabase } from '../src/db/index.js';
 import { giveaways } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { activeGiveaways } from '../src/features/giveaways/store.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import {
@@ -186,7 +187,8 @@ describe('/giveaway through the client', () => {
       [staffBits, PermissionFlagsBits.ViewChannel, hidden],
       // Discord hides a channel the member can't view, whatever else they may do in it.
       [staffBits, PermissionFlagsBits.ManageMessages, hidden],
-      [staffBits, staffBits, '#1 cancelled'],
+      // Staff get the prompt: nothing is cancelled until they confirm it.
+      [staffBits, staffBits, 'Cancel giveaway #1?'],
     ] as const) {
       const input = await dispatch({
         subcommand: 'cancel',
@@ -196,6 +198,31 @@ describe('/giveaway through the client', () => {
       });
       expect(answerOf(input).text).toContain(expected);
     }
+    expect(activeGiveaways(container.db, ids.guild).map((row) => row.id)).toEqual([pending.id]);
+  });
+
+  it('cancels through the prompt’s Confirm button', async () => {
+    const pending = add(ids.channel, 'Visible');
+    const input = await dispatch({ subcommand: 'cancel', options: { id: String(pending.id) } });
+    const [customId] = cardButtons(input.reply.mock.calls[0]?.[0]);
+    const press = {
+      ...giveawayInteraction({ subcommand: '', client }),
+      customId,
+      message: { id: 'm1' },
+      isChatInputCommand: () => false,
+      isMessageComponent: () => true,
+      isButton: () => true,
+      isAnySelectMenu: () => false,
+      isStringSelectMenu: () => false,
+      isChannelSelectMenu: () => false,
+      isRoleSelectMenu: () => false,
+      update: vi.fn(async (_payload: unknown) => undefined),
+      deferUpdate: vi.fn(async () => undefined),
+    };
+    client.emit(Events.InteractionCreate, press as never);
+    await vi.waitFor(() => expect(press.editReply).toHaveBeenCalledTimes(1));
+    expect(cardText(press.editReply.mock.calls[0]?.[0])).toBe('Giveaway #1 cancelled.');
+    expect(activeGiveaways(container.db, ids.guild)).toEqual([]);
   });
 
   it('creates a giveaway for staff, privately', async () => {

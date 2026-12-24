@@ -12,17 +12,18 @@ import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  onLogMessageBulkDelete,
+  onLogMessageDelete,
+} from '../src/features/moderation/log-tamper.js';
+import { recordDelete, resolveDeleter } from '../src/features/moderation/log-tamper-deleter.js';
+import {
   cachedRoster,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperMember,
   type LogTamperPorts,
   logTamperLimits,
-  onLogMessageBulkDelete,
-  onLogMessageDelete,
-  recordDelete,
-  resolveDeleter,
-} from '../src/features/moderation/log-tamper.js';
+} from '../src/features/moderation/log-tamper-ports.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 
 const ids = {
@@ -66,7 +67,7 @@ beforeEach(() => {
     ownerId: ids.ownerId,
     members: {
       me: { permissions: new PermissionsBitField(PermissionFlagsBits.ViewAuditLog) },
-      fetch: vi.fn(async () => new Collection()),
+      list: vi.fn(async () => new Collection()),
       cache: new Collection(),
     },
     fetchAuditLogs: vi.fn(async () => ({ entries: new Collection() })),
@@ -184,6 +185,23 @@ it('skips an admin demoted since the roster was read', async () => {
   await onLogMessageDelete(message() as never);
   expect(dmUsers()).not.toContain(ids.adminId);
   expect(dmUsers()).toContain(ids.secondAdminId);
+});
+
+it('skips an uncached admin whose role lost Administrator since the roster was read', async () => {
+  const role = (permission: bigint) => ({ permissions: new PermissionsBitField(permission) });
+  guild.roles = {
+    cache: new Collection([
+      ['r-admin', role(PermissionFlagsBits.Administrator)],
+      ['r-edited', role(PermissionFlagsBits.ManageMessages)],
+    ]),
+  };
+  roster = [
+    { id: ids.adminId, bot: false, administrator: true, roleIds: ['r-edited', 'r-deleted'] },
+    { id: ids.secondAdminId, bot: false, administrator: true, roleIds: ['r-edited', 'r-admin'] },
+    { id: ids.ownerId, bot: false, administrator: true, roleIds: [] },
+  ];
+  await onLogMessageDelete(message() as never);
+  expect(dmUsers().sort()).toEqual([ids.ownerId, ids.secondAdminId].sort());
 });
 
 it('tells the owner once, even when the owner is an admin as well', async () => {
@@ -871,42 +889,74 @@ describe('cachedRoster', () => {
     id,
     user: { bot: false },
     permissions: { has: () => administrator },
+    roles: { cache: new Collection([['r1', {}]]) },
   });
 
   it('keeps only human administrators, fetched at most once a minute', async () => {
     container.logTamperRosters = undefined;
     const bot = { ...member('3', true), user: { bot: true } };
-    const fetch = vi.fn(async () => [member('1', true), member('2', false), bot]);
-    const guild = { id: 'g1', members: { fetch } } as never;
+    const list = vi.fn(async () => [member('1', true), member('2', false), bot]);
+    const guild = { id: 'g1', members: { list } } as never;
     const first = await cachedRoster(guild, 1_000);
-    expect(first).toEqual([{ id: '1', bot: false, administrator: true }]);
+    expect(first).toEqual([{ id: '1', bot: false, administrator: true, roleIds: ['r1'] }]);
     expect(await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs - 1)).toBe(first);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
     await cachedRoster(guild, 1_000 + logTamperLimits.rosterTtlMs);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a server larger than one page a page at a time, caching nobody', async () => {
+    container.logTamperRosters = undefined;
+    const size = logTamperLimits.rosterPageSize;
+    // IDs 1..2500, with an administrator on each page and the pages out of ID order inside.
+    const admins = new Set([7, size + 3, 2 * size + 499]);
+    const everyone = Array.from({ length: 2 * size + 500 }, (_, index) =>
+      member(String(index + 1), admins.has(index + 1)),
+    );
+    const list = vi.fn(async (options: { limit: number; after?: string; cache?: boolean }) => {
+      const start = Number(options.after ?? 0);
+      return everyone.slice(start, start + options.limit).reverse();
+    });
+    const roster = await cachedRoster({ id: 'big', members: { list } } as never, 0);
+    expect(roster.map(({ id }) => Number(id)).sort((a, b) => a - b)).toEqual([...admins]);
+    expect(list.mock.calls.map(([options]) => options)).toEqual([
+      { limit: size, cache: false },
+      { limit: size, cache: false, after: String(size) },
+      { limit: size, cache: false, after: String(2 * size) },
+    ]);
+  });
+
+  it('stops when a full page does not advance', async () => {
+    container.logTamperRosters = undefined;
+    const page = Array.from({ length: logTamperLimits.rosterPageSize }, (_, index) =>
+      member(String(index + 1), false),
+    );
+    const list = vi.fn(async () => page);
+    await expect(cachedRoster({ id: 'stuck', members: { list } } as never, 0)).rejects.toThrow();
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('shares one fetch between lookups that overlap and keeps no failure', async () => {
-    const fetch = vi
+    const list = vi
       .fn(async () => [member('1', true)])
       .mockRejectedValueOnce(new Error('no roster'));
-    const guild = { id: 'g1', members: { fetch } } as never;
+    const guild = { id: 'g1', members: { list } } as never;
     const failed = await Promise.allSettled([cachedRoster(guild, 0), cachedRoster(guild, 0)]);
     expect(failed.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
     const [first, second] = await Promise.all([cachedRoster(guild, 1), cachedRoster(guild, 1)]);
     expect(second).toBe(first);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('drops expired rosters of other servers even on a hit', async () => {
     container.logTamperRosters = undefined;
-    const fetch = vi.fn(async () => [member('1', true)]);
-    await cachedRoster({ id: 'old', members: { fetch } } as never, 0);
-    await cachedRoster({ id: 'g1', members: { fetch } } as never, 30_000);
-    await cachedRoster({ id: 'g1', members: { fetch } } as never, logTamperLimits.rosterTtlMs + 1);
+    const list = vi.fn(async () => [member('1', true)]);
+    await cachedRoster({ id: 'old', members: { list } } as never, 0);
+    await cachedRoster({ id: 'g1', members: { list } } as never, 30_000);
+    await cachedRoster({ id: 'g1', members: { list } } as never, logTamperLimits.rosterTtlMs + 1);
     const rosters = container.logTamperRosters as Map<string, unknown> | undefined;
     expect([...(rosters?.keys() ?? [])]).toEqual(['g1']);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 });

@@ -20,7 +20,7 @@ To add an effect:
    (`effects.ts`, or a new one like `warps.ts`), using `effect-kit.ts` (`mapPages`, `mapBytes`,
    `mapPagePixels`, `animate`, `motionFrames`, ...). Never import the registry from it.
 2. Add one entry to `registry` under its family's comment (a new family also goes in
-   `effectFamilies`), e.g. `apply: (frames, { signal }) => swirl(frames, signal)`. The context
+   `effectFamilies`), e.g. `apply: (frames, { value, signal, budget }) => swirl(frames, value, signal, budget)`. The context
    is `{ value, signal, maxWidth, budget }`: `maxWidth` is the size ladder rung's width
    (`applyEffect` without one: the source's), for an effect that changes the shape (`rotate`);
    `budget` is the frame budget (`budgetFrames(width * pageHeight, budget)` frames at most), for an
@@ -72,8 +72,8 @@ Effects run on the bot's event loop, so:
 - A still turned into motion loops forever (`motionLoop`); an animation keeps its loop count.
 
 With nothing typed, `/effect` offers `popularEffects` (`effect-choices.ts`): hand-picked favourites
-plus the first effect of any family none of them covers. Add a new favourite there if it deserves
-it (25 at most).
+plus the first effect of any family none of them covers. Add a new favourite to `popularPicks`
+there if it deserves it, and take one out: the list is full at 25.
 
 The name must be one lower-case word that no other command uses as a name or alias
 (`test/image-effect-commands.test.ts` checks it). The prefix form reads the value from the first

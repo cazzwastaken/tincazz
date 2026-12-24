@@ -10,6 +10,7 @@ import {
 } from 'discord.js';
 import { vi } from 'vitest';
 import { moderationRequest } from '../../src/features/moderation/rest.js';
+import { apiError } from './discord-errors.js';
 
 export const nukeIds = {
   guildId: '200000000000000001',
@@ -62,9 +63,7 @@ export function nukeMember(id: string, roles: NukeRole[], bits = 0n) {
 }
 export type NukeMember = ReturnType<typeof nukeMember>;
 
-export function apiError(code: RESTJSONErrorCodes, status: number) {
-  return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
-}
+export { apiError };
 
 /** A test barrier that can be released after an asynchronous write reaches a known point. */
 export function signal() {

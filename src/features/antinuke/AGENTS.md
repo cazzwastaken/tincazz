@@ -27,9 +27,10 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   in `writeCheckedMember` only when Discord applied the write or might have, regardless of whether
   the case outcome saved.
 - The owner and this bot are never counted (including automatic actions).
-- The owner's DMs (`nukeOwnerCard`, `protectionOwnerCard`) name the server through `serverName`
-  and roles through `roleNameText` or `namedRoles` (`markdownName`, `ui/names.ts`), never bare
-  `escapeMarkdown`: the actor may just have renamed them.
+- The owner's DMs (`nukeOwnerCard`, `protectionOwnerCard`) name the server as
+  `src/features/ui/AGENTS.md` says and roles through `roleNameText` or `namedRoles`
+  (`markdownName`, `ui/names.ts`), never bare `escapeMarkdown`: the actor may just have renamed
+  them.
 - Trusted users and bots still count and alert, but their current trust or ownership is checked
   before quarantine and between role removals.
 - The default 5 actions in 60 seconds can quarantine a non-owner admin responding to a raid.
@@ -41,9 +42,12 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
   member moderation commands, channel actions, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
-  `show`), `/setup`, `/eco`, every `/giveaway` subcommand except `entrants`, `info` and `list`,
-  and `/antinuke` except `status` and
-  `restore` on themselves. A new staff entry point calls it too.
+  `show` or `giveaways blocked`), `/setup`, `/eco`, every `/giveaway` subcommand except
+  `entrants`, `info` and `list`, every `/tickets` subcommand except `panel list` and
+  `question list`, the staff powers in a ticket (`/ticket` and its Claim, Unclaim and Close
+  buttons: `ticketActionRefusal`; opening a ticket and closing one's own are no staff power and
+  stay allowed), and `/antinuke` except `status` and `restore` on themselves. A Confirm prompt
+  (`ui/confirm.ts`) asks again when it is pressed. A new staff entry point calls it too.
 - Self-restore is deliberate: without it, a quarantined top administrator is stuck when the owner is
   away. `canRestoreSelf` (`restore.ts`) ranks them by the roles they hold plus the ones the quarantine
   took since they last joined (a removed admin must not rejoin and reclaim them), ignoring managed

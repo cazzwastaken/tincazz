@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
-import { modLogCard } from '../logs/cards.js';
 import type { ModEvent } from '../logs/events.js';
+import { modLogCard } from '../logs/mod-cards.js';
 import { logMod, sendLog } from '../logs/send.js';
 import type { SignalRoute } from './message-audience.js';
 

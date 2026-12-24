@@ -63,7 +63,13 @@ export const wallets = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.guildId, table.userId] }),
     check('wallets_balance_non_negative', sql`${table.balance} >= 0`),
-    index('wallets_guild_balance_idx').on(table.guildId, table.balance),
+    // The coins board: its count, a member's rank and a page are read from the index alone.
+    index('wallets_guild_balance_idx').on(
+      table.guildId,
+      table.departedAt,
+      table.balance,
+      table.userId,
+    ),
     index('wallets_guild_departed_idx').on(table.guildId, table.departedAt),
   ],
 );

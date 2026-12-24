@@ -14,9 +14,10 @@
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and allowed
   channels (`halloffame set|threshold|allow|disallow|clear`), and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
-  default ping role, winner DMs and the server's blocklist; handlers in
-  `features/giveaways/settings-command.ts`); `show` lists every setting and its problems, and
-  `import dyno` brings in legacy Dyno moderation cases.
+  default ping role, winner DMs and the server's blocklist); `show` lists every setting and its
+  problems, and `import dyno` brings in legacy Dyno moderation cases. `settings.ts` builds the
+  options and maps each group and subcommand to its feature's handler in `handlers`; the handler
+  signature and file names are in `src/features/settings/AGENTS.md`.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.
 - `/antinuke`: server owner or highest-role administrators, hidden behind Administrator.
   `?antinuke restore` only ends the sender's own quarantine.
@@ -26,12 +27,12 @@
   needs Manage Messages at the server level and View Channel plus Manage Messages in the
   giveaway's channel, or the server's giveaway manager role with View Channel and Send Messages
   there; a coin prize (and raising a coin giveaway's winners) also needs Manage Server, a winner
-  role Manage Roles, and a non-mentionable `ping` role Mention Everyone in the channel. The
-  anti-nuke quarantine refuses all but `entrants`, `info` and `list`. `list` is open to everyone,
-  limited to channels they can read.
-- `/tickets` (Manage Server, re-checked on a fetched member; anti-nuke quarantine refuses all but
-  `panel list` and `question list`): `setup` (quick start, `quickStartTickets`), and the `panel`,
+  role Manage Roles, and a non-mentionable `ping` role Mention Everyone in the channel. `list` is
+  open to everyone, limited to channels they can read.
+- `/tickets` (Manage Server, re-checked on a fetched member): `setup` (quick start, `quickStartTickets`), and the `panel`,
   `category`, `question` and `config` groups; `panel` and `category` autocomplete for Manage
   Server members only. Each subcommand is a function in `src/features/tickets/` (see its
   AGENTS.md), mapped by name in `runs`. Its member-facing companion `/ticket` is in
   `commands/general/`. Player and staff guide: `docs/tickets.md`.
+- What an anti-nuke quarantined staff member is refused, in every command here, is listed once in
+  `src/features/antinuke/AGENTS.md` (`quarantineRefusal`). A new staff entry point calls it too.

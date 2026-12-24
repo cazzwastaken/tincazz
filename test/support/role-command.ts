@@ -66,6 +66,9 @@ export function commandGuild(guildId: string) {
       return this;
     },
     ownerId: '0',
+    get memberCount() {
+      return members.size;
+    },
     channels: { cache: new Map() },
     roles: { cache: roles },
     members: {

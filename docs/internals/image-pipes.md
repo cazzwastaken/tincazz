@@ -7,14 +7,15 @@ effects of the registry, the same one any number of times, each applied to what 
 made. Nothing else can be a step: a step is a registry effect with its typed value, so a new
 effect is a step with no change here.
 
-- Parsing (`pipe-args.ts`): steps split on `pipeSeparators` (`>`, `->`, `=>`, `→`, fullwidth `＞`,
+- Parsing (`parsePipeChain` and `parsePipeStep` in `pipe-args.ts`; `parsePipeArgs` in `args.ts`
+  first takes the link or user out of a `?pipe` message): steps split on `pipeSeparators` (`>`, `->`, `=>`, `→`, fullwidth `＞`,
   `|` or `,`; no effect name, label or value has one); each is a name or label (`resolveEffectName`,
   any case, read from the most words that name one) and one value (`parseEffectValue`). A step
   that does not parse names itself ("Step 2 (`swirl`): ..."), and two effects with no separator
   between them, a value for an effect without one and two values are told apart from a bad value.
   `pipeText` writes steps back canonically (`hue -30 > tint #ff8800`), which autocomplete keeps for
   the steps before the one it completes. The prefix form takes its sources out first, wherever they
-  are (`parsePipeArgs`, `pipeSource`: `deepfry><@id>`, `deepfry,https://...`): a mention or a
+  are (`parsePipeArgs` in `args.ts`: `deepfry><@id>`, `deepfry,https://...`): a mention or a
   wrapped link has a `>` of its own, and a bare link ends at a separator, except a `,` or `|`
   that a step, link or user ID does not follow (`?ex=1,2` stays in the link, as for the other
   commands).

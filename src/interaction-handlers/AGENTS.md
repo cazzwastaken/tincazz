@@ -1,22 +1,47 @@
 # interaction-handlers: component and modal handlers
 
-One file per handler, auto-loaded. Handlers: gamba, coinflip, dice and help buttons and menu, the
-dice Change call menu, the daily card's Collect and Remind me
-buttons (`economy-buttons.ts`, owner only), leaderboard paging and category select, the caption modal, the Hall of Fame
-allow channel select (`hall-allow-select.ts`), the `/setup` controls, the `/settings show` section menu, the purge
-Confirm/Cancel buttons, the `/history` Older/Newer buttons, the message log's Get User ID button
-(`message-log-user.ts`), the join gate Verify button, the ban
-appeal button and form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and
-the appeal card's Accept and Deny buttons, Deny form and History button (`appeal-history.ts`),
-the ticket panel's buttons and menu (`ticket-open.ts`, `ticket-menu.ts`), its intake form
-(`ticket-form.ts`), a ticket's Claim, Unclaim and Close buttons (`ticket-controls.ts`) and close
-reason form (`ticket-close-form.ts`), all thin over `features/tickets/interactions.ts`,
-the giveaway card's Enter, Entrants and Details, the private Leave and entrant paging, and the
-announcement's Claim (`giveaway-buttons.ts`, thin over `features/giveaways/interactions.ts`),
-the AI chat prompt form
-(`ai-chat-prompt-modal.ts`) and answer buttons (`ai-chat-answer-buttons.ts`), the quote Next and
-Surprise me buttons (`quote-restyle.ts`: only the quote's maker; a server handler, since it fetches
-the message again), and the reminder
-Snooze and Stop buttons (`reminder-buttons.ts`) and "Remind me" form (`reminder-modal.ts`), both
-in `utilityHandlers`, so they also work in DMs and servers without the bot. Server handlers extend
-`ServerInteractionHandler` (see `src/features/install/AGENTS.md`).
+One file per handler, auto-loaded, each thin over its feature (the ticket ones over
+`features/tickets/interactions.ts`, the giveaway one over `features/giveaways/interactions.ts`).
+A handler ignores every custom ID it cannot decode.
+
+Scope: `server` handlers extend `ServerInteractionHandler`; `utility` ones are in
+`utilityHandlers` and also work in DMs and in servers without the bot; `dm` ones are in
+`dmHandlers`, are pressed in a DM and read the server from the custom ID. The rules for each are in
+`src/features/install/AGENTS.md`. A new file gets a row here.
+
+| File                         | Component                                                                        | Scope     |
+| ---------------------------- | -------------------------------------------------------------------------------- | --------- |
+| `ai-chat-answer-buttons.ts`  | Regenerate and Shorter under an AI chat answer                                   | `server`  |
+| `ai-chat-prompt-modal.ts`    | The `/settings aichat prompt` form                                               | `server`  |
+| `appeal-open.ts`             | The Appeal button of a ban DM                                                    | `dm`      |
+| `appeal-form.ts`             | The appeal form opened from that button                                          | `dm`      |
+| `appeal-decision.ts`         | Accept and Deny on an appeal card                                                | `server`  |
+| `appeal-deny-form.ts`        | The optional reason form of Deny                                                 | `server`  |
+| `appeal-history.ts`          | The appeal card's History button                                                 | `server`  |
+| `caption-modal.ts`           | The "Caption message" context menu's modal                                       | `utility` |
+| `coinflip-buttons.ts`        | The coinflip cards' buttons                                                      | `server`  |
+| `confirm-buttons.ts`         | Confirm and Cancel of a destructive staff command (`features/ui/confirm.ts`)     | `server`  |
+| `dice-buttons.ts`            | The dice card's buttons                                                          | `server`  |
+| `dice-call-select.ts`        | The dice Change call menu                                                        | `server`  |
+| `economy-buttons.ts`         | Collect and Remind me on the daily card (owner only)                             | `server`  |
+| `gamba-buttons.ts`           | The gamba card's buttons                                                         | `server`  |
+| `gate-verify.ts`             | Verify on the join gate panel                                                    | `server`  |
+| `giveaway-buttons.ts`        | Enter, Entrants, Details, the private Leave and paging, the announcement's Claim | `server`  |
+| `hall-allow-select.ts`       | The Hall of Fame allow channel select                                            | `server`  |
+| `help-components.ts`         | The `/help` buttons and topic menu                                               | `utility` |
+| `leaderboard-components.ts`  | Leaderboard paging and category select                                           | `server`  |
+| `message-log-user.ts`        | Get User ID on a message log                                                     | `server`  |
+| `mod-history-buttons.ts`     | Older and Newer on a `/history` page                                             | `server`  |
+| `mod-purge-buttons.ts`       | Confirm and Cancel of `/purge`                                                   | `server`  |
+| `quote-restyle.ts`           | Next and Surprise me on a quote (its maker only)                                 | `server`  |
+| `reminder-buttons.ts`        | Snooze and Stop on a reminder                                                    | `utility` |
+| `reminder-modal.ts`          | The "Remind me" form                                                             | `utility` |
+| `settings-section-select.ts` | The `/settings show` section menu                                                | `server`  |
+| `setup-components.ts`        | Every `/setup` control                                                           | `server`  |
+| `ticket-open.ts`             | A ticket panel's buttons                                                         | `server`  |
+| `ticket-menu.ts`             | A ticket panel's menu                                                            | `server`  |
+| `ticket-form.ts`             | The ticket intake form                                                           | `server`  |
+| `ticket-controls.ts`         | Claim, Unclaim and Close in a ticket                                             | `server`  |
+| `ticket-close-form.ts`       | The close reason form                                                            | `server`  |
+
+`quote-restyle.ts` is a server handler although quotes work elsewhere: it fetches the message again.

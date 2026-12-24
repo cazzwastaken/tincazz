@@ -12,19 +12,21 @@ import { commandRemainder } from '../args.js';
 import {
   authorAvatar,
   avatarUrl,
-  canAttachFiles,
   interactionInputs,
   interactionMentionNames,
   messageInputs,
   messageMentionNames,
+  repliedMessage,
+  replyData,
+} from '../discord-inputs.js';
+import { produceImage } from '../discord-produce.js';
+import {
+  canAttachFiles,
   prefixImageError,
   prefixImageFailure,
   prefixImageUsage,
-  produceImage,
-  repliedMessage,
-  replyData,
   replyWithImage,
-} from '../discord.js';
+} from '../discord-replies.js';
 import { ImagingError, messages } from '../errors.js';
 import { hasDirectSource, pickSource, type SourceInputs } from '../source.js';
 import {

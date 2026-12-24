@@ -1,5 +1,6 @@
 export * from './assign.js';
 export * from './autorole.js';
+export * from './cache.js';
 export * from './cards.js';
 export * from './channels.js';
 export { dangerousPermissions, memberRoleForbiddenPermissions } from './config.js';

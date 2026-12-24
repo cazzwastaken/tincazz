@@ -16,6 +16,13 @@ import {
 
 let dir: string;
 let path: string;
+const shard = { status: Status.Idle as Status };
+
+/** A client whose one shard has `status`; the manager turns ready once and stays so. */
+function gateway(status: Status): Client<true> {
+  shard.status = status;
+  return { ws: { status: Status.Ready, shards: new Map([[0, shard]]) } } as unknown as Client<true>;
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tincazz-health-'));
@@ -49,7 +56,7 @@ describe('heartbeat', () => {
 
   it("clears the previous run's file at start", () => {
     vi.useFakeTimers();
-    const client = { ws: { status: Status.Connecting } } as unknown as Client<true>;
+    const client = gateway(Status.Connecting);
     const file = heartbeatPath(path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, '');
@@ -59,13 +66,32 @@ describe('heartbeat', () => {
 
   it('writes only while the gateway is ready', () => {
     vi.useFakeTimers();
-    const client = { ws: { status: Status.Connecting } } as unknown as Client<true>;
+    const client = gateway(Status.Connecting);
     const stop = startHeartbeat(client);
     expect(heartbeatAge(heartbeatPath(path))).toBeUndefined();
 
-    client.ws.status = Status.Ready;
+    shard.status = Status.Ready;
     vi.advanceTimersByTime(heartbeat.everyMs);
     expect(statSync(heartbeatPath(path)).isFile()).toBe(true);
+    stop();
+  });
+
+  it('stops writing while a shard reconnects, though the client still says ready', () => {
+    vi.useFakeTimers();
+    const client = gateway(Status.Ready);
+    const stop = startHeartbeat(client);
+    const file = heartbeatPath(path);
+    expect(statSync(file).isFile()).toBe(true);
+    rmSync(file);
+
+    // discord.js keeps `client.ws.status` ready for good; only the shard shows the lost connection.
+    shard.status = Status.Connecting;
+    vi.advanceTimersByTime(heartbeat.everyMs * 3);
+    expect(heartbeatAge(file)).toBeUndefined();
+
+    shard.status = Status.Ready;
+    vi.advanceTimersByTime(heartbeat.everyMs);
+    expect(statSync(file).isFile()).toBe(true);
     stop();
   });
 });

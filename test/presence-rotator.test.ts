@@ -66,4 +66,15 @@ describe('startPresence', () => {
     expect(container.logger.warn).toHaveBeenCalledWith(expect.stringContaining('gateway down'));
     stop();
   });
+
+  it('counts the spins once per refresh time, not on every rotation', async () => {
+    const { client } = stubClient();
+    const prepare = vi.spyOn(container.db.$client, 'prepare');
+    const stop = startPresence(client);
+    await vi.advanceTimersByTimeAsync(presence.spinsRefreshMs - presence.rotateEveryMs);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(presence.rotateEveryMs);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    stop();
+  });
 });

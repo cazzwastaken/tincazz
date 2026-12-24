@@ -5,8 +5,9 @@ import { accents, card, coins } from '../ui/index.js';
 import { InvalidBetError } from './bet.js';
 import { type PayoutTier, wager } from './config.js';
 import { encodeSpinId } from './custom-ids.js';
-import { type Spin, threeOfAKindOdds, type WagerSpin } from './index.js';
 import { outcomeEmoji } from './outcomes.js';
+import type { Spin, WagerSpin } from './play.js';
+import { threeOfAKindOdds } from './reels.js';
 
 export const tierLabels: Record<PayoutTier, string> = {
   none: 'No match',

@@ -1,19 +1,14 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
-  canAttachFiles,
-  commandRemainder,
+  imageCooldown,
   limits,
   messages,
-  prefixImageError,
-  prefixImageFailure,
-  prefixImageUsage,
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
-import { serverPrefix } from '../../features/settings/prefix.js';
 import {
   authorParty,
   type Party,
@@ -61,80 +56,55 @@ export class ShipCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const user = partyOf(
-      interaction.options.getUser('user', true),
-      interaction.options.getMember('user'),
-    );
-    const otherUser = interaction.options.getUser('other');
-    // One user ships them with you (you first); two ship them with each other, in that order.
-    const [first, second] = otherUser
-      ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
-      : [partyOf(interaction.user, interaction.member), user];
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const user = partyOf(
+        interaction.options.getUser('user', true),
+        interaction.options.getMember('user'),
+      );
+      const otherUser = interaction.options.getUser('other');
+      // One user ships them with you (you first); two ship them with each other, in that order.
+      const [first, second] = otherUser
+        ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
+        : [partyOf(interaction.user, interaction.member), user];
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isUserContextMenuCommand()) return;
-    const first = partyOf(interaction.user, interaction.member);
-    const second = partyOf(interaction.targetUser, interaction.targetMember);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isUserContextMenuCommand()) return;
+      const first = partyOf(interaction.user, interaction.member);
+      const second = partyOf(interaction.targetUser, interaction.targetMember);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server. A mention (`@Tincazz ship ...`) is left to AI
-    // chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-    const prefix = serverPrefix(message.guildId);
-    const parsed = parseUserArgs(
-      commandRemainder(message.content, prefix, args.commandContext.commandName),
-      2,
-    );
-    if ('error' in parsed) return message.reply(prefixImageUsage(shipUsage(prefix)));
-
-    // Two users ship each other; one ships them with the author; none ships the author with the
-    // author of the replied-to message.
-    let parties: [Party, Party];
-    const named: Party[] = [];
-    for (const id of parsed.userIds) {
-      const party = await partyById(message, id);
-      if (!party) return message.reply(prefixImageError(messages.userNotFound));
-      named.push(party);
-    }
-    const [one, two] = named;
-    if (one && two) {
-      parties = [one, two];
-    } else if (one) {
-      parties = [await authorParty(message), one];
-    } else if (message.reference?.messageId) {
-      const target = await repliedMessage(message);
-      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
-      parties = [await authorParty(message), await authorParty(target)];
-    } else {
-      return message.reply(prefixImageUsage(shipUsage(prefix)));
-    }
-
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceShip(parties[0], parties[1], message.author.id);
-    if ('file' in result) {
-      return message.reply({ content: result.content, files: [result.file] });
-    }
-    return message.reply(prefixImageFailure(result, shipUsage(prefix)));
+    return runPrefixImage(message, args, {
+      usage: shipUsage,
+      parse: (rest) => parseUserArgs(rest, 2),
+      // Two users ship each other; one ships them with the author; none ships the author with the
+      // author of the replied-to message.
+      inputs: async (parsed): Promise<{ parties: [Party, Party] } | { error: string | null }> => {
+        const named: Party[] = [];
+        for (const id of parsed.userIds) {
+          const party = await partyById(message, id);
+          if (!party) return { error: messages.userNotFound };
+          named.push(party);
+        }
+        const [one, two] = named;
+        if (one && two) return { parties: [one, two] };
+        if (one) return { parties: [await authorParty(message), one] };
+        if (message.reference?.messageId) {
+          const target = await repliedMessage(message);
+          if (!target) return { error: messages.messageNotFound };
+          return { parties: [await authorParty(message), await authorParty(target)] };
+        }
+        return { error: null };
+      },
+      produce: (_parsed, { parties }) => produceShip(parties[0], parties[1], message.author.id),
+    });
   }
 }

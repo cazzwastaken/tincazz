@@ -1,29 +1,24 @@
 import { type Args, Command } from '@sapphire/framework';
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
-  canAttachFiles,
-  commandRemainder,
+  addImageSourceOptions,
   effectChoices,
   effectNames,
   effectUsage,
   effectValueChoices,
   effectValueUsage,
+  imageCooldown,
   interactionInputs,
   isEffectName,
   limits,
-  messages,
   parseEffectArgs,
   parseEffectOptions,
-  prefixImageError,
-  prefixImageFailure,
   prefixImageInputs,
-  prefixImageUsage,
   produceImage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
-import { serverPrefix } from '../../features/settings/prefix.js';
 import { errorReply } from '../../features/ui/index.js';
 
 /**
@@ -42,53 +37,50 @@ export class EffectCommand extends Command {
 
   public override registerApplicationCommands(registry: Command.Registry) {
     registry.registerChatInputCommand((builder) =>
-      builder
-        .setName(this.name)
-        .setDescription(this.description)
-        .setIntegrationTypes(...everywhere.integrationTypes)
-        .setContexts(...everywhere.contexts)
-        // Autocomplete, not choices: Discord takes at most 25 choices.
-        .addStringOption((option) =>
-          option
-            .setName('effect')
-            .setDescription('The effect: start typing to search by name or family')
-            .setRequired(true)
-            .setAutocomplete(true),
-        )
-        .addStringOption((option) =>
-          option
-            .setName('value')
-            .setDescription('For effects that take a value, like a colour for tint')
-            .setAutocomplete(true),
-        )
-        .addAttachmentOption((option) =>
-          option.setName('image').setDescription('The image or GIF to use'),
-        )
-        .addStringOption((option) =>
-          option.setName('url').setDescription('A Discord, Tenor or Giphy link'),
-        )
-        .addUserOption((option) => option.setName('user').setDescription("Use this user's avatar")),
+      addImageSourceOptions(
+        builder
+          .setName(this.name)
+          .setDescription(this.description)
+          .setIntegrationTypes(...everywhere.integrationTypes)
+          .setContexts(...everywhere.contexts)
+          // Autocomplete, not choices: Discord takes at most 25 choices.
+          .addStringOption((option) =>
+            option
+              .setName('effect')
+              .setDescription('The effect: start typing to search by name or family')
+              .setRequired(true)
+              .setAutocomplete(true),
+          )
+          .addStringOption((option) =>
+            option
+              .setName('value')
+              .setDescription('For effects that take a value, like a colour for tint')
+              .setAutocomplete(true),
+          ),
+      ),
     );
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    // Autocomplete only suggests: the options can hold any text.
-    const parsed = parseEffectOptions(
-      interaction.options.getString('effect', true),
-      interaction.options.getString('value'),
-    );
-    if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
-    await interaction.deferReply();
-    return replyWithImage(
-      interaction,
-      () =>
-        produceImage(
-          interactionInputs(interaction),
-          { kind: 'effect', effect: parsed.effect, value: parsed.value },
-          interaction.user.id,
-        ),
-      'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      // Autocomplete only suggests: the options can hold any text.
+      const parsed = parseEffectOptions(
+        interaction.options.getString('effect', true),
+        interaction.options.getString('value'),
+      );
+      if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
+      await interaction.deferReply();
+      return replyWithImage(
+        interaction,
+        () =>
+          produceImage(
+            interactionInputs(interaction),
+            { kind: 'effect', effect: parsed.effect, value: parsed.value },
+            interaction.user.id,
+          ),
+        'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
+      );
+    });
   }
 
   /**
@@ -106,49 +98,22 @@ export class EffectCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server; DMs and the like have the slash commands. A
-    // mention (`@Tincazz pet ...`) is left to AI chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-
-    const prefix = serverPrefix(message.guildId);
-    const invoked = args.commandContext.commandName;
-    const alias = invoked.toLowerCase();
-    const parsed = parseEffectArgs(
-      commandRemainder(message.content, prefix, invoked),
-      isEffectName(alias) ? alias : undefined,
-    );
-    if ('error' in parsed) {
-      return message.reply(
-        parsed.error === 'value'
-          ? prefixImageError(effectValueUsage(prefix, parsed.effect, parsed.message))
-          : prefixImageUsage(effectUsage(prefix)),
-      );
-    }
-
-    const inputs = await prefixImageInputs(message, parsed);
-    if ('error' in inputs) return message.reply(prefixImageError(inputs.error));
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceImage(
-      inputs,
-      { kind: 'effect', effect: parsed.effect, value: parsed.value },
-      message.author.id,
-    );
-    if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(prefixImageFailure(result, effectUsage(prefix)));
+    return runPrefixImage(message, args, {
+      usage: effectUsage,
+      parse: (rest, { prefix, invoked }) => {
+        const alias = invoked.toLowerCase();
+        const parsed = parseEffectArgs(rest, isEffectName(alias) ? alias : undefined);
+        return 'error' in parsed && parsed.error === 'value'
+          ? { reject: effectValueUsage(prefix, parsed.effect, parsed.message) }
+          : parsed;
+      },
+      inputs: (parsed) => prefixImageInputs(message, parsed),
+      produce: (parsed, inputs) =>
+        produceImage(
+          inputs,
+          { kind: 'effect', effect: parsed.effect, value: parsed.value },
+          message.author.id,
+        ),
+    });
   }
 }

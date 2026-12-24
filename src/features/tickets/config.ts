@@ -86,9 +86,6 @@ export const ticketAccessBits = ticketAccess.reduce((all, [bit]) => all | bit, 0
 /** Creating, renaming and deleting ticket channels. */
 export const manageChannels: Need = [PermissionFlagsBits.ManageChannels, 'Manage Channels'];
 
-/** Giving or taking a member's access to a ticket channel (`/ticket add` and `remove`). */
-export const manageRoles: Need = [PermissionFlagsBits.ManageRoles, 'Manage Roles'];
-
 /** What the bot needs in the transcript channel. */
 export const transcriptPermissions: readonly Need[] = [
   [PermissionFlagsBits.ViewChannel, 'View Channel'],

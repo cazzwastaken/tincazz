@@ -25,9 +25,8 @@ emoji fallback. Production has no system fonts, only `assets/fonts`: user text a
 pass `drawableText` (`glyphs.ts`, the bundled faces' `cmap` tables), which leaves out graphemes no
 bundled face draws (a script without a face in `scriptFontFiles` would be boxes) and cuts colour emoji sequences the
 monochrome emoji font shows as blobs (an emoji ZWJ sequence to its first emoji, a ZWJ inside a letter kept, flags to a plain flag, skin tones
-dropped). `||Spoilers||` are left out. Text left empty is refused (`undrawableText`); a name falls back to the next one. Ask SVG
-text only for bundled weights (`svgFonts`). To check like the image, render with `FONTCONFIG_FILE`
-pointing at a config whose only `<dir>` is `assets/fonts`. Never add logos, brand art or template pictures: the watermarks are text-only
+dropped). `||Spoilers||` are left out, so text that is all spoiler is treated as no text given (`sanitizeTemplateText` returns it empty); text of which nothing can be drawn is refused (`undrawableText`); a name falls back to the next one. Ask SVG
+text only for bundled weights (`svgFonts`). To check like the image, use the `FONTCONFIG_FILE` check in the imaging AGENTS.md. Never add logos, brand art or template pictures: the watermarks are text-only
 parodies. A still source gives a still GIF (triggered always moves); an animation keeps its frames
 up to the frame budget (see [image performance](image-performance.md); animated posters and scenes are drawn at three quarters
 of the rung or less, so more frames fit).

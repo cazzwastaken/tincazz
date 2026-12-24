@@ -94,7 +94,7 @@ core, and grows with the pixels encoded.
   fonts (1330 px with a system font's `﷽`; flat cards take 1-1.6 s), so `conversationPlan` samples
   the timeline down to what fits `conversationPixels` before any frame is drawn (each group of
   frames shows its longest, a hold or a pause, for the whole group: the fades between them go,
-  the loop plays as long and still starts and ends on the finished card; 7 frames at
+  the loop plays as long and still starts and ends on the finished card; 9 frames at
   `limits.maxPageHeight`). This bound is above `limits.encodePixels` (8 million) on purpose: a
   five-message card at 720 px keeps all 28 frames.
   `test/imaging-conversation.test.ts` checks the bound at those inputs.

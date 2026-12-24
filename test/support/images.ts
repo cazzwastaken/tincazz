@@ -75,6 +75,3 @@ export function pixelAt(
   const offset = ((page * frames.pageHeight + y) * frames.width + x) * 4;
   return [frames.data[offset] ?? -1, frames.data[offset + 1] ?? -1, frames.data[offset + 2] ?? -1];
 }
-
-/** Round a GIF delay to its stored centisecond precision (libvips rounds ties to even, so avoid 5 ms ties). */
-export const toCentis = (ms: number) => Math.round(ms / 10) * 10;

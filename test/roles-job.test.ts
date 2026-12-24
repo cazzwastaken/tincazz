@@ -103,8 +103,48 @@ describe('alwaysRoleJob', () => {
     setLogChannel(container.db, otherId, 'mod', '50', 1);
     setLogChannel(container.db, otherId, 'config', '50', 1);
     const member = other.join('1');
-    world.fetch.mockRejectedValue(new Error('timeout'));
+    world.list.mockRejectedValue(new Error('timeout'));
     expect(await sweep([guildId, world], [otherId, other])).toBe(false);
     expect(member.roles.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists members over REST without caching, never the whole roster over the gateway', async () => {
+    world.join('1');
+    expect(await sweep([guildId, world])).toBe(true);
+    expect(world.fetch).not.toHaveBeenCalled();
+    expect(world.list.mock.calls).toEqual([[{ limit: 1000, after: '0', cache: false }]]);
+  });
+
+  it('walks every page of a large server, after the highest ID of the page before', async () => {
+    for (let id = 1; id <= 2001; id++) world.join(String(id), { held: ['10'] });
+    const first = world.join('5000');
+    const last = world.join('9000');
+    expect(await sweep([guildId, world])).toBe(true);
+    expect(world.list.mock.calls.map(([options]) => options.after)).toEqual(['0', '1000', '2000']);
+    expect(first.roles.add.mock.calls).toEqual([['10', 'always-role']]);
+    expect(last.roles.add.mock.calls).toEqual([['10', 'always-role']]);
+  });
+
+  it('reads the settings once per page, not once per member who holds every role', async () => {
+    for (let id = 1; id <= 50; id++) world.join(String(id), { held: ['10'] });
+    world.join('60', { bot: true });
+    world.join('61', { pending: true });
+    const select = vi.spyOn(container.db, 'select');
+    const selectDistinct = vi.spyOn(container.db, 'selectDistinct');
+    expect(await sweep([guildId, world])).toBe(true);
+    // The servers with always-roles, then this server's roles for its one page.
+    expect(selectDistinct).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a server whose member list fails part way, keeping what it already added', async () => {
+    for (let id = 1; id <= 1000; id++) world.join(String(id), { held: ['10'] });
+    const early = world.join('500');
+    early.roles.cache.clear();
+    world.join('2000');
+    world.list.mockImplementationOnce(world.list.getMockImplementation() as never);
+    world.list.mockRejectedValueOnce(new Error('timeout'));
+    expect(await sweep([guildId, world])).toBe(false);
+    expect(early.roles.add).toHaveBeenCalledTimes(1);
   });
 });

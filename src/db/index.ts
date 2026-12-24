@@ -68,14 +68,25 @@ function snapshotBeforeMigrating(client: Database.Database, path: string): void 
   }
 }
 
+/** The share of the file that must be free pages before a purge is worth a `VACUUM`. */
+export const compactFreeShare = 0.25;
+
 /**
- * Gives the space of deleted rows back and empties the write-ahead log, so a purge leaves no copy
- * in the file. VACUUM blocks the process while it runs: use it after a purge, not on a timer.
+ * Run after a purge, so it leaves no copy in the files. `secure_delete` already zeroed the rows in
+ * the database file, but the write-ahead log still holds the pages as they were: the checkpoint
+ * writes it back and empties it, at a cost that follows the purge. `VACUUM` rewrites the whole
+ * database while the process waits, so it only runs when over `compactFreeShare` of the file is
+ * free pages; below that the pages are reused by later writes. Returns whether it vacuumed.
  */
-export function compactDatabase(db: Db): void {
-  if (db.$client.memory) return;
-  db.$client.exec('VACUUM');
-  db.$client.pragma('wal_checkpoint(TRUNCATE)');
+export function compactDatabase(db: Db): boolean {
+  const client = db.$client;
+  if (client.memory) return false;
+  const free = Number(client.pragma('freelist_count', { simple: true }));
+  const pages = Number(client.pragma('page_count', { simple: true }));
+  const vacuum = free > pages * compactFreeShare;
+  if (vacuum) client.exec('VACUUM');
+  client.pragma('wal_checkpoint(TRUNCATE)');
+  return vacuum;
 }
 
 export function closeDatabase(db: Db): void {

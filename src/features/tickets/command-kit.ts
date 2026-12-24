@@ -5,8 +5,9 @@ import {
   type Role,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { quarantineRefusal } from '../antinuke/store.js';
 import { logConfig } from '../logs/send.js';
-import type { Requirement } from '../roles/commands.js';
+import { callerOf, type Requirement } from '../roles/commands.js';
 import type { EnsureResult } from '../ui/card-sync.js';
 import { accents, card, cardReply, graphemes } from '../ui/index.js';
 import type { TicketConfigChange } from './log-text.js';
@@ -28,6 +29,23 @@ export const manageTickets: Requirement = [
   PermissionFlagsBits.ManageGuild,
   ticketsNeedManageServer,
 ];
+
+/**
+ * Why `userId` can't change the ticket setup right now, or undefined: what the command checked
+ * (Manage Server on a fresh member, the anti-nuke quarantine), asked again at a prompt's Confirm.
+ */
+export async function ticketChangeRefusal(
+  db: Db,
+  guild: Guild,
+  userId: string,
+): Promise<string | undefined> {
+  const caller = await callerOf(guild, userId, manageTickets);
+  if (typeof caller === 'string') return caller;
+  return quarantineRefusal(db, guild.id, userId);
+}
+
+/** `2 questions`, `1 question`. */
+export const countOf = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 export const done = (interaction: ChatInputCommandInteraction, text: string) =>
   interaction.editReply(cardReply(card(accents.brand, text)));

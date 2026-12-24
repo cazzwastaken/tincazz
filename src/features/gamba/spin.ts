@@ -7,8 +7,7 @@ import { jackpotRoleId } from '../settings/store.js';
 import { parseBet } from './bet.js';
 import { announcementCard, wagerCard } from './cards.js';
 import { wager } from './config.js';
-import type { Spin } from './index.js';
-import { playWager } from './play.js';
+import { playWager, type Spin } from './play.js';
 import type { RandomInt } from './roll.js';
 
 export interface SpinRequest {

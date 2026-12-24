@@ -3,8 +3,8 @@
 The only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's
 wallets and ledger; `prune.ts` removes a departed member). Wallets are created with the starting
 balance and a `start` row (`wallets.ts`); `credit` and `debit` (`ledger.ts`) change a balance and
-append its ledger row together; `settleStake` takes a game's bet and then pays its payouts in one
-transaction. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
+append its ledger row together; `settleStake` takes a game's bet and then pays its payouts: it opens no
+transaction, so call it inside the game's own `db.transaction`. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
 ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
 (`giveaways/loyalty.ts`): never re-date them, and delete old ones only as `retention.ts` does.
 
@@ -12,7 +12,14 @@ ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
 rolls, flips and ledger rows go, in bounded batches; `player_stats` keeps the totals. Of a member's
 `chat` rows before both the cutoff and `oldestLoyaltyOpening`, the newest `messagesTarget` stay, so
 bonuses are unchanged (raising that target cannot bring pruned rows back). Play tables are pruned
-from the lowest id, so their rows must be inserted in time order.
+from the lowest id and the ledger is skipped while its first row is not old, so rows must be
+inserted in time order. Past that, one statement per `memberBatch` wallets flags those with rows to
+delete (`walletsToPrune`); only they get statements of their own, so keep it on the indexes.
+`chat.ts` `rewardChat` runs on every message, so it remembers in memory when each member was last
+paid and answers inside the cooldown without a query. The wallet's `last_chat_reward_at` stays the
+truth: the memory holds committed values only, is filled from the wallet when it has no entry
+(after a restart), and `watchRowChanges` (`src/db/AGENTS.md`) drops an entry when anything deletes
+the wallet or writes that column.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and

@@ -1,5 +1,5 @@
 import { MessageFlags } from 'discord.js';
-import type { ReplyOptions } from './respond.js';
+import type { ReplyOptions } from './reply-options.js';
 
 /**
  * A reply as the payload of an edit. An edit only changes what it names, so the parts a plain

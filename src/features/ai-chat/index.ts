@@ -23,6 +23,7 @@ export * from './pages.js';
 export * from './progress.js';
 export * from './provider.js';
 export * from './question-events.js';
+export * from './reply-options.js';
 export * from './request.js';
 export * from './respond.js';
 export * from './runtime.js';

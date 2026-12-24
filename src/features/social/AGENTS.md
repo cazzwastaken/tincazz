@@ -20,8 +20,9 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   link, invite embed, mention markup or formatting; line-start markdown such as `# ` passes, so a template never starts a line with a
   name) and
   `displayNameOf` (nickname, raw API member's `nick` without the bot, global name, username).
-- `draw.ts`: SVG rendering, outlined text with the bundled fonts (production has no system fonts:
-  never SVG `<text>`), `blendAt` (rounds positions for `blendOver`), the heart path, a seeded
+- `draw.ts`: SVG rendering, outlined text with the bundled fonts (production has no system fonts,
+  so this folder never draws SVG `<text>`; the avatar templates do, for bundled weights only, see
+  [image-templates.md](../../../docs/internals/image-templates.md)), `blendAt` (rounds positions for `blendOver`), the heart path, a seeded
   random.
 - `coverage.ts`: which names the bundled fonts draw (production has only `assets/fonts`).
   `fontCodePoints` reads a font's `cmap`; `drawableName` keeps a name whose every grapheme draws,
@@ -32,7 +33,8 @@ cooldown, the image job queue, and the AI chat mention guard (`mentionLeftToAiCh
   subsets), Arabic, Hebrew, Thai, Lao, Khmer, Myanmar, the Indic scripts, Armenian, Georgian and
   Ethiopic. Text on a card uses `labelFont` or `plainFont` (`draw.ts`), bundled families and weights
   only; `test/social-coverage.test.ts` checks every verdict and popped word draws. Check how a
-  change looks with fontconfig limited to `assets/fonts` (`FONTCONFIG_FILE`), as in the image.
+  change looks as the image renders it (the `FONTCONFIG_FILE` check in
+  `src/features/imaging/AGENTS.md`).
 - `ship-card.ts`: the card, one still frame through `encodeDrawn`. The verdict is one line.
 - `actions.ts`: `actionNames` (also the `?act` aliases: check a new one against every command
   name and alias, `test/command-names.test.ts` refuses a clash), each action's words and kind, and

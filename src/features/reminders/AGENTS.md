@@ -34,8 +34,8 @@ list and delivered cards, `deliver.ts` one fire, `timer.ts` the delivery timer (
   only then sends, so a crash mid-send loses at most one fire and never repeats it. Only a
   transient failure reverts the claim; bookkeeping after a send stays outside the retry path.
 - **`guild_id` only on channel reminders.** A DM reminder stores no server, so it outlives the
-  server it was set in and a server without the bot is never written. The table is in
-  `guildTables`, so `purgeGuild` deletes only that server's channel reminders.
+  server it was set in and a server without the bot is never written. `purgeGuild` therefore
+  deletes only that server's channel reminders.
 - **A channel post pings the owner only** (`allowedMentions: { users: [owner] }`); a DM keeps the
   client's mention default. The text is shown as is. A server that is unavailable is retried like
   any transient failure. A channel that is gone, a bot or owner that cannot post, a timed-out or

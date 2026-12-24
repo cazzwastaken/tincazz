@@ -1,5 +1,5 @@
 import { MessageFlags, PermissionsBitField } from 'discord.js';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import type { Db } from '../src/db/index.js';
 import { beginQuarantine, quarantineRefusal } from '../src/features/antinuke/store.js';
@@ -14,7 +14,13 @@ import {
   ticketPanels,
   ticketsNeedManageServer,
 } from '../src/features/tickets/index.js';
-import { ticketInChannel } from '../src/features/tickets/store.js';
+import {
+  getTicketCategory,
+  getTicketPanel,
+  ticketInChannel,
+  ticketQuestionList,
+} from '../src/features/tickets/store.js';
+import { confirmCancelled, confirmExpired, confirmNotYours } from '../src/features/ui/confirm.js';
 import { cardButtons, cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
@@ -31,6 +37,7 @@ import {
   type TicketWorld,
   ticketButton,
   ticketCommand,
+  ticketModal,
   ticketWorld,
 } from './support/tickets.js';
 
@@ -276,6 +283,112 @@ describe('/ticket for staff', () => {
   });
 });
 
+describe('/ticket for a member anti-nuke quarantined', () => {
+  const quarantine = (userId: string) => {
+    beginQuarantine(db, { guildId: ids.guild, userId, roleIds: [], now: 1 });
+    const refusal = quarantineRefusal(db, ids.guild, userId);
+    if (!refusal) throw new Error('not quarantined');
+    return refusal;
+  };
+
+  it.each([
+    ['claim', {}],
+    ['add', { user: { id: ids.outsider } }],
+    ['remove', { user: { id: ids.outsider } }],
+    ['rename', { name: 'mine now' }],
+    ['close', { reason: 'bye' }],
+  ])(
+    'refuses %s to quarantined staff, with the refusal every staff command gives',
+    async (subcommand, options) => {
+      const { ticket, thread } = await threadTicket();
+      const addedAtOpen = thread.members.add.mock.calls.length;
+
+      // A staff role holder, and a Manage Server member who kept the permission.
+      for (const who of [staff, admin]) {
+        const refusal = quarantine(who.userId);
+        const command = await slash(subcommand, who, thread.id, options);
+        expect(privateText(command)).toBe(refusal);
+        expect(refusal).toContain('Anti-nuke quarantined you');
+        expect(command.deferReply).not.toHaveBeenCalled();
+      }
+
+      expect(getTicket(db, ids.guild, ticket.id)).toEqual(ticket);
+      expect(thread.members.add).toHaveBeenCalledTimes(addedAtOpen);
+      expect(thread.members.remove).not.toHaveBeenCalled();
+      expect(thread.setName).not.toHaveBeenCalled();
+      expect(thread.locked).toBe(false);
+    },
+  );
+
+  it('refuses the Claim, Unclaim and Close buttons and the close form too', async () => {
+    const { ticket, thread } = await threadTicket();
+    await slash('claim', staff, thread.id);
+    const claimed = getTicket(db, ids.guild, ticket.id);
+    const refusal = quarantine(ids.staff);
+    const ref = { guildId: ids.guild, ticketId: ticket.id };
+    const where = { ...staff, channelId: thread.id };
+
+    for (const kind of ['claim', 'unclaim', 'close'] as const) {
+      const press = await interact(
+        client,
+        ticketButton(client, world, encodeTicketId({ kind, ...ref }), where),
+      );
+      expect(privateText(press)).toBe(refusal);
+      expect(press.showModal).not.toHaveBeenCalled();
+    }
+    // A close form opened before the quarantine does not get around it.
+    const form = await interact(
+      client,
+      ticketModal(
+        client,
+        world,
+        encodeTicketId({ kind: 'reason', ...ref }),
+        { reason: 'x' },
+        where,
+      ),
+    );
+    expect(privateText(form)).toBe(refusal);
+    // Nor does the slash form of unclaiming their own claim.
+    expect(privateText(await slash('unclaim', staff, thread.id))).toBe(refusal);
+
+    expect(getTicket(db, ids.guild, ticket.id)).toEqual(claimed);
+    expect(thread.locked).toBe(false);
+  });
+
+  it('still lets them close a ticket they opened themselves, but not act as its staff', async () => {
+    const { ticket, thread } = await threadTicket();
+    // The opener also holds the staff role, and is quarantined.
+    const openerStaff: Presser = { userId: ids.opener, roles: [ids.staffRole] };
+    const refusal = quarantine(ids.opener);
+
+    expect(privateText(await slash('claim', openerStaff, thread.id))).toBe(refusal);
+    const press = await interact(
+      client,
+      ticketButton(
+        client,
+        world,
+        encodeTicketId({ kind: 'close', guildId: ids.guild, ticketId: ticket.id }),
+        { ...openerStaff, channelId: thread.id },
+      ),
+    );
+    expect(press.showModal).toHaveBeenCalledOnce();
+
+    const closed = await slash('close', openerStaff, thread.id, { reason: 'Sorted' });
+    expect(finalText(closed)).toBe('Closed ticket #1.');
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'closed',
+      closedBy: ids.opener,
+    });
+  });
+
+  it('leaves a member who is not staff with the staff-only refusal', async () => {
+    const { thread } = await threadTicket();
+    quarantine(ids.outsider);
+    expect(privateText(await slash('claim', outsider, thread.id))).toBe(staffOnly);
+    expect(privateText(await slash('close', outsider, thread.id))).toBe(closeRefusal);
+  });
+});
+
 describe('/ticket outside an open ticket', () => {
   it('is refused privately in a channel that is no ticket, or a closed one', async () => {
     const { ticket, thread } = await threadTicket();
@@ -336,5 +449,99 @@ describe('/tickets', () => {
       { channelId: ids.panelChannel, title: 'Help' },
     ]);
     expect(world.panelChannel.send).toHaveBeenCalledOnce();
+  });
+
+  /** Presses Confirm (the first button) or Cancel on a prompt; returns what the prompt became. */
+  async function press(
+    prompt: { editReply: { mock: { calls: unknown[][] } } },
+    choice: 'confirm' | 'cancel' = 'confirm',
+    who: Presser = admin,
+  ) {
+    const customId = cardButtons(prompt.editReply.mock.calls[0]?.[0])[choice === 'confirm' ? 0 : 1];
+    if (!customId) throw new Error(`no prompt: ${finalText(prompt)}`);
+    const button = {
+      ...ticketButton(client, world, customId, who),
+      update: vi.fn(async (_payload: unknown) => undefined),
+      deferUpdate: vi.fn(async () => undefined),
+    };
+    client.emit('interactionCreate', button as never);
+    const calls = () => [
+      ...button.update.mock.calls,
+      ...button.editReply.mock.calls,
+      ...button.reply.mock.calls,
+    ];
+    await vi.waitFor(() => expect(calls()).toHaveLength(1));
+    return cardText(calls()[0]?.[0]);
+  }
+
+  it('asks before deleting a panel, naming what goes with it', async () => {
+    const { panel, category } = seedPanel(db, { questions: [{}, {}] });
+    const prompt = await tickets('panel', 'delete', admin, { panel: panel.id });
+
+    const text = finalText(prompt);
+    expect(text).toContain(`**Delete the panel Support in <#${ids.panelChannel}>?**`);
+    expect(text).toContain(
+      'Its 1 ticket type (**General help**) goes with it, with its staff roles and 2 questions.',
+    );
+    expect(text).toContain('Tickets already open stay open');
+    expect(getTicketPanel(db, ids.guild, panel.id)).toBeDefined();
+
+    expect(await press(prompt, 'confirm', { userId: ids.staff, permissions: allBits })).toBe(
+      confirmNotYours,
+    );
+    expect(getTicketPanel(db, ids.guild, panel.id)).toBeDefined();
+
+    expect(await press(prompt)).toBe(
+      `Deleted the panel **Support** in <#${ids.panelChannel}> with its ticket types. Tickets already open stay open until someone closes them.`,
+    );
+    expect(getTicketPanel(db, ids.guild, panel.id)).toBeUndefined();
+    expect(getTicketCategory(db, ids.guild, category.id)).toBeUndefined();
+    expect(await press(prompt)).toBe(confirmExpired);
+  });
+
+  it('keeps the panel on Cancel, and for a member quarantined or demoted before Confirm', async () => {
+    const { panel } = seedPanel(db);
+    const cancelled = await tickets('panel', 'delete', admin, { panel: panel.id });
+    expect(await press(cancelled, 'cancel')).toBe(confirmCancelled);
+    expect(await press(cancelled)).toBe(confirmExpired);
+
+    const demoted = await tickets('panel', 'delete', admin, { panel: panel.id });
+    const member = world.members.get(ids.admin);
+    if (!member) throw new Error('no admin');
+    const before = member.permissions;
+    member.permissions = new PermissionsBitField(memberBits) as never;
+    expect(await press(demoted)).toBe(ticketsNeedManageServer);
+    member.permissions = before;
+
+    const quarantined = await tickets('panel', 'delete', admin, { panel: panel.id });
+    beginQuarantine(db, { guildId: ids.guild, userId: ids.admin, roleIds: [], now: 1 });
+    expect(await press(quarantined)).toBe(quarantineRefusal(db, ids.guild, ids.admin));
+
+    expect(getTicketPanel(db, ids.guild, panel.id)).toBeDefined();
+  });
+
+  it('asks before removing a ticket type, then removes it with its questions', async () => {
+    const { panel, category } = seedPanel(db, { questions: [{}] });
+    const prompt = await tickets('category', 'remove', admin, { category: category.id });
+
+    const text = finalText(prompt);
+    expect(text).toContain('**Remove the ticket type General help from the panel Support?**');
+    expect(text).toContain('Its 1 question, 1 staff role, welcome text and other settings go');
+    expect(getTicketCategory(db, ids.guild, category.id)).toBeDefined();
+
+    expect(await press(prompt)).toContain(
+      'Removed the ticket type **General help** with its questions.',
+    );
+    expect(getTicketCategory(db, ids.guild, category.id)).toBeUndefined();
+    expect(ticketQuestionList(db, ids.guild, category.id)).toEqual([]);
+    expect(getTicketPanel(db, ids.guild, panel.id)).toBeDefined();
+  });
+
+  it('answers a panel or ticket type that is gone without a prompt', async () => {
+    const gonePanel = await tickets('panel', 'delete', admin, { panel: 99 });
+    expect(finalText(gonePanel)).toContain("That ticket panel doesn't exist");
+    expect(cardButtons(gonePanel.editReply.mock.calls[0]?.[0])).toEqual([]);
+    const goneType = await tickets('category', 'remove', admin, { category: 99 });
+    expect(finalText(goneType)).toContain("That ticket type doesn't exist");
   });
 });

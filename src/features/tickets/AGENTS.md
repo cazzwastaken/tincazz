@@ -12,12 +12,19 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 | `custom-ids.ts`             | `tk:*` IDs; each names its server, checked against the interaction's             |
 | `store.ts`                  | Panels, ticket types (categories), staff roles, questions, tickets, settings     |
 | `checks.ts`                 | Channel, parent and transcript validators, `ticketPermissionProblems`            |
+| `cards.ts`                  | Panel, header, closed, transcript and DM cards; the form and close modals        |
 | `panel.ts`                  | `ticketPanels`, a `syncedCards` sync: edited on change, re-posted when deleted   |
 | `open.ts`                   | `openTicket`: reserve within limit and cooldown, make the place, post, mark open |
+| `header.ts`                 | `findTicketPlace`, `ticketPlace`, `refreshTicketHeader` (the first message)      |
+| `transcript.ts`             | `collectTranscript`, `transcriptHeader`, `transcriptEntry`, `discordRefused`     |
 | `close.ts`                  | `closeTicket`: first close wins, transcript, DM, then lock/archive or delete     |
 | `actions.ts`                | Claim, unclaim, add, remove, rename; `ticketActor` and `ticketActionRefusal`     |
+| `activity.ts`               | Open ticket channels in memory; `noteTicketActivity` (at most once a minute)     |
 | `interactions.ts`           | What the panel, form and control handlers do                                     |
-| `setup.ts`, `*-settings.ts` | The `/tickets` subcommands; `quickStartTickets` (also for the setup slice)       |
+| `setup.ts`, `*-settings.ts` | The `/tickets` subcommands; `quickStartTickets` (also the `/setup` card's)       |
+| `command-kit.ts`            | Shared by those subcommands: `ticketChangeRefusal`, `logTicketChange`, replies   |
+| `autocomplete.ts`           | The `panel` and `category` option choices                                        |
+| `log-text.ts`               | `TicketConfigChange` and its log card text (`ticketChangeText`)                  |
 | `lifecycle.ts`              | Channel, thread, role and member cleanup; `startTickets` at ready                |
 | `job.ts`                    | `ticket-autoclose`, hourly: old answers, unfinished closes, quiet tickets        |
 
@@ -26,6 +33,12 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 - Staff of a ticket: one of its type's staff roles, or Manage Server, read from the interaction
   (Discord sends the member's current roles with it), never a cached member.
 - Refusals are private; what staff do in a ticket (claim, add, rename...) is said there publicly.
+- A member anti-nuke quarantined has no staff powers in a ticket (`ticketActor` reads it,
+  `ticketActionRefusal` refuses with the shared wording), on `/ticket`, the buttons and the close
+  form alike. Opening a ticket and closing one's own are not staff powers and stay allowed.
+- `/tickets panel delete` and `category remove` only act from the Confirm button of their prompt
+  (`ui/confirm.ts`), which checks Manage Server and the quarantine again (`ticketChangeRefusal`).
+  `question remove` and `category role-remove` act at once: one command puts either back.
 - A thread ticket adds its opener and up to `maxThreadStaff` cached staff role members by hand: a
   role mention only notifies or adds anyone when the bot may mention that role, and the bot does
   not ask for Mention Everyone. Pings use `allowedMentions.roles` only when `pingStaff` is on.
@@ -39,9 +52,12 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
   ticket from its row.
 - A close is `open` to `closing` (compare-and-set, `beginTicketClose`: who, why, when), then the
   transcript, DM and lock or delete, then `closed`. `resumeTicketCloses` (startup, hourly job)
-  finishes what is left, one run per ticket in the process. Only Discord refusing
-  (`discordRefused`) lets a step be given up; anything else leaves the ticket `closing`, and only
-  Unknown Channel or Missing Access mean the place is gone (`findTicketPlace`).
+  finishes what is left, one run per ticket in the process. For the steps that must happen
+  (reading and posting the transcript, the lock, the delete) only Discord refusing
+  (`discordRefused`) lets one be given up; anything else leaves the ticket `closing`. The opener
+  DM (`tellOpener`, given up after `dmTimeoutMs`) and the closing note in the ticket are best
+  effort: any failure is skipped. Only Unknown Channel or Missing Access mean the place is gone
+  (`findTicketPlace`).
 - Close steps are at least once: what was posted or sent is remembered in memory only, so a restart
   mid-close can repeat the transcript, the DM or the closing note.
 - A retried channel delete first saves what is newer than the delivered transcript

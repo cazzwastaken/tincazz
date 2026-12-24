@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
 import { addHallAllowed, hallOfFame, removeHallAllowed } from '../src/features/halloffame/index.js';
-import { configLogCard } from '../src/features/logs/cards.js';
+import { configLogCard } from '../src/features/logs/config-cards.js';
 import {
   channelInfo,
   guildId,

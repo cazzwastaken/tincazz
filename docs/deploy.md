@@ -28,6 +28,23 @@ while the bot is online; if the bot leaves or the server is deleted, only the ow
 
 A running server must grant **Ban Members** before anyone uses `/settings honeypot`.
 
+## CI and dependency updates
+
+- `ci.yml` runs a `static` job (lint, typecheck, build, and a check that `pnpm db:generate`
+  leaves `drizzle/` unchanged) and the tests in 4 shards, gathered by the `check` job; on pull
+  requests `docker` also builds the image. `nightly.yml` runs the tests daily with a random
+  `FUZZ_SEED`.
+- `main` takes changes through a pull request with `check` and `docker` green. Keep the `check`
+  job's name, and list every job that must pass in its `needs`.
+- `docker.yml` (pushes to `main` and `v*` tags) runs CI, publishes the image and, for `main`,
+  deploys it. Only its `publish` job may write packages.
+- Actions are pinned to a commit SHA with the version as a comment.
+- Dependabot opens weekly pull requests with conventional prefixes (`chore(deps)` for npm,
+  `ci(deps)` for actions, `build(deps)` for Docker).
+- Node majors are upgraded by hand, only to LTS releases, in `.node-version`, the `engines` of
+  `package.json` and the Dockerfile together. Newer images can drop tools the Dockerfile relies
+  on: `node:25` no longer ships corepack, so `corepack enable` fails there.
+
 ## One-time VPS setup
 
 After [installing Docker](https://docs.docker.com/engine/install/):
@@ -242,8 +259,8 @@ pinned; bump it by hand to update SearXNG. Check it with
 
 **`/poll` and `?poll` are gone**, and the `polls` and `poll_votes` tables are dropped by migration
 `0035_remove_polls`. Poll messages already posted stay in Discord as plain messages; their Close
-poll button stops working. Use Discord's built-in polls. The migration deletes data, so the
-pre-migration snapshot (see Backups) is the way back.
+poll button answers privately that it is from an older version of the bot. Use Discord's built-in
+polls. The migration deletes data, so the pre-migration snapshot (see Backups) is the way back.
 
 ### Jackpot role
 
@@ -264,7 +281,8 @@ never set one keep `COMMAND_PREFIX`, so nothing changes until a server opts in. 
 
 The SQLite database lives on the `tincazz-data` Docker volume, mounted at `/app/data` (the only
 writable path in the container). The bot protects it in two ways, both into `/app/data/backups/`
-(consistent copies made with `VACUUM INTO`, so the WAL is included):
+(consistent copies that include the WAL: `VACUUM INTO` before a migration, SQLite's online backup
+for the daily one):
 
 - **Before a migration.** When a start has pending migrations on an existing database, the bot
   writes `pre-migrate-<time>.db` first (the newest 5 are kept, and each is deleted after 7 days
@@ -333,9 +351,14 @@ docker compose cp bot:/app/data/backup.db .
 
 **`docker ps` shows the bot as `unhealthy`.** The image's healthcheck (`dist/healthcheck.js`) fails
 when the bot has not touched `/app/data/heartbeat` for two minutes; it does so every 30 seconds
-while connected to Discord. Read the log: the bot is probably stuck reconnecting. Docker only marks
-the container. To restart it automatically run a tool such as `willfarrell/autoheal`, or use
-`docker compose restart bot`.
+while connected to Discord. Read the log: the bot is probably reconnecting (`Gateway shard 0 lost
+its connection, reconnecting`, then `resumed` or `is ready` once it is back). Docker only marks an
+unhealthy container and never restarts it, so the bot restarts itself: when the gateway has not
+been ready for 5 minutes without a break (counted from the start of the process, so a start that
+never connects is covered), or at once when Discord closes the connection for good or invalidates
+the session, it logs `Gateway watchdog: ...`, shuts down and exits with code 1, and
+`restart: unless-stopped` starts a new container. A bot that stays `unhealthy` for longer than
+that is hung in another way: use `docker compose restart bot`, and report the log.
 
 **The log says `Not migrating: could not snapshot the database`.** The pre-migration snapshot
 failed, so nothing was changed. See Backups; the cause is usually a full disk.
@@ -375,7 +398,9 @@ The other lines:
 - `guild cleanup: could not confirm the bot left server <id>`: the check with Discord failed, and
   the data is kept.
 - `guild cleanup: server <id> can still be fetched; keeping its data`
-- `guild cleanup: deleted the data of server <id>, removed since <time>`: the purge happened.
+- `guild cleanup: deleted the data of server <id>, removed since <time>`: the purge happened. The
+  rows are overwritten in the database file at once; the file itself only gets smaller when over a
+  quarter of it is free, and the space is reused until then.
 
 ## Rolling back
 

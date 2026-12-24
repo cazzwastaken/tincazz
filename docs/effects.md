@@ -19,6 +19,10 @@ fewer, longer frames over the same loop. The [GIF timing](#gif-timing) effects o
 Large images may be resized, and a long animation keeps only as many frames as fit (about 30 at
 512 x 512, fewer for taller ones), picked evenly so it still plays for as long.
 
+Each image command has a 10 second cooldown per person, and each person can have one image in
+progress at a time. The cooldown counts images, not attempts: a command that made none (a missing
+image, a mistyped effect or value, a link that is refused) can be sent again at once (once: a second miss in a row waits out the cooldown).
+
 Several effects at once: see [Pipe](#pipe).
 
 ## Filter

@@ -40,8 +40,16 @@ The detail is in `docs/internals/`. Read the file before changing its area:
 - The job queue (timeout, concurrency, per-user lock), the `cap:*` caption modal custom IDs,
   pending caption snapshots (`pending-captions.ts`: the "Caption message" target where the bot has
   no cached guild or cannot see the channel, per user and message, 15 minutes, 5 per user, 500 at
-  most, lost on restart) and the Discord adapters.
-- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord.ts`): both
+  most, lost on restart).
+- The Discord adapters, each importing only the ones before it: `discord-inputs.ts` (attachments,
+  stickers, avatars, a prefix reply, `messageInputs`, `interactionInputs`, mention names),
+  `discord-messages.ts` (`messageSnapshot`, `linkedMessage` and the read checks),
+  `discord-produce.ts` (`queuedJob` and the `produce*` family) and `discord-replies.ts`
+  (`canAttachFiles`, the prefix cards, `replyWithImage`). For the commands: `slash-options.ts`
+  (the `image` / `url` / `user` options) and `prefix-command.ts` (`prefixImageGuard`,
+  `runPrefixImage`; it imports AI chat, which imports this folder's index, so it is not exported
+  from `index.ts`). Their rules are in `src/commands/image/AGENTS.md`.
+- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord-produce.ts`): both
   avatars are downloaded in one queued job through the allowlist (once when they are the same; a
   missing or broken one is `null` and drawn as a placeholder), then the op draws its own canvas.
   `pair.ts` has the shared parts: `avatarDisc` (first frame cut to a circle) and `encodeDrawn`,
@@ -58,8 +66,14 @@ The detail is in `docs/internals/`. Read the file before changing its area:
   and `test/fuzz-imaging-templates.test.ts` for its arguments.
 - **A quote theme**: add it to `quoteThemes`; it must pass the contrast test. Its name is a prefix
   token and a slash choice, so one short lowercase word. Player rules: `docs/quotes.md`.
-- **An effect**: one `defineEffect` entry in `effect-registry.ts` (help, aliases, autocomplete and
-  usage derive from it) with its implementation, and a row in `docs/effects.md`. Steps below.
+- **An effect**: follow the steps and the contract in
+  [image-effects.md](../../../docs/internals/image-effects.md). Not to forget: one `defineEffect`
+  entry in `effect-registry.ts` (help, aliases, autocomplete and usage derive from it; the
+  implementation never imports the registry); output no wider than `maxWidth` and `budget` passed
+  to anything that makes frames; `frameWise: true` only when each output frame comes from its own
+  source frame alone; randomness from `seededRandom`; a name that is one lower-case word no other
+  command uses (`test/image-effect-commands.test.ts`); a test in `test/imaging-effects.test.ts`
+  or `test/imaging-more-effects.test.ts`; a row in `docs/effects.md`.
 - **A warp**: its field, a function calling `poseWarp` or `motionWarp`, a `warp` family entry, the
   tables of `test/imaging-warps.test.ts`, a `docs/effects.md` row
   ([image-warps.md](../../../docs/internals/image-warps.md)).
@@ -93,28 +107,20 @@ one per usable CPU and two at most (`limits.concurrency`; `IMAGE_CONCURRENCY` ov
   narrower ladder rung encodes more frames or pixels than the one before.
 - Every encode stops at the job's deadline, every op checks the job's `signal`.
 
-## Adding an effect
+## Cooldown
 
-1. Write `(frames: Frames, ...) => Frames | Promise<Frames>` in any file of this folder, using
-   `effect-kit.ts` (`mapPages`, `mapBytes`, `mapPagePixels`, `animate`, `motionFrames`, ...).
-   Never import the registry from it.
-2. Add one entry to `registry` under its family's comment (a new family also goes in
-   `effectFamilies`). `apply` gets `{ value, signal, maxWidth, budget }`: keep the output no wider
-   than `maxWidth` (the size ladder rung) and pass `budget` to anything that makes frames.
-3. For a value, set `param` (colour or integer); parsing and suggestions come from
-   `effect-params.ts`.
-4. Set `frameWise: true` only when every output frame comes from its own source frame alone, at one
-   size whatever the frame count.
-5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts`, and for a new value
-   kind `effect-params.ts`'s.
-
-Prefer a sharp operation per page (`mapPages`; restore alpha with `copyAlpha` after one that
-changes it). Anything random comes from `seededRandom`, drawn before pages render, so output is the
-same every time. A still turned into motion loops forever (`motionLoop`); an animation keeps its
-loop count. The name is one lower-case word no other command uses as a name or alias
-(`test/image-effect-commands.test.ts`). Add a favourite to `popularEffects` (`effect-choices.ts`,
-25 at most) if it deserves it. The full contract (sampling, `outputPage`, loop cycles, value
-parsing) is in [image-effects.md](../../../docs/internals/image-effects.md).
+Every image command has `cooldownDelay: limits.cooldownMs` (10 s per user and command), which
+Sapphire takes before the command runs. It is there to space out image jobs, so a run that started
+none gives it back (`cooldown.ts`): `imageCooldown(command, userId, run)` wraps the body of each
+`chatInputRun`, `contextMenuRun` and hand-written `messageRun` (`runPrefixImage` does it itself),
+and `queuedJob` marks the run when its job starts. A usage or validation error, a missing
+permission and a job refused before it starts (`busyUser`, `busy`) hand the cooldown back; a job
+that started keeps it, failed or not. It is handed back once per cooldown window (`claimRefund`):
+a second run in a row that makes no image keeps it, so a failing command cannot be repeated
+without limit. A branch that makes no image but should stay limited calls
+`keepImageCooldown()` (`/act stats`). "Caption message" is not wrapped: its modal renders later,
+outside the command, so opening it is what the cooldown limits. The denial text is still
+Sapphire's, sent by `listeners/command-denied.ts`. `test/image-cooldown.test.ts` covers it.
 
 ## Pipes
 

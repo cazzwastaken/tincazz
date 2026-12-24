@@ -1,12 +1,20 @@
 import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
+import { antinukeQuarantines } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { addAlwaysRole, whenRunsIdle } from '../src/features/roles/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import {
+  confirmCancelled,
+  confirmExpired,
+  confirmNotYours,
+  confirmTtlMs,
+} from '../src/features/ui/confirm.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
-import { makeChatInput, makeUser } from './support/interaction.js';
+import { makeButton, makeChatInput, makeUser } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
 import { resetRoleWorld, settle } from './support/roles.js';
 
@@ -27,6 +35,51 @@ beforeEach(() => {
   send = resetRoleWorld(client, guildId);
   world = commandGuild(guildId);
 });
+
+let commandSeq = 7000;
+
+/** Runs the command and returns the payload it answered with. */
+async function answerOf(
+  sub: string,
+  options: Record<string, unknown> = {},
+  extras: { permissions?: bigint } = {},
+) {
+  const interaction = {
+    ...makeChatInput(client, {
+      commandName: 'role',
+      userId: '9',
+      guildId,
+      subcommand: sub,
+      options: { role: world.roles.get('10'), user: makeUser('5'), ...options },
+      guild: world.guild,
+      ...extras,
+    }),
+    id: String(commandSeq++),
+  };
+  client.emit(Events.InteractionCreate, interaction as never);
+  await settle();
+  return interaction.editReply.mock.calls[0]?.[0];
+}
+
+/** Presses a button of a prompt; returns the text the prompt became, or the private refusal. */
+async function press(prompt: unknown, choice: 'confirm' | 'cancel' = 'confirm', userId = '9') {
+  const customId = cardButtons(prompt)[choice === 'confirm' ? 0 : 1];
+  if (!customId) throw new Error(`no button on: ${cardText(prompt)}`);
+  const button = {
+    ...makeButton(client, { customId, userId, guildId }),
+    guild: world.guild,
+    deferUpdate: vi.fn(async () => undefined),
+  };
+  client.emit(Events.InteractionCreate, button as never);
+  await settle();
+  const calls = [...button.update.mock.calls, ...button.editReply.mock.calls];
+  return cardText(calls[0]?.[0] ?? button.reply.mock.calls[0]?.[0]);
+}
+
+/** Runs an add-all or remove-all and confirms its prompt. */
+async function confirmed(sub: string, options: Record<string, unknown> = {}) {
+  return press(await answerOf(sub, options));
+}
 
 async function run(
   sub: string,
@@ -177,11 +230,28 @@ describe('/role add and remove', () => {
 
 describe('/role add-all and remove-all', () => {
   const noLog = 'No mod log is set, so set one with `/settings logs set` to see it.';
+  const started = 'Started. The mod log shows the result.';
 
-  it('starts a run on humans by default', async () => {
+  it('asks first: the prompt names the role, who it reaches and the most that can change', async () => {
+    world.join('6', { bot: true });
+    const text = cardText(await answerOf('add-all'));
+    expect(text).toContain('**Add <@&10> to every member who is not a bot?**');
+    expect(text).toContain('This server has 3 members, bots included: that is the most');
+    expect(text).toContain('Whoever already has the role is skipped.');
+    expect(text).toContain('or nothing changes.');
+    await settle();
+    expect(world.target.roles.add).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    const removal = cardText(await answerOf('remove-all', { target: 'both' }));
+    expect(removal).toContain('**Remove <@&10> from every member and bot?**');
+    expect(removal).toContain("Whoever doesn't have the role is skipped.");
+  });
+
+  it('starts a run on humans by default once confirmed', async () => {
     const other = world.join('6', { bot: true });
-    const text = await run('add-all');
-    expect(text).toContain('Started. The mod log shows the result.');
+    const text = await confirmed('add-all');
+    expect(text).toContain(started);
     expect(text).not.toContain(noLog);
     await whenRunsIdle(guildId);
     expect(world.target.roles.add.mock.calls).toEqual([['10', 'role command by 9']]);
@@ -191,7 +261,7 @@ describe('/role add-all and remove-all', () => {
   it('removes from the chosen target', async () => {
     const bot = world.join('6', { bot: true, held: ['10'] });
     world.target.roles.cache.set('10', {});
-    await run('remove-all', { target: 'bots' });
+    await confirmed('remove-all', { target: 'bots' });
     await whenRunsIdle(guildId);
     expect(bot.roles.remove).toHaveBeenCalledTimes(1);
     expect(world.target.roles.remove).not.toHaveBeenCalled();
@@ -199,20 +269,69 @@ describe('/role add-all and remove-all', () => {
 
   it('mentions a missing mod log', async () => {
     setLogChannel(container.db, guildId, 'mod', null, 2);
-    expect(await run('add-all')).toContain(noLog);
+    expect(await confirmed('add-all')).toContain(noLog);
     await whenRunsIdle(guildId);
   });
 
-  it('refuses while a run is going', async () => {
+  it('changes nothing on Cancel, and the prompt works once', async () => {
+    const prompt = await answerOf('add-all');
+    expect(await press(prompt, 'cancel')).toBe(confirmCancelled);
+    expect(await press(prompt)).toBe(confirmExpired);
+    await whenRunsIdle(guildId);
+    untouched();
+
+    const second = await answerOf('add-all');
+    expect(await press(second)).toContain(started);
+    expect(await press(second)).toBe(confirmExpired);
+    await whenRunsIdle(guildId);
+    expect(world.target.roles.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('only lets the member who ran the command confirm, before the prompt expires', async () => {
+    world.join('8');
+    const prompt = await answerOf('add-all');
+    expect(await press(prompt, 'confirm', '8')).toBe(confirmNotYours);
+    expect(await press(prompt, 'cancel', '8')).toBe(confirmNotYours);
+    untouched();
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + confirmTtlMs);
+      expect(await press(prompt)).toBe(confirmExpired);
+    } finally {
+      vi.useRealTimers();
+    }
+    untouched();
+  });
+
+  it('checks the caller again at Confirm: permission, quarantine and the role', async () => {
+    const lost = await answerOf('add-all');
+    world.join('9', { permissions: 0n });
+    expect(await press(lost)).toContain('You need the Manage Roles permission');
+
+    world.join('9');
+    const quarantined = await answerOf('add-all');
+    beginQuarantine(container.db, { guildId, userId: '9', roleIds: [], now: 1 });
+    expect(await press(quarantined)).toContain('Anti-nuke quarantined you');
+    container.db.delete(antinukeQuarantines).run();
+
+    const alwaysRole = await answerOf('remove-all');
+    addAlwaysRole(container.db, guildId, '10', 1);
+    expect(await press(alwaysRole)).toContain('That role is an always-role.');
+    untouched();
+  });
+
+  it('refuses while a run is going, at the command and at Confirm', async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     world.target.roles.add.mockImplementation(() => gate);
-    await run('add-all');
-    expect(await run('add-all')).toContain(
-      'A role run is already going in this server. Try again when it finishes.',
-    );
+    const waiting = await answerOf('add-all');
+    await confirmed('add-all');
+    const busy = 'A role run is already going in this server. Try again when it finishes.';
+    expect(await run('add-all')).toContain(busy);
+    expect(await press(waiting)).toBe(busy);
     release();
     await whenRunsIdle(guildId);
   });

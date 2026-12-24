@@ -9,9 +9,27 @@ helpers, the blocked-channel reasons for the config log (`blocked.ts`), the card
 renderers (`cards.ts`, images re-uploaded), the `HallDiscord` port and its discord.js
 implementation (REST fetches, downloads), the debounce, queue and per-message lock (`queue.ts`),
 the runner (induct, sync edits and peak, drop posts of deleted originals, adopt or release claims
-abandoned mid-post) and the `/settings halloffame` handlers (`settings.ts`, kept out of
+abandoned mid-post) and the `/settings halloffame` handlers (`settings-command.ts`, kept out of
 `commands/` so Sapphire does not load them) and the `ha:*` custom IDs of the multi-channel allow
 select.
+
+## The runner's files
+
+- `runner.ts`: `createHallRunner` (the job queue, the debouncer, `processJob` and the event entry
+  points) and the module's running instance (`startHallOfFame`, `installHallRunner`, the `on*`
+  functions the listeners call). Tests and listeners import this file (through `index.ts`).
+- `runner-state.ts`: `createHallState`, one `HallState` object per runner with the caches
+  (countdowns, last sync and count, breakdowns, bot authors, image retries, deleted channels), the
+  failure memory, the blocked notices, the per-message lock, `forget`, `channelInfo` and
+  `discardHallMessage`. Also `HallJob`, `HallRunnerDeps` and `keyOf`.
+- `induct.ts`, `sync.ts`, `recover.ts`: `induct(state, job)`, `sync(state, entry, job)`, and
+  `findPostedCard`, `dropAbandonedClaim` and `recover`. `runner-cards.ts` has what induct and sync
+  share (`tallyReactors`, `cardInput`, image downloads).
+- All of them work on the one `HallState` of their runner. Its caches may be destructured, but
+  `stopped` is a flag `stop()` sets later: read it as `state.stopped` every time, never through a
+  copy. `induct`, `sync` and `dropAbandonedClaim` expect the caller to hold the message's lock.
+- Imports go one way: `runner-state` and `runner-cards`, then `recover`, then `induct` and `sync`,
+  then `runner`.
 
 ## Allowed channels
 
@@ -29,12 +47,12 @@ select.
   `hall_no_allowed_channels` config-log event at most once per `blockedNoticeMs` per server;
   `forgetHallFailures` (run by `/settings halloffame set`) resets it with the per-channel notices.
 - Deleting an allowed channel or category removes it from every allow list
-  (`removeAllowedEverywhere`, `listeners/channel-delete.ts`) and logs the clean-up.
+  (`hallAllowedCleanup` in `cleanup.ts`, run by the channel delete listener) and logs the clean-up.
 
 ## Where to change things
 
 `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the
-intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
+intro card, `/help` and the docs), `cards.ts` for the card, `settings-command.ts` for
 `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`.
 
 ## Discord notes
@@ -70,4 +88,4 @@ intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
   channels (where Connect may be needed) are not understood. An allowed category covers those too.
 - `test/halloffame-permissions.test.ts` checks it against discord.js' own permission math.
 - The moderation message logs reuse this guard (`moderation/message-audience.ts`), so a change to
-  `audienceCovers` or `channelAccess` also affects them (`test/moderation-audience.test.ts`).
+  `audienceGaps` or `channelAccess` also affects them (`test/moderation-audience.test.ts`).

@@ -21,27 +21,24 @@ export {
 } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
 export { dynoImportCommand } from './dyno-import.js';
+export { escalationAddCommand, escalationRemoveCommand } from './escalation-command.js';
 export {
   type EscalationRule,
   escalationLimits,
   escalationRules,
   escalationRuleText,
 } from './escalation-rules.js';
-export { escalationAddCommand, escalationRemoveCommand } from './escalation-settings.js';
+export { onLogMessageBulkDelete, onLogMessageDelete } from './log-tamper.js';
+export { type DeletedText, deletedText } from './log-tamper-cards.js';
+export { type DeleterFact, resolveDeleter } from './log-tamper-deleter.js';
 export {
-  type DeletedText,
-  type DeleterFact,
-  deletedText,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperDestination,
   type LogTamperMember,
   type LogTamperPorts,
   logTamperLimits,
-  onLogMessageBulkDelete,
-  onLogMessageDelete,
-  resolveDeleter,
-} from './log-tamper.js';
+} from './log-tamper-ports.js';
 export { historyButton, historyMenu, memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
 export {
@@ -59,6 +56,6 @@ export { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from './own-deletes.
 export { type MissingPermission, missingModerationPermissions } from './permissions.js';
 export { logRecoveredCases, recoverPendingCases } from './recovery.js';
 export { moderationRequest } from './rest.js';
-export { dmDefaultsText, moderationDmCommand } from './settings.js';
+export { dmDefaultsText, moderationDmCommand } from './settings-command.js';
 export { startTempBanTimer } from './temp-ban-timer.js';
 export { onBanAudit } from './temp-bans.js';

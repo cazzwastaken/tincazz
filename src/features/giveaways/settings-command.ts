@@ -1,6 +1,6 @@
 import { type ChatInputCommandInteraction, PermissionFlagsBits } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
   blockFromGiveaways,
@@ -67,7 +67,10 @@ function pingRoleProblem(
 }
 
 /** `/settings giveaways set [manager-role] [ping-role] [dm-winners] [loyalty]` */
-export async function giveawaysSetCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function giveawaysSetCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const manager = interaction.options.getRole('manager-role') as RoleLike | null;
   const ping = interaction.options.getRole('ping-role') as RoleLike | null;
@@ -134,7 +137,10 @@ const clearable = {
 } as const;
 
 /** `/settings giveaways clear setting:manager-role|ping-role` */
-export async function giveawaysClearCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function giveawaysClearCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const setting = interaction.options.getString('setting', true) as keyof typeof clearable;
   const key = clearable[setting];
@@ -172,7 +178,10 @@ function blockTarget(
 }
 
 /** `/settings giveaways block user|role` */
-export async function giveawaysBlockCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function giveawaysBlockCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const picked = blockTarget(interaction);
   if ('problem' in picked) return interaction.reply(errorReply(picked.problem));
@@ -233,7 +242,10 @@ export async function giveawaysBlockCommand(interaction: ChatInputCommandInterac
 }
 
 /** `/settings giveaways unblock user|role` */
-export async function giveawaysUnblockCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function giveawaysUnblockCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const picked = blockTarget(interaction);
   if ('problem' in picked) return interaction.reply(errorReply(picked.problem));
@@ -264,7 +276,10 @@ export function giveawayBlocklistText(users: string[], roles: string[]): string 
 }
 
 /** `/settings giveaways blocked`: the blocklist, privately. */
-export async function giveawaysBlockedCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function giveawaysBlockedCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   return done(
     interaction,

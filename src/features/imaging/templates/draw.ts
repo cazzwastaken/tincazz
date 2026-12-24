@@ -273,19 +273,6 @@ export function photoBox(
   return { width, height: Math.max(1, Math.round(width * ratio)) };
 }
 
-/** Fills transparent and translucent pixels of a raw RGBA page over a solid colour, in place. */
-export function backWith(page: Buffer, rgb: readonly [number, number, number]): void {
-  for (let i = 0; i < page.length; i += 4) {
-    const a = page[i + 3] ?? 0;
-    if (a === 255) continue;
-    const t = a / 255;
-    page[i] = Math.round((page[i] ?? 0) * t + rgb[0] * (1 - t));
-    page[i + 1] = Math.round((page[i + 1] ?? 0) * t + rgb[1] * (1 - t));
-    page[i + 2] = Math.round((page[i + 2] ?? 0) * t + rgb[2] * (1 - t));
-    page[i + 3] = 255;
-  }
-}
-
 /**
  * Stretches a raw RGBA page's colours around mid grey by `amount` (1 keeps them) and scales them
  * by `gain`, in place.

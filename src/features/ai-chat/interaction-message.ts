@@ -1,6 +1,7 @@
 import { MessageReferenceType } from 'discord.js';
 import type { EmbedPicture, ImageAttachment, StickerPicture } from './images.js';
-import type { AiChatMessage, QuotedMessage, ReplyOptions } from './respond.js';
+import type { ReplyOptions } from './reply-options.js';
+import type { AiChatMessage, QuotedMessage } from './respond.js';
 
 /** What an interaction (a menu or a button) offers of the person, place and time. */
 export interface InteractionLike {

@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
   activeWarningsText,
@@ -15,7 +15,10 @@ import {
 const done = (text: string) => cardReply(card(accents.brand, text), { ephemeral: true });
 
 /** `/settings escalation add`: what a new warning at a given active count does. */
-export async function escalationAddCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function escalationAddCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const { options } = interaction;
   const rule = parseEscalationRule({
@@ -54,7 +57,10 @@ export async function escalationAddCommand(interaction: ChatInputCommandInteract
 }
 
 /** `/settings escalation remove`. */
-export async function escalationRemoveCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function escalationRemoveCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const warnings = interaction.options.getInteger('warnings', true);
   const removed = removeEscalationRule(db, guildId, warnings);

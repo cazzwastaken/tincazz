@@ -15,7 +15,7 @@ import { gateKickDm } from '../src/features/gate/cards.js';
 import { type GiveawayView, unlinkDomains, winnerDm } from '../src/features/giveaways/cards.js';
 import type { Giveaway, GiveawayWinner } from '../src/features/giveaways/store.js';
 import { honeypotDm, honeypotExemptDm } from '../src/features/honeypot/index.js';
-import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper.js';
+import { bulkAlertCard, singleAlertCard } from '../src/features/moderation/log-tamper-cards.js';
 import { type DmNotice, noticeMessage } from '../src/features/moderation/member-notify.js';
 import { welcomeCard } from '../src/features/setup/index.js';
 import { ticketClosedDm } from '../src/features/tickets/cards.js';

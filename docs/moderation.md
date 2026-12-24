@@ -379,7 +379,11 @@ What stays the admin's job:
   channels (or categories) behind the gate and allow it for the role; keep the panel's channel
   visible to `@everyone`. `set` and `/settings show section:Protection` say this too.
 - **Members already in the server** don't have the role. Give it with `/role add-all` (or `/role
-  add` for one member) before you close the channels.
+  add` for one member) before you close the channels. `add-all` and `remove-all` first show the
+  role, who they reach and the server's member count (the most that can change) and wait for you
+  to confirm within 2 minutes; the mod log shows the result. If Tincazz restarts mid-run, that
+  result says so with how many were changed: run the command again, and members already done are
+  skipped.
 - **Auto-roles and always-roles** are still given on join, before anyone verifies. Make sure none of
   them opens the gated channels; `set` and the settings section warn while any are set.
 
@@ -468,9 +472,12 @@ offline.
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
   quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
-  `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`) and every `/antinuke`
-  subcommand but `status` and restoring themselves (reading cases and `/settings show` still work;
-  a bulk role run they started stops).
+  `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`), `/tickets` (all but
+  `panel list` and `question list`), the staff side of `/ticket` and a ticket's buttons (claiming,
+  unclaiming, adding, removing, renaming, and closing someone else's ticket; they can still open a
+  ticket and close their own) and every `/antinuke` subcommand but `status` and restoring
+  themselves (reading cases, `/settings show` and `/settings giveaways blocked` still work; a bulk
+  role run they started stops, and so does a Confirm prompt they had open).
   Only the owner or a highest-role administrator can restore them. Auto-roles and always-roles
   never give those roles back, even if they rejoin.
 - **`alert`**: nothing is changed. Use it to try anti-nuke out before trusting it with roles.
@@ -620,8 +627,10 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   the log, with supported images shown on the card and spoilers still hidden. The bot needs
   **Attach Files** in the mod log channel. Edit and delete cards link to the message context.
   **Get User ID** privately shows the author's ID to the staff member who presses it.
-- A recent message can still be logged if Discord.js drops it from its cache. Tincazz keeps bounded
-  snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
+- Tincazz remembers the newest 100 messages of each channel for a day after they were sent or last
+  edited. An edit is logged only while the message is remembered, since the log needs its text from
+  before the edit. A recent message can still be logged if Discord.js drops it from its cache.
+  Tincazz keeps bounded snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
   up to 10 files and 8 MiB total. A restart, a busy server, or an expired Discord attachment can
   make evidence unavailable. A single deletion with an unknown author is skipped.
 - With **View Audit Log**, a delete card also names the moderator who deleted someone else's
