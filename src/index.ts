@@ -3,9 +3,9 @@ import { createClient } from './client.js';
 import { parseEnv } from './config/env.js';
 import { closeDatabase, type Db, openDatabase } from './db/index.js';
 import { createAiChatRuntime } from './features/ai-chat/index.js';
-import { clearHeartbeat } from './features/health/index.js';
+import { clearHeartbeat, startGatewayWatchdog } from './features/health/index.js';
 import { configureImageWork } from './features/imaging/index.js';
-import { createShutdown, stopTimers, trackListeners } from './shutdown.js';
+import { createShutdown, stopOnShutdown, stopTimers, trackListeners } from './shutdown.js';
 
 const env = parseEnv(process.env);
 const client = createClient(env);
@@ -61,6 +61,13 @@ try {
     `Image jobs: ${imageWork.jobs} at a time${env.IMAGE_CONCURRENCY ? ' (IMAGE_CONCURRENCY)' : ''}, ` +
       `${imageWork.threads} libvips thread(s), ${imageWork.cpus} usable CPU(s)` +
       (imageWork.quota === undefined ? '' : ` (cgroup quota ${imageWork.quota.toFixed(2)})`),
+  );
+  // A gateway that stays down is not coming back: exit 1, and the restart policy starts a new bot.
+  stopOnShutdown(
+    startGatewayWatchdog(client, (reason) => {
+      client.logger.error(`Gateway watchdog: ${reason}`);
+      void shutdown('gateway watchdog', 1);
+    }),
   );
   await client.login(env.DISCORD_TOKEN);
 } catch (error) {

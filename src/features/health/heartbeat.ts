@@ -1,7 +1,8 @@
 import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { container } from '@sapphire/framework';
-import { type Client, Status } from 'discord.js';
+import type { Client } from 'discord.js';
+import { gatewayReady } from './watchdog.js';
 
 export const heartbeat = { everyMs: 30_000, maxAgeMs: 120_000 } as const;
 
@@ -35,8 +36,8 @@ export function heartbeatAge(path: string): number | undefined {
 }
 
 /**
- * Touches the heartbeat file every 30 seconds while the gateway is connected, so Docker's
- * HEALTHCHECK (`dist/healthcheck.js`) reports a bot whose connection hung as unhealthy.
+ * Touches the heartbeat file every 30 seconds while the gateway is connected (`gatewayReady`), so
+ * Docker's HEALTHCHECK (`dist/healthcheck.js`) reports a bot whose connection hung as unhealthy.
  */
 export function startHeartbeat(client: Client<true>): () => void {
   const { name } = container.db.$client;
@@ -45,7 +46,7 @@ export function startHeartbeat(client: Client<true>): () => void {
   // The file outlives a restart: do not let the last run's heartbeat vouch for this one.
   rmSync(path, { force: true });
   const beat = (): void => {
-    if (client.ws.status !== Status.Ready) return;
+    if (!gatewayReady(client)) return;
     try {
       mkdirSync(dirname(path), { recursive: true });
       try {
