@@ -31,6 +31,7 @@ import {
   type TicketWorld,
   ticketButton,
   ticketCommand,
+  ticketModal,
   ticketWorld,
 } from './support/tickets.js';
 
@@ -273,6 +274,112 @@ describe('/ticket for staff', () => {
       `<@${ids.admin}> took this ticket off <@${ids.staff}>: any staff member can claim it.`,
     );
     expect(getTicket(db, ids.guild, ticket.id)?.claimedBy).toBeNull();
+  });
+});
+
+describe('/ticket for a member anti-nuke quarantined', () => {
+  const quarantine = (userId: string) => {
+    beginQuarantine(db, { guildId: ids.guild, userId, roleIds: [], now: 1 });
+    const refusal = quarantineRefusal(db, ids.guild, userId);
+    if (!refusal) throw new Error('not quarantined');
+    return refusal;
+  };
+
+  it.each([
+    ['claim', {}],
+    ['add', { user: { id: ids.outsider } }],
+    ['remove', { user: { id: ids.outsider } }],
+    ['rename', { name: 'mine now' }],
+    ['close', { reason: 'bye' }],
+  ])(
+    'refuses %s to quarantined staff, with the refusal every staff command gives',
+    async (subcommand, options) => {
+      const { ticket, thread } = await threadTicket();
+      const addedAtOpen = thread.members.add.mock.calls.length;
+
+      // A staff role holder, and a Manage Server member who kept the permission.
+      for (const who of [staff, admin]) {
+        const refusal = quarantine(who.userId);
+        const command = await slash(subcommand, who, thread.id, options);
+        expect(privateText(command)).toBe(refusal);
+        expect(refusal).toContain('Anti-nuke quarantined you');
+        expect(command.deferReply).not.toHaveBeenCalled();
+      }
+
+      expect(getTicket(db, ids.guild, ticket.id)).toEqual(ticket);
+      expect(thread.members.add).toHaveBeenCalledTimes(addedAtOpen);
+      expect(thread.members.remove).not.toHaveBeenCalled();
+      expect(thread.setName).not.toHaveBeenCalled();
+      expect(thread.locked).toBe(false);
+    },
+  );
+
+  it('refuses the Claim, Unclaim and Close buttons and the close form too', async () => {
+    const { ticket, thread } = await threadTicket();
+    await slash('claim', staff, thread.id);
+    const claimed = getTicket(db, ids.guild, ticket.id);
+    const refusal = quarantine(ids.staff);
+    const ref = { guildId: ids.guild, ticketId: ticket.id };
+    const where = { ...staff, channelId: thread.id };
+
+    for (const kind of ['claim', 'unclaim', 'close'] as const) {
+      const press = await interact(
+        client,
+        ticketButton(client, world, encodeTicketId({ kind, ...ref }), where),
+      );
+      expect(privateText(press)).toBe(refusal);
+      expect(press.showModal).not.toHaveBeenCalled();
+    }
+    // A close form opened before the quarantine does not get around it.
+    const form = await interact(
+      client,
+      ticketModal(
+        client,
+        world,
+        encodeTicketId({ kind: 'reason', ...ref }),
+        { reason: 'x' },
+        where,
+      ),
+    );
+    expect(privateText(form)).toBe(refusal);
+    // Nor does the slash form of unclaiming their own claim.
+    expect(privateText(await slash('unclaim', staff, thread.id))).toBe(refusal);
+
+    expect(getTicket(db, ids.guild, ticket.id)).toEqual(claimed);
+    expect(thread.locked).toBe(false);
+  });
+
+  it('still lets them close a ticket they opened themselves, but not act as its staff', async () => {
+    const { ticket, thread } = await threadTicket();
+    // The opener also holds the staff role, and is quarantined.
+    const openerStaff: Presser = { userId: ids.opener, roles: [ids.staffRole] };
+    const refusal = quarantine(ids.opener);
+
+    expect(privateText(await slash('claim', openerStaff, thread.id))).toBe(refusal);
+    const press = await interact(
+      client,
+      ticketButton(
+        client,
+        world,
+        encodeTicketId({ kind: 'close', guildId: ids.guild, ticketId: ticket.id }),
+        { ...openerStaff, channelId: thread.id },
+      ),
+    );
+    expect(press.showModal).toHaveBeenCalledOnce();
+
+    const closed = await slash('close', openerStaff, thread.id, { reason: 'Sorted' });
+    expect(finalText(closed)).toBe('Closed ticket #1.');
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'closed',
+      closedBy: ids.opener,
+    });
+  });
+
+  it('leaves a member who is not staff with the staff-only refusal', async () => {
+    const { thread } = await threadTicket();
+    quarantine(ids.outsider);
+    expect(privateText(await slash('claim', outsider, thread.id))).toBe(staffOnly);
+    expect(privateText(await slash('close', outsider, thread.id))).toBe(closeRefusal);
   });
 });
 

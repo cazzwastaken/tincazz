@@ -8,6 +8,7 @@ import {
   type TextChannel,
 } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
+import { quarantineRefusal } from '../antinuke/store.js';
 import { renameChannel } from '../honeypot/rename.js';
 import { plainText, staffText } from '../moderation/staff-text.js';
 import { isTicketStaff } from './checks.js';
@@ -30,6 +31,8 @@ export interface TicketActor {
   /** Has one of the ticket type's staff roles, or Manage Server. */
   staff: boolean;
   manageServer: boolean;
+  /** The anti-nuke quarantine refusal, when they are quarantined: it refuses their staff powers. */
+  quarantined?: string;
 }
 
 /** What an interaction says of the member using it: Discord sends their current roles with it. */
@@ -79,14 +82,29 @@ export function ticketActor(
     id: interaction.user.id,
     staff: isTicketStaff({ hasRole, manageServer }, roleIds),
     manageServer,
+    quarantined: quarantineRefusal(db, ticket.guildId, interaction.user.id),
   };
 }
 
 /**
  * Why `actor` can't do `action` to the ticket, from what is known before anything is sent: staff
  * act; the member who opened it may also close it; only the claimer or Manage Server unclaims.
+ * A member anti-nuke quarantined has no staff powers here either (the same refusal as every other
+ * staff entry point), but still closes a ticket they opened: that is no staff power.
  */
 export function ticketActionRefusal(
+  action: TicketAction,
+  ticket: Pick<Ticket, 'openerId' | 'claimedBy'>,
+  actor: TicketActor,
+): string | undefined {
+  const ownClose = action === 'close' && actor.id === ticket.openerId;
+  // Whoever has no staff power here gets the usual refusal, quarantined or not.
+  const power = actor.staff || actor.manageServer || ticket.claimedBy === actor.id;
+  if (actor.quarantined && power && !ownClose) return actor.quarantined;
+  return roleRefusal(action, ticket, actor);
+}
+
+function roleRefusal(
   action: TicketAction,
   ticket: Pick<Ticket, 'openerId' | 'claimedBy'>,
   actor: TicketActor,
