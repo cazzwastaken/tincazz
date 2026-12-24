@@ -12,7 +12,9 @@ ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
 rolls, flips and ledger rows go, in bounded batches; `player_stats` keeps the totals. Of a member's
 `chat` rows before both the cutoff and `oldestLoyaltyOpening`, the newest `messagesTarget` stay, so
 bonuses are unchanged (raising that target cannot bring pruned rows back). Play tables are pruned
-from the lowest id, so their rows must be inserted in time order.
+from the lowest id and the ledger is skipped while its first row is not old, so rows must be
+inserted in time order. Past that, one statement per `memberBatch` wallets flags those with rows to
+delete (`walletsToPrune`); only they get statements of their own, so keep it on the indexes.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and
