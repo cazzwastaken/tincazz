@@ -21,5 +21,5 @@ docker-compose.yml change. Write "None" if nothing. -->
 - [ ] Tests cover the new behavior or the fix
 - [ ] Schema changes come with a generated migration in `drizzle/`
 - [ ] New environment variables are in `src/config/env.ts` and `.env.example`
-- [ ] README, `/help`, `docs/games.md` and AGENTS.md updated if behavior, rules or conventions changed
+- [ ] Docs updated per AGENTS.md "Before you finish"
 - [ ] No secrets, tokens or private IDs in the diff

@@ -4,7 +4,8 @@ Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome
 how to get set up and what a pull request needs to be merged. [AGENTS.md](AGENTS.md) holds the
 full conventions (layout, where to change things, database, Discord quirks, economy rules) and
 applies to humans as much as to AI agents. Most feature folders in `src/features/` have their own
-AGENTS.md with that feature's rules; read it before changing the feature. Game rules for players are in
+AGENTS.md with that feature's rules, and `test/AGENTS.md` covers the tests; read the one for the
+folder you change. Game rules for players are in
 [docs/games.md](docs/games.md), and the operator guide is [docs/deploy.md](docs/deploy.md).
 
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -56,22 +57,24 @@ The SQLite database is created under `./data/` on first start.
    migration in `drizzle/` with it.
 7. If you add an environment variable, add it to the zod schema in `src/config/env.ts` **and** to
    `.env.example` in the same commit. Read config only through `parseEnv`.
-8. Games run through the shared animation flow (`runAnimatedGame`) and settle in one transaction
-   with `settleStake`; do not hand-roll the bet and payout ledger steps (AGENTS.md "Where to
-   change things" and `src/features/animation/AGENTS.md`).
+8. Games run through the shared animation flow and settle in one transaction; do not hand-roll
+   the bet and payout ledger steps (`src/features/animation/AGENTS.md`).
+   [docs/decisions.md](docs/decisions.md) lists what was removed or decided against, more casino
+   games among them.
 9. Guild specifics (the command prefix, log channels, auto-roles, the jackpot role, game channels, AI chat, the
    honeypot, the Hall of Fame channel and its allowed channels) are per-guild settings in `src/features/settings/`, set by staff with
    `/settings`. Never hard-code role, channel, server or emoji IDs in the code (the reel emojis are
    application emojis found by name). A new setting follows the `/settings` naming and
    `/settings show` rules in `src/features/settings/AGENTS.md`. A card the bot keeps posted in a channel goes
    through `syncedCard` in `src/features/ui/card-sync.ts`.
-10. Every command and context menu takes its install types and contexts from `everywhere` or
-    `serverOnly` (`src/features/install/`), and handlers follow the rules in AGENTS.md "Discord and
-    Sapphire" and `src/features/install/AGENTS.md`. A feature that makes the bot use a new server
-    permission adds it to `botPermissions` (`src/features/install/permissions.ts`) and to the
-    README's permission table and invite integer; `test/bot-permissions.test.ts` checks they agree.
-11. A new table with a `guild_id` column is added to `guildTables`
-    (`src/features/guilds/purge.ts`), which `purgeGuild` deletes from. A change to what is stored or
+10. Every command and context menu picks its install types and contexts, handlers extend the
+    right base class, and a new server permission for the bot is listed with the README's table:
+    all in `src/features/install/AGENTS.md`. A destructive staff command asks for confirmation
+    first (`src/features/ui/AGENTS.md`).
+11. A new table with a `guild_id` column is deleted with a departed server's data
+    (`src/features/guilds/AGENTS.md`), one with a row per member with a departed member's
+    (`src/features/members/AGENTS.md`), and a stored channel or role ID is cleared when that
+    channel or role is deleted (`src/features/settings/AGENTS.md`). A change to what is stored or
     sent to another service also updates [docs/privacy.md](docs/privacy.md).
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
     the feature's guide in [docs/](docs/) ([games](docs/games.md) for rule or payout changes,
@@ -104,9 +107,9 @@ CI runs a `static` job (lint, typecheck, build, and a check that `drizzle/` matc
 the tests in 4 shards, both gathered by the `check` job, and builds the Docker image in the
 `docker` job. `main` requires a pull request with `check` and `docker` green.
 
-Property tests use a pinned seed, so a run on an unchanged tree gives the same result. Replay a
-failure with `FUZZ_SEED=<integer>` (the seed it printed), or explore new inputs with
-`FUZZ_SEED=random`, which the nightly workflow (`nightly.yml`) does every day.
+A single test file runs in a few seconds (`pnpm test test/<name>.test.ts`); the whole suite
+takes a few minutes. Property tests use a pinned seed: replay a failure with
+`FUZZ_SEED=<integer>` (the seed it printed).
 
 ## Tests
 
@@ -114,24 +117,16 @@ failure with `FUZZ_SEED=<integer>` (the seed it printed), or explore new inputs 
   without the fix.
 - Keep logic testable without Discord (plain functions in `src/features/`, covered by
   [Vitest](https://vitest.dev)). Input parsing, coin movement and end-to-end command tests have
-  extra requirements; see AGENTS.md "Tests".
+  extra requirements, and there are shared helpers for all of them: see `test/AGENTS.md`.
 
 ## Economy and gamba
 
-The economy is balanced deliberately. Changes here get extra review:
+The economy is balanced deliberately, and tests hold the numbers in place. Changes here get extra
+review; read the guide first:
 
-- Gamba targets a ~1% house edge. `test/gamba-evaluate.test.ts` fails if the return leaves
-  98.5–99.5%. Pot prizes are capped per bet (`pot.maxWinPerBet`) so a huge pot never makes a
-  spin profitable on average; the same test guards it.
-- Gamba stays low-volatility: most of the return sits in the common pairs. Do not move it into rare
-  tiers to make a headline multiplier bigger.
-- Dice payouts (`returnBps` in `src/features/dice/config.ts`) return 99%.
-  `test/dice-evaluate.test.ts` fails if the return leaves 98.5–99.5%.
-- A new coin faucet needs its own ledger reason, a claim function in `src/features/economy/` that
-  writes in one transaction, and coverage in `test/fuzz-economy.test.ts` (an op, and its cooldown
-  or rate check in `expectCooldownsHeld`).
-- Cashback stays under every game's edge per coin staked: a refund on losses alone would pay
-  high-variance betting. `test/economy-cashback.test.ts` checks it against dice, coinflip and gamba.
+- Gamba's house edge, its pot caps and why it stays low-volatility: `src/features/gamba/AGENTS.md`.
+- Dice payouts: `src/features/dice/AGENTS.md`.
+- A new coin faucet or way to spend, and cashback's limit: `src/features/economy/AGENTS.md`.
 
 Explain the reasoning (and the numbers) in the pull request.
 

@@ -138,8 +138,9 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
   screening and restore it when removed (Manage Server and Manage Roles); `remove` stops
   enforcement and leaves existing assignments in place.
 - `/role add` and `/role remove` change one member's roles, and `/role add-all` or `remove-all`
-  change everyone's (humans by default, bots or both), for staff with Manage Roles. The mod log
-  records changes and bulk results. Auto-roles, always-roles, the jackpot role and bulk changes are
+  change everyone's (humans by default, bots or both) after you confirm, for staff with Manage
+  Roles. The mod log records changes and bulk results; a bulk run cut off by a restart says so
+  there, and you run the command again to finish it. Auto-roles, always-roles, the jackpot role and bulk changes are
   limited to roles without moderator permissions: the moderation permissions, plus Manage
   Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
   `/role add` and `remove` need you to hold any of those the role grants.
