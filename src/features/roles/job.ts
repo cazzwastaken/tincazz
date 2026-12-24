@@ -9,9 +9,10 @@ import { enforceAlwaysRoles, isEligible } from './enforce.js';
 import { alwaysRoleGuildIds, alwaysRoleIds } from './store.js';
 
 /**
- * Every member of the server, a page at a time over REST and never cached: fetching the whole
- * roster over the gateway would keep every member (and their user) in memory until the next
- * restart. Pages are requested one after another, as the route is rate limited per server.
+ * Every member of the server, a page at a time over REST, out of the member cache: fetching the
+ * whole roster over the gateway would keep every member in memory until the next restart.
+ * discord.js still remembers the (smaller) user of each listed member. Pages are requested one
+ * after another, as the route is rate limited per server.
  */
 async function* memberPages(guild: Guild): AsyncGenerator<GuildMember[]> {
   const limit = alwaysRoles.jobPageSize;

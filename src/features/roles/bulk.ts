@@ -37,11 +37,26 @@ export const stoppedByRestart = {
 
 let restarting = false;
 let hooked = false;
-let signalRestart = () => {};
-/** Resolves when the shutdown begins, so a run waiting on the member list stops waiting. */
-const restart = new Promise<undefined>((resolve) => {
-  signalRestart = () => resolve(undefined);
-});
+/** Runs waiting on a member list: the shutdown wakes them so they stop waiting. */
+const waiting = new Set<() => void>();
+
+/**
+ * `work`, or undefined once the shutdown begins. Each wait leaves `waiting` when it ends: one
+ * promise shared by every run would keep each run's member list alive until the process exits.
+ */
+async function unlessRestart<T>(work: Promise<T>): Promise<T | undefined> {
+  if (restarting) return undefined;
+  let wake = () => {};
+  const restart = new Promise<undefined>((resolve) => {
+    wake = () => resolve(undefined);
+  });
+  waiting.add(wake);
+  try {
+    return await Promise.race([work, restart]);
+  } finally {
+    waiting.delete(wake);
+  }
+}
 
 /**
  * Stops every run, going or queued, before its next change. Each still logs how far it got, and
@@ -49,7 +64,7 @@ const restart = new Promise<undefined>((resolve) => {
  */
 export function stopRoleRuns(): void {
   restarting = true;
-  signalRestart();
+  for (const wake of waiting) wake();
 }
 
 /** Checked before every change: the role and settings can change while a run is going. */
@@ -85,15 +100,14 @@ async function execute(run: BulkRun): Promise<void> {
     stopped = stopReason(run);
     const members = stopped
       ? undefined
-      : await Promise.race([
+      : // A large server's list can take longer than a shutdown waits.
+        await unlessRestart(
           guild.members.fetch().catch((error: unknown) => {
             container.logger.warn(`role run: could not fetch the members of ${guild.id}`, error);
             stopped = 'could not fetch the member list';
             return undefined;
           }),
-          // A large server's list can take longer than a shutdown waits.
-          restart,
-        ]);
+        );
     if (!members) stopped ??= stopReason(run);
     const reason = retro || !actorId ? 'always-role' : `role command by ${actorId}`;
     for (const member of members?.values() ?? []) {
