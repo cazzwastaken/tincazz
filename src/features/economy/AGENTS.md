@@ -15,6 +15,11 @@ bonuses are unchanged (raising that target cannot bring pruned rows back). Play 
 from the lowest id and the ledger is skipped while its first row is not old, so rows must be
 inserted in time order. Past that, one statement per `memberBatch` wallets flags those with rows to
 delete (`walletsToPrune`); only they get statements of their own, so keep it on the indexes.
+`chat.ts` `rewardChat` runs on every message, so it remembers in memory when each member was last
+paid and answers inside the cooldown without a query. The wallet's `last_chat_reward_at` stays the
+truth: the memory holds committed values only, is filled from the wallet when it has no entry
+(after a restart), and `watchRowChanges` (`src/db/AGENTS.md`) drops an entry when anything deletes
+the wallet or writes that column.
 `admin.ts` is `/eco` give and take, `giveaway.ts` a giveaway's coin prize (`creditGiveawayPrize`,
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and

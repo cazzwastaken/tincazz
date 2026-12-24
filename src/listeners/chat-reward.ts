@@ -14,8 +14,9 @@ export class ChatRewardListener extends Listener {
       return;
     }
     try {
-      // The server's own prefix (a database read, so after the cheap checks): a message starting
-      // with it is a command, not chat.
+      // The server's own prefix: a message starting with it is a command, not chat. Like the
+      // honeypot check, a read of the cached settings row, and `rewardChat` remembers who is still
+      // in the cooldown, so most messages cost no query.
       if (!isChatRewardable(message, [serverPrefix(message.guildId)])) {
         return;
       }

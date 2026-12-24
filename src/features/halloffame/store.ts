@@ -6,6 +6,7 @@ import {
   type HallStatus,
   hallOfFameEntries,
 } from '../../db/schema.js';
+import { cachedGuildSettings } from '../settings/cache.js';
 import { hallOfFame as config } from './config.js';
 
 export type HallEntry = typeof hallOfFameEntries.$inferSelect;
@@ -15,8 +16,9 @@ export interface HallSettings {
   threshold: number;
 }
 
+/** Read on every reaction in every server, so from the cached row. */
 export function hallSettings(db: DbOrTx, guildId: string): HallSettings {
-  const row = db.select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).get();
+  const row = cachedGuildSettings(db, guildId);
   return {
     channelId: row?.hallChannelId ?? undefined,
     threshold: row?.hallThreshold ?? config.defaultThreshold,

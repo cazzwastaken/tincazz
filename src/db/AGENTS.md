@@ -12,6 +12,13 @@ over `compactFreeShare` of the file is free pages: a `VACUUM` rewrites the whole
 event loop, so never run one on a timer or after every delete. The file otherwise keeps its size
 and later writes reuse the free pages.
 
+`row-changes.ts` `watchRowChanges` reports every row a connection inserts, updates or deletes in
+one table through TEMP triggers (nothing in the schema, no migration), so an in-memory copy can be
+dropped on every write without the writers knowing about it. Its listener runs before the write
+commits and also when it rolls back: only drop cached values there, fill a copy only from a read
+outside a transaction, and keep it per database object (a `WeakMap` keyed by the `Db`). Used by
+the cached settings row (`src/features/settings/AGENTS.md`) and the chat reward cooldowns.
+
 A migration generated on a branch must stay the newest one in `drizzle/meta/_journal.json` when it
 merges: the migrator applies only entries whose `when` is newer than the last one it ran, so an
 older one merged after a newer one is silently skipped. When `main` gained a migration since yours,
