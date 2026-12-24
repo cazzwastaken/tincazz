@@ -186,6 +186,16 @@ describe('leaderboardPage', () => {
       expect(shrunk.rows.map((row) => row.rank)).toEqual([11, 12]);
       expect(counts(() => leaderboardPage(db, '2', 'coins', 1, 3000))).toBe(0);
     });
+
+    it('counts again when the first page comes back shorter than the remembered count', () => {
+      fill(25);
+      expect(leaderboardPage(db, '2', 'coins', 0, 1000).pageCount).toBe(3);
+      db.update(wallets).set({ departedAt: 1 }).where(gt(wallets.balance, 3)).run();
+
+      const shrunk = leaderboardPage(db, '2', 'coins', 0, 2000);
+      expect(shrunk).toMatchObject({ page: 0, pageCount: 1 });
+      expect(shrunk.rows).toHaveLength(3);
+    });
   });
 
   it('reads the coins board from its index alone', () => {

@@ -141,7 +141,9 @@ export function leaderboardPage(
       .limit(leaderboardPageSize)
       .offset(shown * leaderboardPageSize)
       .all() as { userId: string; value: number }[];
-    if (!fresh && shown > 0 && rows.length === 0) {
+    // A remembered count that no longer fits the page it led to: the board shrank or grew.
+    const short = rows.length < leaderboardPageSize;
+    if (!fresh && short && shown * leaderboardPageSize + rows.length !== total) {
       fresh = true;
       total = countQualifying(db, table, qualifying);
       continue;
