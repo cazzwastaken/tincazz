@@ -1,6 +1,12 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { limits, messages, repliedMessage, replyWithImage } from '../../features/imaging/index.js';
+import {
+  imageCooldown,
+  limits,
+  messages,
+  repliedMessage,
+  replyWithImage,
+} from '../../features/imaging/index.js';
 import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
 import {
@@ -50,25 +56,29 @@ export class ShipCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const user = partyOf(
-      interaction.options.getUser('user', true),
-      interaction.options.getMember('user'),
-    );
-    const otherUser = interaction.options.getUser('other');
-    // One user ships them with you (you first); two ship them with each other, in that order.
-    const [first, second] = otherUser
-      ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
-      : [partyOf(interaction.user, interaction.member), user];
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const user = partyOf(
+        interaction.options.getUser('user', true),
+        interaction.options.getMember('user'),
+      );
+      const otherUser = interaction.options.getUser('other');
+      // One user ships them with you (you first); two ship them with each other, in that order.
+      const [first, second] = otherUser
+        ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
+        : [partyOf(interaction.user, interaction.member), user];
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isUserContextMenuCommand()) return;
-    const first = partyOf(interaction.user, interaction.member);
-    const second = partyOf(interaction.targetUser, interaction.targetMember);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isUserContextMenuCommand()) return;
+      const first = partyOf(interaction.user, interaction.member);
+      const second = partyOf(interaction.targetUser, interaction.targetMember);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceShip(first, second, interaction.user.id));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {

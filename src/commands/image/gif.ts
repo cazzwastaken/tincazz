@@ -3,6 +3,7 @@ import { ApplicationCommandType, type ChatInputCommandInteraction, type Message 
 import {
   addImageUrlOptions,
   gifUsage,
+  imageCooldown,
   interactionInputs,
   limits,
   messages,
@@ -50,24 +51,28 @@ export class GifCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    return replyWithImage(
-      interaction,
-      () => produceImage(interactionInputs(interaction), operation, interaction.user.id),
-      'Attach an image or paste a Discord, Tenor or Giphy link.',
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      await interaction.deferReply();
+      return replyWithImage(
+        interaction,
+        () => produceImage(interactionInputs(interaction), operation, interaction.user.id),
+        'Attach an image or paste a Discord, Tenor or Giphy link.',
+      );
+    });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isMessageContextMenuCommand()) return;
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      // As for the other message menus: refuse only a target known to be in another guild.
-      const target = interaction.targetMessage;
-      if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
-        return { error: messages.messageNotFound };
-      }
-      return produceImage({ reply: replyData(target) }, operation, interaction.user.id);
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isMessageContextMenuCommand()) return;
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        // As for the other message menus: refuse only a target known to be in another guild.
+        const target = interaction.targetMessage;
+        if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
+          return { error: messages.messageNotFound };
+        }
+        return produceImage({ reply: replyData(target) }, operation, interaction.user.id);
+      });
     });
   }
 

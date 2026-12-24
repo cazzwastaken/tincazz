@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addImageUrlOptions,
+  imageCooldown,
   limits,
   parseNamedTemplateArgs,
   runPrefixTemplate,
@@ -52,17 +53,21 @@ export class WantedCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const name = interaction.options.getString('name') ?? '';
-    const reward = interaction.options.getString('reward') ?? '';
-    return runSlashTemplate(interaction, (context) => wantedOp(name, reward, context));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const name = interaction.options.getString('name') ?? '';
+      const reward = interaction.options.getString('reward') ?? '';
+      return runSlashTemplate(interaction, (context) => wantedOp(name, reward, context));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    return runPrefixTemplate(message, args.commandContext.commandName, {
-      usage: wantedUsage,
-      parse: parseNamedTemplateArgs,
-      build: (parsed, context) => wantedOp(parsed.name, parsed.text, context),
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      return runPrefixTemplate(message, args.commandContext.commandName, {
+        usage: wantedUsage,
+        parse: parseNamedTemplateArgs,
+        build: (parsed, context) => wantedOp(parsed.name, parsed.text, context),
+      });
     });
   }
 }

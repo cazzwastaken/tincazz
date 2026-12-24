@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addImageUrlOptions,
+  imageCooldown,
   limits,
   parseNamedTemplateArgs,
   ripOp,
@@ -52,17 +53,21 @@ export class RipCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const name = interaction.options.getString('name') ?? '';
-    const epitaph = interaction.options.getString('epitaph') ?? '';
-    return runSlashTemplate(interaction, (context) => ripOp(name, epitaph, context));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const name = interaction.options.getString('name') ?? '';
+      const epitaph = interaction.options.getString('epitaph') ?? '';
+      return runSlashTemplate(interaction, (context) => ripOp(name, epitaph, context));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    return runPrefixTemplate(message, args.commandContext.commandName, {
-      usage: ripUsage,
-      parse: parseNamedTemplateArgs,
-      build: (parsed, context) => ripOp(parsed.name, parsed.text, context),
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      return runPrefixTemplate(message, args.commandContext.commandName, {
+        usage: ripUsage,
+        parse: parseNamedTemplateArgs,
+        build: (parsed, context) => ripOp(parsed.name, parsed.text, context),
+      });
     });
   }
 }

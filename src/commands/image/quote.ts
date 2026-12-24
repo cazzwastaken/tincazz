@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
 import {
   defaultQuoteTheme,
+  imageCooldown,
   isQuoteThemeName,
   limits,
   linkedMessage,
@@ -79,34 +80,38 @@ export class QuoteCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const theme = interaction.options.getString('theme');
-    const chain = interaction.options.getInteger('chain');
-    await interaction.deferReply();
-    return replyWithQuote(interaction, async () => {
-      const target = await linkedMessage(
-        interaction,
-        interaction.options.getString('message', true),
-      );
-      if (!target) return { error: messages.messageNotFound };
-      return produceQuote(interaction, target, {
-        theme: theme !== null && isQuoteThemeName(theme) ? theme : defaultQuoteTheme,
-        chain: chain ?? 1,
+    return imageCooldown(this, interaction.user.id, async () => {
+      const theme = interaction.options.getString('theme');
+      const chain = interaction.options.getInteger('chain');
+      await interaction.deferReply();
+      return replyWithQuote(interaction, async () => {
+        const target = await linkedMessage(
+          interaction,
+          interaction.options.getString('message', true),
+        );
+        if (!target) return { error: messages.messageNotFound };
+        return produceQuote(interaction, target, {
+          theme: theme !== null && isQuoteThemeName(theme) ? theme : defaultQuoteTheme,
+          chain: chain ?? 1,
+        });
       });
     });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isMessageContextMenuCommand()) return;
-    await interaction.deferReply();
-    return replyWithQuote(interaction, async () => {
-      // The target is a message the user is looking at, delivered with the interaction. discord.js
-      // only knows its guild when the channel is cached (null in DMs and servers without the bot),
-      // so refuse only a target known to be in another guild.
-      const target = interaction.targetMessage;
-      if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
-        return { error: messages.messageNotFound };
-      }
-      return produceQuote(interaction, target, { theme: defaultQuoteTheme, chain: 1 });
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isMessageContextMenuCommand()) return;
+      await interaction.deferReply();
+      return replyWithQuote(interaction, async () => {
+        // The target is a message the user is looking at, delivered with the interaction. discord.js
+        // only knows its guild when the channel is cached (null in DMs and servers without the bot),
+        // so refuse only a target known to be in another guild.
+        const target = interaction.targetMessage;
+        if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
+          return { error: messages.messageNotFound };
+        }
+        return produceQuote(interaction, target, { theme: defaultQuoteTheme, chain: 1 });
+      });
     });
   }
 

@@ -6,6 +6,7 @@ import {
   type Message,
   type User,
 } from 'discord.js';
+import { imageJobStart } from './cooldown.js';
 import { authorAvatar, avatarUrl, replyData } from './discord-inputs.js';
 import { ImagingError, messages } from './errors.js';
 import { downloadImage, type Fetcher } from './fetch.js';
@@ -55,7 +56,11 @@ export async function queuedJob(
   const jobs = deps.jobs ?? imageJobs;
   try {
     const started = Date.now();
-    const output = await jobs.run(userId, (signal, deadline) => task(fetcher, signal, deadline));
+    const jobStarted = imageJobStart();
+    const output = await jobs.run(userId, (signal, deadline) => {
+      jobStarted();
+      return task(fetcher, signal, deadline);
+    });
     const input = output.inputBytes === undefined ? '' : `${output.inputBytes} bytes in, `;
     container.logger?.debug(
       `imaging ${kind}: ${Date.now() - started}ms, ${input}${output.gif.length} bytes out, ladder step ${output.step}`,

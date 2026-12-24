@@ -3,6 +3,7 @@ import type { AttachmentBuilder, Message, MessageReplyOptions } from 'discord.js
 import { mentionLeftToAiChat } from '../ai-chat/index.js';
 import { serverPrefix } from '../settings/prefix.js';
 import { commandRemainder } from './args.js';
+import { imageCooldown } from './cooldown.js';
 import {
   canAttachFiles,
   prefixImageError,
@@ -77,7 +78,8 @@ export interface PrefixImageDirectSpec<R extends object, P extends PrefixProduce
 /**
  * Runs a prefix image command: the guard (`prefixImageGuard`), the Attach Files check, `parse`,
  * `inputs`, "typing...", `produce`, then the reply with the file, or an error or usage card. The
- * steps and their order are the same for every command, so their answers stay in step.
+ * steps and their order are the same for every command, so their answers stay in step. The whole
+ * run is inside `imageCooldown`: one that made no image does not use up the user's cooldown.
  */
 export function runPrefixImage<R extends object, I extends object, P extends PrefixProduced>(
   message: Message,
@@ -89,7 +91,15 @@ export function runPrefixImage<R extends object, P extends PrefixProduced>(
   args: Args,
   spec: PrefixImageDirectSpec<R, P>,
 ): Promise<unknown>;
-export async function runPrefixImage<R extends object, I extends object, P extends PrefixProduced>(
+export function runPrefixImage<R extends object, I extends object, P extends PrefixProduced>(
+  message: Message,
+  args: Args,
+  spec: PrefixImageSpec<R, I, P> | PrefixImageDirectSpec<R, P>,
+): Promise<unknown> {
+  return imageCooldown(args.command, message.author.id, () => prefixImage(message, args, spec));
+}
+
+async function prefixImage<R extends object, I extends object, P extends PrefixProduced>(
   message: Message,
   args: Args,
   spec: PrefixImageSpec<R, I, P> | PrefixImageDirectSpec<R, P>,

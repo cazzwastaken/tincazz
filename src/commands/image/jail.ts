@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addAvatarSourceOptions,
+  imageCooldown,
   jailUsage,
   limits,
   parseSourceOnlyArgs,
@@ -34,15 +35,19 @@ export class JailCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    return runSlashTemplate(interaction, () => ({ kind: 'jail' }));
+    return imageCooldown(this, interaction.user.id, async () => {
+      return runSlashTemplate(interaction, () => ({ kind: 'jail' }));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    return runPrefixTemplate(message, args.commandContext.commandName, {
-      usage: jailUsage,
-      parse: parseSourceOnlyArgs,
-      build: () => ({ kind: 'jail' }),
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      return runPrefixTemplate(message, args.commandContext.commandName, {
+        usage: jailUsage,
+        parse: parseSourceOnlyArgs,
+        build: () => ({ kind: 'jail' }),
+      });
     });
   }
 }

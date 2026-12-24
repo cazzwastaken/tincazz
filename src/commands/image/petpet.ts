@@ -6,6 +6,7 @@ import {
   avatarById,
   avatarUrl,
   hasDirectSource,
+  imageCooldown,
   interactionInputs,
   limits,
   messageInputs,
@@ -74,23 +75,27 @@ export class PetpetCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const inputs = interactionInputs(interaction);
-    // Nothing given pets the invoker.
-    if (!hasDirectSource(inputs))
-      inputs.avatarUrl = avatarUrl(interaction.user, interaction.member);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () =>
-      produceImage(inputs, this.operation, interaction.user.id),
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      const inputs = interactionInputs(interaction);
+      // Nothing given pets the invoker.
+      if (!hasDirectSource(inputs))
+        inputs.avatarUrl = avatarUrl(interaction.user, interaction.member);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () =>
+        produceImage(inputs, this.operation, interaction.user.id),
+      );
+    });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isUserContextMenuCommand()) return;
-    const url = avatarUrl(interaction.targetUser, interaction.targetMember);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () =>
-      produceImage({ avatarUrl: url }, this.operation, interaction.user.id),
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isUserContextMenuCommand()) return;
+      const url = avatarUrl(interaction.targetUser, interaction.targetMember);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () =>
+        produceImage({ avatarUrl: url }, this.operation, interaction.user.id),
+      );
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {

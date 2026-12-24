@@ -6,6 +6,7 @@ import {
   bubbleUsage,
   hasDirectSource,
   type ImageOperation,
+  imageCooldown,
   interactionInputs,
   invokerMember,
   limits,
@@ -79,42 +80,46 @@ export class BubbleCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      const op: ImageOperation = {
-        kind: 'bubble',
-        style: (interaction.options.getString('style') ?? 'transparent') as BubbleStyle,
-        tail: (interaction.options.getString('tail') ?? 'left') as TailSide,
-      };
-      const inputs = interactionInputs(interaction);
-      const link = interaction.options.getString('message');
-      if (hasDirectSource(inputs) || link === null) {
-        return produceImage(inputs, op, interaction.user.id);
-      }
-      const target = await linkedMessage(interaction, link);
-      if (!target) return { error: messages.messageNotFound };
-      const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      return produceMessageImage(await messageSnapshot(target, viewer), op, interaction.user.id);
+    return imageCooldown(this, interaction.user.id, async () => {
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        const op: ImageOperation = {
+          kind: 'bubble',
+          style: (interaction.options.getString('style') ?? 'transparent') as BubbleStyle,
+          tail: (interaction.options.getString('tail') ?? 'left') as TailSide,
+        };
+        const inputs = interactionInputs(interaction);
+        const link = interaction.options.getString('message');
+        if (hasDirectSource(inputs) || link === null) {
+          return produceImage(inputs, op, interaction.user.id);
+        }
+        const target = await linkedMessage(interaction, link);
+        if (!target) return { error: messages.messageNotFound };
+        const viewer = await invokerMember(interaction.guild, interaction.user.id);
+        return produceMessageImage(await messageSnapshot(target, viewer), op, interaction.user.id);
+      });
     });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isMessageContextMenuCommand()) return;
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      // The target is a message the user is looking at, delivered with the interaction. discord.js
-      // only knows its guild when the channel is cached (null in DMs and servers without the bot),
-      // so refuse only a target known to be in another guild.
-      const target = interaction.targetMessage;
-      if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
-        return { error: messages.messageNotFound };
-      }
-      const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      return produceMessageImage(
-        await messageSnapshot(target, viewer),
-        { kind: 'bubble', style: 'transparent', tail: 'left' },
-        interaction.user.id,
-      );
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isMessageContextMenuCommand()) return;
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        // The target is a message the user is looking at, delivered with the interaction. discord.js
+        // only knows its guild when the channel is cached (null in DMs and servers without the bot),
+        // so refuse only a target known to be in another guild.
+        const target = interaction.targetMessage;
+        if (target.guildId && interaction.guildId && target.guildId !== interaction.guildId) {
+          return { error: messages.messageNotFound };
+        }
+        const viewer = await invokerMember(interaction.guild, interaction.user.id);
+        return produceMessageImage(
+          await messageSnapshot(target, viewer),
+          { kind: 'bubble', style: 'transparent', tail: 'left' },
+          interaction.user.id,
+        );
+      });
     });
   }
 

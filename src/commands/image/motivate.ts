@@ -3,6 +3,7 @@ import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addImageSourceOptions,
   ImagingError,
+  imageCooldown,
   interactionInputs,
   interactionMentionNames,
   limits,
@@ -54,29 +55,31 @@ export class MotivateCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    // Sanitise before deferring: bad text is answered privately and directly.
-    const top = interaction.options.getString('top', true);
-    const bottom = interaction.options.getString('bottom') ?? '';
-    let text: { top: string; bottom: string };
-    try {
-      const names = interactionMentionNames(interaction, `${top}\n${bottom}`);
-      text = sanitizeTopBottom({ top, bottom }, names, { requireTop: true });
-    } catch (error) {
-      if (error instanceof ImagingError) return interaction.reply(errorReply(error.message));
-      throw error;
-    }
+    return imageCooldown(this, interaction.user.id, async () => {
+      // Sanitise before deferring: bad text is answered privately and directly.
+      const top = interaction.options.getString('top', true);
+      const bottom = interaction.options.getString('bottom') ?? '';
+      let text: { top: string; bottom: string };
+      try {
+        const names = interactionMentionNames(interaction, `${top}\n${bottom}`);
+        text = sanitizeTopBottom({ top, bottom }, names, { requireTop: true });
+      } catch (error) {
+        if (error instanceof ImagingError) return interaction.reply(errorReply(error.message));
+        throw error;
+      }
 
-    await interaction.deferReply();
-    return replyWithImage(
-      interaction,
-      () =>
-        produceImage(
-          interactionInputs(interaction),
-          { kind: 'motivate', ...text },
-          interaction.user.id,
-        ),
-      'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
-    );
+      await interaction.deferReply();
+      return replyWithImage(
+        interaction,
+        () =>
+          produceImage(
+            interactionInputs(interaction),
+            { kind: 'motivate', ...text },
+            interaction.user.id,
+          ),
+        'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
+      );
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {

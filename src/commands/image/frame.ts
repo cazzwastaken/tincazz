@@ -5,6 +5,7 @@ import {
   frameLabels,
   frameStyles,
   frameUsage,
+  imageCooldown,
   isFrameStyle,
   limits,
   parseFrameArgs,
@@ -57,26 +58,30 @@ export class FrameCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const style = interaction.options.getString('style', true);
-    if (!isFrameStyle(style)) return interaction.reply(errorReply('Pick a frame from the list.'));
-    const caption = interaction.options.getString('caption') ?? '';
-    return runSlashTemplate(interaction, (context) => ({
-      kind: 'frame',
-      style,
-      caption: context.text(caption, 'caption'),
-    }));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const style = interaction.options.getString('style', true);
+      if (!isFrameStyle(style)) return interaction.reply(errorReply('Pick a frame from the list.'));
+      const caption = interaction.options.getString('caption') ?? '';
+      return runSlashTemplate(interaction, (context) => ({
+        kind: 'frame',
+        style,
+        caption: context.text(caption, 'caption'),
+      }));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    return runPrefixTemplate(message, args.commandContext.commandName, {
-      usage: frameUsage,
-      parse: parseFrameArgs,
-      build: (parsed, context) => ({
-        kind: 'frame',
-        style: parsed.style,
-        caption: context.text(parsed.caption, 'caption'),
-      }),
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      return runPrefixTemplate(message, args.commandContext.commandName, {
+        usage: frameUsage,
+        parse: parseFrameArgs,
+        build: (parsed, context) => ({
+          kind: 'frame',
+          style: parsed.style,
+          caption: context.text(parsed.caption, 'caption'),
+        }),
+      });
     });
   }
 }

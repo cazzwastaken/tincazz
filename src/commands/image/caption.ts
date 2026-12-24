@@ -15,6 +15,7 @@ import {
   encodeCaptionModalId,
   hasDirectSource,
   ImagingError,
+  imageCooldown,
   interactionInputs,
   interactionMentionNames,
   invokerMember,
@@ -85,29 +86,31 @@ export class CaptionCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    // Sanitise before deferring: a bad caption is answered privately and directly.
-    const raw = interaction.options.getString('text', true);
-    let text: string;
-    try {
-      text = sanitizeCaption(raw, interactionMentionNames(interaction, raw));
-      if (text.length > limits.captionChars) throw new ImagingError(messages.captionTooLongChars);
-    } catch (error) {
-      if (error instanceof ImagingError) return interaction.reply(errorReply(error.message));
-      throw error;
-    }
-
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      const op = { kind: 'caption', text } as const;
-      const inputs = interactionInputs(interaction);
-      const link = interaction.options.getString('message');
-      if (hasDirectSource(inputs) || link === null) {
-        return produceImage(inputs, op, interaction.user.id);
+    return imageCooldown(this, interaction.user.id, async () => {
+      // Sanitise before deferring: a bad caption is answered privately and directly.
+      const raw = interaction.options.getString('text', true);
+      let text: string;
+      try {
+        text = sanitizeCaption(raw, interactionMentionNames(interaction, raw));
+        if (text.length > limits.captionChars) throw new ImagingError(messages.captionTooLongChars);
+      } catch (error) {
+        if (error instanceof ImagingError) return interaction.reply(errorReply(error.message));
+        throw error;
       }
-      const target = await linkedMessage(interaction, link);
-      if (!target) return { error: messages.messageNotFound };
-      const viewer = await invokerMember(interaction.guild, interaction.user.id);
-      return produceMessageImage(await messageSnapshot(target, viewer), op, interaction.user.id);
+
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        const op = { kind: 'caption', text } as const;
+        const inputs = interactionInputs(interaction);
+        const link = interaction.options.getString('message');
+        if (hasDirectSource(inputs) || link === null) {
+          return produceImage(inputs, op, interaction.user.id);
+        }
+        const target = await linkedMessage(interaction, link);
+        if (!target) return { error: messages.messageNotFound };
+        const viewer = await invokerMember(interaction.guild, interaction.user.id);
+        return produceMessageImage(await messageSnapshot(target, viewer), op, interaction.user.id);
+      });
     });
   }
 

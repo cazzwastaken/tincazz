@@ -66,6 +66,10 @@ All image processing is in `src/features/imaging/` (see its AGENTS.md). Shared b
 - **Hand-written prefix forms**, each starting with `prefixImageGuard`: `?greentext` (no usage
   card: a missing text is an error), `?act` (`stats` answers a card and needs no Attach Files)
   and the six templates (`runPrefixTemplate`).
+- **Cooldown**: every command sets `cooldownDelay: limits.cooldownMs`, and wraps the body of its
+  `chatInputRun`, `contextMenuRun` and hand-written `messageRun` in `imageCooldown`, so only a run
+  that started an image job uses the cooldown up (`runPrefixImage` wraps itself; rules in
+  `features/imaging/AGENTS.md`, "Cooldown").
 - **The guard** (`prefixImageGuard`) returns early outside a guild, and when the command was
   invoked by mentioning the bot where AI chat takes the mention (`mentionLeftToAiChat` from
   `features/ai-chat`, as `help` does for "@bot help me ..."): the names and aliases are common

@@ -7,6 +7,7 @@ import {
   effectUsage,
   effectValueChoices,
   effectValueUsage,
+  imageCooldown,
   interactionInputs,
   isEffectName,
   limits,
@@ -61,23 +62,25 @@ export class EffectCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    // Autocomplete only suggests: the options can hold any text.
-    const parsed = parseEffectOptions(
-      interaction.options.getString('effect', true),
-      interaction.options.getString('value'),
-    );
-    if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
-    await interaction.deferReply();
-    return replyWithImage(
-      interaction,
-      () =>
-        produceImage(
-          interactionInputs(interaction),
-          { kind: 'effect', effect: parsed.effect, value: parsed.value },
-          interaction.user.id,
-        ),
-      'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      // Autocomplete only suggests: the options can hold any text.
+      const parsed = parseEffectOptions(
+        interaction.options.getString('effect', true),
+        interaction.options.getString('value'),
+      );
+      if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
+      await interaction.deferReply();
+      return replyWithImage(
+        interaction,
+        () =>
+          produceImage(
+            interactionInputs(interaction),
+            { kind: 'effect', effect: parsed.effect, value: parsed.value },
+            interaction.user.id,
+          ),
+        'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
+      );
+    });
   }
 
   /**

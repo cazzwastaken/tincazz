@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addAvatarSourceOptions,
+  imageCooldown,
   isWatermarkStyle,
   limits,
   parseWatermarkArgs,
@@ -51,20 +52,24 @@ export class WatermarkCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const style = interaction.options.getString('style', true);
-    if (!isWatermarkStyle(style)) {
-      return interaction.reply(errorReply('Pick a watermark from the list.'));
-    }
-    return runSlashTemplate(interaction, () => ({ kind: 'watermark', style }));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const style = interaction.options.getString('style', true);
+      if (!isWatermarkStyle(style)) {
+        return interaction.reply(errorReply('Pick a watermark from the list.'));
+      }
+      return runSlashTemplate(interaction, () => ({ kind: 'watermark', style }));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    return runPrefixTemplate(message, args.commandContext.commandName, {
-      usage: watermarkUsage,
-      parse: (rest, invoked) =>
-        parseWatermarkArgs(rest, isWatermarkStyle(invoked) ? invoked : undefined),
-      build: (parsed) => ({ kind: 'watermark', style: parsed.style }),
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      return runPrefixTemplate(message, args.commandContext.commandName, {
+        usage: watermarkUsage,
+        parse: (rest, invoked) =>
+          parseWatermarkArgs(rest, isWatermarkStyle(invoked) ? invoked : undefined),
+        build: (parsed) => ({ kind: 'watermark', style: parsed.style }),
+      });
     });
   }
 }

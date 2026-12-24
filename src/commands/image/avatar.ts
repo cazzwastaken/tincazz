@@ -6,6 +6,7 @@ import {
   avatarById,
   avatarUrl,
   avatarUsage,
+  imageCooldown,
   limits,
   messages,
   parseAvatarArgs,
@@ -50,20 +51,24 @@ export class AvatarCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const user = interaction.options.getUser('user');
-    const url = avatarUrl(
-      user ?? interaction.user,
-      user ? interaction.options.getMember('user') : interaction.member,
-    );
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      const user = interaction.options.getUser('user');
+      const url = avatarUrl(
+        user ?? interaction.user,
+        user ? interaction.options.getMember('user') : interaction.member,
+      );
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
+    });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isUserContextMenuCommand()) return;
-    const url = avatarUrl(interaction.targetUser, interaction.targetMember);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isUserContextMenuCommand()) return;
+      const url = avatarUrl(interaction.targetUser, interaction.targetMember);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () => produceAvatarImage(url, interaction.user.id));
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {

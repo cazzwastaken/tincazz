@@ -2,6 +2,7 @@ import { type Args, Command } from '@sapphire/framework';
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Message } from 'discord.js';
 import {
   addImageSourceOptions,
+  imageCooldown,
   interactionInputs,
   limits,
   maxPipeSteps,
@@ -56,20 +57,22 @@ export class PipeCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    // Autocomplete only suggests: the option can hold any text.
-    const parsed = parsePipeChain(interaction.options.getString('effects', true));
-    if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
-    await interaction.deferReply();
-    return replyWithImage(
-      interaction,
-      () =>
-        produceImage(
-          interactionInputs(interaction),
-          { kind: 'pipe', steps: parsed.steps },
-          interaction.user.id,
-        ),
-      'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
-    );
+    return imageCooldown(this, interaction.user.id, async () => {
+      // Autocomplete only suggests: the option can hold any text.
+      const parsed = parsePipeChain(interaction.options.getString('effects', true));
+      if ('error' in parsed) return interaction.reply(errorReply(parsed.error));
+      await interaction.deferReply();
+      return replyWithImage(
+        interaction,
+        () =>
+          produceImage(
+            interactionInputs(interaction),
+            { kind: 'pipe', steps: parsed.steps },
+            interaction.user.id,
+          ),
+        'Attach an image, paste a Discord, Tenor or Giphy link, or pick a user.',
+      );
+    });
   }
 
   /**

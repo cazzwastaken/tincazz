@@ -4,6 +4,7 @@ import {
   attachmentData,
   canAttachFiles,
   commandRemainder,
+  imageCooldown,
   limits,
   linkedMessage,
   messages,
@@ -64,76 +65,82 @@ export class GreentextCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      const reference = interaction.options.getString('message');
-      let target: Message | null = null;
-      if (reference) {
-        const link = parseMessageLink(reference);
-        // A public image reply must not carry the contents of a different channel into this one.
-        if (!link || (link.channelId && link.channelId !== interaction.channelId)) {
-          return { error: messages.messageNotFound };
+    return imageCooldown(this, interaction.user.id, async () => {
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        const reference = interaction.options.getString('message');
+        let target: Message | null = null;
+        if (reference) {
+          const link = parseMessageLink(reference);
+          // A public image reply must not carry the contents of a different channel into this one.
+          if (!link || (link.channelId && link.channelId !== interaction.channelId)) {
+            return { error: messages.messageNotFound };
+          }
+          target = await linkedMessage(interaction, reference);
+          if (!target) return { error: messages.messageNotFound };
         }
-        target = await linkedMessage(interaction, reference);
-        if (!target) return { error: messages.messageNotFound };
-      }
-      const image = interaction.options.getAttachment('image');
-      return produceGreentextImage(interaction.user, {
-        member: interaction.member,
-        source: {
-          attachment: image ? attachmentData(image) : undefined,
-          url: interaction.options.getString('link')?.trim(),
-        },
-        text: interaction.options.getString('text'),
-        target,
+        const image = interaction.options.getAttachment('image');
+        return produceGreentextImage(interaction.user, {
+          member: interaction.member,
+          source: {
+            attachment: image ? attachmentData(image) : undefined,
+            url: interaction.options.getString('link')?.trim(),
+          },
+          text: interaction.options.getString('text'),
+          target,
+        });
       });
     });
   }
 
   public override async contextMenuRun(interaction: Command.ContextMenuCommandInteraction) {
-    if (!interaction.isMessageContextMenuCommand()) return;
-    await interaction.deferReply();
-    return replyWithImage(interaction, async () => {
-      const target = interaction.targetMessage;
-      // Resolved messages from User Install may have no cached guild, but still have a channel ID.
-      if (target.channelId !== interaction.channelId) {
-        return { error: messages.messageNotFound };
-      }
-      return produceGreentextImage(interaction.user, {
-        member: interaction.member,
-        source: {},
-        target,
+    return imageCooldown(this, interaction.user.id, async () => {
+      if (!interaction.isMessageContextMenuCommand()) return;
+      await interaction.deferReply();
+      return replyWithImage(interaction, async () => {
+        const target = interaction.targetMessage;
+        // Resolved messages from User Install may have no cached guild, but still have a channel ID.
+        if (target.channelId !== interaction.channelId) {
+          return { error: messages.messageNotFound };
+        }
+        return produceGreentextImage(interaction.user, {
+          member: interaction.member,
+          source: {},
+          target,
+        });
       });
     });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!prefixImageGuard(message, args)) return;
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      if (!(await canAttachFiles(message))) {
+        return message.reply(prefixImageError(messages.noAttachFiles));
+      }
 
-    const prefix = serverPrefix(message.guildId);
-    const { text, url } = parseImageTextArgs(
-      commandRemainder(message.content, prefix, args.commandContext.commandName),
-    );
-    const image =
-      message.attachments.find((attachment) => attachment.contentType?.startsWith('image/')) ??
-      message.attachments.find((attachment) => attachment.contentType === null) ??
-      message.attachments.first();
-    let target: Message | null = null;
-    if (message.reference?.messageId && (!text || !(image || url))) {
-      target = await repliedMessage(message);
-      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
-    }
-    await prefixTyping(message);
-    const result = await produceGreentextImage(message.author, {
-      member: message.member,
-      source: { attachment: image ? attachmentData(image) : undefined, url },
-      text,
-      target,
+      const prefix = serverPrefix(message.guildId);
+      const { text, url } = parseImageTextArgs(
+        commandRemainder(message.content, prefix, args.commandContext.commandName),
+      );
+      const image =
+        message.attachments.find((attachment) => attachment.contentType?.startsWith('image/')) ??
+        message.attachments.find((attachment) => attachment.contentType === null) ??
+        message.attachments.first();
+      let target: Message | null = null;
+      if (message.reference?.messageId && (!text || !(image || url))) {
+        target = await repliedMessage(message);
+        if (!target) return message.reply(prefixImageError(messages.messageNotFound));
+      }
+      await prefixTyping(message);
+      const result = await produceGreentextImage(message.author, {
+        member: message.member,
+        source: { attachment: image ? attachmentData(image) : undefined, url },
+        text,
+        target,
+      });
+      if ('file' in result) return message.reply({ files: [result.file] });
+      return message.reply(prefixImageError(result.error ?? messages.greentextNoText));
     });
-    if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(prefixImageError(result.error ?? messages.greentextNoText));
   }
 }
