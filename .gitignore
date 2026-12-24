@@ -17,6 +17,7 @@ data/
 
 # Local agent worktrees and scratch
 .claude/worktrees/
+.claude/settings.local.json
 .superpowers/
 docs/superpowers/
 .dove/
