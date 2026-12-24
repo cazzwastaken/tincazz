@@ -26,6 +26,12 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 - Staff of a ticket: one of its type's staff roles, or Manage Server, read from the interaction
   (Discord sends the member's current roles with it), never a cached member.
 - Refusals are private; what staff do in a ticket (claim, add, rename...) is said there publicly.
+- A member anti-nuke quarantined has no staff powers in a ticket (`ticketActor` reads it,
+  `ticketActionRefusal` refuses with the shared wording), on `/ticket`, the buttons and the close
+  form alike. Opening a ticket and closing one's own are not staff powers and stay allowed.
+- `/tickets panel delete` and `category remove` only act from the Confirm button of their prompt
+  (`ui/confirm.ts`), which checks Manage Server and the quarantine again (`ticketChangeRefusal`).
+  `question remove` and `category role-remove` act at once: one command puts either back.
 - A thread ticket adds its opener and up to `maxThreadStaff` cached staff role members by hand: a
   role mention only notifies or adds anyone when the bot may mention that role, and the bot does
   not ask for Mention Everyone. Pings use `allowedMentions.roles` only when `pingStaff` is on.

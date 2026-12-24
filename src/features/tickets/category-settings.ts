@@ -3,6 +3,8 @@ import type { Db } from '../../db/index.js';
 import type { TicketMode, TicketQuestionStyle } from '../../db/schema.js';
 import { plainText, staffText } from '../moderation/staff-text.js';
 import { fetchCaller } from '../roles/commands.js';
+import { type ConfirmAction, confirmPrompt, holdConfirm } from '../ui/confirm.js';
+import { cardReply } from '../ui/index.js';
 import {
   type TicketChannelLike,
   ticketPanelChannelProblem,
@@ -10,6 +12,7 @@ import {
   unmentionableStaffRoles,
 } from './checks.js';
 import {
+  countOf,
   done,
   logTicketChange,
   manageTickets,
@@ -19,6 +22,7 @@ import {
   parseTicketEmoji,
   refuse,
   type TicketCommandDeps,
+  ticketChangeRefusal,
   ticketEmojiProblem,
   ticketStaffRoleProblem,
 } from './command-kit.js';
@@ -214,28 +218,74 @@ export async function categoryEditCommand(
   );
 }
 
-/** `/tickets category remove category`: its open tickets stay open. */
+/** A `/tickets category remove` waiting for Confirm. */
+interface CategoryRemoveRequest {
+  categoryId: number;
+}
+
+/** What the remove prompt says: the ticket type, and the questions and staff roles it loses. */
+export function categoryRemovePromptLines(
+  db: Db,
+  category: TicketCategory,
+  panel: TicketPanel | undefined,
+): string[] {
+  const questions = ticketQuestionList(db, category.guildId, category.id).length;
+  const roles = ticketStaffRoleIds(db, category.guildId, category.id).length;
+  return [
+    `**Remove the ticket type ${staffText(category.label)}${panel ? ` from the panel ${staffText(panel.title)}` : ''}?**`,
+    `Its ${countOf(questions, 'question')}, ${countOf(roles, 'staff role')}, welcome text and other settings go with it and can't be restored: you would add the type again.`,
+    'Tickets already open stay open until someone closes them.',
+  ];
+}
+
+/** Confirm on the prompt: the caller is checked again, then the type and its questions go. */
+export const categoryRemoveConfirm: ConfirmAction<CategoryRemoveRequest> = {
+  kind: 'category',
+  async run(interaction, { categoryId }, db) {
+    const { guild } = interaction;
+    const refusal = await ticketChangeRefusal(db, guild, interaction.user.id);
+    if (refusal) return { ok: false, text: refusal };
+    const removed = removeTicketCategory(db, guild.id, categoryId);
+    if (!removed) return { ok: false, text: noCategory };
+    logTicketChange(guild.id, interaction.user.id, {
+      kind: 'category_removed',
+      label: removed.label,
+    });
+    const panel = getTicketPanel(db, guild.id, removed.panelId);
+    const synced = panel ? await refreshPanel(guild.id, panel.id, panel.channelId) : '';
+    return {
+      ok: true,
+      text: `Removed the ticket type **${staffText(removed.label)}** with its questions. Tickets already open stay open until someone closes them.${synced}`,
+    };
+  },
+};
+
+/** `/tickets category remove category`: asks first. Confirm removes it; open tickets stay open. */
 export async function categoryRemoveCommand(
   interaction: ChatInputCommandInteraction,
   { db }: TicketCommandDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   if (!(await fetchCaller(interaction, guild, manageTickets))) return;
-  const removed = removeTicketCategory(
-    db,
-    guild.id,
-    interaction.options.getInteger('category', true),
-  );
-  if (!removed) return refuse(interaction, noCategory);
-  logTicketChange(guild.id, interaction.user.id, {
-    kind: 'category_removed',
-    label: removed.label,
+  const category = chosenCategory(db, interaction, guild.id);
+  if (!category) return refuse(interaction, noCategory);
+  const expiresAt = holdConfirm(categoryRemoveConfirm, interaction.id, {
+    guildId: guild.id,
+    actorId: interaction.user.id,
+    data: { categoryId: category.id },
   });
-  const panel = getTicketPanel(db, guild.id, removed.panelId);
-  const synced = panel ? await refreshPanel(guild.id, panel.id, panel.channelId) : '';
-  return done(
-    interaction,
-    `Removed the ticket type **${staffText(removed.label)}** with its questions. Tickets already open stay open until someone closes them.${synced}`,
+  return interaction.editReply(
+    cardReply(
+      confirmPrompt('category', interaction.id, {
+        lines: categoryRemovePromptLines(
+          db,
+          category,
+          getTicketPanel(db, guild.id, category.panelId),
+        ),
+        label: 'Remove ticket type',
+        expiresAt,
+      }),
+    ),
   );
 }
 

@@ -20,6 +20,7 @@ export {
   categoryAddCommand,
   categoryEditCommand,
   categoryRemoveCommand,
+  categoryRemoveConfirm,
   categoryRoleAddCommand,
   categoryRoleRemoveCommand,
   questionAddCommand,
@@ -91,6 +92,7 @@ export { ticketPanelKey, ticketPanels } from './panel.js';
 export {
   panelCreateCommand,
   panelDeleteCommand,
+  panelDeleteConfirm,
   panelEditCommand,
   panelListCommand,
 } from './panel-settings.js';

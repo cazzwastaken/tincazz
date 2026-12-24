@@ -1,11 +1,13 @@
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDatabase, type Db } from '../src/db/index.js';
+import { antinukeQuarantines } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { giveawayChoiceName, giveawayChoices } from '../src/features/giveaways/autocomplete.js';
 import { giveaway, giveawayCoinsHint } from '../src/features/giveaways/config.js';
 import {
   giveawayCancelCommand,
+  giveawayCancelConfirm,
   giveawayEditCommand,
   giveawayEndCommand,
   giveawayEntrantsCommand,
@@ -28,6 +30,15 @@ import {
   updateGiveaway,
 } from '../src/features/giveaways/store.js';
 import { logMod } from '../src/features/logs/send.js';
+import {
+  confirmButton,
+  confirmCancelled,
+  confirmExpired,
+  confirmNotYours,
+  confirmTtlMs,
+  decodeConfirmId,
+} from '../src/features/ui/confirm.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import {
   answerOf,
@@ -171,13 +182,63 @@ describe('/giveaway end', () => {
 });
 
 describe('/giveaway cancel', () => {
-  it('cancels a running or scheduled giveaway and logs it', async () => {
+  /** Presses a button of the cancel prompt `input` got; returns what the prompt became. */
+  async function press(
+    input: Awaited<ReturnType<typeof run>>,
+    choice: 'confirm' | 'cancel' = 'confirm',
+    rest: Partial<GiveawayInteractionOptions> = {},
+    at = now,
+  ) {
+    const customId = cardButtons(input.reply.mock.calls[0]?.[0])[choice === 'confirm' ? 0 : 1];
+    const id = decodeConfirmId(customId ?? '');
+    if (!id) throw new Error(`no prompt: ${answerOf(input).text}`);
+    const button = {
+      ...giveawayInteraction({ subcommand: '', ...rest }),
+      update: vi.fn(async (_payload: unknown) => undefined),
+      deferUpdate: vi.fn(async () => undefined),
+    };
+    await confirmButton(button as never, id, [giveawayCancelConfirm] as never, db, at);
+    const calls = [
+      ...button.update.mock.calls,
+      ...button.editReply.mock.calls,
+      ...button.reply.mock.calls,
+    ];
+    expect(calls).toHaveLength(1);
+    return cardText(calls[0]?.[0]);
+  }
+
+  /** Each command needs its own interaction ID: it is the prompt's token. */
+  let prompts = 0;
+  const cancel = (id: string, rest: Partial<GiveawayInteractionOptions> = {}) =>
+    run('cancel', { id }, { id: String(910_000_000_000_000_000n + BigInt(prompts++)), ...rest });
+
+  it('asks first, privately, with the prize and how many entered', async () => {
+    const running = open('Nitro **1** month');
+    enterGiveaway(db, running, '501', 1, now);
+    enterGiveaway(db, running, '502', 1, now);
+    scheduled('Weekly raffle', { repeatEveryMs: 7 * day });
+    const input = await cancel('1');
+    const prompt = answerOf(input);
+    expect(prompt.ephemeral).toBe(true);
+    expect(prompt.text).toContain('**Cancel giveaway #1?**');
+    expect(prompt.text).toContain(`**Prize:** Nitro \\*\\*1\\*\\* month · in <#${ids.channel}>`);
+    expect(prompt.text).toContain('**Entrants:** 2');
+    expect(prompt.text).toContain("Nobody wins it, and a cancelled giveaway can't be reopened.");
+    expect(prompt.text).not.toContain('repeat');
+    expect(prompt.text).toContain(`<t:${Math.ceil((now + confirmTtlMs) / 1000)}:R>`);
+    expect(current(running)?.status).toBe('open');
+    expect(logMod).not.toHaveBeenCalled();
+
+    const series = answerOf(await cancel('2')).text;
+    expect(series).toContain("It hasn't started yet, so nobody has entered.");
+    expect(series).toContain('It will not repeat either.');
+  });
+
+  it('cancels a running or scheduled giveaway on Confirm and logs it', async () => {
     const running = open();
     const series = scheduled('Weekly raffle', { repeatEveryMs: 7 * day });
-    expect(answerOf(await run('cancel', { id: '1' })).text).toBe('Giveaway #1 cancelled.');
-    expect(answerOf(await run('cancel', { id: '2' })).text).toBe(
-      'Giveaway #2 cancelled. It will not repeat.',
-    );
+    expect(await press(await cancel('1'))).toBe('Giveaway #1 cancelled.');
+    expect(await press(await cancel('2'))).toBe('Giveaway #2 cancelled. It will not repeat.');
     expect(current(running)?.status).toBe('cancelled');
     expect(current(series)?.status).toBe('cancelled');
     expect(modEvents()).toEqual([
@@ -198,15 +259,58 @@ describe('/giveaway cancel', () => {
     ]);
   });
 
-  it('says why a finished giveaway cannot be cancelled', async () => {
+  it('keeps the giveaway on the other button, on a second press and after the prompt expires', async () => {
+    const row = open();
+    const kept = await cancel('1');
+    expect(await press(kept, 'cancel')).toBe(confirmCancelled);
+    expect(await press(kept)).toBe(confirmExpired);
+    const late = await cancel('1');
+    expect(await press(late, 'confirm', {}, now + confirmTtlMs)).toBe(confirmExpired);
+    expect(current(row)?.status).toBe('open');
+    expect(logMod).not.toHaveBeenCalled();
+  });
+
+  it('only lets the member who ran the command confirm', async () => {
+    const row = open();
+    const input = await cancel('1');
+    expect(await press(input, 'confirm', { userId: ids.other })).toBe(confirmNotYours);
+    expect(current(row)?.status).toBe('open');
+    expect(await press(input)).toBe('Giveaway #1 cancelled.');
+  });
+
+  it('checks the member again at Confirm: staff, quarantine, the channel and the status', async () => {
+    const row = open();
+    const noStaff = await press(await cancel('1'), 'confirm', {
+      guildPermissions: PermissionFlagsBits.ViewChannel,
+    });
+    expect(noStaff).toContain('Only server staff');
+
+    const hidden = await press(await cancel('1'), 'confirm', {
+      channelPermissions: { [ids.channel]: PermissionFlagsBits.ViewChannel },
+    });
+    expect(hidden).toBe('There is no giveaway #1 you can manage in this server.');
+
+    const quarantined = await cancel('1');
+    beginQuarantine(db, { guildId: ids.guild, userId: ids.host, roleIds: [], now: 1 });
+    expect(await press(quarantined)).toContain('Anti-nuke quarantined you');
+    db.delete(antinukeQuarantines).run();
+    expect(current(row)?.status).toBe('open');
+
+    const drawn = await cancel('1');
+    recordDraw(db, row, { winners: ['801'], entryCount: 1, poolHash: 'abc' }, now);
+    expect(await press(drawn)).toBe("Giveaway #1 already ended, so it can't be cancelled.");
+    expect(logMod).not.toHaveBeenCalled();
+  });
+
+  it('says why a finished giveaway cannot be cancelled, without a prompt', async () => {
     ended();
     open();
-    await run('cancel', { id: '2' });
+    await press(await cancel('2'));
     vi.mocked(logMod).mockClear();
-    expect(answerOf(await run('cancel', { id: '1' })).text).toBe(
+    expect(answerOf(await cancel('1')).text).toBe(
       "Giveaway #1 already ended, so it can't be cancelled.",
     );
-    expect(answerOf(await run('cancel', { id: '2' })).text).toBe('Giveaway #2 was cancelled.');
+    expect(answerOf(await cancel('2')).text).toBe('Giveaway #2 was cancelled.');
     expect(logMod).not.toHaveBeenCalled();
   });
 });
@@ -610,7 +714,8 @@ describe('which giveaway, and who may manage it', () => {
         },
       },
     );
-    expect(answerOf(allowed).text).toBe('Giveaway #1 cancelled.');
+    // The prompt: they may cancel it.
+    expect(answerOf(allowed).text).toContain('**Cancel giveaway #1?**');
   });
 
   it('needs only the server-level permission once the channel is gone', async () => {
@@ -618,7 +723,7 @@ describe('which giveaway, and who may manage it', () => {
     expect(answerOf(await run('info', { id: '1' }, { guildPermissions: 0n })).text).toContain(
       'Only server staff',
     );
-    expect(answerOf(await run('cancel', { id: '1' })).text).toBe('Giveaway #1 cancelled.');
+    expect(answerOf(await run('cancel', { id: '1' })).text).toContain('**Cancel giveaway #1?**');
   });
 
   it('refuses every change from a quarantined member, but still shows giveaways', async () => {

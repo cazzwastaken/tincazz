@@ -4,7 +4,8 @@ One file per handler, auto-loaded. Handlers: gamba, coinflip, dice and help butt
 dice Change call menu, the daily card's Collect and Remind me
 buttons (`economy-buttons.ts`, owner only), leaderboard paging and category select, the caption modal, the Hall of Fame
 allow channel select (`hall-allow-select.ts`), the `/setup` controls, the `/settings show` section menu, the purge
-Confirm/Cancel buttons, the `/history` Older/Newer buttons, the message log's Get User ID button
+Confirm/Cancel buttons, the Confirm/Cancel buttons of the other destructive staff commands
+(`confirm-buttons.ts`, over `features/ui/confirm.ts`), the `/history` Older/Newer buttons, the message log's Get User ID button
 (`message-log-user.ts`), the join gate Verify button, the ban
 appeal button and form used from a DM (`appeal-open.ts`, `appeal-form.ts`, in `dmHandlers`) and
 the appeal card's Accept and Deny buttons, Deny form and History button (`appeal-history.ts`),

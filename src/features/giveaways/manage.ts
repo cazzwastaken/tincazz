@@ -1,5 +1,6 @@
 import {
   type AutocompleteInteraction,
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
   type GuildMember,
   MessageFlags,
@@ -10,6 +11,8 @@ import type { Db, DbOrTx } from '../../db/index.js';
 import { quarantineRefusal } from '../antinuke/store.js';
 import { durationText } from '../duration/index.js';
 import { logMod } from '../logs/index.js';
+import { staffText } from '../moderation/staff-text.js';
+import { type ConfirmAction, confirmPrompt, holdConfirm } from '../ui/confirm.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { entrantsCard, type GiveawayListStatus, giveawayInfoCard, giveawayList } from './cards.js';
 import {
@@ -35,6 +38,7 @@ import { giveawaySettings } from './settings.js';
 import {
   activeGiveaways,
   cancelGiveaway,
+  countEntrants,
   editGiveaway,
   endGiveawayNow,
   entrantsPage,
@@ -53,7 +57,7 @@ import {
  */
 
 type Cached = ChatInputCommandInteraction<'cached'>;
-type CachedAny = Cached | AutocompleteInteraction<'cached'>;
+type CachedAny = Cached | AutocompleteInteraction<'cached'> | ButtonInteraction<'cached'>;
 
 /** What the staff check reads of a member: guild-level permissions and roles. */
 export interface GiveawayStaff {
@@ -246,19 +250,82 @@ export async function giveawayEndCommand(interaction: Cached, db: Db, now = Date
   return interaction.reply(done(`Giveaway #${ended.id} ends now${draw}.`));
 }
 
-/** `/giveaway cancel id`: no winners, the card says it was cancelled. */
+/** A `/giveaway cancel` waiting for Confirm. */
+interface CancelRequest {
+  giveawayId: number;
+}
+
+const cancellable = (row: Giveaway) =>
+  row.status === 'scheduled' || row.status === 'publishing' || row.status === 'open';
+
+/** What the cancel prompt says: which giveaway, who is in it and that it is final. */
+export function cancelPromptLines(row: Giveaway, entrants: number): string[] {
+  const kind = row.kind === 'drop' ? 'drop' : 'giveaway';
+  return [
+    `**Cancel ${kind} #${row.id}?**`,
+    `**Prize:** ${staffText(row.prize)} · in <#${row.channelId}>`,
+    row.status === 'scheduled'
+      ? "It hasn't started yet, so nobody has entered."
+      : `**Entrants:** ${entrants.toLocaleString('en-US')}`,
+    `Nobody wins it, and a cancelled ${kind} can't be reopened.${row.repeatEveryMs ? ' It will not repeat either.' : ''}`,
+  ];
+}
+
+/** Confirm on the prompt: the staff checks again, then the giveaway is cancelled. */
+export const giveawayCancelConfirm: ConfirmAction<CancelRequest> = {
+  kind: 'giveaway',
+  async run(interaction, { giveawayId }, db) {
+    const now = Date.now();
+    const { guildId } = interaction;
+    const { managerRoleId } = giveawaySettings(db, guildId);
+    const problem =
+      giveawayStaffProblem(managerRoleId, interaction.member, null) ??
+      quarantineRefusal(db, guildId, interaction.user.id);
+    if (problem) return { ok: false, text: problem };
+    const row = getGiveaway(db, guildId, giveawayId);
+    if (!row || giveawayAccessProblem(interaction, managerRoleId, row.channelId)) {
+      return {
+        ok: false,
+        text: `There is no giveaway #${giveawayId} you can manage in this server.`,
+      };
+    }
+    const cancelled = cancelGiveaway(db, guildId, row.id, now);
+    if (!cancelled) return { ok: false, text: notRunning(row, 'cancelled') };
+    void logMod(
+      guildId,
+      { type: 'giveaway_cancelled', actorId: interaction.user.id, ...facts(cancelled) },
+      now,
+    );
+    const series = cancelled.repeatEveryMs ? ' It will not repeat.' : '';
+    return { ok: true, text: `Giveaway #${cancelled.id} cancelled.${series}` };
+  },
+};
+
+/**
+ * `/giveaway cancel id`: asks first, since `id` also matches prize text and a cancelled giveaway
+ * stays cancelled. Confirm cancels it: no winners, the card says it was cancelled.
+ */
 export async function giveawayCancelCommand(interaction: Cached, db: Db, now = Date.now()) {
   const row = target(interaction, db, true);
   if (typeof row === 'string') return interaction.reply(errorReply(row));
-  const cancelled = cancelGiveaway(db, interaction.guildId, row.id, now);
-  if (!cancelled) return interaction.reply(errorReply(notRunning(row, 'cancelled')));
-  void logMod(
-    interaction.guildId,
-    { type: 'giveaway_cancelled', actorId: interaction.user.id, ...facts(cancelled) },
+  if (!cancellable(row)) return interaction.reply(errorReply(notRunning(row, 'cancelled')));
+  const expiresAt = holdConfirm(
+    giveawayCancelConfirm,
+    interaction.id,
+    { guildId: interaction.guildId, actorId: interaction.user.id, data: { giveawayId: row.id } },
     now,
   );
-  const series = cancelled.repeatEveryMs ? ' It will not repeat.' : '';
-  return interaction.reply(done(`Giveaway #${cancelled.id} cancelled.${series}`));
+  return interaction.reply(
+    cardReply(
+      confirmPrompt('giveaway', interaction.id, {
+        lines: cancelPromptLines(row, countEntrants(db, row)),
+        label: row.kind === 'drop' ? 'Cancel drop' : 'Cancel giveaway',
+        cancelLabel: 'Keep it',
+        expiresAt,
+      }),
+      { ephemeral: true },
+    ),
+  );
 }
 
 /** What a refused reroll tells staff, from the giveaway as it is now. */
