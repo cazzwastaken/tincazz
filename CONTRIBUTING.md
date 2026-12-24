@@ -108,7 +108,7 @@ the tests in 4 shards, both gathered by the `check` job, and builds the Docker i
 `docker` job. `main` requires a pull request with `check` and `docker` green.
 
 A single test file runs in a few seconds (`pnpm test test/<name>.test.ts`); the whole suite
-takes a few minutes. Property tests use a pinned seed: replay a failure with
+takes about 4 minutes. Property tests use a pinned seed: replay a failure with
 `FUZZ_SEED=<integer>` (the seed it printed).
 
 ## Tests

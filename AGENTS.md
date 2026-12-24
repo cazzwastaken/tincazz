@@ -19,7 +19,7 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 - `pnpm check`: lint, typecheck, test, build. `pnpm lint` / `pnpm lint:fix` (Biome: TS, JSON and
   Markdown format), `pnpm typecheck` (`src/` and `test/`), `pnpm build` (to `dist/`).
 - `pnpm test test/<name>.test.ts` or `pnpm test -t "<name>"`: one file takes a few seconds, so
-  run the files you touch as you go. `pnpm test` is the whole suite, a few minutes locally (CI
+  run the files you touch as you go. `pnpm test` is the whole suite, about 4 minutes locally (CI
   splits it into 4 shards); `pnpm test:changed` runs the tests affected since `origin/main`.
 - `FUZZ_SEED=<integer> pnpm test ...` replays a failed property test (see `test/AGENTS.md`).
 - `pnpm db:generate --name <change>`: a migration from `src/db/schema.ts`.
@@ -95,6 +95,7 @@ feature a topic belongs to.
 ```
 src/
   index.ts        entry point: env, client, image concurrency, login, shutdown, process errors
+                  (an unhandled rejection is logged; an uncaught exception exits 1)
   shutdown.ts     `createShutdown` (once, bounded); `track` work, `stopOnShutdown` timers
   healthcheck.ts  Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, caches, logger, mention policy, piece path)
@@ -118,8 +119,9 @@ src/
     giveaways/    *
     guilds/       *
     halloffame/   *
-    health/       the heartbeat file the healthcheck reads (touched every 30 s while the gateway
-                  is ready) and the gateway watchdog (`gatewayReady`, restart after a long outage)
+    health/       the heartbeat file the healthcheck reads (removed at startup, touched every
+                  30 s while the gateway is ready) and the gateway watchdog (`gatewayReady`,
+                  restart after a long outage)
     help/         *
     honeypot/     *
     imaging/      *
