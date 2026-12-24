@@ -256,9 +256,13 @@ describe('gamba', () => {
       client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
       setLogChannel(container.db, '2', 'economy', '50', 1);
       mockRandomInt(20);
-      const message = await run('?gamba', {
+      // Not `run`: the failed reply is followed by the error listener's own attempt to reply.
+      const message = makeMessage(client, '?gamba', {
         reply: vi.fn(async () => Promise.reject(new Error('Unknown Channel'))),
       });
+      vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
+      vi.spyOn(container.logger, 'warn').mockImplementation(() => undefined);
+      client.emit(Events.MessageCreate, message as never);
       try {
         await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1), { timeout: 2000 });
         expect(send.mock.invocationCallOrder[0]).toBeLessThan(

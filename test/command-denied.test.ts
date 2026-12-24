@@ -1,10 +1,16 @@
-import { container, Events, UserError } from '@sapphire/framework';
+import { container, Events, Identifiers, UserError } from '@sapphire/framework';
 import { MessageFlags } from 'discord.js';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { errorReply } from '../src/features/ui/index.js';
+import {
+  claimCooldownNotice,
+  cooldownNoticeLimits,
+  denialText,
+  resetCooldownNotices,
+} from '../src/listeners/command-denied.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 
@@ -16,8 +22,20 @@ beforeAll(async () => {
   await client.stores.load();
 });
 
+// A precondition of the bot's own: its message is shown as written.
 const denied = (context?: unknown) =>
-  new UserError({ identifier: 'preconditionCooldown', message: 'Wait 5s', context });
+  new UserError({ identifier: 'gameChannel', message: 'Wait 5s', context });
+
+/** What Sapphire's Cooldown precondition returns. */
+const onCooldown = (remaining?: number) =>
+  new UserError({
+    identifier: Identifiers.PreconditionCooldown,
+    message: "There is a cooldown in effect for this message command. It'll be available <t:9:R>.",
+    context: remaining === undefined ? {} : { remaining },
+  });
+
+beforeEach(() => resetCooldownNotices());
+afterEach(() => vi.useRealTimers());
 
 function interactionStub(state: { replied?: boolean; deferred?: boolean } = {}) {
   return {
@@ -126,4 +144,84 @@ it('stays quiet for an image command a mention left to AI chat, and replies wher
     container.aiChat = previous.aiChat;
     container.db = previous.db;
   }
+});
+
+it("words Sapphire's built-in denials in the bot's own terms", () => {
+  const now = 1_000_000;
+  expect(denialText(onCooldown(6400), now)).toBe('On cooldown: try again <t:1007:R>.');
+  expect(denialText(onCooldown(), now)).toBe('On cooldown: try again in a moment.');
+  const sapphire = (identifier: string) =>
+    denialText(new UserError({ identifier, message: 'this chat input command' }), now);
+  expect(sapphire(Identifiers.PreconditionRunIn)).toBe(
+    'That command does not work in this kind of channel.',
+  );
+  expect(sapphire(Identifiers.CommandDisabled)).toBe('That command is turned off.');
+  for (const identifier of [
+    Identifiers.PreconditionCooldown,
+    Identifiers.PreconditionRunIn,
+    Identifiers.PreconditionNSFW,
+    Identifiers.CommandDisabled,
+    Identifiers.PreconditionUnavailable,
+    Identifiers.PreconditionMissingMessageHandler,
+    Identifiers.PreconditionMissingChatInputHandler,
+    Identifiers.PreconditionMissingContextMenuHandler,
+    Identifiers.PreconditionClientPermissionsNoClient,
+    Identifiers.PreconditionClientPermissionsNoPermissions,
+    Identifiers.PreconditionUserPermissionsNoPermissions,
+  ]) {
+    expect(sapphire(identifier), identifier).not.toContain('chat input');
+  }
+  // A missing-permission denial lists the permissions, and a custom one is the bot's own text.
+  expect(sapphire(Identifiers.PreconditionClientPermissions)).toBe('this chat input command');
+  expect(denialText(denied(), now)).toBe('Wait 5s');
+});
+
+it('tells a slash command on cooldown when to try again', async () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  const interaction = interactionStub();
+  emitSlash(onCooldown(7000), interaction);
+  await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1));
+  expect(interaction.reply).toHaveBeenCalledWith(errorReply('On cooldown: try again <t:1007:R>.'));
+});
+
+it('answers a prefix command on cooldown once per user and window', async () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  const reply = vi.fn(async (_options?: unknown) => undefined);
+  const spam = (authorId: string, name: string, remaining: number) =>
+    client.emit(Events.MessageCommandDenied, onCooldown(remaining), {
+      message: { id: '7', author: { id: authorId }, reply },
+      command: { name, category: 'image' },
+    } as never);
+  const replies = async (count: number) => {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reply).toHaveBeenCalledTimes(count);
+  };
+
+  spam('1', 'petpet', 5000);
+  await replies(1);
+  expect(cardText(reply.mock.calls[0]?.[0])).toBe('On cooldown: try again <t:1005:R>.');
+  spam('1', 'petpet', 4000);
+  spam('1', 'petpet', 3000);
+  await replies(1);
+  // Another user, and another command of the same user, have their own notice.
+  spam('2', 'petpet', 5000);
+  spam('1', 'caption', 5000);
+  await replies(3);
+  // The window is over: the next denial is a new cooldown.
+  await vi.advanceTimersByTimeAsync(5000);
+  spam('1', 'petpet', 5000);
+  await replies(4);
+});
+
+it('keeps the cooldown notices bounded', () => {
+  const { maxEntries, fallbackMs } = cooldownNoticeLimits;
+  for (let user = 0; user < maxEntries; user++) {
+    expect(claimCooldownNotice(`${user}:pet`, 60_000, 0)).toBe(true);
+  }
+  // Full of live entries: the oldest gives way, the rest still hold.
+  expect(claimCooldownNotice('new:pet', undefined, 1)).toBe(true);
+  expect(claimCooldownNotice('1:pet', 60_000, 2)).toBe(false);
+  expect(claimCooldownNotice('0:pet', 60_000, 2)).toBe(true);
+  expect(claimCooldownNotice('new:pet', undefined, fallbackMs)).toBe(false);
+  expect(claimCooldownNotice('new:pet', undefined, fallbackMs + 1)).toBe(true);
 });
