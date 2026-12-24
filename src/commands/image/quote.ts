@@ -1,9 +1,6 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
-  canAttachFiles,
-  commandRemainder,
   defaultQuoteTheme,
   isQuoteThemeName,
   limits,
@@ -11,9 +8,6 @@ import {
   messages,
   parseQuoteArgs,
   prefixContext,
-  prefixImageError,
-  prefixImageFailure,
-  prefixImageUsage,
   prefixQuoteReply,
   produceQuote,
   quoteThemeNames,
@@ -22,8 +16,8 @@ import {
   repliedMessage,
   replyWithQuote,
 } from '../../features/imaging/index.js';
+import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
-import { serverPrefix } from '../../features/settings/prefix.js';
 
 /** The name of the message context menu command (right-click a message > Apps). */
 const quoteMessageMenu = 'Quote message';
@@ -117,49 +111,28 @@ export class QuoteCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server; DMs and the like have the slash commands. A
-    // mention (`@Tincazz pet ...`) is left to AI chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    const prefix = serverPrefix(message.guildId);
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-
-    const rest = commandRemainder(message.content, prefix, args.commandContext.commandName);
-    const parsed = parseQuoteArgs(rest);
-    if ('error' in parsed) return message.reply(prefixImageUsage(quoteUsage(prefix)));
-    // A link wins over the replied-to message: it is what was typed. Without one, only a reply
-    // is left; a reply whose message cannot be used (deleted, another channel, a forward) says
-    // so instead of showing the usage.
-    if (parsed.link === undefined && !message.reference?.messageId) {
-      return message.reply(prefixImageUsage(quoteUsage(prefix)));
-    }
-    // `prefixContext` makes the author the invoker, so their read permissions (and the bot's)
-    // are checked exactly as for `/quote`.
-    const target =
-      parsed.link === undefined
-        ? await repliedMessage(message)
-        : await linkedMessage(prefixContext(message), parsed.link);
-    if (!target) return message.reply(prefixImageError(messages.messageNotFound));
-
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceQuote(prefixContext(message), target, {
-      theme: parsed.theme ?? defaultQuoteTheme,
-      chain: parsed.chain ?? 1,
+    return runPrefixImage(message, args, {
+      usage: quoteUsage,
+      parse: parseQuoteArgs,
+      inputs: async (parsed) => {
+        // A link wins over the replied-to message: it is what was typed. Without one, only a reply
+        // is left; a reply whose message cannot be used (deleted, another channel, a forward) says
+        // so instead of showing the usage.
+        if (parsed.link === undefined && !message.reference?.messageId) return { error: null };
+        // `prefixContext` makes the author the invoker, so their read permissions (and the bot's)
+        // are checked exactly as for `/quote`.
+        const target =
+          parsed.link === undefined
+            ? await repliedMessage(message)
+            : await linkedMessage(prefixContext(message), parsed.link);
+        return target ? { target } : { error: messages.messageNotFound };
+      },
+      produce: (parsed, { target }) =>
+        produceQuote(prefixContext(message), target, {
+          theme: parsed.theme ?? defaultQuoteTheme,
+          chain: parsed.chain ?? 1,
+        }),
+      reply: prefixQuoteReply,
     });
-    if ('file' in result) return message.reply(prefixQuoteReply(result));
-    return message.reply(prefixImageFailure(result, quoteUsage(prefix)));
   }
 }

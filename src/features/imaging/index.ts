@@ -84,6 +84,7 @@ export {
   prefixImageError,
   prefixImageFailure,
   prefixImageUsage,
+  prefixTyping,
   replyWithImage,
   slashUsage,
 } from './discord-replies.js';
@@ -354,6 +355,12 @@ export {
   rungPredictedOver,
 } from './render.js';
 export { rotatedSize } from './shape-effects.js';
+export {
+  addAvatarSourceOptions,
+  addAvatarUserOption,
+  addImageSourceOptions,
+  addImageUrlOptions,
+} from './slash-options.js';
 export {
   type AttachmentData,
   type EmbedData,

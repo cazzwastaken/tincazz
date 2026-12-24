@@ -1,25 +1,20 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
+  addAvatarUserOption,
   authorAvatar,
   avatarById,
   avatarUrl,
   avatarUsage,
-  canAttachFiles,
-  commandRemainder,
   limits,
   messages,
   parseAvatarArgs,
-  prefixImageError,
-  prefixImageFailure,
-  prefixImageUsage,
   produceAvatarImage,
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
-import { serverPrefix } from '../../features/settings/prefix.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const avatarMenu = 'Avatar';
@@ -37,14 +32,13 @@ export class AvatarCommand extends Command {
 
   public override registerApplicationCommands(registry: Command.Registry) {
     registry.registerChatInputCommand((builder) =>
-      builder
-        .setName(this.name)
-        .setDescription(this.description)
-        .setIntegrationTypes(...everywhere.integrationTypes)
-        .setContexts(...everywhere.contexts)
-        .addUserOption((option) =>
-          option.setName('user').setDescription('Whose avatar (default: you)'),
-        ),
+      addAvatarUserOption(
+        builder
+          .setName(this.name)
+          .setDescription(this.description)
+          .setIntegrationTypes(...everywhere.integrationTypes)
+          .setContexts(...everywhere.contexts),
+      ),
     );
     registry.registerContextMenuCommand((builder) =>
       builder
@@ -73,48 +67,23 @@ export class AvatarCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server; DMs and the like have the slash commands. A
-    // mention (`@Tincazz pet ...`) is left to AI chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-
-    const prefix = serverPrefix(message.guildId);
-    const parsed = parseAvatarArgs(
-      commandRemainder(message.content, prefix, args.commandContext.commandName),
-    );
-    if ('error' in parsed) return message.reply(prefixImageUsage(avatarUsage(prefix)));
-
-    // A named user wins over a reply; with neither, it is the caller's own avatar.
-    let url: string;
-    if (parsed.userId !== undefined) {
-      const found = await avatarById(message, parsed.userId);
-      if (!found) return message.reply(prefixImageError(messages.userNotFound));
-      url = found;
-    } else if (message.reference?.messageId) {
-      const target = await repliedMessage(message);
-      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
-      url = await authorAvatar(target);
-    } else {
-      url = await authorAvatar(message);
-    }
-
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceAvatarImage(url, message.author.id);
-    if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(prefixImageFailure(result, avatarUsage(prefix)));
+    return runPrefixImage(message, args, {
+      usage: avatarUsage,
+      parse: parseAvatarArgs,
+      // A named user wins over a reply; with neither, it is the caller's own avatar.
+      inputs: async (parsed): Promise<{ url: string } | { error: string }> => {
+        if (parsed.userId !== undefined) {
+          const found = await avatarById(message, parsed.userId);
+          return found ? { url: found } : { error: messages.userNotFound };
+        }
+        if (message.reference?.messageId) {
+          const target = await repliedMessage(message);
+          if (!target) return { error: messages.messageNotFound };
+          return { url: await authorAvatar(target) };
+        }
+        return { url: await authorAvatar(message) };
+      },
+      produce: (_parsed, { url }) => produceAvatarImage(url, message.author.id),
+    });
   }
 }

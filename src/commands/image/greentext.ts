@@ -1,6 +1,5 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   attachmentData,
   canAttachFiles,
@@ -11,10 +10,12 @@ import {
   parseImageTextArgs,
   parseMessageLink,
   prefixImageError,
+  prefixTyping,
   produceGreentextImage,
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { prefixImageGuard } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
 import { serverPrefix } from '../../features/settings/prefix.js';
 
@@ -107,17 +108,7 @@ export class GreentextCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
+    if (!prefixImageGuard(message, args)) return;
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
@@ -135,7 +126,7 @@ export class GreentextCommand extends Command {
       target = await repliedMessage(message);
       if (!target) return message.reply(prefixImageError(messages.messageNotFound));
     }
-    await message.channel.sendTyping().catch(() => undefined);
+    await prefixTyping(message);
     const result = await produceGreentextImage(message.author, {
       member: message.member,
       source: { attachment: image ? attachmentData(image) : undefined, url },

@@ -1,26 +1,19 @@
 import { type Args, Command } from '@sapphire/framework';
 import { ApplicationCommandType, type ChatInputCommandInteraction, type Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
-  canAttachFiles,
-  commandRemainder,
+  addImageUrlOptions,
   gifUsage,
-  hasDirectSource,
   interactionInputs,
   limits,
-  messageInputs,
   messages,
   parseGifArgs,
-  prefixImageError,
-  prefixImageFailure,
-  prefixImageUsage,
+  prefixImageInputs,
   produceImage,
-  repliedMessage,
   replyData,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { runPrefixImage } from '../../features/imaging/prefix-command.js';
 import { everywhere } from '../../features/install/index.js';
-import { serverPrefix } from '../../features/settings/prefix.js';
 
 const operation = { kind: 'gif' } as const;
 
@@ -38,15 +31,14 @@ export class GifCommand extends Command {
 
   public override registerApplicationCommands(registry: Command.Registry) {
     registry.registerChatInputCommand((builder) =>
-      builder
-        .setName(this.name)
-        .setDescription(this.description)
-        .setIntegrationTypes(...everywhere.integrationTypes)
-        .setContexts(...everywhere.contexts)
-        .addAttachmentOption((option) => option.setName('image').setDescription('Image to convert'))
-        .addStringOption((option) =>
-          option.setName('url').setDescription('A Discord, Tenor or Giphy link'),
-        ),
+      addImageUrlOptions(
+        builder
+          .setName(this.name)
+          .setDescription(this.description)
+          .setIntegrationTypes(...everywhere.integrationTypes)
+          .setContexts(...everywhere.contexts),
+        'Image to convert',
+      ),
     );
     registry.registerContextMenuCommand((builder) =>
       builder
@@ -80,40 +72,11 @@ export class GifCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server; DMs and the like have the slash commands. A
-    // mention (`@Tincazz pet ...`) is left to AI chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-
-    const prefix = serverPrefix(message.guildId);
-    const parsed = parseGifArgs(
-      commandRemainder(message.content, prefix, args.commandContext.commandName),
-    );
-    if ('error' in parsed) return message.reply(prefixImageUsage(gifUsage(prefix)));
-
-    const inputs = await messageInputs(message, parsed, { reply: false });
-    if (!hasDirectSource(inputs) && message.reference?.messageId) {
-      const target = await repliedMessage(message);
-      if (!target) return message.reply(prefixImageError(messages.messageNotFound));
-      inputs.reply = replyData(target);
-    }
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceImage(inputs, operation, message.author.id);
-    if ('file' in result) return message.reply({ files: [result.file] });
-    return message.reply(prefixImageFailure(result, gifUsage(prefix)));
+    return runPrefixImage(message, args, {
+      usage: gifUsage,
+      parse: parseGifArgs,
+      inputs: (parsed) => prefixImageInputs(message, parsed),
+      produce: (_parsed, inputs) => produceImage(inputs, operation, message.author.id),
+    });
   }
 }

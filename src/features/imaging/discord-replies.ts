@@ -75,3 +75,10 @@ export async function replyWithImage(
   await interaction.deleteReply().catch(() => undefined);
   await interaction.followUp(errorReply(result.error ?? usage));
 }
+
+/** Shows "typing..." in the channel of a prefix image command while its image is made. */
+export async function prefixTyping(message: Message): Promise<void> {
+  if ('sendTyping' in message.channel) {
+    await message.channel.sendTyping().catch(() => undefined);
+  }
+}

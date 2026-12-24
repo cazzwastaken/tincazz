@@ -45,7 +45,10 @@ The detail is in `docs/internals/`. Read the file before changing its area:
   stickers, avatars, a prefix reply, `messageInputs`, `interactionInputs`, mention names),
   `discord-messages.ts` (`messageSnapshot`, `linkedMessage` and the read checks),
   `discord-produce.ts` (`queuedJob` and the `produce*` family) and `discord-replies.ts`
-  (`canAttachFiles`, the prefix cards, `replyWithImage`).
+  (`canAttachFiles`, the prefix cards, `replyWithImage`). For the commands: `slash-options.ts`
+  (the `image` / `url` / `user` options) and `prefix-command.ts` (`prefixImageGuard`,
+  `runPrefixImage`; it imports AI chat, which imports this folder's index, so it is not exported
+  from `index.ts`). Their rules are in `src/commands/image/AGENTS.md`.
 - Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord-produce.ts`): both
   avatars are downloaded in one queued job through the allowlist (once when they are the same; a
   missing or broken one is `null` and drawn as a placeholder), then the op draws its own canvas.

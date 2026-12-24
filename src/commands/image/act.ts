@@ -1,6 +1,5 @@
 import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
   commandRemainder,
@@ -9,9 +8,11 @@ import {
   prefixImageError,
   prefixImageFailure,
   prefixImageUsage,
+  prefixTyping,
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { prefixImageGuard } from '../../features/imaging/prefix-command.js';
 import { botMissing, everywhere } from '../../features/install/index.js';
 import { serverPrefix } from '../../features/settings/prefix.js';
 import {
@@ -122,19 +123,7 @@ export class ActCommand extends Command {
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server. A mention (`@Tincazz hug ...`) is left to AI
-    // chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
+    if (!prefixImageGuard(message, args)) return;
     const prefix = serverPrefix(message.guildId);
     const invoked = args.commandContext.commandName;
     const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
@@ -168,9 +157,7 @@ export class ActCommand extends Command {
     if (!(await canAttachFiles(message))) {
       return message.reply(prefixImageError(messages.noAttachFiles));
     }
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
+    await prefixTyping(message);
     const result = await produceAction(
       parsed.action,
       author,

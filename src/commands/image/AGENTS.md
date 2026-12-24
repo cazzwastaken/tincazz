@@ -50,9 +50,25 @@
   resolve the subject's name. No context menus: the six commands keep the user menus free.
   `test/command-names.test.ts` fails when a new alias takes a word another command already has.
 
-All image processing is in `src/features/imaging/` (see its AGENTS.md). The image commands'
-`messageRun` returns early outside a guild, and when invoked by mentioning the bot where AI chat
-takes the mention (`mentionLeftToAiChat` from `features/ai-chat`, as `help` does for "@bot help
-me ..."): their names and aliases are common words, so "@bot pet names?" is a question. AI chat
-answers it through `yieldsMention` (the `image` category), and the message command denied reply
-stays quiet for it. A new image command in this folder gets both by its category plus that guard.
+All image processing is in `src/features/imaging/` (see its AGENTS.md). Shared by the commands:
+
+- **Slash source options** come from `addImageSourceOptions` (`image`, `url`, `user`),
+  `addAvatarSourceOptions` (`user`, `image`, `url`), `addImageUrlOptions` and
+  `addAvatarUserOption` (`slash-options.ts`); `interactionInputs` reads them by those names.
+  `test/image-command-registration.test.ts` snapshots what every image command registers: a
+  changed option order or description fails it, so update the snapshot only for a meant change.
+- **Prefix forms** run through `runPrefixImage` (`features/imaging/prefix-command.ts`, imported
+  directly, not from the index): guard, Attach Files check, `parse`, `inputs`, "typing...",
+  `produce`, then the file or an error or usage card. A command gives only those steps. `parse`
+  returns `{ error: 'usage' }` for the usage card or `{ reject }` for an error card, and may throw
+  an `ImagingError`; `inputs` returns `{ error }` (`null`: usage). `?caption` and `?bubble` give no
+  `inputs` and resolve the source in `produce`, with "typing..." already showing.
+- **Hand-written prefix forms**, each starting with `prefixImageGuard`: `?greentext` (no usage
+  card: a missing text is an error), `?act` (`stats` answers a card and needs no Attach Files)
+  and the six templates (`runPrefixTemplate`).
+- **The guard** (`prefixImageGuard`) returns early outside a guild, and when the command was
+  invoked by mentioning the bot where AI chat takes the mention (`mentionLeftToAiChat` from
+  `features/ai-chat`, as `help` does for "@bot help me ..."): the names and aliases are common
+  words, so "@bot pet names?" is a question. AI chat answers it through `yieldsMention` (the
+  `image` category), and the message command denied reply stays quiet for it. A new image command
+  in this folder gets both by its category plus that guard.
