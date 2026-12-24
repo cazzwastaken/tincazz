@@ -620,8 +620,10 @@ Message edit and delete logs are **off** until an admin sets `/settings logs mes
   the log, with supported images shown on the card and spoilers still hidden. The bot needs
   **Attach Files** in the mod log channel. Edit and delete cards link to the message context.
   **Get User ID** privately shows the author's ID to the staff member who presses it.
-- A recent message can still be logged if Discord.js drops it from its cache. Tincazz keeps bounded
-  snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
+- Tincazz remembers the newest 100 messages of each channel for a day after they were sent or last
+  edited. An edit is logged only while the message is remembered, since the log needs its text from
+  before the edit. A recent message can still be logged if Discord.js drops it from its cache.
+  Tincazz keeps bounded snapshots and copies eligible uploaded files in memory for up to 24 hours. A log post can carry
   up to 10 files and 8 MiB total. A restart, a busy server, or an expired Discord attachment can
   make evidence unavailable. A single deletion with an unknown author is skipped.
 - With **View Audit Log**, a delete card also names the moderator who deleted someone else's

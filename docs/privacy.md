@@ -48,8 +48,8 @@ Lost on restart, never written to disk by the bot:
   for up to 24 hours (at most 10,000 messages), **whether or not message logging is on**: it is what
   lets an edit or deletion be logged, and admins be told what was deleted from a log channel. The
   uploaded files themselves are copied only where message logging with content is on.
-- The Discord library's own cache: up to 200 recent messages per channel, kept until newer ones
-  replace them or the bot restarts.
+- The Discord library's own cache: up to 100 recent messages per channel, each dropped a day after
+  it was sent or last edited (checked hourly), when newer ones replace it, or when the bot restarts.
 - A message picked with "Caption message" while it waits for its text (15 minutes).
 - Deletions from log channels waiting for a summary alert: counts, authors and a few messages' text.
 - Cooldowns, rate limits and anti-nuke counts.
