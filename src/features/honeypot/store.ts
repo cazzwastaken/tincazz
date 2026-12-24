@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { guildSettings, type HoneypotRotation } from '../../db/schema.js';
+import { cachedGuildSettings } from '../settings/cache.js';
 
 export interface HoneypotState {
   channelId?: string;
@@ -18,8 +19,9 @@ export interface HoneypotNaming {
   blocked: boolean;
 }
 
+/** Read on every message (the listener and the chat reward), so from the cached row. */
 export function honeypot(db: DbOrTx, guildId: string): HoneypotState {
-  const row = db.select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).get();
+  const row = cachedGuildSettings(db, guildId);
   return {
     channelId: row?.honeypotChannelId ?? undefined,
     messageId: row?.honeypotMessageId ?? undefined,

@@ -1,7 +1,7 @@
 import { container } from '@sapphire/framework';
-import { eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { guildSettings } from '../../db/schema.js';
+import { cachedGuildSettings } from './cache.js';
 
 /**
  * The per-server command prefix (`/settings prefix`). A leaf module (database and schema only), so
@@ -56,14 +56,10 @@ export function defaultPrefix(): string {
   return (typeof configured === 'string' ? configured : configured?.[0]) ?? '?';
 }
 
-/** The server's own prefix, or undefined when it uses the default. */
+/** The server's own prefix, or undefined when it uses the default. Read on every message, so
+ * from the cached row. */
 export function storedPrefix(db: DbOrTx, guildId: string): string | undefined {
-  const row = db
-    .select({ prefix: guildSettings.commandPrefix })
-    .from(guildSettings)
-    .where(eq(guildSettings.guildId, guildId))
-    .get();
-  return row?.prefix ?? undefined;
+  return cachedGuildSettings(db, guildId)?.commandPrefix ?? undefined;
 }
 
 /** Sets (or, with null, clears) the server's prefix and returns the previous one. */

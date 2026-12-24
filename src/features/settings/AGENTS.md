@@ -12,6 +12,27 @@ settings included, from `features/giveaways/settings.ts`), each line naming its 
 `role-delete` listener (giveaway manager, ping and blocked roles included), each logged as
 `setting_auto_cleared`.
 
+## The cached settings row
+
+`cache.ts` `cachedGuildSettings(db, guildId)` is an in-memory copy of a server's whole
+`guild_settings` row (frozen; a leaf module, importable from any feature's store). The reads that
+run on every message or reaction use it: `storedPrefix` / `serverPrefix`, the honeypot's
+`honeypot()` / `isHoneypotChannel` and `hallSettings`. Give a new per-message, per-reaction or
+per-interaction read of `guild_settings` the same treatment instead of a query.
+
+- Nothing invalidates it by hand. `watchRowChanges` (`src/db/row-changes.ts`) puts TEMP triggers
+  on the table that drop a server's copy on every insert, update and delete, whoever writes
+  (another feature's store, a transaction, `purgeGuild`, raw SQL in a test). So a writer of
+  `guild_settings` needs no extra call, but every write must go through the bot's own connection
+  (`container.db` or a transaction of it): a second connection or another process writing the file
+  is not seen until a restart.
+- Copies are kept per database object. A read through a transaction object, or while a transaction
+  is open, goes to the table and is not kept, so a rollback leaves nothing stale. Never store a
+  value into the cache from a writer (write-through): only reads outside a transaction fill it.
+- Only `guild_settings` is covered. A hot read of another table (`guild_game_channels`, say) needs
+  its own `watchRowChanges` copy, with the same rules. `test/settings-cache.test.ts` checks all of
+  this.
+
 ## Command conventions
 
 `/settings` configures, the top-level moderation commands act. Subcommands use `set`/`clear` for a
