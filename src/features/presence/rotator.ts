@@ -1,22 +1,23 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { presence } from './config.js';
-import { readSpinsToday } from './snapshot.js';
+import { spinsTodayReader } from './snapshot.js';
 import { buildStatuses } from './statuses.js';
 
 /**
  * Shows the server count and a few other lines as the bot's status, moving to the next one every
- * `presence.rotateEveryMs`. Never throws; returns a function that stops the rotation.
+ * `presence.rotateEveryMs` (the spin total is recounted every `presence.spinsRefreshMs`). Never throws; returns a function that stops the rotation.
  */
 export function startPresence(client: Client<true>): () => void {
   let index = 0;
   let last = '';
+  const spinsToday = spinsTodayReader(presence.spinsRefreshMs);
 
   const tick = () => {
     try {
       const statuses = buildStatuses({
         servers: client.guilds.cache.size,
-        spinsToday: readSpinsToday(container.db, Date.now()),
+        spinsToday: spinsToday(container.db, Date.now()),
       });
       const status = statuses[index % statuses.length];
       index += 1;
