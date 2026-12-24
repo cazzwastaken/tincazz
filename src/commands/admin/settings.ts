@@ -5,6 +5,7 @@ import {
   type ChatInputCommandInteraction,
   PermissionFlagsBits,
 } from 'discord.js';
+import type { Db } from '../../db/index.js';
 import { escalationActions, gateAgeActions, messageLogsModes } from '../../db/schema.js';
 import {
   aiChatAddCommand,
@@ -59,7 +60,7 @@ import {
   autoroleAddCommand,
   autoroleRemoveCommand,
 } from '../../features/settings/autorole-command.js';
-import type { SettingsDeps } from '../../features/settings/deps.js';
+import type { SettingsHandler } from '../../features/settings/deps.js';
 import {
   gamesAddCommand,
   gamesRemoveCommand,
@@ -81,6 +82,64 @@ import { defaultPrefix, prefixRules } from '../../features/settings/prefix.js';
 import { prefixClearCommand, prefixSetCommand } from '../../features/settings/prefix-command.js';
 import { buildSettingsView } from '../../features/settings/view.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
+
+/** Handlers still taking the database alone, until they take `SettingsDeps`. */
+const withDb =
+  (run: (interaction: ChatInputCommandInteraction, db: Db) => Promise<unknown>): SettingsHandler =>
+  (interaction, { db }) =>
+    run(interaction, db);
+
+/**
+ * Every `/settings <group> <subcommand>` handler, by the names registered below. `show` (no
+ * group) and `import dyno` (its own permission checks) are dispatched in `chatInputRun`.
+ */
+const handlers: Record<string, Record<string, SettingsHandler>> = {
+  logs: { set: logsSetCommand, clear: logsClearCommand, messages: logsMessagesCommand },
+  moderation: { dm: withDb(moderationDmCommand) },
+  escalation: { add: withDb(escalationAddCommand), remove: withDb(escalationRemoveCommand) },
+  appeals: { set: appealsSetCommand, clear: appealsClearCommand },
+  autorole: { add: autoroleAddCommand, remove: autoroleRemoveCommand },
+  alwaysrole: { add: alwaysRoleAddCommand, remove: alwaysRoleRemoveCommand },
+  prefix: { set: withDb(prefixSetCommand), clear: withDb(prefixClearCommand) },
+  jackpot: { set: jackpotSetCommand, clear: jackpotClearCommand },
+  games: { add: gamesAddCommand, remove: gamesRemoveCommand, reset: gamesResetCommand },
+  aichat: {
+    set: withDb(aiChatSetCommand),
+    add: withDb(aiChatAddCommand),
+    remove: withDb(aiChatRemoveCommand),
+    context: withDb(aiChatContextCommand),
+    prompt: withDb(aiChatPromptCommand),
+    bypass: withDb(aiChatBypassCommand),
+  },
+  honeypot: {
+    set: honeypotSetCommand,
+    clear: honeypotClearCommand,
+    rename: honeypotRenameCommand,
+    rotate: honeypotRotateCommand,
+  },
+  gate: { set: gateSetCommand, age: gateAgeCommand, clear: gateClearCommand },
+  halloffame: {
+    set: hallSetCommand,
+    threshold: hallThresholdCommand,
+    clear: hallClearCommand,
+    allow: hallAllowCommand,
+    disallow: hallDisallowCommand,
+  },
+  giveaways: {
+    set: withDb(giveawaysSetCommand),
+    clear: withDb(giveawaysClearCommand),
+    block: withDb(giveawaysBlockCommand),
+    unblock: withDb(giveawaysUnblockCommand),
+    blocked: withDb(giveawaysBlockedCommand),
+  },
+};
+
+/** The handler of a group's subcommand; own keys only, so no inherited name ever matches. */
+function handler(group: string | null, sub: string): SettingsHandler | undefined {
+  if (group === null || !Object.hasOwn(handlers, group)) return undefined;
+  const subs = handlers[group] as Record<string, SettingsHandler>;
+  return Object.hasOwn(subs, sub) ? subs[sub] : undefined;
+}
 
 export class SettingsCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -670,6 +729,7 @@ export class SettingsCommand extends Command {
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+    // The import checks its own permissions and is refused in a quarantine by its own rules.
     if (group === 'import' && sub === 'dyno')
       return dynoImportCommand(interaction, this.container.db);
     // The default member permission can be widened in Server Settings -> Integrations.
@@ -682,78 +742,10 @@ export class SettingsCommand extends Command {
         ? undefined
         : quarantineRefusal(this.container.db, interaction.guildId as string, interaction.user.id);
     if (quarantined) return interaction.reply(errorReply(quarantined));
-    const deps: SettingsDeps = { db: this.container.db, logger: this.container.logger };
-    if (group === 'logs' && sub === 'set') return logsSetCommand(interaction, deps);
-    if (group === 'logs' && sub === 'clear') return logsClearCommand(interaction, deps);
-    if (group === 'logs' && sub === 'messages') return logsMessagesCommand(interaction, deps);
-    if (group === 'moderation' && sub === 'dm') {
-      return moderationDmCommand(interaction, this.container.db);
-    }
-    if (group === 'escalation' && sub === 'add') {
-      return escalationAddCommand(interaction, this.container.db);
-    }
-    if (group === 'escalation' && sub === 'remove') {
-      return escalationRemoveCommand(interaction, this.container.db);
-    }
-    if (group === 'appeals') {
-      if (sub === 'set') return appealsSetCommand(interaction, deps);
-      if (sub === 'clear') return appealsClearCommand(interaction, deps);
-    }
-    if (group === 'autorole' && sub === 'add') return autoroleAddCommand(interaction, deps);
-    if (group === 'autorole' && sub === 'remove') return autoroleRemoveCommand(interaction, deps);
-    if (group === 'alwaysrole') {
-      if (sub === 'add') return alwaysRoleAddCommand(interaction, deps);
-      if (sub === 'remove') return alwaysRoleRemoveCommand(interaction, deps);
-    }
-    if (group === 'prefix' && sub === 'set') {
-      return prefixSetCommand(interaction, this.container.db);
-    }
-    if (group === 'prefix' && sub === 'clear') {
-      return prefixClearCommand(interaction, this.container.db);
-    }
-    if (group === 'jackpot' && sub === 'set') return jackpotSetCommand(interaction, deps);
-    if (group === 'jackpot' && sub === 'clear') return jackpotClearCommand(interaction, deps);
-    if (group === 'games' && sub === 'add') return gamesAddCommand(interaction, deps);
-    if (group === 'games' && sub === 'remove') return gamesRemoveCommand(interaction, deps);
-    if (group === 'games' && sub === 'reset') return gamesResetCommand(interaction, deps);
-    if (group === 'aichat') {
-      if (sub === 'set') return aiChatSetCommand(interaction, this.container.db);
-      if (sub === 'add') return aiChatAddCommand(interaction, this.container.db);
-      if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
-      if (sub === 'context') return aiChatContextCommand(interaction, this.container.db);
-      if (sub === 'prompt') return aiChatPromptCommand(interaction, this.container.db);
-      if (sub === 'bypass') return aiChatBypassCommand(interaction, this.container.db);
-    }
-    if (group === 'honeypot' && sub === 'set') return honeypotSetCommand(interaction, deps);
-    if (group === 'honeypot' && sub === 'clear') return honeypotClearCommand(interaction, deps);
-    if (group === 'honeypot' && sub === 'rename') {
-      return honeypotRenameCommand(interaction, deps);
-    }
-    if (group === 'honeypot' && sub === 'rotate') {
-      return honeypotRotateCommand(interaction, deps);
-    }
-    if (group === 'gate') {
-      if (sub === 'set') return gateSetCommand(interaction, deps);
-      if (sub === 'age') return gateAgeCommand(interaction, deps);
-      if (sub === 'clear') return gateClearCommand(interaction, deps);
-    }
-    if (group === 'halloffame') {
-      if (sub === 'set') return hallSetCommand(interaction, deps);
-      if (sub === 'threshold') return hallThresholdCommand(interaction, deps);
-      if (sub === 'clear') return hallClearCommand(interaction, deps);
-      if (sub === 'allow') return hallAllowCommand(interaction, deps);
-      if (sub === 'disallow') return hallDisallowCommand(interaction, deps);
-    }
-    if (group === 'giveaways') {
-      const { db } = this.container;
-      if (sub === 'set') return giveawaysSetCommand(interaction, db);
-      if (sub === 'clear') return giveawaysClearCommand(interaction, db);
-      if (sub === 'block') return giveawaysBlockCommand(interaction, db);
-      if (sub === 'unblock') return giveawaysUnblockCommand(interaction, db);
-      if (sub === 'blocked') return giveawaysBlockedCommand(interaction, db);
-    }
     if (!group && sub === 'show') return this.show(interaction);
-    return interaction.reply(errorReply('Unknown subcommand.'));
+    const run = handler(group, sub);
+    if (!run) return interaction.reply(errorReply('Unknown subcommand.'));
+    return run(interaction, { db: this.container.db, logger: this.container.logger });
   }
 
   private async show(interaction: ChatInputCommandInteraction) {
