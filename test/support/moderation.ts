@@ -1,6 +1,5 @@
 import {
   type BanOptions,
-  DiscordAPIError,
   PermissionFlagsBits,
   PermissionsBitField,
   RESTJSONErrorCodes,
@@ -8,6 +7,7 @@ import {
 import { vi } from 'vitest';
 import type { createClient } from '../../src/client.js';
 import type { ModerationCommand } from '../../src/features/moderation/index.js';
+import { apiError } from './discord-errors.js';
 import { makeUser } from './interaction.js';
 
 /** The moderation command piece for a command name, e.g. `warn` or `revoke-warning`. */
@@ -44,9 +44,7 @@ const { guildId, actorId, targetId, botId, ownerId } = modIds;
 const { Administrator, BanMembers, KickMembers, ManageMessages, ModerateMembers } =
   PermissionFlagsBits;
 
-export function apiError(code: RESTJSONErrorCodes, status: number) {
-  return new DiscordAPIError({ code, message: 'Test denial' }, code, status, 'GET', '/test', {});
-}
+export { apiError };
 
 /** A guild member stub with a role position, permissions and spied moderation calls. */
 export function member(id: string, position: number, bits = 0n) {
