@@ -9,7 +9,7 @@ helpers, the blocked-channel reasons for the config log (`blocked.ts`), the card
 renderers (`cards.ts`, images re-uploaded), the `HallDiscord` port and its discord.js
 implementation (REST fetches, downloads), the debounce, queue and per-message lock (`queue.ts`),
 the runner (induct, sync edits and peak, drop posts of deleted originals, adopt or release claims
-abandoned mid-post) and the `/settings halloffame` handlers (`settings.ts`, kept out of
+abandoned mid-post) and the `/settings halloffame` handlers (`settings-command.ts`, kept out of
 `commands/` so Sapphire does not load them) and the `ha:*` custom IDs of the multi-channel allow
 select.
 
@@ -47,12 +47,12 @@ select.
   `hall_no_allowed_channels` config-log event at most once per `blockedNoticeMs` per server;
   `forgetHallFailures` (run by `/settings halloffame set`) resets it with the per-channel notices.
 - Deleting an allowed channel or category removes it from every allow list
-  (`removeAllowedEverywhere`, `listeners/channel-delete.ts`) and logs the clean-up.
+  (`hallAllowedCleanup` in `cleanup.ts`, run by the channel delete listener) and logs the clean-up.
 
 ## Where to change things
 
 `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the
-intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
+intro card, `/help` and the docs), `cards.ts` for the card, `settings-command.ts` for
 `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`.
 
 ## Discord notes

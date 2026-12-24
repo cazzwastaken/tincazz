@@ -14,9 +14,10 @@
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and allowed
   channels (`halloffame set|threshold|allow|disallow|clear`), and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
-  default ping role, winner DMs and the server's blocklist; handlers in
-  `features/giveaways/settings-command.ts`); `show` lists every setting and its problems, and
-  `import dyno` brings in legacy Dyno moderation cases.
+  default ping role, winner DMs and the server's blocklist); `show` lists every setting and its
+  problems, and `import dyno` brings in legacy Dyno moderation cases. `settings.ts` builds the
+  options and maps each group and subcommand to its feature's handler in `handlers`; the handler
+  signature and file names are in `src/features/settings/AGENTS.md`.
 - `/role`: Manage Roles; add or remove roles for one member or in bulk.
 - `/antinuke`: server owner or highest-role administrators, hidden behind Administrator.
   `?antinuke restore` only ends the sender's own quarantine.

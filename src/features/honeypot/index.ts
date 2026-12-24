@@ -8,6 +8,6 @@ export * from './dm-budget.js';
 export * from './guard.js';
 export * from './names.js';
 export * from './rename.js';
-export * from './settings.js';
+export * from './settings-command.js';
 export * from './store.js';
 export * from './trigger.js';

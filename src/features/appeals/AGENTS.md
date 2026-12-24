@@ -5,7 +5,7 @@ The appeals channel is a `guild_settings` column, and there is one appeal per ba
 IDs. Who may appeal which ban: the target, of an applied or unconfirmed ban no later unban lifted.
 The Appeal button every ban DM carries while appeals are on, the DM side (`submit.ts`), Accept (an
 unban case under `appeal:<ban case>`) and Deny (`decide.ts`), and the `/settings appeals` handlers
-(`settings.ts`, kept out of `commands/`; `applyAppealsChannel` is the shared core, with the
+(`settings-command.ts`, kept out of `commands/`; `applyAppealsChannel` is the shared core, with the
 optional ping role, which must be mentionable since the bot has no Mention Everyone).
 
 Pressing Appeal again answers from the database: a closed appeal's outcome (`appealStatusText`),
@@ -24,7 +24,7 @@ appeal's status through `appealCaseLines`.
 
 `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`),
 `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `lifted.ts`
-(closing on a lifted ban), `alerts.ts`, `history.ts`, `settings.ts` for `/settings appeals`; the DM
+(closing on a lifted ban), `alerts.ts`, `history.ts`, `settings-command.ts` for `/settings appeals`; the DM
 handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the
 `/help` page, `docs/moderation.md#ban-appeals`.
 

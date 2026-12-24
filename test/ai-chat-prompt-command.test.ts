@@ -37,7 +37,10 @@ describe('/settings aichat prompt', () => {
   it('opens a form prefilled with the current instructions', async () => {
     setAiChatPrompt(db, 'g', 'You are Kit.', 1);
     const showModal = vi.fn(async (_modal: unknown) => undefined);
-    await aiChatPromptCommand({ guildId: 'g', showModal } as never, db);
+    await aiChatPromptCommand({ guildId: 'g', showModal } as never, {
+      db,
+      logger: { warn: vi.fn() },
+    });
     const json = JSON.stringify(showModal.mock.calls[0]?.[0]);
     expect(json).toContain(promptModalId);
     expect(json).toContain('You are Kit.');

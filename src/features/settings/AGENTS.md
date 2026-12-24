@@ -2,15 +2,14 @@
 
 Per-guild settings store: the command prefix (`prefix.ts`: `parsePrefix`, the store and
 `serverPrefix`, a leaf module every feature may import; `/settings prefix` in `prefix-command.ts`),
-log channels, auto-roles, game channels (unrestricted by default; once
-restricted, an empty list pauses games until an admin allows a channel or resets the restriction;
-`gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
+log channels (`/settings logs` in `logs-command.ts`, over the writes `/setup` shares in
+`log-settings.ts`), auto-roles (`autorole-command.ts`), game channels (`games-command.ts`;
+unrestricted by default; once restricted, an empty list pauses games until an admin allows a
+channel or resets the restriction; `gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
 `/settings show`: `view.ts` builds the view, `cards.ts` holds the section registry (overview with
 problems first, then Logs, Moderation, Protection, Members and roles, Games and community (giveaway
 settings included, from `features/giveaways/settings.ts`), each line naming its command) and
-`st:section` is the menu's ID. A deleted role is cleared from every setting that names it in the
-`role-delete` listener (giveaway manager, ping and blocked roles included), each logged as
-`setting_auto_cleared`.
+`st:section` is the menu's ID.
 
 ## Command conventions
 
@@ -36,6 +35,39 @@ and its problems in that section's `problems` so the overview lists them first. 
 `test/settings-card.test.ts`'s maximal configuration under 4000 characters per section. A line
 outside the logs section also gets a `groupDetails` entry (`features/setup/cards.ts`) for its
 `/setup` page; `test/setup-cards.test.ts` checks it.
+
+Its subcommands are handled in the feature that owns the value, never in
+`commands/admin/settings.ts`, which only builds the options and maps group and subcommand names to
+handlers in its `handlers` table:
+
+- One signature: `(interaction, deps: SettingsDeps)` (`SettingsHandler`, both in `deps.ts`; `db`
+  and a `logger`). A handler takes nothing else; one that needs a clock or randomness in tests
+  extends the type with optional fields (`HoneypotSettingsDeps`). `import dyno` is the exception:
+  it is dispatched before the Manage Server and quarantine checks.
+- One file name: a feature's `/settings` handlers are in `features/<name>/settings-command.ts`
+  (never `settings.ts`, which is a store where it exists). A feature that handles several groups
+  names each file after its group, `<group>-command.ts` (`escalation-command.ts`, and here
+  `prefix-command.ts`, `logs-command.ts`, `autorole-command.ts`, `games-command.ts`;
+  `gamba/jackpot-command.ts`). `/settings alwaysrole` is in `roles/commands.ts` with `/role`.
+- A subcommand that only reads is added to the quarantine exemption in `chatInputRun`.
+- `test/settings-registration.test.ts` snapshots the registered command: update it with
+  `pnpm test test/settings-registration.test.ts -u` in the commit that changes an option.
+
+## Deleted channels and roles
+
+`cleanup.ts` is the registry of what happens to stored IDs when a channel or role is deleted. The
+`channel-delete` and `role-delete` listeners only walk it and send the notices
+(`setting_auto_cleared`). A feature that stores a channel or role ID exports a `ChannelCleanup` or
+`RoleCleanup` from its `cleanup.ts` (each names the `table.column`s it clears) and adds it to the
+list; do not edit the listeners.
+
+- `channelCleanups` run in order in one transaction and must not touch Discord; their notices are
+  sent in the same order after the commit (a `detail` function is read then). `channelFollowUps`
+  (tickets) run after that with their own transactions and log lines.
+- `roleCleanups` run in order, each on its own, with its notices sent before the next one runs.
+- `test/settings-cleanup.test.ts` fails for a `*channel_id`, `parent_id` or `*role_id` column that
+  no cleanup names (or that its `notCleared` list does not explain), and checks that each cleanup
+  really removes the ID from the columns it names.
 
 ## Screening
 

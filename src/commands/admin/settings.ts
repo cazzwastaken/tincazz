@@ -3,17 +3,9 @@ import {
   type AutocompleteInteraction,
   ChannelType,
   type ChatInputCommandInteraction,
-  type GuildMember,
-  MessageFlags,
   PermissionFlagsBits,
-  type Role,
 } from 'discord.js';
-import {
-  type AutoRoleTarget,
-  escalationActions,
-  gateAgeActions,
-  messageLogsModes,
-} from '../../db/schema.js';
+import { escalationActions, gateAgeActions, messageLogsModes } from '../../db/schema.js';
 import {
   aiChatAddCommand,
   aiChatBypassCommand,
@@ -23,9 +15,14 @@ import {
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
 import { quarantineRefusal } from '../../features/antinuke/store.js';
-import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
-import { gateLimits, gateRoleTaken } from '../../features/gate/index.js';
-import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
+import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings-command.js';
+import { jackpotClearCommand, jackpotSetCommand } from '../../features/gamba/jackpot-command.js';
+import { gateLimits } from '../../features/gate/index.js';
+import {
+  gateAgeCommand,
+  gateClearCommand,
+  gateSetCommand,
+} from '../../features/gate/settings-command.js';
 import {
   giveawaysBlockCommand,
   giveawaysBlockedCommand,
@@ -45,39 +42,14 @@ import {
 } from '../../features/halloffame/index.js';
 import {
   channelNameMax,
-  clearHoneypot,
-  deleteCard,
-  ensureCard,
-  honeypot,
-  honeypotAlreadySet,
-  honeypotCardCheckFailed,
-  honeypotChannelProblem,
-  honeypotClearedReply,
-  honeypotConflict,
+  honeypotClearCommand,
   honeypotNameSuggestions,
-  honeypotNaming,
-  honeypotNeedsBanMembers,
-  honeypotNotSet,
-  honeypotPostFailed,
   honeypotRenameCommand,
-  honeypotReposted,
   honeypotRotateCommand,
-  honeypotRotationStopped,
-  honeypotSetReply,
-  honeypotTaken,
-  honeypotWarningCard,
-  isHoneypotChannel,
-  setHoneypot,
+  honeypotSetCommand,
 } from '../../features/honeypot/index.js';
 import { serverOnly } from '../../features/install/index.js';
-import {
-  type ConfigEvent,
-  configLogCard,
-  type LogKind,
-  logConfig,
-  logKinds,
-  sendLog,
-} from '../../features/logs/index.js';
+import { logKinds } from '../../features/logs/index.js';
 import {
   dynoImportCommand,
   escalationAddCommand,
@@ -88,39 +60,83 @@ import {
 } from '../../features/moderation/index.js';
 import { alwaysRoleAddCommand, alwaysRoleRemoveCommand } from '../../features/roles/index.js';
 import {
-  addGameChannel,
-  clearGameChannels,
-  gameChannels,
-  removeGameChannel,
-} from '../../features/settings/game-channels.js';
+  autoroleAddCommand,
+  autoroleRemoveCommand,
+} from '../../features/settings/autorole-command.js';
+import type { SettingsHandler } from '../../features/settings/deps.js';
 import {
-  botFacts,
+  gamesAddCommand,
+  gamesRemoveCommand,
+  gamesResetCommand,
+} from '../../features/settings/games-command.js';
+import {
   decodeSettingsSection,
   messageLogsChoiceNames,
-  roleFacts,
   settingsCard,
   settingsNeedsManageServer,
   settingsSections,
-  validateAutoRole,
 } from '../../features/settings/index.js';
 import {
-  type LogRoute,
-  updateLogDestination,
-  updateMessageLogging,
-} from '../../features/settings/log-settings.js';
+  logsClearCommand,
+  logsMessagesCommand,
+  logsSetCommand,
+} from '../../features/settings/logs-command.js';
 import { defaultPrefix, prefixRules } from '../../features/settings/prefix.js';
 import { prefixClearCommand, prefixSetCommand } from '../../features/settings/prefix-command.js';
-import {
-  addAutoRole,
-  jackpotRoleId,
-  removeAutoRole,
-  setJackpotRole,
-  setLogChannel,
-} from '../../features/settings/store.js';
 import { buildSettingsView } from '../../features/settings/view.js';
-import { accents, card, cardReply, errorReply } from '../../features/ui/index.js';
+import { cardReply, errorReply } from '../../features/ui/index.js';
 
-const targetLabel: Record<AutoRoleTarget, string> = { member: 'members', bot: 'bots' };
+/**
+ * Every `/settings <group> <subcommand>` handler, by the names registered below. `show` (no
+ * group) and `import dyno` (its own permission checks) are dispatched in `chatInputRun`.
+ */
+const handlers: Record<string, Record<string, SettingsHandler>> = {
+  logs: { set: logsSetCommand, clear: logsClearCommand, messages: logsMessagesCommand },
+  moderation: { dm: moderationDmCommand },
+  escalation: { add: escalationAddCommand, remove: escalationRemoveCommand },
+  appeals: { set: appealsSetCommand, clear: appealsClearCommand },
+  autorole: { add: autoroleAddCommand, remove: autoroleRemoveCommand },
+  alwaysrole: { add: alwaysRoleAddCommand, remove: alwaysRoleRemoveCommand },
+  prefix: { set: prefixSetCommand, clear: prefixClearCommand },
+  jackpot: { set: jackpotSetCommand, clear: jackpotClearCommand },
+  games: { add: gamesAddCommand, remove: gamesRemoveCommand, reset: gamesResetCommand },
+  aichat: {
+    set: aiChatSetCommand,
+    add: aiChatAddCommand,
+    remove: aiChatRemoveCommand,
+    context: aiChatContextCommand,
+    prompt: aiChatPromptCommand,
+    bypass: aiChatBypassCommand,
+  },
+  honeypot: {
+    set: honeypotSetCommand,
+    clear: honeypotClearCommand,
+    rename: honeypotRenameCommand,
+    rotate: honeypotRotateCommand,
+  },
+  gate: { set: gateSetCommand, age: gateAgeCommand, clear: gateClearCommand },
+  halloffame: {
+    set: hallSetCommand,
+    threshold: hallThresholdCommand,
+    clear: hallClearCommand,
+    allow: hallAllowCommand,
+    disallow: hallDisallowCommand,
+  },
+  giveaways: {
+    set: giveawaysSetCommand,
+    clear: giveawaysClearCommand,
+    block: giveawaysBlockCommand,
+    unblock: giveawaysUnblockCommand,
+    blocked: giveawaysBlockedCommand,
+  },
+};
+
+/** The handler of a group's subcommand; own keys only, so no inherited name ever matches. */
+function handler(group: string | null, sub: string): SettingsHandler | undefined {
+  if (group === null || !Object.hasOwn(handlers, group)) return undefined;
+  const subs = handlers[group] as Record<string, SettingsHandler>;
+  return Object.hasOwn(subs, sub) ? subs[sub] : undefined;
+}
 
 export class SettingsCommand extends Command {
   public constructor(context: Command.LoaderContext) {
@@ -710,6 +726,7 @@ export class SettingsCommand extends Command {
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
+    // The import checks its own permissions and is refused in a quarantine by its own rules.
     if (group === 'import' && sub === 'dyno')
       return dynoImportCommand(interaction, this.container.db);
     // The default member permission can be widened in Server Settings -> Integrations.
@@ -722,421 +739,10 @@ export class SettingsCommand extends Command {
         ? undefined
         : quarantineRefusal(this.container.db, interaction.guildId as string, interaction.user.id);
     if (quarantined) return interaction.reply(errorReply(quarantined));
-    if (group === 'logs' && sub === 'set') return this.logsSet(interaction);
-    if (group === 'logs' && sub === 'clear') return this.logsClear(interaction);
-    if (group === 'logs' && sub === 'messages') return this.logsMessages(interaction);
-    if (group === 'moderation' && sub === 'dm') {
-      return moderationDmCommand(interaction, this.container.db);
-    }
-    if (group === 'escalation' && sub === 'add') {
-      return escalationAddCommand(interaction, this.container.db);
-    }
-    if (group === 'escalation' && sub === 'remove') {
-      return escalationRemoveCommand(interaction, this.container.db);
-    }
-    if (group === 'appeals') {
-      const deps = { db: this.container.db };
-      if (sub === 'set') return appealsSetCommand(interaction, deps);
-      if (sub === 'clear') return appealsClearCommand(interaction, deps);
-    }
-    if (group === 'autorole' && sub === 'add') return this.autoroleAdd(interaction);
-    if (group === 'autorole' && sub === 'remove') return this.autoroleRemove(interaction);
-    if (group === 'alwaysrole') {
-      const deps = { db: this.container.db };
-      if (sub === 'add') return alwaysRoleAddCommand(interaction, deps);
-      if (sub === 'remove') return alwaysRoleRemoveCommand(interaction, deps);
-    }
-    if (group === 'prefix' && sub === 'set') {
-      return prefixSetCommand(interaction, this.container.db);
-    }
-    if (group === 'prefix' && sub === 'clear') {
-      return prefixClearCommand(interaction, this.container.db);
-    }
-    if (group === 'jackpot' && sub === 'set') return this.jackpotSet(interaction);
-    if (group === 'jackpot' && sub === 'clear') return this.jackpotClear(interaction);
-    if (group === 'games' && sub === 'add') return this.gamesAllow(interaction);
-    if (group === 'games' && sub === 'remove') return this.gamesRemove(interaction);
-    if (group === 'games' && sub === 'reset') return this.gamesReset(interaction);
-    if (group === 'aichat') {
-      if (sub === 'set') return aiChatSetCommand(interaction, this.container.db);
-      if (sub === 'add') return aiChatAddCommand(interaction, this.container.db);
-      if (sub === 'remove') return aiChatRemoveCommand(interaction, this.container.db);
-      if (sub === 'context') return aiChatContextCommand(interaction, this.container.db);
-      if (sub === 'prompt') return aiChatPromptCommand(interaction, this.container.db);
-      if (sub === 'bypass') return aiChatBypassCommand(interaction, this.container.db);
-    }
-    if (group === 'honeypot' && sub === 'set') return this.honeypotSet(interaction);
-    if (group === 'honeypot' && sub === 'clear') return this.honeypotClear(interaction);
-    if (group === 'honeypot' && sub === 'rename') {
-      return honeypotRenameCommand(interaction, { db: this.container.db });
-    }
-    if (group === 'honeypot' && sub === 'rotate') {
-      return honeypotRotateCommand(interaction, { db: this.container.db });
-    }
-    if (group === 'gate') {
-      const deps = { db: this.container.db };
-      if (sub === 'set') return gateSetCommand(interaction, deps);
-      if (sub === 'age') return gateAgeCommand(interaction, deps);
-      if (sub === 'clear') return gateClearCommand(interaction, deps);
-    }
-    if (group === 'halloffame') {
-      const deps = { db: this.container.db, logger: this.container.logger };
-      if (sub === 'set') return hallSetCommand(interaction, deps);
-      if (sub === 'threshold') return hallThresholdCommand(interaction, deps);
-      if (sub === 'clear') return hallClearCommand(interaction, deps);
-      if (sub === 'allow') return hallAllowCommand(interaction, deps);
-      if (sub === 'disallow') return hallDisallowCommand(interaction, deps);
-    }
-    if (group === 'giveaways') {
-      const { db } = this.container;
-      if (sub === 'set') return giveawaysSetCommand(interaction, db);
-      if (sub === 'clear') return giveawaysClearCommand(interaction, db);
-      if (sub === 'block') return giveawaysBlockCommand(interaction, db);
-      if (sub === 'unblock') return giveawaysUnblockCommand(interaction, db);
-      if (sub === 'blocked') return giveawaysBlockedCommand(interaction, db);
-    }
     if (!group && sub === 'show') return this.show(interaction);
-    return interaction.reply(errorReply('Unknown subcommand.'));
-  }
-
-  private async logsSet(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const route = interaction.options.getString('type', true) as LogRoute;
-    const channel = interaction.options.getChannel('channel', true);
-    const result = await updateLogDestination(
-      {
-        db: this.container.db,
-        getGuild: () => interaction.guild,
-        manageServerText: settingsNeedsManageServer,
-        actorId: interaction.user.id,
-      },
-      route,
-      channel.id,
-      (message) => this.container.logger.warn(message),
-    );
-    return interaction.editReply(
-      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
-    );
-  }
-
-  private async logsClear(interaction: ChatInputCommandInteraction) {
-    const kind = interaction.options.getString('type', true) as LogKind;
-    const guildId = interaction.guildId as string;
-    const now = Date.now();
-    const previous = setLogChannel(this.container.db, guildId, kind, null, now);
-    if (!previous) {
-      return interaction.reply(errorReply(`The ${kind} log isn't set.`));
-    }
-
-    const event: ConfigEvent = {
-      type: 'log_channel_cleared',
-      actorId: interaction.user.id,
-      kind,
-      fromChannelId: previous,
-    };
-    if (kind === 'config') {
-      // The old config destination is the only one that should receive its own clear notice.
-      void sendLog(previous, configLogCard(event, now));
-    } else {
-      void logConfig(guildId, event, now);
-    }
-    return interaction.reply(
-      cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
-    );
-  }
-
-  private async logsMessages(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const result = await updateMessageLogging(
-      {
-        db: this.container.db,
-        getGuild: () => interaction.guild,
-        manageServerText: settingsNeedsManageServer,
-        actorId: interaction.user.id,
-      },
-      interaction.options.getString('mode', true),
-    );
-    return interaction.editReply(
-      cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
-    );
-  }
-
-  private autoroleArgs(interaction: ChatInputCommandInteraction) {
-    const role = interaction.options.getRole('role', true) as Role;
-    const target = (interaction.options.getString('target') ?? 'member') as AutoRoleTarget;
-    return { role, target, label: targetLabel[target], guildId: interaction.guildId as string };
-  }
-
-  private async autoroleAdd(interaction: ChatInputCommandInteraction) {
-    const { role, target, label, guildId } = this.autoroleArgs(interaction);
-    const guild = interaction.guild as NonNullable<typeof interaction.guild>;
-    const invoker = interaction.member as GuildMember;
-    const problem =
-      validateAutoRole(roleFacts(role), botFacts(guild), {
-        highest: invoker.roles.highest.position,
-        isOwner: guild.ownerId === interaction.user.id,
-      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'an auto-role');
-    if (problem) return interaction.reply(errorReply(problem));
-
-    const now = Date.now();
-    const result = addAutoRole(this.container.db, guildId, role.id, target, now);
-    if (result === 'exists') {
-      return interaction.reply(errorReply(`<@&${role.id}> is already an auto-role for ${label}.`));
-    }
-    if (result === 'full') {
-      return interaction.reply(errorReply(`You can have at most 10 auto-roles for ${label}.`));
-    }
-    void logConfig(
-      guildId,
-      { type: 'autorole_added', actorId: interaction.user.id, roleId: role.id, target },
-      now,
-    );
-    return interaction.reply(
-      cardReply(card(accents.brand, `New ${label} will get <@&${role.id}>.`), { ephemeral: true }),
-    );
-  }
-
-  private async autoroleRemove(interaction: ChatInputCommandInteraction) {
-    const { role, target, label, guildId } = this.autoroleArgs(interaction);
-    if (!removeAutoRole(this.container.db, guildId, role.id, target)) {
-      return interaction.reply(errorReply(`<@&${role.id}> isn't an auto-role for ${label}.`));
-    }
-    void logConfig(guildId, {
-      type: 'autorole_removed',
-      actorId: interaction.user.id,
-      roleId: role.id,
-      target,
-    });
-    return interaction.reply(
-      cardReply(card(accents.brand, `<@&${role.id}> is no longer given to new ${label}.`), {
-        ephemeral: true,
-      }),
-    );
-  }
-
-  private async jackpotSet(interaction: ChatInputCommandInteraction) {
-    const role = interaction.options.getRole('role', true) as Role;
-    const guildId = interaction.guildId as string;
-    const guild = interaction.guild as NonNullable<typeof interaction.guild>;
-    const invoker = interaction.member as GuildMember;
-    const problem =
-      validateAutoRole(roleFacts(role), botFacts(guild), {
-        highest: invoker.roles.highest.position,
-        isOwner: guild.ownerId === interaction.user.id,
-      }) ?? gateRoleTaken(this.container.db, guildId, role.id, 'the jackpot role');
-    if (problem) return interaction.reply(errorReply(problem));
-    const previousRoleId = jackpotRoleId(this.container.db, guildId);
-    if (previousRoleId === role.id) {
-      return interaction.reply(errorReply(`<@&${role.id}> is already the jackpot role.`));
-    }
-    const now = Date.now();
-    setJackpotRole(this.container.db, guildId, role.id, now);
-    void logConfig(
-      guildId,
-      { type: 'jackpot_role_set', actorId: interaction.user.id, roleId: role.id, previousRoleId },
-      now,
-    );
-    return interaction.reply(
-      cardReply(card(accents.brand, `Gamba jackpot winners will get <@&${role.id}>.`), {
-        ephemeral: true,
-      }),
-    );
-  }
-
-  private async jackpotClear(interaction: ChatInputCommandInteraction) {
-    const guildId = interaction.guildId as string;
-    const now = Date.now();
-    const previous = setJackpotRole(this.container.db, guildId, null, now);
-    if (previous === undefined) {
-      return interaction.reply(errorReply("The jackpot role isn't set."));
-    }
-    void logConfig(
-      guildId,
-      { type: 'jackpot_role_cleared', actorId: interaction.user.id, roleId: previous },
-      now,
-    );
-    return interaction.reply(
-      cardReply(card(accents.brand, 'Gamba jackpots no longer give a role.'), { ephemeral: true }),
-    );
-  }
-
-  private async gamesAllow(interaction: ChatInputCommandInteraction) {
-    const channel = interaction.options.getChannel('channel', true);
-    const guildId = interaction.guildId as string;
-    if (isHoneypotChannel(this.container.db, guildId, channel.id)) {
-      return interaction.reply(errorReply(honeypotTaken(channel.id, 'a game channel')));
-    }
-    const now = Date.now();
-    const result = addGameChannel(this.container.db, guildId, channel.id, now);
-    if (result === 'exists') {
-      return interaction.reply(errorReply(`<#${channel.id}> is already a game channel.`));
-    }
-    if (result === 'full') {
-      return interaction.reply(errorReply('You can list at most 25 game channels.'));
-    }
-    void logConfig(
-      guildId,
-      { type: 'game_channel_allowed', actorId: interaction.user.id, channelId: channel.id },
-      now,
-    );
-    return interaction.reply(
-      cardReply(
-        card(
-          accents.brand,
-          `Games are now limited to ${gameChannels(this.container.db, guildId)
-            .map((id) => `<#${id}>`)
-            .join(', ')}.`,
-        ),
-        { ephemeral: true },
-      ),
-    );
-  }
-
-  private async gamesRemove(interaction: ChatInputCommandInteraction) {
-    const channel = interaction.options.getChannel('channel', true);
-    const guildId = interaction.guildId as string;
-    if (!removeGameChannel(this.container.db, guildId, channel.id)) {
-      return interaction.reply(errorReply(`<#${channel.id}> isn't a game channel.`));
-    }
-    void logConfig(guildId, {
-      type: 'game_channel_removed',
-      actorId: interaction.user.id,
-      channelId: channel.id,
-    });
-    const left = gameChannels(this.container.db, guildId);
-    const text =
-      left.length === 0
-        ? `Removed <#${channel.id}>. Games are paused until you add a channel with \`/settings games add\` or use \`/settings games reset\`.`
-        : `Removed <#${channel.id}>. Games are limited to ${left.map((id) => `<#${id}>`).join(', ')}.`;
-    return interaction.reply(cardReply(card(accents.brand, text), { ephemeral: true }));
-  }
-
-  private async gamesReset(interaction: ChatInputCommandInteraction) {
-    const guildId = interaction.guildId as string;
-    const now = Date.now();
-    if (!clearGameChannels(this.container.db, guildId, now)) {
-      return interaction.reply(errorReply('Games are already allowed in every channel.'));
-    }
-    void logConfig(guildId, { type: 'game_channels_reset', actorId: interaction.user.id }, now);
-    return interaction.reply(
-      cardReply(card(accents.brand, 'Games can be played in every channel again.'), {
-        ephemeral: true,
-      }),
-    );
-  }
-
-  private async honeypotSet(interaction: ChatInputCommandInteraction) {
-    const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
-      typeof honeypotChannelProblem
-    >[0] & { send(options: unknown): Promise<{ id: string }> };
-    const guildId = interaction.guildId as string;
-    const me = interaction.guild?.members.me as GuildMember;
-    const db = this.container.db;
-    // The honeypot softbans for staff, so it needs staff who could ban, checked on the member's
-    // server-level permissions (`memberPermissions` includes the channel's overwrites).
-    if (
-      !interaction.inCachedGuild() ||
-      !interaction.member.permissions.has(PermissionFlagsBits.BanMembers)
-    ) {
-      return interaction.reply(errorReply(honeypotNeedsBanMembers));
-    }
-
-    const conflict = honeypotConflict(db, guildId, channel.id);
-    if (conflict) return interaction.reply(errorReply(conflict));
-    const problem = honeypotChannelProblem(channel, me);
-    if (problem) return interaction.reply(errorReply(problem));
-
-    // Re-posting or posting the card can wait on a rate limit past the three seconds an
-    // interaction gets to answer, so answer privately first and edit the result in.
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const answer = (accent: number, text: string) =>
-      interaction.editReply(cardReply(card(accent, text)));
-    const current = honeypot(db, guildId);
-    if (current.channelId === channel.id) {
-      // Through ensureCard so the re-post is serialized with the other card refreshes.
-      const result = await ensureCard(guildId);
-      if (result === 'reposted') {
-        return answer(accents.brand, honeypotReposted(channel.id));
-      }
-      return answer(
-        accents.error,
-        result === 'failed' ? honeypotCardCheckFailed(channel.id) : honeypotAlreadySet(channel.id),
-      );
-    }
-
-    let sent: { id: string };
-    try {
-      sent = await channel.send(
-        cardReply(honeypotWarningCard(current.kicks, current.lastCaughtAt)),
-      );
-    } catch (error) {
-      this.container.logger.warn(`Could not post the honeypot card in ${channel.id}`, error);
-      return answer(accents.error, honeypotPostFailed(channel.id));
-    }
-
-    const finalConflict = honeypotConflict(db, guildId, channel.id);
-    if (finalConflict) {
-      void deleteCard(channel.id, sent.id);
-      return answer(accents.error, finalConflict);
-    }
-
-    const now = Date.now();
-    const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
-    const previous = setHoneypot(db, guildId, channel.id, sent.id, now);
-    // After the write, so the message delete listener sees a card that is no longer stored.
-    // Before the reply, so a failed reply (an expired interaction) cannot orphan the old card.
-    if (previous.channelId && previous.messageId) {
-      void deleteCard(previous.channelId, previous.messageId);
-    }
-    void logConfig(
-      guildId,
-      {
-        type: 'honeypot_set',
-        actorId: interaction.user.id,
-        fromChannelId: previous.channelId,
-        toChannelId: channel.id,
-      },
-      now,
-    );
-    const setText = honeypotSetReply(channel.id);
-    await answer(
-      accents.brand,
-      wasRotating && previous.channelId ? `${setText} ${honeypotRotationStopped}` : setText,
-    );
-  }
-
-  private async honeypotClear(interaction: ChatInputCommandInteraction) {
-    const guildId = interaction.guildId as string;
-    const db = this.container.db;
-    if (!honeypot(db, guildId).channelId) {
-      return interaction.reply(errorReply(honeypotNotSet));
-    }
-    const now = Date.now();
-    const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
-    const previous = clearHoneypot(db, guildId, now);
-    if (previous.channelId && previous.messageId) {
-      void deleteCard(previous.channelId, previous.messageId);
-    }
-    if (previous.channelId) {
-      void logConfig(
-        guildId,
-        {
-          type: 'honeypot_cleared',
-          actorId: interaction.user.id,
-          fromChannelId: previous.channelId,
-        },
-        now,
-      );
-    }
-    await interaction.reply(
-      cardReply(
-        card(
-          accents.brand,
-          wasRotating ? `${honeypotClearedReply} ${honeypotRotationStopped}` : honeypotClearedReply,
-        ),
-        { ephemeral: true },
-      ),
-    );
+    const run = handler(group, sub);
+    if (!run) return interaction.reply(errorReply('Unknown subcommand.'));
+    return run(interaction, { db: this.container.db, logger: this.container.logger });
   }
 
   private async show(interaction: ChatInputCommandInteraction) {

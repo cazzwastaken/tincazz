@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/send.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
+import type { SettingsDeps } from './deps.js';
 import { defaultPrefix, parsePrefix, setStoredPrefix, storedPrefix } from './prefix.js';
 
 /**
@@ -17,7 +18,7 @@ const slashNote = 'Slash commands and `@Tincazz` mentions work as before.';
 /** `/settings prefix set prefix:` */
 export async function prefixSetCommand(
   interaction: ChatInputCommandInteraction,
-  db: Db,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guildId = interaction.guildId as string;
   const fallback = defaultPrefix();
@@ -59,7 +60,7 @@ export async function prefixSetCommand(
 /** `/settings prefix clear` */
 export async function prefixClearCommand(
   interaction: ChatInputCommandInteraction,
-  db: Db,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const fallback = defaultPrefix();
   const current = storedPrefix(db, interaction.guildId as string);

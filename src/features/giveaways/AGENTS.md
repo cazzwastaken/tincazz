@@ -34,7 +34,7 @@ Player and staff guide: `docs/giveaways.md` (keep it in step with every behavior
 
 Listeners: `giveaway-events.ts` (a deleted post makes its unfinished giveaway `deleted`, from raw
 events so uncached posts count) and `giveaway-member-leave.ts` (a leaver's entries in open
-giveaways go). `role-delete.ts` clears a deleted role from the giveaway settings.
+giveaways go). `cleanup.ts` (run by `role-delete.ts`) clears a deleted role from the giveaway settings.
 
 ## Lifecycle
 

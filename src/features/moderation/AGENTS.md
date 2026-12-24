@@ -3,7 +3,7 @@
 Numbered cases (`cases.ts`), member and channel actions with their authority and hierarchy checks
 (the member commands are split into `member-parse.ts` for options, `member-actions.ts`, one table
 entry per action, `member-write.ts` for the case and its outcome, `member-notify.ts` for DMs (on by
-default, with the reason; notes never DM), `case-views.ts` for `case` and `history`, `settings.ts`
+default, with the reason; notes never DM), `case-views.ts` for `case` and `history`, `settings-command.ts`
 for `/settings moderation dm`), channel lock state, the purge prompt (`purge-requests.ts`: held in
 memory for 2 minutes, confirmed by the same moderator, permissions checked again, one bulk delete
 keyed on the command's interaction ID), `custom-ids.ts` (`mp:*` purge buttons, `mh:*` history
@@ -16,7 +16,7 @@ someone else) and `temp-ban-timer.ts` (its own timer, started after recovery, th
 through an `expire:<ban case>` unban case).
 
 Warning escalation: `escalation-rules.ts` (the rules store, parsing and skip reasons),
-`escalation-settings.ts` (`/settings escalation`) and `escalation.ts` (applies a rule right after
+`escalation-command.ts` (`/settings escalation`) and `escalation.ts` (applies a rule right after
 a warning, under the same guard, through `writeCheckedMember`, the write path of the member
 commands, as an `escalate:<warning interaction>` case).
 

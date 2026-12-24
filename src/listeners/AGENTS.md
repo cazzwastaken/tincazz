@@ -7,8 +7,9 @@ One file per listener, auto-loaded. Current groups:
   in Discord.
 - Member join, leave, screening and always-role restoration (the member join listener runs the
   gate's age kick first).
-- Channel and role delete cleanup (ticket panels, transcript channel, ticket parents and staff
-  roles included), chat rewards.
+- Channel and role delete cleanup: `channel-delete.ts` and `role-delete.ts` walk the registry in
+  `features/settings/cleanup.ts` (see `src/features/settings/AGENTS.md`; add a cleanup there, not
+  here). Chat rewards.
 - Tickets: a member's message in an open ticket keeps it from auto-closing (`ticket-activity.ts`,
   one map lookup per message), the panel re-post after a single or bulk delete
   (`ticket-panel-delete.ts`, `ticket-panel-bulk-delete.ts`), and a deleted ticket thread closing
