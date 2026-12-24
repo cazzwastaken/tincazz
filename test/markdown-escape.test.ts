@@ -1,6 +1,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { honeypotAlreadyNamed, honeypotRenamed } from '../src/features/honeypot/settings.js';
+import {
+  honeypotAlreadyNamed,
+  honeypotRenamed,
+} from '../src/features/honeypot/settings-command.js';
 import { deletedExcerpt } from '../src/features/moderation/message-diff.js';
 import { staffText } from '../src/features/moderation/staff-text.js';
 import { markdownName, serverName } from '../src/features/ui/names.js';

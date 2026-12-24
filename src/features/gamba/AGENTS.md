@@ -24,5 +24,5 @@ tests, `docs/games.md` and the help cards.
 
 ## Discord notes
 
-Manage Roles is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin again/Double
+`/settings jackpot set|clear` is handled in `jackpot-command.ts`. Manage Roles is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin again/Double
 buttons); the bot's highest role must sit above it (`src/features/roles/AGENTS.md`).

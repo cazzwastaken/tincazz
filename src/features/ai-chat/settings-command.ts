@@ -11,6 +11,7 @@ import type { Db } from '../../db/index.js';
 import { quarantineRefusal } from '../antinuke/store.js';
 import { logConfig } from '../logs/index.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { aiChat } from './config.js';
 import { promptInputId, promptModalId } from './custom-ids.js';
@@ -31,7 +32,10 @@ const channelList = (ids: string[]) =>
   ids.length === 0 ? 'every channel' : ids.map((id) => `<#${id}>`).join(', ');
 
 /** `/settings aichat set enabled:<bool>` */
-export async function aiChatSetCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatSetCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const enabled = interaction.options.getBoolean('enabled', true);
   const now = Date.now();
@@ -55,7 +59,10 @@ export async function aiChatSetCommand(interaction: ChatInputCommandInteraction,
 }
 
 /** `/settings aichat add channel:` */
-export async function aiChatAddCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatAddCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const channel = interaction.options.getChannel('channel', true);
   const now = Date.now();
@@ -85,7 +92,10 @@ export async function aiChatAddCommand(interaction: ChatInputCommandInteraction,
 }
 
 /** `/settings aichat remove channel:` */
-export async function aiChatRemoveCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatRemoveCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const channel = interaction.options.getChannel('channel', true);
   if (!removeAiChatChannel(db, guildId, channel.id)) {
@@ -111,7 +121,10 @@ export async function aiChatRemoveCommand(interaction: ChatInputCommandInteracti
 }
 
 /** `/settings aichat bypass role:`: members with the role are answered in every channel; no role clears it. */
-export async function aiChatBypassCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatBypassCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const role = interaction.options.getRole('role');
   const now = Date.now();
@@ -172,7 +185,10 @@ export async function aiChatBypassCommand(interaction: ChatInputCommandInteracti
 }
 
 /** `/settings aichat prompt`: a form holding the server's instructions; submitting it empty clears them. */
-export async function aiChatPromptCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatPromptCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const current = aiChatPrompt(db, interaction.guildId as string);
   const input = new TextInputBuilder()
     .setCustomId(promptInputId)
@@ -227,7 +243,10 @@ export async function aiChatPromptSubmit(interaction: ModalSubmitInteraction, db
 }
 
 /** `/settings aichat context enabled:<bool>` */
-export async function aiChatContextCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function aiChatContextCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const enabled = interaction.options.getBoolean('enabled', true);
   const now = Date.now();

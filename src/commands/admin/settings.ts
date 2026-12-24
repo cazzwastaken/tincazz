@@ -5,7 +5,6 @@ import {
   type ChatInputCommandInteraction,
   PermissionFlagsBits,
 } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { escalationActions, gateAgeActions, messageLogsModes } from '../../db/schema.js';
 import {
   aiChatAddCommand,
@@ -16,10 +15,14 @@ import {
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
 import { quarantineRefusal } from '../../features/antinuke/store.js';
-import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings.js';
+import { appealsClearCommand, appealsSetCommand } from '../../features/appeals/settings-command.js';
 import { jackpotClearCommand, jackpotSetCommand } from '../../features/gamba/jackpot-command.js';
 import { gateLimits } from '../../features/gate/index.js';
-import { gateAgeCommand, gateClearCommand, gateSetCommand } from '../../features/gate/settings.js';
+import {
+  gateAgeCommand,
+  gateClearCommand,
+  gateSetCommand,
+} from '../../features/gate/settings-command.js';
 import {
   giveawaysBlockCommand,
   giveawaysBlockedCommand,
@@ -83,33 +86,27 @@ import { prefixClearCommand, prefixSetCommand } from '../../features/settings/pr
 import { buildSettingsView } from '../../features/settings/view.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
-/** Handlers still taking the database alone, until they take `SettingsDeps`. */
-const withDb =
-  (run: (interaction: ChatInputCommandInteraction, db: Db) => Promise<unknown>): SettingsHandler =>
-  (interaction, { db }) =>
-    run(interaction, db);
-
 /**
  * Every `/settings <group> <subcommand>` handler, by the names registered below. `show` (no
  * group) and `import dyno` (its own permission checks) are dispatched in `chatInputRun`.
  */
 const handlers: Record<string, Record<string, SettingsHandler>> = {
   logs: { set: logsSetCommand, clear: logsClearCommand, messages: logsMessagesCommand },
-  moderation: { dm: withDb(moderationDmCommand) },
-  escalation: { add: withDb(escalationAddCommand), remove: withDb(escalationRemoveCommand) },
+  moderation: { dm: moderationDmCommand },
+  escalation: { add: escalationAddCommand, remove: escalationRemoveCommand },
   appeals: { set: appealsSetCommand, clear: appealsClearCommand },
   autorole: { add: autoroleAddCommand, remove: autoroleRemoveCommand },
   alwaysrole: { add: alwaysRoleAddCommand, remove: alwaysRoleRemoveCommand },
-  prefix: { set: withDb(prefixSetCommand), clear: withDb(prefixClearCommand) },
+  prefix: { set: prefixSetCommand, clear: prefixClearCommand },
   jackpot: { set: jackpotSetCommand, clear: jackpotClearCommand },
   games: { add: gamesAddCommand, remove: gamesRemoveCommand, reset: gamesResetCommand },
   aichat: {
-    set: withDb(aiChatSetCommand),
-    add: withDb(aiChatAddCommand),
-    remove: withDb(aiChatRemoveCommand),
-    context: withDb(aiChatContextCommand),
-    prompt: withDb(aiChatPromptCommand),
-    bypass: withDb(aiChatBypassCommand),
+    set: aiChatSetCommand,
+    add: aiChatAddCommand,
+    remove: aiChatRemoveCommand,
+    context: aiChatContextCommand,
+    prompt: aiChatPromptCommand,
+    bypass: aiChatBypassCommand,
   },
   honeypot: {
     set: honeypotSetCommand,
@@ -126,11 +123,11 @@ const handlers: Record<string, Record<string, SettingsHandler>> = {
     disallow: hallDisallowCommand,
   },
   giveaways: {
-    set: withDb(giveawaysSetCommand),
-    clear: withDb(giveawaysClearCommand),
-    block: withDb(giveawaysBlockCommand),
-    unblock: withDb(giveawaysUnblockCommand),
-    blocked: withDb(giveawaysBlockedCommand),
+    set: giveawaysSetCommand,
+    clear: giveawaysClearCommand,
+    block: giveawaysBlockCommand,
+    unblock: giveawaysUnblockCommand,
+    blocked: giveawaysBlockedCommand,
   },
 };
 

@@ -13,6 +13,7 @@ import type { Db } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { isHoneypotChannel } from '../honeypot/store.js';
 import { logConfig } from '../logs/send.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { hallIntroCard } from './cards.js';
@@ -29,11 +30,6 @@ import {
 } from './store.js';
 
 /** What the handlers need from the bot, passed in by the command. */
-export interface HallSettingsDeps {
-  db: Db;
-  logger: { warn(message: string, ...rest: unknown[]): void };
-}
-
 /** The hall channel must be somewhere the bot can post cards. */
 export const hallChannelTypes = [ChannelType.GuildText, ChannelType.GuildAnnouncement] as const;
 
@@ -133,10 +129,7 @@ function inRange(value: number): boolean {
 const ephemeral = (text: string) => cardReply(card(accents.brand, text), { ephemeral: true });
 
 /** `/settings halloffame set channel [threshold]` */
-export async function hallSetCommand(
-  interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
-) {
+export async function hallSetCommand(interaction: ChatInputCommandInteraction, deps: SettingsDeps) {
   const channel = interaction.options.getChannel('channel', true) as unknown as SendableHallChannel;
   const asked = interaction.options.getInteger('threshold');
   const guildId = interaction.guildId as string;
@@ -228,7 +221,7 @@ export async function hallSetCommand(
 
 async function changeThreshold(
   interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
   from: number,
   to: number,
 ) {
@@ -247,7 +240,7 @@ async function changeThreshold(
 /** `/settings halloffame threshold count` */
 export async function hallThresholdCommand(
   interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
 ) {
   const count = interaction.options.getInteger('count', true);
   if (!validThreshold(count) || !inRange(count)) {
@@ -263,7 +256,7 @@ export async function hallThresholdCommand(
 /** `/settings halloffame clear` */
 export async function hallClearCommand(
   interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
 ) {
   const guildId = interaction.guildId as string;
   if (!hallSettings(deps.db, guildId).channelId) {
@@ -315,7 +308,7 @@ const mentions = (ids: string[]) => ids.map((id) => `<#${id}>`).join(', ');
 export async function hallAllowSelect(
   interaction: ChannelSelectMenuInteraction,
   action: AllowAction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
 ) {
   const guildId = interaction.guildId as string;
   const { db } = deps;
@@ -371,7 +364,7 @@ export async function hallAllowSelect(
 /** `/settings halloffame allow [channel]` */
 export async function hallAllowCommand(
   interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
 ) {
   const channel = interaction.options.getChannel('channel');
   const guildId = interaction.guildId as string;
@@ -414,7 +407,7 @@ export async function hallAllowCommand(
 /** `/settings halloffame disallow [channel]` */
 export async function hallDisallowCommand(
   interaction: ChatInputCommandInteraction,
-  deps: HallSettingsDeps,
+  deps: SettingsDeps,
 ) {
   const channel = interaction.options.getChannel('channel');
   const guildId = interaction.guildId as string;

@@ -21,13 +21,13 @@ export {
 } from './custom-ids.js';
 export { classifyDiscordError } from './discord-errors.js';
 export { dynoImportCommand } from './dyno-import.js';
+export { escalationAddCommand, escalationRemoveCommand } from './escalation-command.js';
 export {
   type EscalationRule,
   escalationLimits,
   escalationRules,
   escalationRuleText,
 } from './escalation-rules.js';
-export { escalationAddCommand, escalationRemoveCommand } from './escalation-settings.js';
 export {
   type DeletedText,
   type DeleterFact,
@@ -59,6 +59,6 @@ export { clearOwnBanPurge, markOwnBanPurge, markOwnDelete } from './own-deletes.
 export { type MissingPermission, missingModerationPermissions } from './permissions.js';
 export { logRecoveredCases, recoverPendingCases } from './recovery.js';
 export { moderationRequest } from './rest.js';
-export { dmDefaultsText, moderationDmCommand } from './settings.js';
+export { dmDefaultsText, moderationDmCommand } from './settings-command.js';
 export { startTempBanTimer } from './temp-ban-timer.js';
 export { onBanAudit } from './temp-bans.js';

@@ -1,9 +1,9 @@
 import { container } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Guild } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { logConfig } from '../logs/send.js';
 import { fetchCaller, manageServer } from '../roles/commands.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { clearAppealsBlocked } from './alerts.js';
 import { type AppealsChannelLike, appealsChannelProblem } from './checks.js';
@@ -18,10 +18,6 @@ import {
  * The `/settings appeals` subcommands. Kept out of `commands/` so Sapphire does not load them. Both
  * need Manage Server, read from a freshly fetched member.
  */
-
-export interface AppealsCommandDeps {
-  db: Db;
-}
 
 const done = (interaction: ChatInputCommandInteraction, text: string) =>
   interaction.editReply(cardReply(card(accents.brand, text)));
@@ -95,7 +91,7 @@ export async function applyAppealsChannel(
 /** `/settings appeals set channel [ping-role]` */
 export async function appealsSetCommand(
   interaction: ChatInputCommandInteraction,
-  { db }: AppealsCommandDeps,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   const channelId = interaction.options.getChannel('channel', true).id;
@@ -131,7 +127,7 @@ export async function appealsSetCommand(
 /** `/settings appeals clear` */
 export async function appealsClearCommand(
   interaction: ChatInputCommandInteraction,
-  { db }: AppealsCommandDeps,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   if (!(await fetchCaller(interaction, guild, manageServer))) return;

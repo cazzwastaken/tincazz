@@ -4,8 +4,8 @@ The softban trigger (`trigger.ts`) with its in-memory guard (and the moderation 
 the bot-wide DM budget (`dm-budget.ts`), the warning card and its sync (`cards.ts`,
 `card-sync.ts`: debounced edits, re-posted when deleted), the store, the channel checks
 (`channel.ts`, including what `@everyone` lacks to post there), the name list and name parsing
-(`names.ts`), renames and the hourly rotation job (`rename.ts`) and the `/settings honeypot
-rename|rotate` handlers (`settings.ts`, kept out of `commands/` so Sapphire does not load them).
+(`names.ts`), renames and the hourly rotation job (`rename.ts`) and the `/settings honeypot`
+handlers (`settings-command.ts`, kept out of `commands/` so Sapphire does not load them).
 User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep it in step.
 
 ## Rules

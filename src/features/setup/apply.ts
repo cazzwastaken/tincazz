@@ -1,6 +1,6 @@
 import { ChannelType, type Guild } from 'discord.js';
 import { appealsChannelId, countOpenAppeals } from '../appeals/index.js';
-import { applyAppealsChannel } from '../appeals/settings.js';
+import { applyAppealsChannel } from '../appeals/settings-command.js';
 import {
   authorizedGuild,
   type LogSettingsResult,

@@ -10,7 +10,7 @@ vi.mock('../src/features/tickets/index.js', () => ({
   quickStartTickets,
   ticketModeText: { thread: 'private threads', channel: 'private channels' },
 }));
-vi.mock('../src/features/appeals/settings.js', () => ({ applyAppealsChannel }));
+vi.mock('../src/features/appeals/settings-command.js', () => ({ applyAppealsChannel }));
 vi.mock('../src/features/appeals/index.js', () => ({
   appealsChannelId: () => undefined,
   countOpenAppeals: () => 0,

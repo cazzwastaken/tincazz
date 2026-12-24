@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import {
   type ModerationDmDefaults,
   moderationDmDefaults,
@@ -15,7 +15,10 @@ export function dmDefaultsText({ notify, includeReason }: ModerationDmDefaults):
 }
 
 /** `/settings moderation dm`: whether the moderation commands DM members, and with the reason, unless told otherwise. */
-export async function moderationDmCommand(interaction: ChatInputCommandInteraction, db: Db) {
+export async function moderationDmCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
   const guildId = interaction.guildId as string;
   const notify = interaction.options.getBoolean('notify') ?? undefined;
   const includeReason = interaction.options.getBoolean('include-reason') ?? undefined;

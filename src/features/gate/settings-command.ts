@@ -6,6 +6,7 @@ import { logConfig } from '../logs/send.js';
 import { fetchCaller, kickMembers, manageRoles, manageServer } from '../roles/commands.js';
 import { alwaysRoleIds } from '../roles/store.js';
 import { botFacts, type InvokerFacts, roleFacts } from '../settings/autorole.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { autoRoles } from '../settings/store.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { gateAgeText, gatePanelCard } from './cards.js';
@@ -24,10 +25,6 @@ import { clearJoinGate, joinGate, setGateAge, setJoinGate } from './store.js';
  * The `/settings gate` subcommands. Kept out of `commands/` so Sapphire does not load them. Every
  * one needs Manage Server and Manage Roles server-wide, read from a freshly fetched member.
  */
-
-export interface GateCommandDeps {
-  db: Db;
-}
 
 const done = (interaction: ChatInputCommandInteraction, text: string) =>
   interaction.editReply(cardReply(card(accents.brand, text)));
@@ -81,7 +78,7 @@ export function gateSetupNotes(db: Db, guildId: string, roleId: string): string[
 /** `/settings gate set channel role` */
 export async function gateSetCommand(
   interaction: ChatInputCommandInteraction,
-  { db }: GateCommandDeps,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   const channel = interaction.options.getChannel('channel', true) as unknown as SendableChannel;
@@ -172,7 +169,7 @@ export async function gateSetCommand(
 /** `/settings gate age days action` */
 export async function gateAgeCommand(
   interaction: ChatInputCommandInteraction,
-  { db }: GateCommandDeps,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   const days = interaction.options.getInteger('days', true);
@@ -221,7 +218,7 @@ export async function gateAgeCommand(
 /** `/settings gate clear` */
 export async function gateClearCommand(
   interaction: ChatInputCommandInteraction,
-  { db }: GateCommandDeps,
+  { db }: SettingsDeps,
 ): Promise<unknown> {
   const guild = interaction.guild as Guild;
   if (!(await fetchCaller(interaction, guild, manageServer, manageRoles))) return;

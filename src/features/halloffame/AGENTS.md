@@ -9,7 +9,7 @@ helpers, the blocked-channel reasons for the config log (`blocked.ts`), the card
 renderers (`cards.ts`, images re-uploaded), the `HallDiscord` port and its discord.js
 implementation (REST fetches, downloads), the debounce, queue and per-message lock (`queue.ts`),
 the runner (induct, sync edits and peak, drop posts of deleted originals, adopt or release claims
-abandoned mid-post) and the `/settings halloffame` handlers (`settings.ts`, kept out of
+abandoned mid-post) and the `/settings halloffame` handlers (`settings-command.ts`, kept out of
 `commands/` so Sapphire does not load them) and the `ha:*` custom IDs of the multi-channel allow
 select.
 
@@ -34,7 +34,7 @@ select.
 ## Where to change things
 
 `config.ts` (limits, tiers, timings), `eligibility.ts` (guards and `guardNotes`, repeated by the
-intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
+intro card, `/help` and the docs), `cards.ts` for the card, `settings-command.ts` for
 `/settings halloffame`, then `test/*halloffame*.test.ts`, the `/help` page, `docs/halloffame.md`.
 
 ## Discord notes
