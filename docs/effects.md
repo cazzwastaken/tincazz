@@ -21,7 +21,7 @@ Large images may be resized, and a long animation keeps only as many frames as f
 
 Each image command has a 10 second cooldown per person, and each person can have one image in
 progress at a time. The cooldown counts images, not attempts: a command that made none (a missing
-image, a mistyped effect or value, a link that is refused) can be sent again at once.
+image, a mistyped effect or value, a link that is refused) can be sent again at once (once: a second miss in a row waits out the cooldown).
 
 Several effects at once: see [Pipe](#pipe).
 

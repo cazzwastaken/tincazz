@@ -115,7 +115,9 @@ none gives it back (`cooldown.ts`): `imageCooldown(command, userId, run)` wraps 
 `chatInputRun`, `contextMenuRun` and hand-written `messageRun` (`runPrefixImage` does it itself),
 and `queuedJob` marks the run when its job starts. A usage or validation error, a missing
 permission and a job refused before it starts (`busyUser`, `busy`) hand the cooldown back; a job
-that started keeps it, failed or not. A branch that makes no image but should stay limited calls
+that started keeps it, failed or not. It is handed back once per cooldown window (`claimRefund`):
+a second run in a row that makes no image keeps it, so a failing command cannot be repeated
+without limit. A branch that makes no image but should stay limited calls
 `keepImageCooldown()` (`/act stats`). "Caption message" is not wrapped: its modal renders later,
 outside the command, so opening it is what the cooldown limits. The denial text is still
 Sapphire's, sent by `listeners/command-denied.ts`. `test/image-cooldown.test.ts` covers it.

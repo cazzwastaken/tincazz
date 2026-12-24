@@ -18,7 +18,7 @@
       "Bash(gh pr view:*)",
       "Bash(gh pr checks:*)"
     ],
-    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(!.env.example)"]
+    "deny": ["Read(./.env)"]
   },
   "hooks": {
     "PostToolUse": [

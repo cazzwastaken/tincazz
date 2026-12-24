@@ -48,6 +48,9 @@ State held in memory, which another process would not see:
   (`ui/confirm.ts`).
 - Coinflip challenge cards and their expiry timers (`coinflip/challenges.ts`).
 - Bulk role runs (`roles/bulk.ts`).
+- The cached settings row (`settings/cache.ts`) and the chat reward cooldowns
+  (`economy/chat.ts`): both are dropped by triggers on the bot's own database connection, so a
+  second process writing the same file would leave them stale.
 - Message snapshots for the delete log (`moderation/message-snapshots.ts`) and the log tamper
   bursts (`moderation/log-tamper.ts`).
 - Synced card timers and edit chains (`ui/card-sync.ts`).

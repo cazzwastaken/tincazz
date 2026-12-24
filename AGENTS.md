@@ -172,6 +172,9 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 - Every column storing a channel or role ID is cleared by a cleanup registered in
   `src/features/settings/cleanup.ts`, or listed with its reason in `notCleared` in
   `test/settings-cleanup.test.ts`, which checks both.
+- Per-message reads of `guild_settings` use `cachedGuildSettings`
+  (`src/features/settings/AGENTS.md`), dropped by TEMP triggers (`src/db/row-changes.ts`): write
+  only through the bot's own connection.
 
 ## Discord and Sapphire
 
