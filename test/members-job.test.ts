@@ -41,6 +41,23 @@ function seed(userId: string, balance: number, departedAt: number | null) {
     .run();
 }
 
+/**
+ * The REST member list of a server holding `ids`, served as Discord does: ascending by ID, a page
+ * of at most `limit` members after the `after` cursor. `list` counts the pages requested.
+ */
+function listing(ids: readonly string[], fails = false) {
+  const sorted = [...ids].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  const list = vi.fn(async (_route: string, options: { query: URLSearchParams }) => {
+    if (fails) throw new Error('x');
+    const after = BigInt(options.query.get('after') ?? '0');
+    return sorted
+      .filter((id) => BigInt(id) > after)
+      .slice(0, Number(options.query.get('limit')))
+      .map((id) => ({ user: { id } }));
+  });
+  return { list, client: { rest: { get: list } } as unknown as Client<true> };
+}
+
 const guild = (
   ids: string[],
   memberCount = ids.length,
@@ -51,10 +68,11 @@ const guild = (
 ) => ({
   id,
   memberCount,
+  client: listing(ids).client,
   members: {
-    fetch: async (options?: { force: true }) => {
-      if (options) await lookup();
-      return new Map(ids.map((i) => [i, {}]));
+    fetch: async (_options: { user: string; force: true }): Promise<unknown> => {
+      await lookup();
+      return {};
     },
   },
 });
@@ -121,8 +139,7 @@ it('purges the old counts of wallet-less users once Discord confirms they left',
   }
   const lookups: string[] = [];
   const roster = guild(['4'], 1, '2', async () => undefined);
-  roster.members.fetch = (async (options?: { user: string; force: true }) => {
-    if (!options) return new Map([['4', {}]]);
+  roster.members.fetch = (async (options: { user: string; force: true }) => {
     lookups.push(options.user);
     if (options.user === '9') return {};
     throw Object.assign(new Error('unknown member'), { code: 10007 });
@@ -150,8 +167,7 @@ const poke = (from: string, to: string, at: number) =>
 function rosterOf(lookup: (userId: string) => Promise<unknown>) {
   const lookups: string[] = [];
   const roster = guild(['4'], 1, '2', async () => undefined);
-  roster.members.fetch = (async (options?: { user: string; force: true }) => {
-    if (!options) return new Map([['4', {}]]);
+  roster.members.fetch = (async (options: { user: string; force: true }) => {
     lookups.push(options.user);
     return lookup(options.user);
   }) as typeof roster.members.fetch;
@@ -269,7 +285,8 @@ it('does nothing when fetch rejects', async () => {
   const bad = {
     id: '2',
     memberCount: 1,
-    members: { fetch: async () => Promise.reject(new Error('x')) },
+    client: listing(['1'], true).client,
+    members: { fetch: async () => ({}) },
   };
   expect(await reconcileGuild(container.db, bad, now)).toBeUndefined();
   expect(departedAtOf('1')).toBeNull();
@@ -302,11 +319,8 @@ function wallet(guildId: string) {
 }
 
 const spied = (id: string, fails = false) => {
-  const fetch = vi.fn(async () => {
-    if (fails) throw new Error('x');
-    return new Map([['1', {}]]);
-  });
-  return { id, memberCount: 1, members: { fetch } };
+  const { list, client } = listing(['1'], fails);
+  return { id, memberCount: 1, client, list, members: { fetch: vi.fn(async () => ({})) } };
 };
 
 const clientOf = (...guilds: { id: string }[]) =>
@@ -351,10 +365,10 @@ it('retries only the failed guild until the succeeded one is due again', async (
   expect(await job.run(client, now)).toBe(false);
   expect(await job.run(client, now + hour)).toBe(false);
   expect(await job.run(client, now + day - 1)).toBe(false);
-  expect(bad.members.fetch).toHaveBeenCalledTimes(3);
-  expect(good.members.fetch).toHaveBeenCalledTimes(1);
+  expect(bad.list).toHaveBeenCalledTimes(3);
+  expect(good.list).toHaveBeenCalledTimes(1);
   await job.run(client, now + day);
-  expect(good.members.fetch).toHaveBeenCalledTimes(2);
+  expect(good.list).toHaveBeenCalledTimes(2);
   expect(markers()).toEqual({ 'member-reconcile:8': now + day });
 });
 
@@ -376,16 +390,15 @@ it('reconciles a guild with social action counts and no wallets, once', async ()
     now: old,
   });
   wallet('7');
-  const gone = async (options?: { user: string; force: true }) => {
-    if (options) throw Object.assign(new Error('unknown member'), { code: 10007 });
-    return new Map([['1', {}]]);
+  const gone = async () => {
+    throw Object.assign(new Error('unknown member'), { code: 10007 });
   };
-  const six = { id: '6', memberCount: 1, members: { fetch: vi.fn(gone) } };
-  const seven = { id: '7', memberCount: 1, members: { fetch: vi.fn(gone) } };
+  const six = { ...spied('6'), members: { fetch: vi.fn(gone) } };
+  const seven = { ...spied('7'), members: { fetch: vi.fn(gone) } };
   expect(await createMemberReconcileJob().run(clientOf(six, seven), now)).toBe(true);
   // Each guild's roster is fetched once, though guild 7 has both a wallet and counts.
-  expect(six.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
-  expect(seven.members.fetch.mock.calls.filter((call) => call.length === 0)).toHaveLength(1);
+  expect(six.list).toHaveBeenCalledTimes(1);
+  expect(seven.list).toHaveBeenCalledTimes(1);
   expect(markers()).toEqual({ 'member-reconcile:6': now, 'member-reconcile:7': now });
   expect(container.db.select().from(socialActions).all()).toEqual([]);
 });
@@ -393,14 +406,14 @@ it('reconciles a guild with social action counts and no wallets, once', async ()
 it('never fetches a guild with no wallets or counts', async () => {
   const empty = spied('9');
   expect(await createMemberReconcileJob().run(clientOf(empty), now)).toBe(true);
-  expect(empty.members.fetch).not.toHaveBeenCalled();
+  expect(empty.list).not.toHaveBeenCalled();
 });
 
 it('ignores a wallet guild that is not cached', async () => {
   wallet('7');
   const other = spied('9');
   expect(await createMemberReconcileJob().run(clientOf(other), now)).toBe(true);
-  expect(other.members.fetch).not.toHaveBeenCalled();
+  expect(other.list).not.toHaveBeenCalled();
   expect(markers()).toEqual({});
 });
 
@@ -430,6 +443,49 @@ it('resolves true after a success and when the guild is skipped as not yet due',
   const job = createMemberReconcileJob();
   expect(await job.run(clientOf(good), now)).toBe(true);
   expect(await job.run(clientOf(good), now + hour)).toBe(true);
-  expect(good.members.fetch).toHaveBeenCalledTimes(1);
+  expect(good.list).toHaveBeenCalledTimes(1);
   expect(markers()).toEqual({ 'member-reconcile:8': now });
+});
+
+it('lists a large server page by page, after the highest ID of the page before', async () => {
+  const ids = Array.from({ length: 2500 }, (_, i) => String(5000 + i));
+  seed('5000', 10, 3); // on the first page: restored
+  seed('7499', 10, 3); // on the last page: restored
+  seed('1', 10, null); // on no page: departed
+  const { list, client } = listing(ids);
+  const result = await reconcileGuild(
+    container.db,
+    { id: '2', memberCount: ids.length, client, members: { fetch: async () => ({}) } },
+    now,
+  );
+  expect(result).toMatchObject({ departed: 1, restored: 2 });
+  expect(list.mock.calls.map(([, { query }]) => query.get('after'))).toEqual(['0', '5999', '6999']);
+});
+
+it('changes nothing when a later page fails', async () => {
+  const ids = Array.from({ length: 2500 }, (_, i) => String(5000 + i));
+  seed('1', 10, null);
+  const { list, client } = listing(ids);
+  list.mockImplementationOnce(list.getMockImplementation() as never);
+  list.mockRejectedValueOnce(new Error('timeout'));
+  const result = await reconcileGuild(
+    container.db,
+    { id: '2', memberCount: ids.length, client, members: { fetch: async () => ({}) } },
+    now,
+  );
+  expect(result).toBeUndefined();
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(departedAtOf('1')).toBeNull();
+});
+
+it('reads the due markers without scanning wallets on a tick with nothing due', async () => {
+  wallet('8');
+  const good = spied('8');
+  const job = createMemberReconcileJob();
+  await job.run(clientOf(good), now);
+  const select = vi.spyOn(container.db, 'select');
+  expect(await job.run(clientOf(good), now + hour)).toBe(true);
+  // One query for every marker, and none of the wallet or count tables.
+  expect(select).toHaveBeenCalledTimes(1);
+  select.mockRestore();
 });
