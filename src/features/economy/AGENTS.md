@@ -3,8 +3,8 @@
 The only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's
 wallets and ledger; `prune.ts` removes a departed member). Wallets are created with the starting
 balance and a `start` row (`wallets.ts`); `credit` and `debit` (`ledger.ts`) change a balance and
-append its ledger row together; `settleStake` takes a game's bet and then pays its payouts in one
-transaction. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
+append its ledger row together; `settleStake` takes a game's bet and then pays its payouts: it opens no
+transaction, so call it inside the game's own `db.transaction`. Faucets: `daily.ts` (with `cashback.ts`), `collect.ts`, `bailout.ts`, `chat.ts`. The
 ledger's `chat` rows are also the message counts of the giveaway loyalty bonus
 (`giveaways/loyalty.ts`): never re-date them, and delete old ones only as `retention.ts` does.
 

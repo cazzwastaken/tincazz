@@ -112,8 +112,8 @@ Prefer a sharp operation per page (`mapPages`; restore alpha with `copyAlpha` af
 changes it). Anything random comes from `seededRandom`, drawn before pages render, so output is the
 same every time. A still turned into motion loops forever (`motionLoop`); an animation keeps its
 loop count. The name is one lower-case word no other command uses as a name or alias
-(`test/image-effect-commands.test.ts`). Add a favourite to `popularEffects` (`effect-choices.ts`,
-25 at most) if it deserves it. The full contract (sampling, `outputPage`, loop cycles, value
+(`test/image-effect-commands.test.ts`). Add a favourite to `popularPicks` (`effect-choices.ts`)
+if it deserves it, and take one out: the list is full at 25. The full contract (sampling, `outputPage`, loop cycles, value
 parsing) is in [image-effects.md](../../../docs/internals/image-effects.md).
 
 ## Pipes

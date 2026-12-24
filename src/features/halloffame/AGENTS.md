@@ -70,4 +70,4 @@ intro card, `/help` and the docs), `cards.ts` for the card, `settings.ts` for
   channels (where Connect may be needed) are not understood. An allowed category covers those too.
 - `test/halloffame-permissions.test.ts` checks it against discord.js' own permission math.
 - The moderation message logs reuse this guard (`moderation/message-audience.ts`), so a change to
-  `audienceCovers` or `channelAccess` also affects them (`test/moderation-audience.test.ts`).
+  `audienceGaps` or `channelAccess` also affects them (`test/moderation-audience.test.ts`).

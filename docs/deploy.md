@@ -264,7 +264,8 @@ never set one keep `COMMAND_PREFIX`, so nothing changes until a server opts in. 
 
 The SQLite database lives on the `tincazz-data` Docker volume, mounted at `/app/data` (the only
 writable path in the container). The bot protects it in two ways, both into `/app/data/backups/`
-(consistent copies made with `VACUUM INTO`, so the WAL is included):
+(consistent copies that include the WAL: `VACUUM INTO` before a migration, SQLite's online backup
+for the daily one):
 
 - **Before a migration.** When a start has pending migrations on an existing database, the bot
   writes `pre-migrate-<time>.db` first (the newest 5 are kept, and each is deleted after 7 days

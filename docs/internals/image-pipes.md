@@ -14,7 +14,7 @@ effect is a step with no change here.
   between them, a value for an effect without one and two values are told apart from a bad value.
   `pipeText` writes steps back canonically (`hue -30 > tint #ff8800`), which autocomplete keeps for
   the steps before the one it completes. The prefix form takes its sources out first, wherever they
-  are (`parsePipeArgs`, `pipeSource`: `deepfry><@id>`, `deepfry,https://...`): a mention or a
+  are (`parsePipeArgs` in `args.ts`: `deepfry><@id>`, `deepfry,https://...`): a mention or a
   wrapped link has a `>` of its own, and a bare link ends at a separator, except a `,` or `|`
   that a step, link or user ID does not follow (`?ex=1,2` stays in the link, as for the other
   commands).

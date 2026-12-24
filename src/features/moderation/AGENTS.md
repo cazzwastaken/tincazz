@@ -41,7 +41,7 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   visibility only; the runtime checks stay.
 - Message edit and delete logs are off until `/settings logs messages` turns them on, and must
   never widen who can read the source (`message-audience.ts` reuses the Hall of Fame guard:
-  `audienceCovers` with `channelAccess`, the source needing View Channel and Read Message History,
+  `audienceGaps` with `channelAccess`, the source needing View Channel and Read Message History,
   the mod log channel View Channel; `test/moderation-audience.test.ts` checks it against
   discord.js' permission math).
 - Audit log events need View Audit Log; AutoMod events need Manage Server.
