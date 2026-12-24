@@ -1,6 +1,6 @@
 import type { SpinResult } from '../../db/schema.js';
 import { type PayoutTier, payoutBps } from './config.js';
-import { type Reels, threeOfAKindOdds } from './index.js';
+import { type Reels, threeOfAKindOdds } from './reels.js';
 
 export interface Evaluation {
   result: SpinResult;
