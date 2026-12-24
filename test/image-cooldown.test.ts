@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  forgetImageRefunds,
   gifUsage,
   ImageJobs,
   imageCooldown,
@@ -277,6 +278,16 @@ describe('imageCooldown', () => {
   beforeEach(() => {
     take();
     bucket.delete(userId);
+    forgetImageRefunds();
+  });
+
+  it('keeps it for a second run in a row that made no image', async () => {
+    take();
+    await imageCooldown(command, userId, async () => undefined);
+    expect(bucket.has(userId)).toBe(false);
+    expect(take()).toBe(true);
+    await imageCooldown(command, userId, async () => undefined);
+    expect(bucket.has(userId)).toBe(true);
   });
 
   it('hands the cooldown back when the run made no image', async () => {

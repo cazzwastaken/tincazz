@@ -135,6 +135,8 @@ export class ActCommand extends Command {
       const invoked = args.commandContext.commandName;
       const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
       if ('error' in parsed) return message.reply(prefixImageUsage(actUsage(prefix)));
+      // Stats make no image: the cooldown is what spaces out the lookups below.
+      if ('stats' in parsed) keepImageCooldown();
 
       // The other side: named users, else the author of the replied-to message.
       const named: Party[] = [];
@@ -153,7 +155,6 @@ export class ActCommand extends Command {
       const author = await authorParty(message);
 
       if ('stats' in parsed) {
-        keepImageCooldown();
         const [first, second] = two ? [one, two] : [author, one];
         const counts = pairCounts(this.container.db, message.guildId, first.id, second.id);
         return message.reply({
