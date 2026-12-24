@@ -36,11 +36,22 @@ export function roleGuild(guildId: string) {
   ]);
   const members = new Collection<string, ReturnType<typeof makeMember>>();
   const fetch = vi.fn(async () => members);
+  // The REST member list, as Discord pages it: ascending by ID, after the cursor, never cached.
+  type ListOptions = { limit: number; after: string; cache: false };
+  const list = vi.fn(async (options: ListOptions): Promise<Collection<string, unknown>> => {
+    const after = BigInt(options.after);
+    const page: [string, unknown][] = [...members.entries()]
+      .filter(([id]) => BigInt(id) > after)
+      .sort(([a], [b]) => (BigInt(a) < BigInt(b) ? -1 : 1))
+      .slice(0, options.limit);
+    return new Collection(page);
+  });
   const guild = {
     id: guildId,
     roles: { cache: roles },
     members: {
       fetch,
+      list,
       me: { roles: { highest: { position: 10 } }, permissions: { has: () => true } },
     },
   };
@@ -64,5 +75,5 @@ export function roleGuild(guildId: string) {
     return member;
   }
 
-  return { guild: guild as never, roles, fetch, join };
+  return { guild: guild as never, roles, fetch, list, join };
 }

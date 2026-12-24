@@ -13,3 +13,9 @@ role can never be an auto-role, always-role or the jackpot role (`src/features/g
 
 An anti-nuke quarantined caller is refused by `/role`, and a staff bulk run stops once its starter
 is quarantined (`stopReason`); always-role runs have no actor and are not affected.
+
+The hourly job (`job.ts`) lists members over REST a page at a time (`guild.members.list` with
+`cache: false`, pages one after another), never `guild.members.fetch()`: that keeps the whole
+roster in memory until the next restart. It reads the server's always-roles once per page and calls
+`enforceAlwaysRoles` only for an eligible member missing one, so a member who holds them all costs
+no query.

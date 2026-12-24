@@ -1,10 +1,12 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { container } from '@sapphire/framework';
-import { RESTJSONErrorCodes } from 'discord.js';
+import { type Client, RESTJSONErrorCodes } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/index.js';
 import { wallets } from '../../db/schema.js';
 import { purgeWallet } from '../economy/prune.js';
 import { findWallet } from '../economy/wallets.js';
+import { memberPages } from '../giveaways/discord.js';
 import { logEconomy } from '../logs/send.js';
 import {
   newestActionAt,
@@ -48,9 +50,10 @@ export function planReconcile(
 export interface ReconcileGuild {
   id: string;
   memberCount: number;
+  /** Only its REST client is used, to list the members. */
+  client: Client<true>;
   members: {
     fetch(options: { user: string; force: true }): Promise<unknown>;
-    fetch(): Promise<{ size: number; keys(): IterableIterator<string> }>;
   };
 }
 
@@ -67,20 +70,25 @@ export async function reconcileGuild(
   guild: ReconcileGuild,
   now: number,
 ): Promise<ReconcileResult | undefined> {
-  let roster: Awaited<ReturnType<ReconcileGuild['members']['fetch']>>;
+  // Listed over REST, keeping the IDs only: a gateway fetch of the whole roster would leave every
+  // member cached until the next restart. A page that fails ends the run with nothing changed.
+  const memberIds = new Set<string>();
   try {
-    roster = await guild.members.fetch();
+    for await (const page of memberPages(guild.client, guild.id)) {
+      for (const { user } of page) memberIds.add(user.id);
+      // A large server is many pages: let gateway events and interactions run in between.
+      await nextTurn();
+    }
   } catch (error) {
     container.logger.warn(`reconcile: could not fetch members of ${guild.id}`, error);
     return undefined;
   }
-  if (guild.memberCount <= 0 || roster.size < members.minFetchRatio * guild.memberCount) {
+  if (guild.memberCount <= 0 || memberIds.size < members.minFetchRatio * guild.memberCount) {
     container.logger.warn(
-      `reconcile: member fetch for ${guild.id} looks incomplete (${roster.size}/${guild.memberCount})`,
+      `reconcile: member fetch for ${guild.id} looks incomplete (${memberIds.size}/${guild.memberCount})`,
     );
     return undefined;
   }
-  const memberIds = new Set(roster.keys());
 
   const resultPlan = db.transaction((tx) => {
     const list = tx

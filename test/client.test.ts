@@ -1,7 +1,15 @@
 import { ApplicationCommandRegistries, RegisterBehavior } from '@sapphire/framework';
-import { GatewayIntentBits, Partials } from 'discord.js';
+import {
+  GatewayIntentBits,
+  GuildMemberManager,
+  LimitedCollection,
+  MessageManager,
+  Partials,
+  UserManager,
+} from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { createClient } from '../src/client.js';
+import { cacheLimits, createClient } from '../src/client.js';
+import { messageSnapshotLimits } from '../src/features/moderation/message-snapshots.js';
 import { testEnv } from './support/env.js';
 
 describe('createClient', () => {
@@ -40,6 +48,48 @@ describe('createClient', () => {
 
   it('receives deletes of uncached messages', () => {
     expect(createClient(testEnv).options.partials).toContain(Partials.Message);
+  });
+
+  it('bounds the message cache, and keeps enough of it for the edit log', () => {
+    const { makeCache } = createClient(testEnv).options;
+    const cacheOf = (manager: unknown) =>
+      makeCache?.(manager as never, Object as never, {} as never);
+
+    const messages = cacheOf(MessageManager);
+    expect(messages).toBeInstanceOf(LimitedCollection);
+    expect((messages as LimitedCollection<string, unknown>).maxSize).toBe(
+      cacheLimits.messagesPerChannel,
+    );
+    // The edit log reads the message as it was from this cache: 0 would silence it.
+    expect(cacheLimits.messagesPerChannel).toBeGreaterThanOrEqual(50);
+    expect(cacheLimits.messagesPerChannel).toBeLessThan(200);
+  });
+
+  it('never limits or sweeps members and users', () => {
+    const { makeCache, sweepers } = createClient(testEnv).options;
+
+    // `guild.members.cache` is read as the current membership (join gate, anti-nuke).
+    for (const manager of [GuildMemberManager, UserManager]) {
+      const cache = makeCache?.(manager as never, Object as never, {} as never);
+      expect(cache).toBeDefined();
+      expect(cache).not.toBeInstanceOf(LimitedCollection);
+    }
+    expect(sweepers?.guildMembers).toBeUndefined();
+    expect(sweepers?.users).toBeUndefined();
+  });
+
+  it('sweeps old messages, no sooner than the delete log keeps its snapshots', () => {
+    const { sweepers } = createClient(testEnv).options;
+
+    expect(sweepers?.messages).toEqual({
+      interval: cacheLimits.messageSweepIntervalSeconds,
+      lifetime: cacheLimits.messageLifetimeSeconds,
+    });
+    expect(cacheLimits.messageLifetimeSeconds * 1000).toBeGreaterThanOrEqual(
+      messageSnapshotLimits.ttlMs,
+    );
+    // discord.js's own default, which a `sweepers` option would otherwise replace.
+    expect(sweepers?.threads).toEqual({ interval: 3600, lifetime: 14400 });
   });
 
   it('does not ping anyone by default', () => {
