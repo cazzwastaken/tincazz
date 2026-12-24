@@ -242,8 +242,8 @@ pinned; bump it by hand to update SearXNG. Check it with
 
 **`/poll` and `?poll` are gone**, and the `polls` and `poll_votes` tables are dropped by migration
 `0035_remove_polls`. Poll messages already posted stay in Discord as plain messages; their Close
-poll button stops working. Use Discord's built-in polls. The migration deletes data, so the
-pre-migration snapshot (see Backups) is the way back.
+poll button answers privately that it is from an older version of the bot. Use Discord's built-in
+polls. The migration deletes data, so the pre-migration snapshot (see Backups) is the way back.
 
 ### Jackpot role
 
@@ -334,9 +334,14 @@ docker compose cp bot:/app/data/backup.db .
 
 **`docker ps` shows the bot as `unhealthy`.** The image's healthcheck (`dist/healthcheck.js`) fails
 when the bot has not touched `/app/data/heartbeat` for two minutes; it does so every 30 seconds
-while connected to Discord. Read the log: the bot is probably stuck reconnecting. Docker only marks
-the container. To restart it automatically run a tool such as `willfarrell/autoheal`, or use
-`docker compose restart bot`.
+while connected to Discord. Read the log: the bot is probably reconnecting (`Gateway shard 0 lost
+its connection, reconnecting`, then `resumed` or `is ready` once it is back). Docker only marks an
+unhealthy container and never restarts it, so the bot restarts itself: when the gateway has not
+been ready for 5 minutes without a break (counted from the start of the process, so a start that
+never connects is covered), or at once when Discord closes the connection for good or invalidates
+the session, it logs `Gateway watchdog: ...`, shuts down and exits with code 1, and
+`restart: unless-stopped` starts a new container. A bot that stays `unhealthy` for longer than
+that is hung in another way: use `docker compose restart bot`, and report the log.
 
 **The log says `Not migrating: could not snapshot the database`.** The pre-migration snapshot
 failed, so nothing was changed. See Backups; the cause is usually a full disk.
