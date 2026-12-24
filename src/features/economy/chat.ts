@@ -51,7 +51,6 @@ function cooldownsOf(db: Db): Map<string, number> | undefined {
       table: wallets,
       keys: [wallets.guildId, wallets.userId],
       updateOf: [wallets.lastChatRewardAt],
-      inserts: false,
     },
     (guildId, userId) => paidAt.delete(cooldownKey(guildId as string, userId as string)),
   );
