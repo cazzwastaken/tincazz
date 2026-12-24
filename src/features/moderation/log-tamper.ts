@@ -36,6 +36,18 @@ const sleep = (ms: number) =>
     setTimeout(resolve, ms).unref?.();
   });
 
+/**
+ * Whether a roster member who is not in the member cache has lost Administrator since the roster
+ * was read: none of the roles they had still grants it (edited or deleted since). A role taken from
+ * them puts them in the cache, where their own permissions are read instead.
+ */
+function lostAdministrator(guild: Guild, member: LogTamperMember): boolean {
+  if (member.roleIds === undefined || member.id === guild.ownerId) return false;
+  return !member.roleIds.some((id) =>
+    guild.roles.cache.get(id)?.permissions.has(PermissionFlagsBits.Administrator),
+  );
+}
+
 /** The admins and the owner of the server: the people who can act on a deleted log. */
 async function recipientsOf(ports: LogTamperPorts, guild: Guild): Promise<string[]> {
   const recipients = new Set<string>();
@@ -54,6 +66,7 @@ async function recipientsOf(ports: LogTamperPorts, guild: Guild): Promise<string
     // The roster can be a minute old: someone demoted since must not get the deleted log's text.
     const current = guild.members.cache.get(member.id);
     if (current && !current.permissions.has(PermissionFlagsBits.Administrator)) continue;
+    if (!current && lostAdministrator(guild, member)) continue;
     recipients.add(member.id);
   }
   // The owner is told even when the roster does not hold them.

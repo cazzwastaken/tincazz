@@ -29,6 +29,8 @@ export const logTamperLimits = {
    * otherwise fetch every member of a large server each time.
    */
   rosterTtlMs: 60_000,
+  /** How many members one roster request asks for (Discord's most). */
+  rosterPageSize: 1_000,
   /** How many recent deletes are remembered per server, channel and author. */
   maxRecentDeletes: 100,
   /** The largest text display Discord takes. */
@@ -65,6 +67,11 @@ export interface LogTamperMember {
   bot: boolean;
   /** Whether the member holds Administrator, which grants every channel on its own. */
   administrator: boolean;
+  /**
+   * The roles the member had when the roster was read. The roster is not kept in the member
+   * cache, so this is what a later check has when one of those roles loses Administrator.
+   */
+  roleIds?: readonly string[];
 }
 
 /** One audit log entry, reduced to what the alert matches on. */
@@ -159,12 +166,33 @@ export async function cachedRoster(
 async function fetchAdmins(guild: Pick<Guild, 'members'>): Promise<LogTamperMember[]> {
   // Only human administrators are ever alerted, so only they are kept, not the whole server.
   const members: LogTamperMember[] = [];
-  for (const member of (await guild.members.fetch()).values()) {
-    if (member.user.bot !== true && member.permissions.has(PermissionFlagsBits.Administrator)) {
-      members.push({ id: member.id, bot: false, administrator: true });
+  // Pages over REST, uncached: a gateway fetch of the whole server would keep every member in
+  // memory for good. One page at a time, each starting after the highest ID of the last.
+  let after: string | undefined;
+  for (;;) {
+    const page = await guild.members.list({
+      limit: logTamperLimits.rosterPageSize,
+      cache: false,
+      ...(after === undefined ? {} : { after }),
+    });
+    let size = 0;
+    let last = after;
+    for (const member of page.values()) {
+      size++;
+      if (last === undefined || BigInt(member.id) > BigInt(last)) last = member.id;
+      if (member.user.bot !== true && member.permissions.has(PermissionFlagsBits.Administrator)) {
+        members.push({
+          id: member.id,
+          bot: false,
+          administrator: true,
+          roleIds: [...member.roles.cache.keys()],
+        });
+      }
     }
+    if (size < logTamperLimits.rosterPageSize) return members;
+    if (last === after) throw new Error('Discord returned a member page without advancing');
+    after = last;
   }
-  return members;
 }
 
 const defaultRoster = (guild: Guild) => cachedRoster(guild);

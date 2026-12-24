@@ -62,7 +62,9 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   every deletion is counted synchronously (before any await) into a summary per
   `burstWindowMs`. Held deletions do no per-message audit lookup (one read per summary) and are
   never settled in `recordDelete`. Keep pending state to counts and a few short samples, and the
-  timer unref'd. Overlapping roster lookups share one fetch; a failed one is not cached.
+  timer unref'd. Overlapping roster lookups share one fetch; a failed one is not cached. The
+  roster is read in REST pages with `cache: false` (never a gateway fetch of every member, which
+  stays in memory), keeping only the human administrators and their role IDs.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
 - Automatic actions (timed ban expiry `expire:<case>`, warning escalation
   `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic
