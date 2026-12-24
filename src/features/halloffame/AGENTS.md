@@ -13,6 +13,24 @@ abandoned mid-post) and the `/settings halloffame` handlers (`settings.ts`, kept
 `commands/` so Sapphire does not load them) and the `ha:*` custom IDs of the multi-channel allow
 select.
 
+## The runner's files
+
+- `runner.ts`: `createHallRunner` (the job queue, the debouncer, `processJob` and the event entry
+  points) and the module's running instance (`startHallOfFame`, `installHallRunner`, the `on*`
+  functions the listeners call). Tests and listeners import this file (through `index.ts`).
+- `runner-state.ts`: `createHallState`, one `HallState` object per runner with the caches
+  (countdowns, last sync and count, breakdowns, bot authors, image retries, deleted channels), the
+  failure memory, the blocked notices, the per-message lock, `forget`, `channelInfo` and
+  `discardHallMessage`. Also `HallJob`, `HallRunnerDeps` and `keyOf`.
+- `induct.ts`, `sync.ts`, `recover.ts`: `induct(state, job)`, `sync(state, entry, job)`, and
+  `findPostedCard`, `dropAbandonedClaim` and `recover`. `runner-cards.ts` has what induct and sync
+  share (`tallyReactors`, `cardInput`, image downloads).
+- All of them work on the one `HallState` of their runner. Its caches may be destructured, but
+  `stopped` is a flag `stop()` sets later: read it as `state.stopped` every time, never through a
+  copy. `induct`, `sync` and `dropAbandonedClaim` expect the caller to hold the message's lock.
+- Imports go one way: `runner-state` and `runner-cards`, then `recover`, then `induct` and `sync`,
+  then `runner`.
+
 ## Allowed channels
 
 - A message is eligible only when its channel, its parent (for a thread) or its category is in the

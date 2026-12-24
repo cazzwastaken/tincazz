@@ -1,6 +1,7 @@
 import { coins } from '../ui/index.js';
-import { type Spin, threeOfAKindOdds } from './index.js';
 import { outcomeEmoji } from './outcomes.js';
+import type { Spin } from './play.js';
+import { threeOfAKindOdds } from './reels.js';
 
 const prizeGif = 'https://klipy.com/gifs/smol-smolcat-5';
 

@@ -3,8 +3,8 @@ import { spins } from '../../db/schema.js';
 import { settleStake } from '../economy/ledger.js';
 import { getOrCreateWallet } from '../economy/wallets.js';
 import { type Evaluation, evaluate } from './evaluate.js';
-import { type Reels, spinGamba } from './index.js';
 import { settlePot } from './pot.js';
+import { type Reels, spinGamba } from './reels.js';
 import type { RandomInt } from './roll.js';
 import { recordWagerSpinStats } from './stats.js';
 
@@ -19,6 +19,8 @@ export interface WagerSpin {
   pot: number;
   spinId: number;
 }
+
+export type Spin = WagerSpin;
 
 /**
  * Rolls a wagered spin and settles it (bet, payout, pot, spin row, stats) in one transaction.
