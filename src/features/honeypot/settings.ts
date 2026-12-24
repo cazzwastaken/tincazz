@@ -7,28 +7,43 @@ import {
 import type { Db } from '../../db/index.js';
 import { type HoneypotRotation, honeypotRotations } from '../../db/schema.js';
 import { logConfig } from '../logs/send.js';
+import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply, discordTime, errorReply, markdownName } from '../ui/index.js';
-import { honeypotNotSet } from './cards.js';
+import { deleteCard, ensureCard } from './card-sync.js';
+import {
+  honeypotAlreadySet,
+  honeypotCardCheckFailed,
+  honeypotClearedReply,
+  honeypotNeedsBanMembers,
+  honeypotNotSet,
+  honeypotPostFailed,
+  honeypotReposted,
+  honeypotRotationStopped,
+  honeypotSetReply,
+  honeypotWarningCard,
+} from './cards.js';
+import { honeypotChannelProblem, honeypotConflict } from './channel.js';
 import { honeypotConfig } from './config.js';
 import { channelNameMax, parseChannelName, pickHoneypotName, rotationEveryMs } from './names.js';
 import { honeypotRenameProblem, type RenameableChannel, renameChannel } from './rename.js';
 import {
   claimHoneypotRename,
+  clearHoneypot,
   honeypot,
   honeypotNaming,
   releaseHoneypotRename,
+  setHoneypot,
   setHoneypotRotation,
   setHoneypotRotationBlocked,
 } from './store.js';
 
 /**
- * The `/settings honeypot rename` and `rotate` subcommands. Kept out of `commands/` so Sapphire
+ * The `/settings honeypot` subcommands. Kept out of `commands/` so Sapphire
  * does not load them. `/settings` needs Manage Server; renaming a channel also needs the staff
  * member's own Manage Channels there, so the bot never renames for someone who couldn't.
  */
 
-export interface HoneypotSettingsDeps {
-  db: Db;
+export interface HoneypotSettingsDeps extends SettingsDeps {
   now?: () => number;
   random?: () => number;
 }
@@ -215,5 +230,123 @@ export async function honeypotRotateCommand(
   );
   return interaction.reply(
     done(honeypotRotationReply(rotation, honeypotNaming(db, guildId).renamedAt, at)),
+  );
+}
+
+/** `/settings honeypot set`: posts the warning card, then stores the channel. */
+export async function honeypotSetCommand(
+  interaction: ChatInputCommandInteraction,
+  { db, logger }: SettingsDeps,
+) {
+  const channel = interaction.options.getChannel('channel', true) as unknown as Parameters<
+    typeof honeypotChannelProblem
+  >[0] & { send(options: unknown): Promise<{ id: string }> };
+  const guildId = interaction.guildId as string;
+  const me = interaction.guild?.members.me as GuildMember;
+  // The honeypot softbans for staff, so it needs staff who could ban, checked on the member's
+  // server-level permissions (`memberPermissions` includes the channel's overwrites).
+  if (
+    !interaction.inCachedGuild() ||
+    !interaction.member.permissions.has(PermissionFlagsBits.BanMembers)
+  ) {
+    return interaction.reply(errorReply(honeypotNeedsBanMembers));
+  }
+
+  const conflict = honeypotConflict(db, guildId, channel.id);
+  if (conflict) return interaction.reply(errorReply(conflict));
+  const problem = honeypotChannelProblem(channel, me);
+  if (problem) return interaction.reply(errorReply(problem));
+
+  // Re-posting or posting the card can wait on a rate limit past the three seconds an
+  // interaction gets to answer, so answer privately first and edit the result in.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const answer = (accent: number, text: string) =>
+    interaction.editReply(cardReply(card(accent, text)));
+  const current = honeypot(db, guildId);
+  if (current.channelId === channel.id) {
+    // Through ensureCard so the re-post is serialized with the other card refreshes.
+    const result = await ensureCard(guildId);
+    if (result === 'reposted') {
+      return answer(accents.brand, honeypotReposted(channel.id));
+    }
+    return answer(
+      accents.error,
+      result === 'failed' ? honeypotCardCheckFailed(channel.id) : honeypotAlreadySet(channel.id),
+    );
+  }
+
+  let sent: { id: string };
+  try {
+    sent = await channel.send(cardReply(honeypotWarningCard(current.kicks, current.lastCaughtAt)));
+  } catch (error) {
+    logger.warn(`Could not post the honeypot card in ${channel.id}`, error);
+    return answer(accents.error, honeypotPostFailed(channel.id));
+  }
+
+  const finalConflict = honeypotConflict(db, guildId, channel.id);
+  if (finalConflict) {
+    void deleteCard(channel.id, sent.id);
+    return answer(accents.error, finalConflict);
+  }
+
+  const now = Date.now();
+  const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
+  const previous = setHoneypot(db, guildId, channel.id, sent.id, now);
+  // After the write, so the message delete listener sees a card that is no longer stored.
+  // Before the reply, so a failed reply (an expired interaction) cannot orphan the old card.
+  if (previous.channelId && previous.messageId) {
+    void deleteCard(previous.channelId, previous.messageId);
+  }
+  void logConfig(
+    guildId,
+    {
+      type: 'honeypot_set',
+      actorId: interaction.user.id,
+      fromChannelId: previous.channelId,
+      toChannelId: channel.id,
+    },
+    now,
+  );
+  const setText = honeypotSetReply(channel.id);
+  await answer(
+    accents.brand,
+    wasRotating && previous.channelId ? `${setText} ${honeypotRotationStopped}` : setText,
+  );
+}
+
+/** `/settings honeypot clear`. */
+export async function honeypotClearCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
+  const guildId = interaction.guildId as string;
+  if (!honeypot(db, guildId).channelId) {
+    return interaction.reply(errorReply(honeypotNotSet));
+  }
+  const now = Date.now();
+  const wasRotating = honeypotNaming(db, guildId).rotation !== 'off';
+  const previous = clearHoneypot(db, guildId, now);
+  if (previous.channelId && previous.messageId) {
+    void deleteCard(previous.channelId, previous.messageId);
+  }
+  if (previous.channelId) {
+    void logConfig(
+      guildId,
+      {
+        type: 'honeypot_cleared',
+        actorId: interaction.user.id,
+        fromChannelId: previous.channelId,
+      },
+      now,
+    );
+  }
+  await interaction.reply(
+    cardReply(
+      card(
+        accents.brand,
+        wasRotating ? `${honeypotClearedReply} ${honeypotRotationStopped}` : honeypotClearedReply,
+      ),
+      { ephemeral: true },
+    ),
   );
 }
