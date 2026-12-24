@@ -40,8 +40,16 @@ The detail is in `docs/internals/`. Read the file before changing its area:
 - The job queue (timeout, concurrency, per-user lock), the `cap:*` caption modal custom IDs,
   pending caption snapshots (`pending-captions.ts`: the "Caption message" target where the bot has
   no cached guild or cannot see the channel, per user and message, 15 minutes, 5 per user, 500 at
-  most, lost on restart) and the Discord adapters.
-- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord.ts`): both
+  most, lost on restart).
+- The Discord adapters, each importing only the ones before it: `discord-inputs.ts` (attachments,
+  stickers, avatars, a prefix reply, `messageInputs`, `interactionInputs`, mention names),
+  `discord-messages.ts` (`messageSnapshot`, `linkedMessage` and the read checks),
+  `discord-produce.ts` (`queuedJob` and the `produce*` family) and `discord-replies.ts`
+  (`canAttachFiles`, the prefix cards, `replyWithImage`). For the commands: `slash-options.ts`
+  (the `image` / `url` / `user` options) and `prefix-command.ts` (`prefixImageGuard`,
+  `runPrefixImage`; it imports AI chat, which imports this folder's index, so it is not exported
+  from `index.ts`). Their rules are in `src/commands/image/AGENTS.md`.
+- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord-produce.ts`): both
   avatars are downloaded in one queued job through the allowlist (once when they are the same; a
   missing or broken one is `null` and drawn as a placeholder), then the op draws its own canvas.
   `pair.ts` has the shared parts: `avatarDisc` (first frame cut to a circle) and `encodeDrawn`,
@@ -92,6 +100,19 @@ one per usable CPU and two at most (`limits.concurrency`; `IMAGE_CONCURRENCY` ov
   `limits.maxStripPixels`: an op that makes or picks frames makes no more than the budget, and no
   narrower ladder rung encodes more frames or pixels than the one before.
 - Every encode stops at the job's deadline, every op checks the job's `signal`.
+
+## Cooldown
+
+Every image command has `cooldownDelay: limits.cooldownMs` (10 s per user and command), which
+Sapphire takes before the command runs. It is there to space out image jobs, so a run that started
+none gives it back (`cooldown.ts`): `imageCooldown(command, userId, run)` wraps the body of each
+`chatInputRun`, `contextMenuRun` and hand-written `messageRun` (`runPrefixImage` does it itself),
+and `queuedJob` marks the run when its job starts. A usage or validation error, a missing
+permission and a job refused before it starts (`busyUser`, `busy`) hand the cooldown back; a job
+that started keeps it, failed or not. A branch that makes no image but should stay limited calls
+`keepImageCooldown()` (`/act stats`). "Caption message" is not wrapped: its modal renders later,
+outside the command, so opening it is what the cooldown limits. The denial text is still
+Sapphire's, sent by `listeners/command-denied.ts`. `test/image-cooldown.test.ts` covers it.
 
 ## Adding an effect
 

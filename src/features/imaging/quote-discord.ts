@@ -10,18 +10,14 @@ import {
 } from 'discord.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { limits } from './config.js';
+import { type InteractionContext, invokerMember, messageMentionNames } from './discord-inputs.js';
+import { messageSnapshot, readableChannel, writtenByPerson } from './discord-messages.js';
 import {
-  type InteractionContext,
-  invokerMember,
-  messageMentionNames,
-  messageSnapshot,
   type ProduceDeps,
   type Produced,
   produceQuoteImage,
   queuedJob,
-  readableChannel,
-  writtenByPerson,
-} from './discord.js';
+} from './discord-produce.js';
 import { ImagingError, messages } from './errors.js';
 import { quoteText } from './quote.js';
 import { restyleRow } from './quote-buttons.js';

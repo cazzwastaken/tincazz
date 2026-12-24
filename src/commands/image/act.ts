@@ -1,17 +1,20 @@
 import { type Args, Command } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Message } from 'discord.js';
-import { mentionLeftToAiChat } from '../../features/ai-chat/index.js';
 import {
   canAttachFiles,
   commandRemainder,
+  imageCooldown,
+  keepImageCooldown,
   limits,
   messages,
   prefixImageError,
   prefixImageFailure,
   prefixImageUsage,
+  prefixTyping,
   repliedMessage,
   replyWithImage,
 } from '../../features/imaging/index.js';
+import { prefixImageGuard } from '../../features/imaging/prefix-command.js';
 import { botMissing, everywhere } from '../../features/install/index.js';
 import { serverPrefix } from '../../features/settings/prefix.js';
 import {
@@ -95,93 +98,86 @@ export class ActCommand extends Command {
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {
-    const sub = interaction.options.getSubcommand();
-    const user = partyOf(
-      interaction.options.getUser('user', true),
-      interaction.options.getMember('user'),
-    );
-    if (sub === 'stats') {
-      const counter = this.counter(interaction);
-      if (!counter) return interaction.reply(errorReply(statsNeedServer));
-      const otherUser = interaction.options.getUser('other');
-      const [first, second] = otherUser
-        ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
-        : [partyOf(interaction.user, interaction.member), user];
-      const counts = pairCounts(counter.db, counter.guildId, first.id, second.id);
-      return interaction.reply(
-        cardReply(card(accents.brand, pairStatsText(first, second, counts))),
+    return imageCooldown(this, interaction.user.id, async () => {
+      const sub = interaction.options.getSubcommand();
+      const user = partyOf(
+        interaction.options.getUser('user', true),
+        interaction.options.getMember('user'),
       );
-    }
-    if (!isActionName(sub)) return;
-    const actor = partyOf(interaction.user, interaction.member);
-    const counter = this.counter(interaction);
-    await interaction.deferReply();
-    return replyWithImage(interaction, () =>
-      produceAction(sub, actor, user, this.botParty(), interaction.user.id, counter),
-    );
+      if (sub === 'stats') {
+        // No image is made, so the cooldown is what spaces out the lookups.
+        keepImageCooldown();
+        const counter = this.counter(interaction);
+        if (!counter) return interaction.reply(errorReply(statsNeedServer));
+        const otherUser = interaction.options.getUser('other');
+        const [first, second] = otherUser
+          ? [user, partyOf(otherUser, interaction.options.getMember('other'))]
+          : [partyOf(interaction.user, interaction.member), user];
+        const counts = pairCounts(counter.db, counter.guildId, first.id, second.id);
+        return interaction.reply(
+          cardReply(card(accents.brand, pairStatsText(first, second, counts))),
+        );
+      }
+      if (!isActionName(sub)) return;
+      const actor = partyOf(interaction.user, interaction.member);
+      const counter = this.counter(interaction);
+      await interaction.deferReply();
+      return replyWithImage(interaction, () =>
+        produceAction(sub, actor, user, this.botParty(), interaction.user.id, counter),
+      );
+    });
   }
 
   public override async messageRun(message: Message, args: Args) {
-    // Prefix commands need the bot in the server. A mention (`@Tincazz hug ...`) is left to AI
-    // chat when AI chat answers there.
-    if (!message.inGuild()) return;
-    if (
-      mentionLeftToAiChat(
-        this.container.aiChat,
-        this.container.db,
-        message,
-        args.commandContext.prefix,
-      )
-    ) {
-      return;
-    }
-    const prefix = serverPrefix(message.guildId);
-    const invoked = args.commandContext.commandName;
-    const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
-    if ('error' in parsed) return message.reply(prefixImageUsage(actUsage(prefix)));
+    return imageCooldown(this, message.author.id, async () => {
+      if (!prefixImageGuard(message, args)) return;
+      const prefix = serverPrefix(message.guildId);
+      const invoked = args.commandContext.commandName;
+      const parsed = parseActArgs(invoked, commandRemainder(message.content, prefix, invoked));
+      if ('error' in parsed) return message.reply(prefixImageUsage(actUsage(prefix)));
 
-    // The other side: named users, else the author of the replied-to message.
-    const named: Party[] = [];
-    for (const id of 'stats' in parsed ? parsed.userIds : parsed.userId ? [parsed.userId] : []) {
-      const party = await partyById(message, id);
-      if (!party) return message.reply(prefixImageError(messages.userNotFound));
-      named.push(party);
-    }
-    if (named.length === 0 && message.reference?.messageId) {
-      const replied = await repliedMessage(message);
-      if (!replied) return message.reply(prefixImageError(messages.messageNotFound));
-      named.push(await authorParty(replied));
-    }
-    const [one, two] = named;
-    if (!one) return message.reply(prefixImageUsage(actUsage(prefix)));
-    const author = await authorParty(message);
+      // The other side: named users, else the author of the replied-to message.
+      const named: Party[] = [];
+      for (const id of 'stats' in parsed ? parsed.userIds : parsed.userId ? [parsed.userId] : []) {
+        const party = await partyById(message, id);
+        if (!party) return message.reply(prefixImageError(messages.userNotFound));
+        named.push(party);
+      }
+      if (named.length === 0 && message.reference?.messageId) {
+        const replied = await repliedMessage(message);
+        if (!replied) return message.reply(prefixImageError(messages.messageNotFound));
+        named.push(await authorParty(replied));
+      }
+      const [one, two] = named;
+      if (!one) return message.reply(prefixImageUsage(actUsage(prefix)));
+      const author = await authorParty(message);
 
-    if ('stats' in parsed) {
-      const [first, second] = two ? [one, two] : [author, one];
-      const counts = pairCounts(this.container.db, message.guildId, first.id, second.id);
-      return message.reply({
-        ...cardReply(card(accents.brand, pairStatsText(first, second, counts))),
-        allowedMentions: { parse: [] },
-      });
-    }
+      if ('stats' in parsed) {
+        keepImageCooldown();
+        const [first, second] = two ? [one, two] : [author, one];
+        const counts = pairCounts(this.container.db, message.guildId, first.id, second.id);
+        return message.reply({
+          ...cardReply(card(accents.brand, pairStatsText(first, second, counts))),
+          allowedMentions: { parse: [] },
+        });
+      }
 
-    if (!(await canAttachFiles(message))) {
-      return message.reply(prefixImageError(messages.noAttachFiles));
-    }
-    if ('sendTyping' in message.channel) {
-      await message.channel.sendTyping().catch(() => undefined);
-    }
-    const result = await produceAction(
-      parsed.action,
-      author,
-      one,
-      this.botParty(),
-      message.author.id,
-      this.counter(message),
-    );
-    if ('file' in result) {
-      return message.reply({ content: result.content, files: [result.file] });
-    }
-    return message.reply(prefixImageFailure(result, actUsage(prefix)));
+      if (!(await canAttachFiles(message))) {
+        return message.reply(prefixImageError(messages.noAttachFiles));
+      }
+      await prefixTyping(message);
+      const result = await produceAction(
+        parsed.action,
+        author,
+        one,
+        this.botParty(),
+        message.author.id,
+        this.counter(message),
+      );
+      if ('file' in result) {
+        return message.reply({ content: result.content, files: [result.file] });
+      }
+      return message.reply(prefixImageFailure(result, actUsage(prefix)));
+    });
   }
 }

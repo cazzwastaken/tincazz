@@ -37,6 +37,7 @@ export { applyBubble, type BubbleGeometry, bubbleGeometry, bubbleSvg } from './b
 export { applyCaption, captionLayout, renderCaptionText } from './caption.js';
 export { posterizeLevels } from './colour-effects.js';
 export { limits } from './config.js';
+export { imageCooldown, keepImageCooldown } from './cooldown.js';
 export { configureImageWork, type ImageWork } from './cpus.js';
 export { captionModalTextId, decodeCaptionModalId, encodeCaptionModalId } from './custom-ids.js';
 export {
@@ -51,36 +52,43 @@ export {
   authorAvatar,
   avatarById,
   avatarUrl,
-  canAttachFiles,
-  canReadHistory,
   type InteractionContext,
   interactionInputs,
   interactionMentionNames,
   invokerMember,
-  linkedMessage,
   messageInputs,
   messageMentionNames,
-  messageSnapshot,
-  type Produced,
   prefixContext,
-  prefixImageError,
-  prefixImageFailure,
   prefixImageInputs,
-  prefixImageUsage,
+  repliedMessage,
+  replyData,
+} from './discord-inputs.js';
+export {
+  canReadHistory,
+  linkedMessage,
+  messageSnapshot,
+  readableChannel,
+  type SnapshotAvatarSize,
+  writtenByPerson,
+} from './discord-messages.js';
+export {
+  type Produced,
   produceAvatarImage,
   produceGreentextImage,
   produceImage,
   produceMessageImage,
   producePairImage,
   produceQuoteImage,
-  readableChannel,
-  repliedMessage,
-  replyData,
+} from './discord-produce.js';
+export {
+  canAttachFiles,
+  prefixImageError,
+  prefixImageFailure,
+  prefixImageUsage,
+  prefixTyping,
   replyWithImage,
-  type SnapshotAvatarSize,
   slashUsage,
-  writtenByPerson,
-} from './discord.js';
+} from './discord-replies.js';
 export {
   effectChoice,
   effectChoices,
@@ -348,6 +356,12 @@ export {
   rungPredictedOver,
 } from './render.js';
 export { rotatedSize } from './shape-effects.js';
+export {
+  addAvatarSourceOptions,
+  addAvatarUserOption,
+  addImageSourceOptions,
+  addImageUrlOptions,
+} from './slash-options.js';
 export {
   type AttachmentData,
   type EmbedData,
