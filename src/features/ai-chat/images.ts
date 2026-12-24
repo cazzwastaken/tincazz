@@ -84,19 +84,6 @@ export function messagePictures(message: PictureHolder): string[] {
   return urls;
 }
 
-/** The pictures of several messages together, without repeats, at most `aiChat.vision.maxImages`. */
-export function pickPictures(...messages: (PictureHolder | undefined)[]): string[] {
-  const urls = new Set<string>();
-  for (const message of messages) {
-    if (!message) continue;
-    for (const url of messagePictures(message)) {
-      if (urls.size >= aiChat.vision.maxImages) return [...urls];
-      urls.add(url);
-    }
-  }
-  return [...urls];
-}
-
 /**
  * A line naming the attachments the model was not given (every file that is not among the `shown` pictures or the `readNames`),
  * so a question about "this" never reads as a question about nothing.

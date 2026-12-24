@@ -108,7 +108,6 @@ export const maxLoyaltyEntries =
   giveaway.loyalty.unit;
 
 export type RepeatChoice = keyof typeof giveaway.repeatEveryMs;
-export const repeatChoices = Object.keys(giveaway.repeatEveryMs) as RepeatChoice[];
 
 export const giveawayDurationHint =
   'Use a duration from 1 minute to 30 days, such as 12 hours or 1 day.';
