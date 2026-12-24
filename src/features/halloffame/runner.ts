@@ -108,7 +108,6 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   const {
     db,
     discord,
-    logger,
     lock,
     counters,
     failures,
