@@ -113,8 +113,8 @@ DM winners (best effort: closed DMs get nothing). What each place says about you
   contact the host to get your prize. If your deadline passes, your place is drawn again
   and goes to someone else, except in the final round (after 3 redraws, rerolls included): its
   winners get no deadline, since nothing could replace them.
-- **A winner role**, if the giveaway has one, is given to you after the announcement. No message
-  mentions it; you just get the role.
+- **A winner role**, if the giveaway has one, is given to you just before the announcement. No
+  message mentions it; you just get the role.
 
 ## For staff
 
@@ -143,7 +143,7 @@ quarantined by [anti-nuke](moderation.md) can't create or change giveaways (`ent
 3. While it runs, the card's **Entrants** count refreshes a few seconds after people enter or leave (less often
    on an old post: see [Troubleshooting](#troubleshooting)).
 4. At the end (or after `/giveaway end`), Tincazz draws the winners, records them, pays any coin
-   prize, edits the card, posts the announcement, then sends winner DMs and gives the winner role.
+   prize, edits the card, gives the winner role, posts the announcement, then sends winner DMs.
    A repeating giveaway queues its next run.
 
 Each step is recorded as it happens, so a restart, a crash or a Discord outage resumes where it
@@ -241,7 +241,7 @@ never repeats (a recurring mint would be a new coin faucet). Raising its `winner
   Everyone (its invite does not ask for it) and, for a role picked with `ping`, when the host has
   Mention Everyone in the channel too. The server's default ping role needs only the bot's
   permission; when it can't be pinged it is skipped with a note.
-- **Winner role** (`winner-role`): given to each winner after the announcement, best effort, and
+- **Winner role** (`winner-role`): given to each winner just before the announcement, best effort, and
   taken back from a winner replaced by a reroll or a claim redraw. It can't be @everyone, the join
   gate's role, a role with moderator permissions, or a role above the bot's highest role.
 - **Winner DMs**: off by default; `/settings giveaways set dm-winners:True` turns them on. Each

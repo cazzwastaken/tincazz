@@ -48,10 +48,9 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
 - Text shown in Markdown goes through `staffText` (staff-written) or `literalText` (both in
   `staff-text.ts`; a deleted message's excerpt), never bare `escapeMarkdown`: after `<:` or `<a:`
   it leaves every later `_` live, and one of a run of four `_` or `*`. Names use `markdownName`.
-- The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper-cards.ts`) name the server
-  through `serverName` (`ui/names.ts`), so a server name never renders as a link, invite or
-  markup; reasons go through `staffText`. The deleted text in a log tamper DM is anyone's words
-  (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
+- The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper-cards.ts`) name the
+  server as `src/features/ui/AGENTS.md` says; reasons go through `staffText`. The deleted text
+  in a log tamper DM is anyone's words (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
   space after every backtick, so it cannot close the fence) and is cut to the room the card
   leaves, never the card itself: the closing fence and the real channel link always survive.
 - Log tamper alerts: `log-tamper.ts` (the delete handlers and bursts), `log-tamper-ports.ts`
@@ -66,33 +65,30 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   roster is read in REST pages with `cache: false` (never a gateway fetch of every member, which
   stays in memory), keeping only the human administrators and their role IDs.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
-- Automatic actions (timed ban expiry `expire:<case>`, warning escalation
-  `escalate:<interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic
-  interaction IDs so the case table's unique index stops a second run, and check permissions as
-  staff would; warning escalation requires the warning moderator and the bot to pass the escalated
-  action's checks.
+- Automatic actions (timed ban expiry `expire:<ban case>`, warning escalation
+  `escalate:<warning interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic
+  interaction IDs so the case table's unique index stops a second run, check permissions as staff
+  would, and take the same per-user guard as the slash forms (`member-locks.ts`). They name the
+  bot as the actor and leave a refused or unconfirmed write to staff instead of retrying it. A
+  warning escalation follows a staff action, so it names that moderator instead, runs under the
+  same guard right after the warning, applies only if the moderator and the bot both pass the
+  escalated action's own checks, and goes through `writeCheckedMember`, never a copy of it.
 - Anything that makes the bot delete a user's message calls `markOwnDelete` first, and any ban the
   bot sends with `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first
   (`own-deletes.ts`). Both the single and the bulk delete log handlers skip marked messages.
 - A destructive staff action asks for a button press first (see the purge prompt); the case stays
   keyed on the command's interaction ID, so a repeated press finds it and never writes again.
-- Automatic actions use deterministic interaction IDs (`expire:<ban case>` for the end of a timed
-  ban, actor the bot) and take the same per-user guard as the slash forms (`member-locks.ts`).
 - The timed ban timer is not the hourly scheduler: it sleeps until the next expiry (at most an
   hour) and every change to `moderation_temp_bans` re-arms it (`rearmTempBans`). It never replays
   a refused or unconfirmed unban; it leaves those to staff through the mod log.
   `test/moderation-temp-bans.test.ts` covers it with fake timers.
 - Timed bans: a refused ban read (no Ban Members) is not retried every 5 minutes: the timer asks
   nothing while the permission is missing, retries hourly and posts one `temp_ban_blocked` card
-  per episode (`blocked_at`). A ban Tincazz took over and older rows with unknown provenance need
-  an exact reason match and a clear audit check. Without one, Tincazz keeps the ban with a
-  `temp_ban_kept` (`why: 'unverifiable'`) card, even when the reason matches. For bans Tincazz
-  sent, raw audit entries are ordered against the Discord write, not the case reservation before
+  per episode (`blocked_at`). A ban Tincazz took over (`adopted`) needs an exact reason match and
+  a complete audit read showing no newer ban; without one, Tincazz keeps the ban with a
+  `temp_ban_kept` (`why: 'unverifiable'`) card, even when the reason matches. An older row with
+  unknown provenance (`legacy`) can never be verified, so it is never lifted automatically: the
+  ban is kept, with a `temp_ban_kept` card. For bans Tincazz sent, raw audit entries are ordered against the Discord write, not the case reservation before
   the DM. A failing row never delays the others.
-- An automatic action names the bot as the actor and leaves a refused or unconfirmed write to
-  staff instead of retrying it. One that follows a staff action (a warning escalation) names that
-  moderator instead, runs under the same guard right after it, applies only if the moderator and
-  the bot both pass the action's own checks, and goes through the same write path as the top-level
-  moderation commands (`writeCheckedMember`) rather than a copy of it.
 - Message evidence is opt-in and must not widen access to its source: bind the checked
   destination and recheck it before REST dispatch.

@@ -36,8 +36,9 @@ the warp engine in `warp.ts`; the fields and effects are in `warps.ts`, magik in
   a little differently, so their edges break apart; its light darkens the cracks and flashes the
   middle. Its shards are not symmetric, unlike the other lens warps.
 
-To add a warp: its field in `warps.ts` (or a new file), a function `(frames, strength, signal)`
-that maps the strength to an amount and calls `poseWarp` or `motionWarp`, an entry in the `warp`
+To add a warp: its field in `warps.ts` (or a new file), a function
+`(frames, strength, signal, budget)` that maps the strength to an amount and calls `poseWarp` or
+`motionWarp`, passing `budget` on (a `FrameBudget`: the frames this render may make), an entry in the `warp`
 family with `param: strength` (and `frameWise: true` for a pose warp), the field in the tables of
 `test/imaging-warps.test.ts` and a row in `docs/effects.md`. Render it on a photo, line art or
 text, a transparent sticker, a GIF and a slideshow GIF at strengths 1, 5 and 10 and look at the

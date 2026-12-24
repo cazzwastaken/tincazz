@@ -2,7 +2,10 @@
 
 Pages: home, games, images, effects, social, avatar templates, coins, gamba, coinflip and dice,
 giveaways, Hall of Fame, reminders, tickets, setup, moderation, AI chat (`helpPages`). Also the
-topic menu and aliases, built from the economy and wager config so it cannot drift. Every image
+topic menu and aliases. Coin amounts, odds, wager limits, ticket limits and effect names are read
+from the features' config, but `cards.ts` also has numbers typed by hand in its prose (the latest
+10 coin changes, the 28-day timeout limit, the `delete-hours` choices, two renames every 10
+minutes): check the page's text when such a rule changes. Every image
 effect name is an alias of the effects page and every `/act` action name one of the social page.
 The effects page lists every effect by family (one line each) and the values some take, all read
 from the effect registry (`features/imaging/effect-registry.ts`); the images page only points to
@@ -15,8 +18,9 @@ step, `/settings show`, the invite's permissions) counts `botPermissions`, and o
 
 ## Where to change things
 
-Adding a topic: `topics.ts` (page, `topicInfo`, aliases), the page in `cards.ts`,
-`test/help.test.ts` and `fuzz-help.test.ts`. A new alias also goes in that fuzz test's `known`
+Adding a topic: `topics.ts` (`helpPages`, `topicInfo`, aliases), the page in `cards.ts` with its
+line on the home page (a `homeSummary` case, which the typecheck requires), `test/help.test.ts`
+and `fuzz-help.test.ts`. A new alias also goes in that fuzz test's `known`
 list, which must match `topicAliases` exactly.
 
 `mention.ts`: `@bot help ...` is the help command only when nothing follows or one help topic does

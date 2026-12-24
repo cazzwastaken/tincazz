@@ -27,12 +27,12 @@
   needs Manage Messages at the server level and View Channel plus Manage Messages in the
   giveaway's channel, or the server's giveaway manager role with View Channel and Send Messages
   there; a coin prize (and raising a coin giveaway's winners) also needs Manage Server, a winner
-  role Manage Roles, and a non-mentionable `ping` role Mention Everyone in the channel. The
-  anti-nuke quarantine refuses all but `entrants`, `info` and `list`. `list` is open to everyone,
-  limited to channels they can read.
-- `/tickets` (Manage Server, re-checked on a fetched member; anti-nuke quarantine refuses all but
-  `panel list` and `question list`): `setup` (quick start, `quickStartTickets`), and the `panel`,
+  role Manage Roles, and a non-mentionable `ping` role Mention Everyone in the channel. `list` is
+  open to everyone, limited to channels they can read.
+- `/tickets` (Manage Server, re-checked on a fetched member): `setup` (quick start, `quickStartTickets`), and the `panel`,
   `category`, `question` and `config` groups; `panel` and `category` autocomplete for Manage
   Server members only. Each subcommand is a function in `src/features/tickets/` (see its
   AGENTS.md), mapped by name in `runs`. Its member-facing companion `/ticket` is in
   `commands/general/`. Player and staff guide: `docs/tickets.md`.
+- What an anti-nuke quarantined staff member is refused, in every command here, is listed once in
+  `src/features/antinuke/AGENTS.md` (`quarantineRefusal`). A new staff entry point calls it too.

@@ -7,7 +7,8 @@ effects of the registry, the same one any number of times, each applied to what 
 made. Nothing else can be a step: a step is a registry effect with its typed value, so a new
 effect is a step with no change here.
 
-- Parsing (`pipe-args.ts`): steps split on `pipeSeparators` (`>`, `->`, `=>`, `→`, fullwidth `＞`,
+- Parsing (`parsePipeChain` and `parsePipeStep` in `pipe-args.ts`; `parsePipeArgs` in `args.ts`
+  first takes the link or user out of a `?pipe` message): steps split on `pipeSeparators` (`>`, `->`, `=>`, `→`, fullwidth `＞`,
   `|` or `,`; no effect name, label or value has one); each is a name or label (`resolveEffectName`,
   any case, read from the most words that name one) and one value (`parseEffectValue`). A step
   that does not parse names itself ("Step 2 (`swirl`): ..."), and two effects with no separator

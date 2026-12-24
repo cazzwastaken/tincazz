@@ -22,7 +22,8 @@ appeal's status through `appealCaseLines`.
 
 ## Where to change things
 
-`config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule, `plainText`),
+`config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule; the user's text is cut and cleaned by
+`plainText` in `moderation/staff-text.ts`),
 `store.ts`, `cards.ts`, `submit.ts` (the DM side), `decide.ts` (Accept and Deny), `lifted.ts`
 (closing on a lifted ban), `alerts.ts`, `history.ts`, `settings-command.ts` for `/settings appeals`; the DM
 handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the
@@ -32,5 +33,5 @@ handlers are in `dmHandlers`; then `test/appeals-*.test.ts`, the
 
 The Appeal button and its form are used from a DM, so their handlers are listed in `dmHandlers`
 (see `src/features/install/AGENTS.md`). Imported Dyno cases never participate in appeals.
-The decision DM names the server through `serverName` (`ui/names.ts`), the user's and staff's text
-through `staffText`.
+The decision DM names the server as `src/features/ui/AGENTS.md` says, and shows the user's and
+staff's text through `staffText`.
