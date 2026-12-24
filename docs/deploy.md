@@ -376,7 +376,9 @@ The other lines:
 - `guild cleanup: could not confirm the bot left server <id>`: the check with Discord failed, and
   the data is kept.
 - `guild cleanup: server <id> can still be fetched; keeping its data`
-- `guild cleanup: deleted the data of server <id>, removed since <time>`: the purge happened.
+- `guild cleanup: deleted the data of server <id>, removed since <time>`: the purge happened. The
+  rows are overwritten in the database file at once; the file itself only gets smaller when over a
+  quarter of it is free, and the space is reused until then.
 
 ## Rolling back
 
