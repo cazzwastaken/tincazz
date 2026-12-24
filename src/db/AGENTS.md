@@ -6,6 +6,12 @@ it cannot be written; `daily-*` from the scheduler with the paged online backup,
 stall the gateway) and their pruning. Rules for changing the schema
 are in the root "Database".
 
+Deleted rows are zeroed in the database file (`secure_delete`, set in `configureConnection`), and
+`compactDatabase` empties the write-ahead log, which still held them. It runs `VACUUM` only when
+over `compactFreeShare` of the file is free pages: a `VACUUM` rewrites the whole database on the
+event loop, so never run one on a timer or after every delete. The file otherwise keeps its size
+and later writes reuse the free pages.
+
 A migration generated on a branch must stay the newest one in `drizzle/meta/_journal.json` when it
 merges: the migrator applies only entries whose `when` is newer than the last one it ran, so an
 older one merged after a newer one is silently skipped. When `main` gained a migration since yours,

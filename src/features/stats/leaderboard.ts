@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { DbOrTx } from '../../db/index.js';
 import { playerStats, wallets } from '../../db/schema.js';
@@ -88,35 +88,81 @@ function columns(table: typeof wallets | typeof playerStats) {
   return { guildId: table.guildId, userId: table.userId };
 }
 
+/** How long a board's row count is reused: long enough for paging, short enough to stay true. */
+export const leaderboardTotalTtlMs = 30_000;
+/** Remembered counts per database before the expired ones are dropped. */
+const leaderboardTotalCacheSize = 2000;
+
+interface CachedTotal {
+  total: number;
+  expiresAt: number;
+}
+
+/** Totals per database, so paging a board does not count it again on every button press. */
+const totals = new WeakMap<DbOrTx, Map<string, CachedTotal>>();
+
+function countQualifying(db: DbOrTx, table: SQLiteTable, qualifying: SQL | undefined): number {
+  return (
+    db.select({ count: sql<number>`count(*)` }).from(table).where(qualifying).get()?.count ?? 0
+  );
+}
+
+/**
+ * A board page. The number of pages is counted at most once per `leaderboardTotalTtlMs` for a
+ * server and category; a page past the first that comes back empty on a remembered count is
+ * counted again, so a board that shrank never shows an empty page.
+ */
 export function leaderboardPage(
   db: DbOrTx,
   guildId: string,
   category: LeaderboardCategory,
   page: number,
+  now: number = Date.now(),
 ): LeaderboardPage {
   const { table, guildId: guildColumn, userId, value, present } = source(category);
   const qualifying = and(eq(guildColumn, guildId), gt(value, 0), present);
-  const total =
-    db.select({ count: sql<number>`count(*)` }).from(table).where(qualifying).get()?.count ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / leaderboardPageSize));
-  const shown = Math.min(Math.max(0, page), pageCount - 1);
-  const rows = db
-    .select({ userId, value })
-    .from(table)
-    .where(qualifying)
-    .orderBy(desc(value), asc(sql`cast(${userId} as integer)`))
-    .limit(leaderboardPageSize)
-    .offset(shown * leaderboardPageSize)
-    .all() as { userId: string; value: number }[];
-  return {
-    rows: rows.map((row, index) => ({
-      userId: row.userId,
-      value: row.value,
-      rank: shown * leaderboardPageSize + index + 1,
-    })),
-    page: shown,
-    pageCount,
-  };
+  let cache = totals.get(db);
+  if (!cache) {
+    cache = new Map();
+    totals.set(db, cache);
+  }
+  const key = `${guildId}:${category}`;
+  const cached = cache.get(key);
+  let fresh = cached === undefined || cached.expiresAt <= now;
+  let total = fresh || !cached ? countQualifying(db, table, qualifying) : cached.total;
+  for (;;) {
+    const pageCount = Math.max(1, Math.ceil(total / leaderboardPageSize));
+    const shown = Math.min(Math.max(0, page), pageCount - 1);
+    const rows = db
+      .select({ userId, value })
+      .from(table)
+      .where(qualifying)
+      .orderBy(desc(value), asc(sql`cast(${userId} as integer)`))
+      .limit(leaderboardPageSize)
+      .offset(shown * leaderboardPageSize)
+      .all() as { userId: string; value: number }[];
+    if (!fresh && shown > 0 && rows.length === 0) {
+      fresh = true;
+      total = countQualifying(db, table, qualifying);
+      continue;
+    }
+    if (fresh) {
+      if (cache.size >= leaderboardTotalCacheSize) {
+        for (const [other, entry] of cache) if (entry.expiresAt <= now) cache.delete(other);
+        if (cache.size >= leaderboardTotalCacheSize) cache.clear();
+      }
+      cache.set(key, { total, expiresAt: now + leaderboardTotalTtlMs });
+    }
+    return {
+      rows: rows.map((row, index) => ({
+        userId: row.userId,
+        value: row.value,
+        rank: shown * leaderboardPageSize + index + 1,
+      })),
+      page: shown,
+      pageCount,
+    };
+  }
 }
 
 export function leaderboardRank(
@@ -134,22 +180,18 @@ export function leaderboardRank(
   if (!own || own.value <= 0) {
     return undefined;
   }
-  const ahead = db
-    .select({ count: sql<number>`count(*)` })
-    .from(table)
-    .where(
-      and(
-        eq(guildColumn, guildId),
-        present,
-        or(
-          gt(value, own.value),
-          and(
-            eq(value, own.value),
-            sql`cast(${userColumn} as integer) < cast(${userId} as integer)`,
-          ),
-        ),
-      ),
-    )
-    .get();
-  return { rank: 1 + (ahead?.count ?? 0), value: own.value };
+  // Two counts and not one with an `or`: each is a range of the board's index, where the `or`
+  // made SQLite read every wallet of the server.
+  const here = and(eq(guildColumn, guildId), present);
+  const above = countQualifying(db, table, and(here, gt(value, own.value)));
+  const tiedAhead = countQualifying(
+    db,
+    table,
+    and(
+      here,
+      eq(value, own.value),
+      sql`cast(${userColumn} as integer) < cast(${userId} as integer)`,
+    ),
+  );
+  return { rank: 1 + above + tiedAhead, value: own.value };
 }

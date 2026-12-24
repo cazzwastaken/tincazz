@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, gt } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
@@ -7,6 +7,7 @@ import {
   leaderboardPage,
   leaderboardRank,
 } from '../src/features/stats/index.js';
+import { leaderboardTotalTtlMs } from '../src/features/stats/leaderboard.js';
 
 let db: Db;
 
@@ -115,6 +116,103 @@ describe('leaderboardPage', () => {
     expect(leaderboardPage(db, '2', 'spins', 2).rows).toHaveLength(5);
     expect(leaderboardPage(db, '2', 'spins', 7).page).toBe(2);
     expect(leaderboardPage(db, '2', 'jackpots', 0)).toEqual({ rows: [], page: 0, pageCount: 1 });
+  });
+
+  describe('the remembered row count', () => {
+    /** The statements `run` prepares. */
+    const statements = (run: () => unknown) => {
+      const client = db.$client;
+      const prepare = client.prepare.bind(client);
+      const seen: string[] = [];
+      client.prepare = ((query: string) => {
+        seen.push(query);
+        return prepare(query);
+      }) as typeof client.prepare;
+      try {
+        run();
+      } finally {
+        client.prepare = prepare;
+      }
+      return seen;
+    };
+    const counts = (run: () => unknown) =>
+      statements(run).filter((query) => query.includes('count(*)')).length;
+    const fill = (members: number, category: 'coins' | 'spins' = 'coins', guildId = '2') => {
+      for (let i = 1; i <= members; i++) {
+        if (category === 'coins') addWallet(String(100 + i), i, guildId);
+        else addStats(String(100 + i), { spins: i }, guildId);
+      }
+    };
+
+    it('counts once while paging, and again after it expires', () => {
+      fill(25);
+      expect(counts(() => leaderboardPage(db, '2', 'coins', 0, 1000))).toBe(1);
+      expect(counts(() => leaderboardPage(db, '2', 'coins', 1, 2000))).toBe(0);
+      expect(
+        counts(() => leaderboardPage(db, '2', 'coins', 2, 1000 + leaderboardTotalTtlMs - 1)),
+      ).toBe(0);
+      addWallet('999', 5);
+      const later = leaderboardPage(db, '2', 'coins', 0, 1000 + leaderboardTotalTtlMs - 1);
+      expect(later.pageCount).toBe(3);
+      expect(later.rows).toHaveLength(10);
+      expect(counts(() => leaderboardPage(db, '2', 'coins', 0, 1000 + leaderboardTotalTtlMs))).toBe(
+        1,
+      );
+    });
+
+    it('is kept per server, per category and per database', () => {
+      fill(25);
+      fill(5, 'coins', '3');
+      fill(15, 'spins');
+      expect(leaderboardPage(db, '2', 'coins', 0, 1000).pageCount).toBe(3);
+      expect(leaderboardPage(db, '3', 'coins', 0, 1000).pageCount).toBe(1);
+      expect(leaderboardPage(db, '2', 'spins', 0, 1000).pageCount).toBe(2);
+
+      db = openDatabase(':memory:');
+      expect(leaderboardPage(db, '2', 'coins', 0, 1000)).toEqual({
+        rows: [],
+        page: 0,
+        pageCount: 1,
+      });
+    });
+
+    it('counts again when a remembered count leads to an empty page', () => {
+      fill(25);
+      expect(leaderboardPage(db, '2', 'coins', 2, 1000).rows).toHaveLength(5);
+      db.update(wallets).set({ departedAt: 1 }).where(gt(wallets.balance, 12)).run();
+
+      const shrunk = leaderboardPage(db, '2', 'coins', 2, 2000);
+      expect(shrunk).toMatchObject({ page: 1, pageCount: 2 });
+      expect(shrunk.rows.map((row) => row.rank)).toEqual([11, 12]);
+      expect(counts(() => leaderboardPage(db, '2', 'coins', 1, 3000))).toBe(0);
+    });
+  });
+
+  it('reads the coins board from its index alone', () => {
+    addWallet('1', 500);
+    addWallet('2', 500);
+    const client = db.$client;
+    const prepare = client.prepare.bind(client);
+    const seen: string[] = [];
+    client.prepare = ((query: string) => {
+      seen.push(query);
+      return prepare(query);
+    }) as typeof client.prepare;
+    leaderboardPage(db, '2', 'coins', 0);
+    leaderboardRank(db, '2', 'coins', '2');
+    client.prepare = prepare;
+
+    const plans = seen
+      .filter((query) => !query.includes('"user_id" = ?'))
+      .map((query) =>
+        (prepare(`explain query plan ${query.replaceAll('?', '1')}`).all() as { detail: string }[])
+          .map((row) => row.detail)
+          .join('\n'),
+      );
+    expect(plans).toHaveLength(4);
+    for (const plan of plans) {
+      expect(plan).toContain('USING COVERING INDEX wallets_guild_balance_idx');
+    }
   });
 });
 

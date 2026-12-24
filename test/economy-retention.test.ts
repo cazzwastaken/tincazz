@@ -153,6 +153,75 @@ describe('pruneHistory', () => {
     expect(ledgerRows()).toEqual([]);
   });
 
+  describe('work for wallets with nothing to delete', () => {
+    /** The statements one run prepares, with how often each was. */
+    async function statements() {
+      const client = db.$client;
+      const prepare = client.prepare.bind(client);
+      const seen = new Map<string, number>();
+      client.prepare = ((query: string) => {
+        seen.set(query, (seen.get(query) ?? 0) + 1);
+        return prepare(query);
+      }) as typeof client.prepare;
+      try {
+        await pruneHistory(db, now);
+      } finally {
+        client.prepare = prepare;
+      }
+      return seen;
+    }
+    const onLedger = (seen: Map<string, number>) =>
+      [...seen].filter(([query]) => /from "?ledger/.test(query));
+    const recent = (members: number) => {
+      for (let n = 0; n < members; n++) rows(`${1000 + n}`, [ledgerCutoff, now], 'bet');
+    };
+
+    it('reads one row and visits no wallet when the first ledger row is not old', async () => {
+      recent(3 * retention.memberBatch);
+
+      const seen = onLedger(await statements());
+
+      expect(seen).toEqual([[expect.stringContaining('order by "ledger"."id" asc'), 1]]);
+      expect(ledgerRows()).toHaveLength(6 * retention.memberBatch);
+    });
+
+    it('runs statements only for the wallets that have something old', async () => {
+      // An old chat row the bonus counts stays for good, so the first row is always old.
+      rows('1', [ledgerCutoff - 1], 'chat');
+      rows('2', times(messagesTarget, ledgerCutoff - 100 * day));
+      recent(3 * retention.memberBatch);
+      rows('3', [ledgerCutoff - 1], 'bet');
+      const kept = ledgerRows().length - 1;
+
+      const seen = onLedger(await statements());
+
+      const deletes = seen.filter(([query]) => query.startsWith('delete'));
+      // The wallet with the old bet: one delete for its other rows, one for its chat rows.
+      expect(deletes.map(([, runs]) => runs)).toEqual([1, 1]);
+      const scans = seen.filter(([query]) => query.includes('from wallets w'));
+      expect(scans).toEqual([[expect.any(String), 1]]);
+      expect(ledgerRows()).toHaveLength(kept);
+      expect(ledgerRows().some((row) => row.userId === '3')).toBe(false);
+    });
+
+    it('finds those wallets on indexes', async () => {
+      rows('1', [ledgerCutoff - 1], 'chat');
+      const [scan] = [...(await statements()).keys()].filter((query) =>
+        query.includes('from wallets w'),
+      );
+      const plan = db.$client
+        .prepare(`explain query plan ${scan}`)
+        .all({ before: 1, kept: 1, last: 0, limit: 1 })
+        .map((row) => (row as { detail: string }).detail);
+
+      expect(plan.filter((step) => step.includes('ledger'))).toEqual([
+        expect.stringContaining('ledger_user_time_idx (guild_id=? AND user_id=? AND created_at<?)'),
+        expect.stringContaining('ledger_chat_idx (guild_id=? AND user_id=? AND created_at<?)'),
+      ]);
+      expect(plan.join()).not.toContain('SCAN l');
+    });
+  });
+
   it('leaves every loyalty result of a giveaway still in play exactly as it was', async () => {
     const age = fc.integer({ min: 0, max: 600 });
     // Bursts, so members land on both sides of the target.

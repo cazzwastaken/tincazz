@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ import {
   pruneSnapshots,
   snapshotDatabase,
 } from '../src/db/backup.js';
-import { closeDatabase, compactDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase, compactDatabase, compactFreeShare, openDatabase } from '../src/db/index.js';
 
 const realMigrations = join(import.meta.dirname, '..', 'drizzle');
 let dir: string;
@@ -198,5 +199,53 @@ describe('deleted data', () => {
       const bytes = existsSync(path) ? readFileSync(path).toString('latin1') : '';
       expect(bytes.includes('SECRET-MARKER')).toBe(false);
     }
+  });
+
+  it('leaves the file as it is after a small purge, and still holds no copy', () => {
+    const file = join(dir, 'small', 'tincazz.db');
+    const db = openDatabase(file);
+    const marker = 'SMALL-MARKER-'.repeat(400);
+    const insert = db.$client.prepare(
+      "INSERT INTO ai_chat_turns (reply_id, guild_id, channel_id, user_id, question, answer, created_at) VALUES (?, 'g', 'c', 'u', ?, 'a', 1)",
+    );
+    for (let n = 0; n < 4; n++) insert.run(`r${n}`, marker);
+    db.$client.pragma('wal_checkpoint(TRUNCATE)');
+    const size = statSync(file).size;
+    db.$client.exec('DELETE FROM ai_chat_turns');
+
+    expect(compactDatabase(db)).toBe(false);
+
+    expect(Number(db.$client.pragma('freelist_count', { simple: true }))).toBeGreaterThan(0);
+    expect(statSync(file).size).toBe(size);
+    expect(statSync(`${file}-wal`).size).toBe(0);
+    closeDatabase(db);
+    for (const name of ['', '-wal']) {
+      const path = `${file}${name}`;
+      const bytes = existsSync(path) ? readFileSync(path).toString('latin1') : '';
+      expect(bytes.includes('SMALL-MARKER')).toBe(false);
+    }
+  });
+
+  it('gives the space back once over a quarter of the file is free', () => {
+    const file = join(dir, 'large', 'tincazz.db');
+    const db = openDatabase(file);
+    const insert = db.$client.prepare(
+      "INSERT INTO ai_chat_turns (reply_id, guild_id, channel_id, user_id, question, answer, created_at) VALUES (?, 'g', 'c', 'u', ?, 'a', 1)",
+    );
+    for (let n = 0; n < 400; n++) insert.run(`r${n}`, 'LARGE-MARKER-'.repeat(400));
+    db.$client.pragma('wal_checkpoint(TRUNCATE)');
+    const size = statSync(file).size;
+    db.$client.exec('DELETE FROM ai_chat_turns');
+    const pages = Number(db.$client.pragma('page_count', { simple: true }));
+    expect(Number(db.$client.pragma('freelist_count', { simple: true }))).toBeGreaterThan(
+      pages * compactFreeShare,
+    );
+
+    expect(compactDatabase(db)).toBe(true);
+
+    expect(db.$client.pragma('freelist_count', { simple: true })).toBe(0);
+    expect(statSync(file).size).toBeLessThan(size / 2);
+    closeDatabase(db);
+    expect(readFileSync(file).toString('latin1').includes('LARGE-MARKER')).toBe(false);
   });
 });

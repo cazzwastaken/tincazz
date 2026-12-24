@@ -37,25 +37,67 @@ async function prunePlays(
 }
 
 /**
+ * The next `memberBatch` wallets by rowid, each with whether its ledger may hold rows to delete: a
+ * row other than `chat` older than `before`, or more old `chat` rows than the bonus counts. One
+ * statement of index lookups, so the wallets with nothing old cost no statement of their own.
+ */
+const walletsToPrune = `
+  select w.rowid as rowid, w.guild_id as guildId, w.user_id as userId,
+    exists (
+      select 1 from ledger l
+      where l.guild_id = w.guild_id and l.user_id = w.user_id
+        and l.created_at < @before and l.reason <> 'chat'
+    ) or exists (
+      select 1 from ledger l
+      where l.guild_id = w.guild_id and l.user_id = w.user_id
+        and l.reason = 'chat' and l.created_at < @before
+      order by l.created_at desc limit 1 offset @kept
+    ) as old
+  from wallets w where w.rowid > @last order by w.rowid limit @limit`;
+
+interface WalletToPrune {
+  rowid: number;
+  guildId: string;
+  userId: string;
+  old: number;
+}
+
+/**
  * Deletes ledger rows older than `before`, wallet by wallet. A member's `chat` rows are the
  * giveaway loyalty bonus's message count: of those before both `before` and every giveaway still
  * in play, the newest `messagesTarget` stay, so no bonus changes. A run cut short by the bound
- * starts over next time; members already done cost two index lookups.
+ * starts over next time. Ids are handed out in time order, so nothing is old while the first row
+ * is not; after that only the wallets `walletsToPrune` flags are worked on.
  */
 async function pruneLedger(
   db: Db,
   before: number,
   { batch, memberBatch, maxRowsPerRun }: Limits,
 ): Promise<number> {
+  const first = db
+    .select({ createdAt: ledger.createdAt })
+    .from(ledger)
+    .orderBy(asc(ledger.id))
+    .limit(1)
+    .get();
+  if (!first || first.createdAt >= before) return 0;
+  const candidates = db.$client.prepare<
+    { before: number; kept: number; last: number; limit: number },
+    WalletToPrune
+  >(walletsToPrune);
   const chatBefore = new Map<string, number>();
   let removed = 0;
   let last = 0;
   for (;;) {
-    const members = db.all<{ rowid: number; guildId: string; userId: string }>(
-      sql`select rowid, guild_id as guildId, user_id as userId from wallets where rowid > ${last} order by rowid limit ${memberBatch}`,
-    );
-    for (const { rowid, guildId, userId } of members) {
+    const members = candidates.all({
+      before,
+      kept: giveaway.loyalty.messagesTarget,
+      last,
+      limit: memberBatch,
+    });
+    for (const { rowid, guildId, userId, old } of members) {
       last = rowid;
+      if (!old) continue;
       const member = and(eq(ledger.guildId, guildId), eq(ledger.userId, userId));
       for (;;) {
         const others = db
