@@ -1,9 +1,6 @@
 import { container } from '@sapphire/framework';
 import { type Client, MessageType } from 'discord.js';
-import type { Db } from '../../db/index.js';
 import { honeypot } from '../honeypot/store.js';
-import type { ConfigEvent } from '../logs/events.js';
-import { logConfig } from '../logs/send.js';
 import { blockedReasons, missingPermissions, noticedReasons } from './blocked.js';
 import {
   type HallCardInput,
@@ -20,14 +17,13 @@ import { createHallDiscord } from './discord.js';
 import { type ChannelFacts, channelEligibility, eligibility } from './eligibility.js';
 import {
   type HallChannelInfo,
-  type HallDiscord,
   type HallFile,
-  type HallLogger,
   type HallPost,
   type HallSourceMessage,
   hallErrorKind,
 } from './port.js';
-import { Debouncer, JobQueue, KeyedLock, TtlLru } from './queue.js';
+import { Debouncer, JobQueue } from './queue.js';
+import { createHallState, type HallJob, type HallRunnerDeps, keyOf } from './runner-state.js';
 import {
   countdown,
   type EmojiCount,
@@ -57,18 +53,7 @@ import {
   setHallRenderedHash,
 } from './store.js';
 
-/** One piece of work for a message: what changed since the card was last drawn. */
-export interface HallJob {
-  guildId: string;
-  channelId: string;
-  messageId: string;
-  /** A reaction was added: look for a new peak (and induct a message not yet in the hall). */
-  reaction: boolean;
-  /** The source message was edited: draw the card again. */
-  edit: boolean;
-  /** A reaction was removed: only refreshes an inducted message. */
-  refresh: boolean;
-}
+export type { HallJob, HallRunnerDeps } from './runner-state.js';
 
 export interface HallReactionAdd {
   guildId: string;
@@ -80,15 +65,6 @@ export interface HallReactionAdd {
   isBot: boolean;
   burst: boolean;
   emoji?: { id: string | null; name: string | null } | undefined;
-}
-
-export interface HallRunnerDeps {
-  db: Db;
-  discord: HallDiscord;
-  logger: HallLogger;
-  now?: () => number;
-  /** Where blocked notices go: the config log channel by default. */
-  report?: (guildId: string, event: ConfigEvent, now: number) => void;
 }
 
 export interface HallRunner {
@@ -114,19 +90,12 @@ export interface HallRunner {
   stop(): void;
 }
 
-const keyOf = (guildId: string, messageId: string) => `${guildId}:${messageId}`;
-
 const mergeJobs = (a: HallJob, b: HallJob): HallJob => ({
   ...b,
   reaction: a.reaction || b.reaction,
   edit: a.edit || b.edit,
   refresh: a.refresh || b.refresh,
 });
-
-interface Counter {
-  remaining: number;
-  threshold: number;
-}
 
 interface Tallied {
   tally: ReactorTally;
@@ -137,85 +106,7 @@ interface Tallied {
 }
 
 export function createHallRunner(deps: HallRunnerDeps): HallRunner {
-  const { db, discord, logger } = deps;
   const now = deps.now ?? Date.now;
-  const lock = new KeyedLock();
-  const counters = new TtlLru<Counter>(config.counterCacheSize, config.counterTtlMs, now);
-  /** When a posted message was last read and redrawn, whatever the reason. */
-  const lastSync = new TtlLru<number>(config.counterCacheSize, config.counterTtlMs, now);
-  /** When its reactors were last counted. */
-  const lastCount = new TtlLru<number>(config.counterCacheSize, config.counterTtlMs, now);
-  /** The per emoji counts its card shows, so an edit can redraw it without counting again. */
-  const breakdowns = new TtlLru<readonly EmojiCount[]>(
-    config.counterCacheSize,
-    config.counterTtlMs,
-    now,
-  );
-  /**
-   * Authors that turned out to be bots, apps or webhooks (or this bot): a fetch only ever has to
-   * find that out once, then every later reaction on their messages is dropped unread.
-   */
-  const botAuthors = new TtlLru<true>(config.botAuthorCacheSize, config.botAuthorTtlMs, now);
-  const failures = new Map<string, number>();
-  const report =
-    deps.report ??
-    ((guildId: string, event: ConfigEvent, at: number) => void logConfig(guildId, event, at));
-  /**
-   * Source channels (`guild:channel`) and guilds with no allowed channel (`guild:none`) staff were
-   * just told about, so a busy channel or server does not flood the config log.
-   */
-  const noticed = new TtlLru<true>(1000, config.blockedNoticeMs, now);
-  type ChannelPair = [HallChannelInfo | undefined, HallChannelInfo | undefined];
-  /** Share a pending permission recheck and limit repeat REST lookups on a persistent mismatch. */
-  const rechecks = new TtlLru<Promise<ChannelPair> | true>(1000, config.blockedNoticeMs, now);
-  /** How often a redraw was put off for an image that failed to download, per message. */
-  const imageRetries = new TtlLru<number>(config.counterCacheSize, config.counterTtlMs, now);
-  /**
-   * Source channels (and parents of threads) that were deleted a moment ago. An induction that
-   * read its message before the delete event must not claim, or keep, a card for it.
-   */
-  const deletedChannels = new TtlLru<true>(1000, config.deletedChannelMemoryMs, now);
-  let stopped = false;
-
-  /* ------------------------------------------------------------ failure memory */
-
-  const noteFailure = (channelId: string) => {
-    if (failures.size >= 1000) {
-      for (const [id, until] of failures) if (until <= now()) failures.delete(id);
-    }
-    failures.set(channelId, now() + config.failureMemoryMs);
-  };
-  const isFailing = (channelId: string) => {
-    const until = failures.get(channelId);
-    if (until === undefined) return false;
-    if (until <= now()) {
-      failures.delete(channelId);
-      // Reactions dropped while it failed never reached a countdown: none can be trusted now.
-      counters.clear();
-      return false;
-    }
-    return true;
-  };
-
-  /** Whether an author is known to be a bot, an app, a webhook or this bot, without a request. */
-  const isKnownBot = (userId: string) =>
-    userId === discord.botId ||
-    botAuthors.get(userId) !== undefined ||
-    discord.isKnownBotUser(userId);
-
-  /**
-   * Whether a fetched message was written by a bot, an app, a webhook or this bot, as the
-   * eligibility guards see it. Remembers the author, so their next reactions skip the fetch.
-   */
-  const authorFacts = (message: HallSourceMessage) => {
-    const bot = message.author.bot || message.author.id === discord.botId;
-    if (bot || message.author.webhook) botAuthors.set(message.author.id, true);
-    return { bot, webhook: message.author.webhook };
-  };
-
-  const sourceDeleted = (channelId: string, parentId: string | undefined) =>
-    deletedChannels.get(channelId) !== undefined ||
-    (parentId !== undefined && deletedChannels.get(parentId) !== undefined);
 
   /* -------------------------------------------------------------- queue plumbing */
 
@@ -235,68 +126,41 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     merge: mergeJobs,
     now,
     fire: (key, job) => {
-      if (stopped) return;
+      if (state.stopped) return;
       if (queue.push(job) === 'dropped') {
         // The next reaction triggers it again, so nothing may keep it from being counted.
-        counters.delete(key);
+        state.counters.delete(key);
         logger.debug(`Hall of Fame queue is full, dropped message ${job.messageId}`);
       }
     },
   });
 
-  const forget = (key: string) => {
-    debouncer.cancel(key);
-    counters.delete(key);
-    lastSync.delete(key);
-    lastCount.delete(key);
-    breakdowns.delete(key);
-    imageRetries.delete(key);
-  };
-
-  /** Tells staff why a reacted-to message of a channel cannot reach the hall. */
-  function noticeBlocked(job: HallJob, reasons: string[]) {
-    const { guildId, channelId, messageId } = job;
-    const key = `${guildId}:${channelId}`;
-    if (noticed.get(key)) return;
-    noticed.set(key, true);
-    report(guildId, { type: 'hall_blocked', guildId, channelId, messageId, reasons }, now());
-  }
-
-  /** Tells staff that people react in a server whose hall has no allowed channel to induct from. */
-  function noticeNoAllowedChannels(guildId: string, hallChannelId: string) {
-    const key = `${guildId}:none`;
-    if (noticed.get(key)) return;
-    noticed.set(key, true);
-    report(guildId, { type: 'hall_no_allowed_channels', guildId, hallChannelId }, now());
-  }
-
-  /* ----------------------------------------------------------------- Discord I/O */
-
-  async function channelInfo(guildId: string, channelId: string, refresh = false) {
-    try {
-      return await discord.channel(guildId, channelId, refresh);
-    } catch (error) {
-      const kind = hallErrorKind(error);
-      if (kind === 'unknown-channel' || kind === 'forbidden') {
-        noteFailure(channelId);
-        logger.debug(`Hall of Fame cannot see channel ${channelId} (${kind})`);
-      } else {
-        logger.warn(`Hall of Fame could not look up channel ${channelId}`, error);
-      }
-      return undefined;
-    }
-  }
-
-  async function discardHallMessage(entry: Pick<HallEntry, 'hallChannelId' | 'hallMessageId'>) {
-    if (entry.hallMessageId === null) return;
-    try {
-      await discord.deleteHall(entry.hallChannelId, entry.hallMessageId);
-    } catch (error) {
-      if (hallErrorKind(error) !== 'unknown-message') {
-        logger.warn(`Hall of Fame could not delete hall message ${entry.hallMessageId}`, error);
-      }
-    }
-  }
+  const state = createHallState(deps, debouncer);
+  const {
+    db,
+    discord,
+    logger,
+    lock,
+    counters,
+    lastSync,
+    lastCount,
+    breakdowns,
+    failures,
+    noticed,
+    rechecks,
+    imageRetries,
+    deletedChannels,
+    noteFailure,
+    isFailing,
+    isKnownBot,
+    authorFacts,
+    sourceDeleted,
+    forget,
+    noticeBlocked,
+    noticeNoAllowedChannels,
+    channelInfo,
+    discardHallMessage,
+  } = state;
 
   /** Counts distinct people over the emoji of a message; throws if a fetch fails. */
   async function tallyReactors(
@@ -868,10 +732,10 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   }
 
   async function processJob(job: HallJob): Promise<void> {
-    if (stopped) return;
+    if (state.stopped) return;
     const key = keyOf(job.guildId, job.messageId);
     await lock.run(key, async () => {
-      if (stopped) return;
+      if (state.stopped) return;
       const entry = getHallEntry(db, job.guildId, job.messageId);
       if (!entry) {
         if (job.reaction) await induct(job);
@@ -885,7 +749,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   /* ---------------------------------------------------------------------- events */
 
   function onReactionAdd(event: HallReactionAdd): void {
-    if (stopped) return;
+    if (state.stopped) return;
     const { guildId, channelId, messageId } = event;
     if (event.burst || event.isBot || event.userId === discord.botId) return;
     if (event.messageAuthorId !== undefined) {
@@ -952,7 +816,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   }
 
   function onReactionChange(event: { guildId: string; channelId: string; messageId: string }) {
-    if (stopped || isFailing(event.channelId)) return;
+    if (state.stopped || isFailing(event.channelId)) return;
     // With no hall channel (cleared) reactions are not followed at all: a recount would also pick
     // up reactions added since, which the clear promised to ignore. Edits and deletes still are.
     if (hallSettings(db, event.guildId).channelId === undefined) return;
@@ -969,7 +833,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   }
 
   function onMessageUpdate(guildId: string, messageId: string) {
-    if (stopped) return;
+    if (state.stopped) return;
     const entry = getHallEntry(db, guildId, messageId);
     if (entry?.status !== 'posted') return;
     debouncer.schedule(keyOf(guildId, messageId), {
@@ -1145,7 +1009,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
   async function recover(options: { all?: boolean } = {}) {
     const claims = abandonedHallClaims(db, options.all ? now() + 1 : now() - config.publishStaleMs);
     for (const claim of claims) {
-      if (stopped) return;
+      if (state.stopped) return;
       try {
         await recoverClaim(claim, options.all === true);
       } catch (error) {
@@ -1176,7 +1040,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     },
     idle: () => queue.idle(),
     stop: () => {
-      stopped = true;
+      state.stopped = true;
       debouncer.clear();
       queue.clear();
     },
