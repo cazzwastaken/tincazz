@@ -7,7 +7,7 @@ import type { Raster } from './raster.js';
 
 /**
  * Two-image ops (`/ship`, `/act`): both avatars are downloaded in one queued job
- * (`producePairImage` in `discord.ts`), then drawn onto a canvas of the op's own. These are the
+ * (`producePairImage` in `discord-produce.ts`), then drawn onto a canvas of the op's own. These are the
  * shared pieces: an avatar cut to a disc, and an encode ladder for frames the op draws itself
  * (there is no source size to follow, so it redraws at a smaller scale instead of re-decoding).
  */

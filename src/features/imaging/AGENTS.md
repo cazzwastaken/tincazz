@@ -40,8 +40,13 @@ The detail is in `docs/internals/`. Read the file before changing its area:
 - The job queue (timeout, concurrency, per-user lock), the `cap:*` caption modal custom IDs,
   pending caption snapshots (`pending-captions.ts`: the "Caption message" target where the bot has
   no cached guild or cannot see the channel, per user and message, 15 minutes, 5 per user, 500 at
-  most, lost on restart) and the Discord adapters.
-- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord.ts`): both
+  most, lost on restart).
+- The Discord adapters, each importing only the ones before it: `discord-inputs.ts` (attachments,
+  stickers, avatars, a prefix reply, `messageInputs`, `interactionInputs`, mention names),
+  `discord-messages.ts` (`messageSnapshot`, `linkedMessage` and the read checks),
+  `discord-produce.ts` (`queuedJob` and the `produce*` family) and `discord-replies.ts`
+  (`canAttachFiles`, the prefix cards, `replyWithImage`).
+- Two-image ops (two avatars on one drawn canvas) use `producePairImage` (`discord-produce.ts`): both
   avatars are downloaded in one queued job through the allowlist (once when they are the same; a
   missing or broken one is `null` and drawn as a placeholder), then the op draws its own canvas.
   `pair.ts` has the shared parts: `avatarDisc` (first frame cut to a circle) and `encodeDrawn`,

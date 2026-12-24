@@ -11,7 +11,7 @@ import { checkUrl, type UrlCheck } from './urls.js';
 
 type Allowed = Extract<UrlCheck, { ok: true }>;
 
-/** A Discord message as plain data, gathered by the adapters in `discord.ts`. */
+/** A Discord message as plain data, gathered by the adapters in `discord-messages.ts`. */
 export interface MessageSnapshot {
   author: {
     name: string;
