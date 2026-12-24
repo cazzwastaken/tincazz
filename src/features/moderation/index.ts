@@ -28,20 +28,17 @@ export {
   escalationRuleText,
 } from './escalation-rules.js';
 export { escalationAddCommand, escalationRemoveCommand } from './escalation-settings.js';
+export { onLogMessageBulkDelete, onLogMessageDelete } from './log-tamper.js';
+export { type DeletedText, deletedText } from './log-tamper-cards.js';
+export { type DeleterFact, resolveDeleter } from './log-tamper-deleter.js';
 export {
-  type DeletedText,
-  type DeleterFact,
-  deletedText,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperDestination,
   type LogTamperMember,
   type LogTamperPorts,
   logTamperLimits,
-  onLogMessageBulkDelete,
-  onLogMessageDelete,
-  resolveDeleter,
-} from './log-tamper.js';
+} from './log-tamper-ports.js';
 export { historyButton, historyMenu, memberModerationCommand } from './member-command.js';
 export { memberLimits } from './member-inputs.js';
 export {

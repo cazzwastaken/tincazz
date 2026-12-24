@@ -12,17 +12,18 @@ import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import {
+  onLogMessageBulkDelete,
+  onLogMessageDelete,
+} from '../src/features/moderation/log-tamper.js';
+import { recordDelete, resolveDeleter } from '../src/features/moderation/log-tamper-deleter.js';
+import {
   cachedRoster,
   type LogTamperAuditEntry,
   type LogTamperAuditRead,
   type LogTamperMember,
   type LogTamperPorts,
   logTamperLimits,
-  onLogMessageBulkDelete,
-  onLogMessageDelete,
-  recordDelete,
-  resolveDeleter,
-} from '../src/features/moderation/log-tamper.js';
+} from '../src/features/moderation/log-tamper-ports.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 
 const ids = {

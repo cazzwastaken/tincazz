@@ -8,7 +8,8 @@ import {
 } from 'discord.js';
 import type { ModEvent } from '../logs/events.js';
 import { messageLogsMode } from '../settings/store.js';
-import { auditFacts, type LogTamperAuditRead, recordDelete, resolveDeleter } from './log-tamper.js';
+import { recordDelete, resolveDeleter } from './log-tamper-deleter.js';
+import { auditFacts, type LogTamperAuditRead } from './log-tamper-ports.js';
 import {
   type LoggedAttachment,
   type MessageLogFile,

@@ -48,12 +48,16 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
 - Text shown in Markdown goes through `staffText` (staff-written) or `literalText` (both in
   `staff-text.ts`; a deleted message's excerpt), never bare `escapeMarkdown`: after `<:` or `<a:`
   it leaves every later `_` live, and one of a run of four `_` or `*`. Names use `markdownName`.
-- The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper.ts`) name the server
+- The punishment DM (`member-notify.ts`) and the log tamper DMs (`log-tamper-cards.ts`) name the server
   through `serverName` (`ui/names.ts`), so a server name never renders as a link, invite or
   markup; reasons go through `staffText`. The deleted text in a log tamper DM is anyone's words
   (any member who can post in a log channel), so it goes in a code block (`excerpt`: a zero-width
   space after every backtick, so it cannot close the fence) and is cut to the room the card
   leaves, never the card itself: the closing fence and the real channel link always survive.
+- Log tamper alerts: `log-tamper.ts` (the delete handlers and bursts), `log-tamper-ports.ts`
+  (limits, the Discord access a test replaces, the admin roster), `log-tamper-deleter.ts` (who
+  deleted it, from the audit log) and `log-tamper-cards.ts` (the DM cards). The container fields
+  are declared in the file that uses them.
 - Log tamper alerts are throttled per server (`log-tamper.ts`): the first is sent at once, then
   every deletion is counted synchronously (before any await) into a summary per
   `burstWindowMs`. Held deletions do no per-message audit lookup (one read per summary) and are
