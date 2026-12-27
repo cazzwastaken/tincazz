@@ -32,6 +32,8 @@ Rules and payouts: [games](docs/games.md).
 - `/balance`, `/daily`, `/collect`, `/bailout`: earn and check your coins, plus a little for
   chatting. Also `?balance` / `?bal`, `?daily`, `?collect` and `?bailout`. The daily card has
   **Collect** and **Remind me** buttons.
+- `/shop` (or `?shop`): spend coins on a streak freeze, which saves your daily streak when you miss
+  a day.
 - `/coins history`: privately see your latest 10 coin changes in this server.
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or
   Stats for theirs). Also `?stats` / `?rank` / `?profile` and `?top` / `?lb` / `?leaderboard`

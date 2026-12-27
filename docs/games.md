@@ -128,6 +128,30 @@ Under the result, only the player who rolled can use:
 - **Change call** is a menu of the 14 calls with their odds. It only changes the `Next:` call on the
   card; nothing is rolled or charged until Roll again or Double is pressed.
 
+## Shop
+
+`/shop` (only you see it) or `?shop` (in the channel) spends your coins. Pick something to see its
+price and the balance it would leave; only the **Buy** button there charges you. Coins spent in the
+shop are gone: they do not go to the pot, and they do not count as gambling for cashback. If
+something changed since the card was shown, nothing is charged. `/coins history` lists every
+purchase. The shop works in every channel, like `/balance`.
+
+### Streak freeze
+
+A streak freeze costs 2,500 coins and saves your daily streak when you miss one day (days are UTC).
+
+- You can hold one. `/stats` shows when you do.
+- Your next `/daily` uses it by itself when exactly one day was missed: the streak continues, and
+  the card says so. The missed day itself pays nothing.
+- If you missed more than one day the streak starts over, and you keep the freeze.
+- You can still buy one the day after the missed day, before you claim.
+
+It keeps a streak; it does not make coins. Letting a streak of 7 or more days go costs 1,575 daily
+coins over the six days it takes to grow back (450, 375, 300, 225, 150 and 75). Someone who also
+takes one bailout on each of those days loses up to 550 more of its streak bonus, 2,125 in all,
+still less than the price. Missing days on purpose always loses: each one costs that day's claim
+(925 coins at 7 days) and a new freeze.
+
 ## Leaderboards
 
 `/leaderboard` (or `?top`, `?lb`, `?leaderboard`, then a board) ranks the players of one server.

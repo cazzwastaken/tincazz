@@ -28,6 +28,7 @@ import { InvalidBetError, settleSpin } from '../src/features/gamba/index.js';
 import { maxPotWin, potContribution } from '../src/features/gamba/pot.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import { markDeparted, markPresent, members } from '../src/features/members/index.js';
+import { buyStreakFreeze, freezeOffer, streakFreeze } from '../src/features/shop/index.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
 import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
@@ -122,6 +123,12 @@ const op = fc.oneof(
   fc.record({ kind: fc.constant('daily' as const), who }),
   fc.record({ kind: fc.constant('bailout' as const), who }),
   fc.record({ kind: fc.constant('collect' as const), who }),
+  // `stale` presses an old card: another price, or another daily claim.
+  fc.record({
+    kind: fc.constant('buyFreeze' as const),
+    who,
+    stale: fc.constantFrom('no' as const, 'no' as const, 'price' as const, 'token' as const),
+  }),
   fc.record({ kind: fc.constant('chat' as const), who }),
   fc.record({
     kind: fc.constant('admin' as const),
@@ -293,9 +300,35 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       expect(walletDelta(db, mark) + potGain, 'a challenge conserves coins').toBe(0);
       return;
     }
-    case 'daily':
-      claimDaily(db, guildId, userId, now);
+    case 'daily': {
+      const before = findWallet(db, guildId, userId);
+      const missed =
+        before?.lastDailyAt == null ? undefined : utcDay(now) - utcDay(before.lastDailyAt) - 1;
+      const claim = claimDaily(db, guildId, userId, now);
+      const saves = missed === 1 && before?.streakFreeze === true;
+      expect(claim.freezeUsed, 'a freeze is used for exactly one missed day').toBe(saves);
+      expect(claim.streak).toBe(missed === 0 || saves ? (before?.dailyStreak ?? 0) + 1 : 1);
+      expect(findWallet(db, guildId, userId)?.streakFreeze).toBe(
+        before?.streakFreeze === true && !saves,
+      );
       return;
+    }
+    case 'buyFreeze': {
+      const before = findWallet(db, guildId, userId);
+      const offer = freezeOffer(
+        before ?? { dailyStreak: 0, lastDailyAt: null, streakFreeze: false },
+      );
+      const shown = {
+        price: step.stale === 'price' ? offer.price - 1 : offer.price,
+        token: step.stale === 'token' ? `${offer.token}x` : offer.token,
+      };
+      const balance = buyStreakFreeze(db, { guildId, userId }, shown, now);
+      expect(step.stale, 'an old card never buys').toBe('no');
+      expect(before?.streakFreeze ?? false, 'one freeze at a time').toBe(false);
+      expect(balance).toBe((before?.balance ?? startingBalance) - streakFreeze.price);
+      expect(findWallet(db, guildId, userId)).toMatchObject({ balance, streakFreeze: true });
+      return;
+    }
     case 'bailout':
       claimBailout(db, guildId, userId, now);
       return;
@@ -339,6 +372,7 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       const { balance: _was, ...restBefore } = walletBefore ?? {
         balance: 0,
         dailyStreak: 0,
+        streakFreeze: false,
         lastDailyAt: null,
         lastBailoutAt: null,
         lastChatRewardAt: null,
@@ -484,6 +518,9 @@ function expectInvariants(db: Db): void {
   }
   for (const row of db.select().from(pots).all()) {
     expect(row.amount).toBeGreaterThanOrEqual(pot.seed);
+  }
+  for (const row of ledgerRows.filter((entry) => entry.reason === 'shop_freeze')) {
+    expect(row.delta, 'a freeze burns its whole price').toBe(-streakFreeze.price);
   }
   for (const row of ledgerRows.filter((entry) => entry.reason === 'giveaway')) {
     expect(row.delta, 'a giveaway prize only credits').toBeGreaterThan(0);

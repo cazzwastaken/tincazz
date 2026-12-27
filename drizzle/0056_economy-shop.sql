@@ -1,0 +1,1 @@
+ALTER TABLE `wallets` ADD `streak_freeze` integer DEFAULT false NOT NULL;

@@ -28,6 +28,7 @@ export const ledgerReasons = [
   'admin_take',
   'pruned',
   'giveaway', // a giveaway's coin prize, minted for each winner
+  'shop_freeze', // `/shop`: spent coins are burned
 ] as const;
 // 'free' is legacy (free spins are gone); old rows keep it.
 export const spinModes = ['free', 'wager'] as const;
@@ -52,6 +53,8 @@ export const wallets = sqliteTable(
     balance: integer('balance').notNull(),
     dailyStreak: integer('daily_streak').notNull().default(0),
     lastDailyAt: integer('last_daily_at'),
+    /** Holds a streak freeze (`/shop`), used by the next daily after one missed UTC day. */
+    streakFreeze: integer('streak_freeze', { mode: 'boolean' }).notNull().default(false),
     lastBailoutAt: integer('last_bailout_at'),
     lastChatRewardAt: integer('last_chat_reward_at'),
     lastCollectAt: integer('last_collect_at'),

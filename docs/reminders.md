@@ -28,8 +28,9 @@ channel, it comes by DM instead.
 
 The card of a successful `/daily` (or `?daily`) has a **Remind me** button, for the person who
 claimed. It saves one reminder, by DM, for when your next daily opens (midnight UTC). It says until
-when you can claim it to keep your streak: the end of that UTC day. Pressing it again does not make
-a second one. It is an ordinary reminder: it counts toward your 25, and `/remind list` and
+when you can claim it to keep your streak: the end of that UTC day. If you hold a
+[streak freeze](games.md#streak-freeze), it adds that one missed day is covered. Pressing it again
+does not make a second one. It is an ordinary reminder: it counts toward your 25, and `/remind list` and
 `/remind cancel` work on it. Keep DMs from the server open, or it cannot reach you.
 
 ## When it arrives

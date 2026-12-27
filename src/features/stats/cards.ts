@@ -85,7 +85,7 @@ export function profileCard(
     `Coinflips **${coins(profile.flips)}** · won **${coins(profile.flipWins)}** · net **${signed(profile.flipWon - profile.flipWagered)}**`,
     `Dice **${coins(profile.rolls)}** · won **${coins(profile.rollWins)}** · net **${signed(profile.rollWon - profile.rollWagered)}**`,
     ...(recent.length > 0 ? [['### Recent', ...recent.map(recentLine)].join('\n')] : []),
-    `-# Daily streak: ${profile.dailyStreak} ${days}`,
+    `-# Daily streak: ${profile.dailyStreak} ${days}${profile.streakFreeze ? ' · ❄️ freeze held' : ''}`,
   ).spliceComponents(0, 0, header);
 }
 

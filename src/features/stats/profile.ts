@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/index.js';
 import { playerStats } from '../../db/schema.js';
-import { findWallet, utcDay } from '../economy/index.js';
+import { findWallet, streakState } from '../economy/index.js';
 import { leaderboardRank } from './leaderboard.js';
 
 export interface PlayerProfile {
@@ -9,6 +9,8 @@ export interface PlayerProfile {
   /** The coins board rank; unset for an empty wallet (the board ranks only a balance above 0). */
   rank: number | undefined;
   dailyStreak: number;
+  /** Holds a streak freeze (`/shop`). */
+  streakFreeze: boolean;
   spins: number;
   wins: number;
   jackpots: number;
@@ -43,11 +45,11 @@ export function playerProfile(
     .from(playerStats)
     .where(and(eq(playerStats.guildId, guildId), eq(playerStats.userId, userId)))
     .get();
-  const streakAlive = wallet.lastDailyAt !== null && utcDay(now) - utcDay(wallet.lastDailyAt) <= 1;
   return {
     balance: wallet.balance,
     rank,
-    dailyStreak: streakAlive ? wallet.dailyStreak : 0,
+    dailyStreak: streakState(wallet, now).live,
+    streakFreeze: wallet.streakFreeze,
     spins: stats?.spins ?? 0,
     wins: stats?.wins ?? 0,
     jackpots: stats?.jackpots ?? 0,

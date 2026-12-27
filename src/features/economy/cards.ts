@@ -58,6 +58,7 @@ const ledgerReasonLabels: Record<LedgerReason, string> = {
   admin_take: 'Moderator deduction',
   pruned: 'Wallet removed',
   giveaway: 'Giveaway prize',
+  shop_freeze: 'Shop: streak freeze',
 };
 
 export function coinHistoryCard(entries: CoinHistoryEntry[]) {
@@ -84,6 +85,9 @@ export function dailyCard(result: DailyResult, userId: string) {
     accents.win,
     '## Daily claimed',
     `+${coins(result.amount)} coins · streak ${result.streak} ${unit}`,
+    ...(result.freezeUsed
+      ? ['❄️ Your streak freeze covered the day you missed. Get another in `/shop`.']
+      : []),
     ...(result.cashback > 0 ? [`+${coins(result.cashback)} cashback on yesterday's losses`] : []),
     `-# Balance: ${coins(result.balance)} · next claim ${discordTime(result.nextAt)}`,
   ).addActionRowComponents(

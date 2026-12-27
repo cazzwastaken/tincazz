@@ -107,6 +107,7 @@ describe('database', () => {
       userId: 'u',
       balance: 100,
       dailyStreak: 0,
+      streakFreeze: false,
       lastDailyAt: null,
       lastBailoutAt: null,
       lastChatRewardAt: null,

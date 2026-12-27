@@ -1,6 +1,7 @@
 # economy: wallets, the ledger and the faucets
 
-The only code that changes balances (`features/guilds` `purgeGuild` deletes a departed server's
+The only code that changes balances (what coins buy is in `features/shop`, which spends through
+`debit`; `features/guilds` `purgeGuild` deletes a departed server's
 wallets and ledger; `prune.ts` removes a departed member). Wallets are created with the starting
 balance and a `start` row (`wallets.ts`); `credit` and `debit` (`ledger.ts`) change a balance and
 append its ledger row together; `settleStake` takes a game's bet and then pays its payouts: it opens no
@@ -24,6 +25,9 @@ the wallet or writes that column.
 called inside the draw's transaction, or the one of the entry that fills a drop), `history.ts`
 the player-visible `/coins history`, and
 `rounding.ts` unbiased whole-coin rounding (coinflip rake, dice).
+
+`streak.ts` `streakState` is the one rule for the daily streak, streak freeze included: the claim,
+the bailout bonus, `/stats` and the reminder all ask it. Never compare claim days anywhere else.
 
 `claims.ts` `runClaim` is the one claim path of the slash commands, `?daily` / `?collect` /
 `?bailout` and the daily card's Collect button. `player-arg.ts` `playerArg` reads whose card
