@@ -9,38 +9,86 @@ permissions:
   contents: read
 
 jobs:
+  # Before anything that waits in a concurrency group: a re-run of an old commit stops here, so it
+  # cannot take the place of a newer run waiting for its turn.
+  tip:
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      # `latest` and the server follow the newest commit of main. A run for an older one (re-run, or
+      # overtaken by a merge) skips the rest: the run of the newer commit publishes and deploys.
+      # Asked again right before the publish and the deploy. A failed lookup fails the job.
+      - &tip
+        name: Check this commit is still the tip of its branch
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)"
+          if [[ ! "$tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the tip of $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "current=false" >> "$GITHUB_OUTPUT"
+          message="Skipped: $GITHUB_SHA is no longer the tip of $GITHUB_REF_NAME ($tip is), whose own run publishes and deploys."
+          echo "::notice title=Outdated commit::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+
   check:
+    needs: tip
+    if: needs.tip.outputs.current == 'true'
     uses: ./.github/workflows/ci.yml
 
   publish:
     needs: check
     runs-on: ubuntu-latest
-    # One publish per ref at a time, in push order: a slower older build must not take `latest`
-    # after a newer one, or the deploy would pull the older image.
+    # One publish per ref at a time, so a slower older build cannot take `latest` after a newer one.
+    # `queue: max` keeps every waiting run: by default a later arrival cancels the one waiting, which
+    # may be the newest commit.
     concurrency:
       group: publish-${{ github.ref }}
       cancel-in-progress: false
+      queue: max
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
     # Only this job pushes to GHCR; the checks and the deploy get read access alone.
     permissions:
       contents: read
       packages: write
     steps:
+      - *tip
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.tip.outputs.current == 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.tip.outputs.current == 'true'
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.tip.outputs.current == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        if: steps.tip.outputs.current == 'true'
         with:
           images: ghcr.io/${{ github.repository }}
+          # Only the raw rule below may set `latest`: by default the semver rule adds it for a tag.
+          flavor: latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
             type=semver,pattern={{version}}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.tip.outputs.current == 'true'
         with:
           context: .
           push: true
@@ -51,16 +99,19 @@ jobs:
 
   deploy:
     needs: publish
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.publish.outputs.current == 'true'
     runs-on: ubuntu-latest
     environment: production
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+      queue: max
     steps:
+      - *tip
       # The key in authorized_keys is pinned to a forced command (pull, up -d, prune), so the
       # command passed to ssh below is ignored by the server.
       - name: Deploy over SSH
+        if: steps.tip.outputs.current == 'true'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
