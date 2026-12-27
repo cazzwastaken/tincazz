@@ -13,7 +13,7 @@ import {
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeUser } from './support/interaction.js';
-import { makeModWorld, modIds } from './support/moderation.js';
+import { makeModWorld, member, modIds } from './support/moderation.js';
 
 const { guildId, actorId, targetId, botId } = modIds;
 const absentId = '100000000000000006';
@@ -39,9 +39,10 @@ afterEach(() => {
 /** A message stub for a prefix command, with the replies it collects. */
 let nextMessage = 0;
 
-function makeMessage(content: string, sender = actorId) {
+function makeMessage(content: string, sender: string = actorId) {
   const replies: { content?: string; components?: unknown[] }[] = [];
   const dms: { content?: string; components?: unknown[]; flags?: MessageFlags }[] = [];
+  const cachedMembers = (world.guild.members as { cache?: Map<string, unknown> }).cache;
   const message = {
     id: `m${++nextMessage}`,
     content,
@@ -70,8 +71,9 @@ function makeMessage(content: string, sender = actorId) {
 }
 
 /** Runs a prefix command and returns what it answered. */
-async function prefix(name: string, raw: string, sender = actorId) {
+async function prefix(name: string, raw: string, sender: string = actorId, cached = true) {
   const { message, replies, dms, senderStub } = makeMessage(`?${name} ${raw}`.trim(), sender);
+  if (!cached) message.member = null;
   const command = client.stores.get('commands').get(name);
   if (!command) throw new Error(`Sapphire did not load ?${name}`);
   const runnable = command as unknown as {
@@ -115,6 +117,46 @@ describe('the prefix parser', () => {
     expect(parsePrefixMember('ban', `${absentId} spam --delete-hours 12`).ok).toBe(false);
     const ok = parsePrefixMember('ban', `${absentId} spam --delete-hours 24`);
     expect(ok.ok && ok.value.deleteHours).toBe(24);
+  });
+
+  it('refuses a flag the command does not have instead of leaving it in the reason', () => {
+    const refused = (parsed: { ok: boolean }) => expect(parsed.ok).toBe(false);
+    refused(parsePrefixMember('ban', `${absentId} spam --durations 7d`));
+    refused(parsePrefixMember('ban', `${absentId} spam --duration=7d`));
+    refused(parsePrefixMember('ban', `${absentId} --duration=7d 1h raid`));
+    refused(parsePrefixMember('ban', `${absentId} spam —duration=7d`));
+    refused(parsePrefixMember('ban', `${absentId} spam --notify=false`));
+    refused(parsePrefixMember('ban', `${absentId} spam --include-reason=false`));
+    refused(parsePrefixMember('ban', `${absentId} spam --no-notify,`));
+    refused(parsePrefixMember('kick', `${absentId} spam --duration 7d`));
+    refused(parsePrefixMember('note', `${absentId} spam --no-notify`));
+    refused(parsePrefixMember('case', '5 --active-warnings'));
+    refused(parsePrefixChannel('slowmode', '10s --duration 5m'));
+    refused(parsePrefixChannel('lock', 'raid --author 100000000000000006'));
+    const parsed = parsePrefixMember('ban', `${absentId} spam --durations 7d`);
+    expect(!parsed.ok && parsed.error).toContain('`--durations`');
+  });
+
+  it('reads a flag whose dashes a keyboard joined', () => {
+    for (const dash of ['—', '–']) {
+      const ban = parsePrefixMember('ban', `${absentId} spam ${dash}duration 7d`);
+      expect(ban.ok && ban.value).toMatchObject({ text: 'spam', duration: '7d' });
+      const warn = parsePrefixMember('warn', `${absentId} spam ${dash}no-notify`);
+      expect(warn.ok && warn.value).toMatchObject({ text: 'spam', notify: false });
+    }
+    const prose = parsePrefixMember('warn', `${absentId} spam —again -- and - again`);
+    expect(prose.ok && prose.value.text).toBe('spam —again -- and - again');
+  });
+
+  it('keeps quoted text that looks like a flag in the reason', () => {
+    const one = parsePrefixMember('ban', `${absentId} "--durations"`);
+    expect(one.ok && one.value.text).toBe('--durations');
+    const many = parsePrefixMember('ban', `${absentId} typed "--duration 7d" and "--notify"`);
+    expect(many.ok && many.value).toMatchObject({
+      text: 'typed "--duration 7d" and "--notify"',
+      duration: undefined,
+      notify: undefined,
+    });
   });
 
   it('reads --channel for the channel commands and refuses one that is not a mention', () => {
@@ -192,6 +234,10 @@ function withChannel() {
   });
   return channel;
 }
+
+/** The channel lookups of the server `withChannel` set up. */
+const channelFetch = () =>
+  (world.guild as unknown as { channels: { fetch: ReturnType<typeof vi.fn> } }).channels.fetch;
 
 describe('the prefix moderation commands', () => {
   it('warns a member and records the case', async () => {

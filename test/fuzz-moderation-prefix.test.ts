@@ -8,8 +8,24 @@ import {
 } from '../src/features/moderation/prefix-args.js';
 
 const userId = '100000000000000006';
-/** Words with no whitespace, quotes or flag prefixes. */
-const word = fc.stringMatching(/^[a-z0-9.,!?#]{1,8}$/u);
+/** Words with no whitespace, quotes or flag prefixes, and ones every plain object has. */
+const word = fc.oneof(
+  { weight: 4, arbitrary: fc.stringMatching(/^[a-z0-9.,!?#]{1,8}$/u) },
+  fc.constantFrom('constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'),
+);
+/** Two hyphens, or the one long dash some keyboards turn them into. */
+const dashes = fc.constantFrom('--', '—', '–');
+const flagNames = [
+  'duration',
+  'delete-hours',
+  'author',
+  'channel',
+  'notify',
+  'no-notify',
+  'include-reason',
+  'no-include-reason',
+  'active-warnings',
+];
 const quote = fc.constantFrom(['"', '"'], ['“', '”']);
 
 describe('prefix parser properties', () => {
@@ -42,6 +58,29 @@ describe('prefix parser properties', () => {
         const reason = words.join(' ');
         const parsed = parsePrefixMember('ban', `${userId} ${open}${reason}${close} --duration 7d`);
         expect(parsed.ok && parsed.value).toMatchObject({ text: reason, duration: '7d' });
+      }),
+    );
+  });
+
+  it('reads a flag the same way whichever dashes start it, and leaves none in the reason', async () => {
+    await fc.assert(
+      fc.property(fc.array(word, { minLength: 1, maxLength: 4 }), dashes, (words, dash) => {
+        const reason = words.join(' ');
+        const parsed = parsePrefixMember('ban', `${userId} ${reason} ${dash}duration 7d`);
+        expect(parsed.ok && parsed.value).toMatchObject({ text: reason, duration: '7d' });
+      }),
+    );
+  });
+
+  it('refuses an unknown unquoted flag, and keeps the same text when it is quoted', async () => {
+    const unknown = fc.stringMatching(/^[a-z][a-z-]{0,15}$/u).filter((n) => !flagNames.includes(n));
+    await fc.assert(
+      fc.property(fc.oneof(unknown, fc.constant('constructor')), quote, (name, [open, close]) => {
+        expect(parsePrefixMember('ban', `${userId} spam --${name} 7d`).ok).toBe(false);
+        expect(parsePrefixChannel('lock', `spam --${name}`).ok).toBe(false);
+        const quoted = `spam ${open}--${name}${close} 7d`;
+        const parsed = parsePrefixMember('ban', `${userId} ${quoted}`);
+        expect(parsed.ok && parsed.value.text).toBe(quoted);
       }),
     );
   });

@@ -258,7 +258,10 @@ export function discardUnsentQuarantineRoles(
     .run();
 }
 
-/** Commits the attempt at the transport boundary, immediately before sending the request. */
+/**
+ * Commits the attempt at the transport boundary, immediately before sending the request. A
+ * `removed` role is one the member was given back; an attempt with no known outcome is refused.
+ */
 export function markQuarantineRoleAttempt(
   db: DbOrTx,
   key: { guildId: string; userId: string; roleId: string },
@@ -273,7 +276,7 @@ export function markQuarantineRoleAttempt(
           eq(antinukeQuarantineRoles.guildId, key.guildId),
           eq(antinukeQuarantineRoles.userId, key.userId),
           eq(antinukeQuarantineRoles.roleId, key.roleId),
-          inArray(antinukeQuarantineRoles.status, ['planned', 'refused']),
+          inArray(antinukeQuarantineRoles.status, ['planned', 'refused', 'removed']),
         ),
       )
       .run().changes === 1

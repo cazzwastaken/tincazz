@@ -9,7 +9,6 @@ import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db, openDatabase } from '../src/db/index.js';
 import {
-  appealableCase,
   appealCard,
   appealCaseLines,
   appealLimits,
@@ -253,46 +252,46 @@ describe('appeals of a lifted ban', () => {
 describe('which bans can be appealed', () => {
   it('only the target, of an applied or unconfirmed ban, while appeals are on', () => {
     const ban = addCase('ban');
-    expect(appealableCase(db, ban, userId)).toMatchObject({ entry: { id: ban.caseId } });
-    expect(appealableCase(db, ban, otherId)).toEqual({ why: appealReplies.notYours });
-    expect(appealableCase(db, { ...ban, caseId: 99 }, userId)).toEqual({
+    expect(appealProblem(db, ban, userId, t0)).toMatchObject({ entry: { id: ban.caseId } });
+    expect(appealProblem(db, ban, otherId, t0)).toEqual({ why: appealReplies.notYours });
+    expect(appealProblem(db, { ...ban, caseId: 99 }, userId, t0)).toEqual({
       why: appealReplies.notAppealable,
     });
     const kick = addCase('kick');
-    expect(appealableCase(db, kick, userId)).toEqual({
+    expect(appealProblem(db, kick, userId, t0)).toEqual({
       why: appealReplies.notAppealable,
     });
-    expect(appealableCase(db, addCase('ban', 'pending'), userId)).toEqual({
+    expect(appealProblem(db, addCase('ban', 'pending'), userId, t0)).toEqual({
       why: appealReplies.pending,
     });
-    expect(appealableCase(db, addCase('ban', 'failed'), userId)).toEqual({
+    expect(appealProblem(db, addCase('ban', 'failed'), userId, t0)).toEqual({
       why: appealReplies.failed,
     });
-    expect('entry' in appealableCase(db, addCase('ban', 'unknown'), userId)).toBe(true);
+    expect('entry' in appealProblem(db, addCase('ban', 'unknown'), userId, t0)).toBe(true);
     setAppealsChannel(db, guildId, undefined, t0);
-    expect(appealableCase(db, ban, userId)).toEqual({ why: appealReplies.off });
+    expect(appealProblem(db, ban, userId, t0)).toEqual({ why: appealReplies.off });
   });
 
   it('not a ban that a later unban lifted, so an old button cannot lift a new ban', () => {
     const first = addCase('ban');
     addCase('unban', 'failed');
-    expect('entry' in appealableCase(db, first, userId)).toBe(true);
+    expect('entry' in appealProblem(db, first, userId, t0)).toBe(true);
     // Another user's unban changes nothing.
     addCase('unban', 'applied', otherId);
-    expect('entry' in appealableCase(db, first, userId)).toBe(true);
+    expect('entry' in appealProblem(db, first, userId, t0)).toBe(true);
     addCase('unban', 'unknown');
     addCase('unban', 'pending');
-    expect('entry' in appealableCase(db, first, userId)).toBe(true);
+    expect('entry' in appealProblem(db, first, userId, t0)).toBe(true);
     addCase('unban', 'applied');
     const second = addCase('ban');
-    expect(appealableCase(db, first, userId)).toEqual({ why: appealReplies.lifted });
-    expect(appealableCase(db, second, userId)).toMatchObject({ entry: { id: second.caseId } });
+    expect(appealProblem(db, first, userId, t0)).toEqual({ why: appealReplies.lifted });
+    expect(appealProblem(db, second, userId, t0)).toMatchObject({ entry: { id: second.caseId } });
   });
 
   it('keeps a ban appealable when only its expiry changed', () => {
     const ban = addCase('ban');
     addCase('ban');
-    expect(appealableCase(db, ban, userId)).toMatchObject({ entry: { id: ban.caseId } });
+    expect(appealProblem(db, ban, userId, t0)).toMatchObject({ entry: { id: ban.caseId } });
   });
 });
 

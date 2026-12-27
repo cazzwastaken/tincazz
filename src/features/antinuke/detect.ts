@@ -1,5 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildAuditLogsEntry } from 'discord.js';
+import { track } from '../../shutdown.js';
 import { antinukeLimits } from './config.js';
 import { respondToNuke } from './respond.js';
 import { antinukeSettings } from './store.js';
@@ -29,7 +30,7 @@ export function nukeTracker(): NukeTracker {
 
 /**
  * Counts one destructive action when anti-nuke is on, except for the owner and this bot,
- * and starts a response (without waiting for it) when they reach the threshold. Never throws.
+ * and starts a response (without waiting for it; a shutdown does) when they reach the threshold. Never throws.
  * Returns whether a response started.
  */
 export function countNukeAction(
@@ -60,7 +61,7 @@ export function countNukeAction(
       windowMs,
     });
     if (!summary) return false;
-    void respondToNuke(guild, input.actorId, summary, settings);
+    void track(respondToNuke(guild, input.actorId, summary, settings));
     return true;
   } catch {
     container.logger.error(`Anti-nuke: could not count an action in ${guild.id}`);

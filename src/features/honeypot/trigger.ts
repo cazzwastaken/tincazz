@@ -42,6 +42,7 @@ export interface HoneypotGuild {
       options: { deleteMessageSeconds: number; reason: string },
     ): Promise<unknown>;
     remove(userId: string, reason: string): Promise<unknown>;
+    fetch(options: { user: string; force: boolean }): Promise<unknown>;
   };
 }
 
@@ -88,6 +89,8 @@ export type TriggerOutcome = 'ignored' | 'busy' | 'failed' | 'softbanned';
 
 export const banRequestFailed = 'the ban request failed';
 export const memberBusy = 'a moderation action for them was already running';
+export const alreadyBanned = 'they were already banned, and that ban was left in place';
+export const banUnchecked = "I couldn't check whether they were already banned";
 export const memberUnchecked =
   "I couldn't check whether they're staff (Discord didn't return the member)";
 
@@ -105,6 +108,17 @@ async function fetchCulprit(
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     return code === RESTJSONErrorCodes.UnknownMember ? null : undefined;
+  }
+}
+
+/** Whether the user is banned right now; undefined when Discord did not say. */
+async function isBanned(guild: HoneypotGuild, userId: string): Promise<boolean | undefined> {
+  try {
+    await guild.bans.fetch({ user: userId, force: true });
+    return true;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return code === RESTJSONErrorCodes.UnknownBan ? false : undefined;
   }
 }
 
@@ -182,7 +196,8 @@ async function sendDm(user: HoneypotUser, dm: ContainerBuilder, timeoutMs: numbe
 
 /**
  * Softbans whoever posts in the guild's honeypot channel (or used an app that posted there): DM,
- * ban with a one hour message wipe, unban at once, count the kick and log it. Exempt people get a
+ * ban with a one hour message wipe, unban at once, count the kick and log it. Someone already
+ * banned stays banned. Exempt people get a
  * DM and reaction. Never throws.
  */
 export async function handleHoneypotMessage(
@@ -292,9 +307,16 @@ export async function handleHoneypotMessage(
         const dmSent =
           takeDm(deps.now()) && (await sendDm(author, honeypotDm(guild.name), dmTimeoutMs));
 
+        // Staff or another bot may have banned them while the DM was sent: banning them again would
+        // succeed, and the unban would then lift that ban. Checked as late as possible.
+        const banned = await isBanned(guild, author.id);
+        if (banned !== false) {
+          return await failed(banned ? alreadyBanned : banUnchecked);
+        }
+
         // The one hour wipe is the bot's own deletion: keep it out of the message logs.
         markOwnBanPurge(guildId, author.id);
-        const banned = await Promise.resolve()
+        const softbanned = await Promise.resolve()
           .then(() =>
             guild.bans.create(author.id, {
               deleteMessageSeconds: honeypotConfig.deleteMessageSeconds,
@@ -309,7 +331,7 @@ export async function handleHoneypotMessage(
               return false;
             },
           );
-        if (!banned) {
+        if (!softbanned) {
           return await failed(banRequestFailed);
         }
 

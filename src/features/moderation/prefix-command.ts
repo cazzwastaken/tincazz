@@ -1,5 +1,6 @@
 import {
   type ContainerBuilder,
+  type Guild,
   type Message,
   MessageFlags,
   type MessageReplyOptions,
@@ -8,9 +9,9 @@ import type { Db } from '../../db/index.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { accents, card, cardReply, withoutActionRows } from '../ui/index.js';
 import type { ChannelAction } from './channel-actions.js';
-import { runChannelAction } from './channel-command.js';
+import { cachedChannelProblem, runChannelAction } from './channel-command.js';
 import type { ChannelCommandAction } from './command-specs.js';
-import type { MemberAction } from './member-authority.js';
+import { authorizeModerator, type MemberAction, moderatorProblem } from './member-authority.js';
 import { runMemberAction } from './member-command.js';
 import type { ModerationOptions } from './options.js';
 import type { PrefixChannelArgs, PrefixMemberArgs } from './prefix-args.js';
@@ -23,6 +24,23 @@ function channelCard(accent: number, text: string): MessageReplyOptions {
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   };
+}
+
+/**
+ * Refuses a sender without the action's permission before the command asks Discord anything:
+ * unlike the slash form, anyone can send this, and anti-nuke waits behind the same requests. Reads
+ * the member the message came with; an uncached one is fetched first. Whoever passes is still
+ * checked on a fresh member when the action runs.
+ */
+export async function memberPrefixRefusal(
+  message: Message,
+  guild: Guild,
+  action: MemberAction,
+): Promise<MessageReplyOptions | undefined> {
+  const problem = message.member
+    ? moderatorProblem(message.member, action)
+    : await authorizeModerator(guild, message.author.id, action);
+  return typeof problem === 'string' ? channelCard(accents.brand, problem) : undefined;
 }
 
 /**
@@ -113,6 +131,9 @@ export async function runChannelPrefix(
   if (typeof parsed === 'string') {
     return message.reply(channelCard(accents.error, parsed));
   }
+  // Before any request to Discord, like `memberPrefixRefusal`.
+  const problem = cachedChannelProblem(db, guild, message, args.channelId, parsed.type);
+  if (problem) return message.reply(channelCard(accents.brand, problem));
   const targetId = await targetChannel(message, args);
   if (!targetId) {
     return message.reply(channelCard(accents.error, 'I can’t find that channel in this server.'));

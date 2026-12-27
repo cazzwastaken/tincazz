@@ -72,18 +72,6 @@ function newAppealProblem(db: DbOrTx, entry: ModerationCase): string | undefined
   return undefined;
 }
 
-/** Why this user can't start an appeal of this ban case, or the case when they can. Database only. */
-export function appealableCase(
-  db: DbOrTx,
-  id: AppealBanId,
-  userId: string,
-): { entry: ModerationCase } | { why: string } {
-  const ban = appealedBan(db, id, userId);
-  if ('why' in ban) return ban;
-  const why = newAppealProblem(db, ban.entry);
-  return why ? { why } : ban;
-}
-
 /** The unban case an accepted appeal made, if any. */
 export const appealUnban = (db: DbOrTx, appeal: Appeal) =>
   appeal.unbanCaseId === null ? undefined : getCase(db, appeal.guildId, appeal.unbanCaseId);

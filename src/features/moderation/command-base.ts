@@ -19,7 +19,7 @@ import {
 import type { MemberAction } from './member-authority.js';
 import { memberModerationCommand } from './member-command.js';
 import { parsePrefixChannel, parsePrefixMember, prefixMemberOptions } from './prefix-args.js';
-import { runChannelPrefix, runMemberPrefix } from './prefix-command.js';
+import { memberPrefixRefusal, runChannelPrefix, runMemberPrefix } from './prefix-command.js';
 
 /**
  * The base of every moderation command: one slash command and one prefix command, from one spec.
@@ -74,6 +74,8 @@ export abstract class ModerationCommand extends Command {
       const guild = message.guild;
       if (!guild)
         return message.reply(usageCard('Run this command in a server.', spec.usage, message));
+      const refusal = await memberPrefixRefusal(message, guild, action);
+      if (refusal) return message.reply(refusal);
       const options = await prefixMemberOptions(guild, action, parsed.value);
       if (!options.ok) return message.reply(usageCard(options.error, spec.usage, message));
       return runMemberPrefix(message, this.container.db, action, options.value, parsed.value);

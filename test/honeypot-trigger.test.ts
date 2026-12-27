@@ -14,7 +14,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi }
 import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import {
+  alreadyBanned,
   banRequestFailed,
+  banUnchecked,
   handleHoneypotMessage,
   honeypot,
   honeypotConfig,
@@ -76,6 +78,9 @@ function makeMessage(overrides: MessageOverrides = {}) {
           ({}) as unknown,
       ),
       remove: vi.fn(async (_userId: string, _reason: string) => null as unknown),
+      fetch: vi.fn(async (_options: { user: string; force: boolean }): Promise<unknown> => {
+        throw unknownBan();
+      }),
     },
   };
   return {
@@ -105,6 +110,17 @@ const unknownMember = () =>
     404,
     'GET',
     '/guilds/2/members/5',
+    {},
+  );
+
+/** Discord's answer for a user who is not banned. */
+const unknownBan = () =>
+  new DiscordAPIError(
+    { code: RESTJSONErrorCodes.UnknownBan, message: 'Unknown Ban' },
+    RESTJSONErrorCodes.UnknownBan,
+    404,
+    'GET',
+    '/guilds/2/bans/5',
     {},
   );
 
@@ -717,6 +733,49 @@ describe('handleHoneypotMessage', () => {
     expect(await handleHoneypotMessage(m, deps)).toBe('softbanned');
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
+  });
+
+  it('leaves a ban placed while the DM was sent alone', async () => {
+    container.moderationOwnDeletes = undefined;
+    const m = makeMessage();
+    m.author.send.mockImplementationOnce(async () => {
+      // A moderator bans them in Discord right now.
+      m.guild.bans.fetch.mockResolvedValue({ reason: 'spam' });
+      return {};
+    });
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.fetch).toHaveBeenCalledExactlyOnceWith({ user: '5', force: true });
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.guild.bans.remove).not.toHaveBeenCalled();
+    expect(m.delete).toHaveBeenCalled();
+    expect(isOwnBanPurge('2', '5')).toBe(false);
+    expect(honeypot(container.db, '2').kicks).toBe(0);
+    expect(deps.refreshCard).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledExactlyOnceWith('2', {
+      type: 'honeypot_failed',
+      userId: '5',
+      channelId: '70',
+      reason: alreadyBanned,
+      messageDeleted: true,
+    });
+  });
+
+  it('does not unban someone who is gone because they were just banned', async () => {
+    const m = makeMessage({ member: null });
+    m.guild.members.fetch.mockRejectedValue(unknownMember());
+    m.guild.bans.fetch.mockResolvedValue({ reason: null });
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.guild.bans.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not softban when it cannot tell whether they are banned', async () => {
+    const m = makeMessage();
+    m.guild.bans.fetch.mockRejectedValue(new Error('socket hang up'));
+    expect(await handleHoneypotMessage(m, deps)).toBe('failed');
+    expect(m.guild.bans.create).not.toHaveBeenCalled();
+    expect(m.guild.bans.remove).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith('2', expect.objectContaining({ reason: banUnchecked }));
   });
 
   it('logs a failed ban and deletes the message', async () => {
