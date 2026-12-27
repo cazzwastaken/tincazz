@@ -1,6 +1,6 @@
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { addHallAllowed, setHallChannel } from '../src/features/halloffame/index.js';
 import { botPermissionBits, inviteUrl, permissionAreas } from '../src/features/install/index.js';
 import { settingsSections } from '../src/features/settings/cards.js';
@@ -11,6 +11,7 @@ import {
   permissionLines,
   setupGroups,
 } from '../src/features/setup/index.js';
+import { testDatabase } from './support/db.js';
 
 const guildId = '1';
 
@@ -40,7 +41,7 @@ function bot(position: number, bits = botPermissionBits) {
 
 describe('setup optional pages', () => {
   it('describe every feature line of every optional settings section', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     try {
       const view = buildSettingsView(db, null, guildId);
       for (const section of settingsSections) {
@@ -61,7 +62,7 @@ describe('setup optional pages', () => {
 
 describe('setup Hall of Fame page', () => {
   it('warns only while a hall channel is set and no channel is allowed', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     try {
       const warnings = () =>
         groupDetails(buildSettingsView(db, null, guildId), 'community')[

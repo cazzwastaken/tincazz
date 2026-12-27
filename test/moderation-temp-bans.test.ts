@@ -12,7 +12,7 @@ import {
   SnowflakeUtil,
 } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
 import {
@@ -34,6 +34,7 @@ import {
   removeTempBan,
   setTempBan,
 } from '../src/features/moderation/temp-bans.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/send.js', () => ({
   logMod: vi.fn(async () => undefined),
@@ -105,7 +106,7 @@ const modEvents = () => vi.mocked(logMod).mock.calls.map(([, event]) => event as
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   vi.setSystemTime(t0);
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   container.moderationMemberLocks = undefined;
   vi.mocked(logMod).mockClear();

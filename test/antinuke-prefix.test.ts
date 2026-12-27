@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events, PermissionFlagsBits } from 'discord.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   antinukePrefixHint,
   beginQuarantine,
@@ -11,6 +10,7 @@ import {
 } from '../src/features/antinuke/index.js';
 import { makeNukeWorld, nukeIds } from './support/antinuke.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const { guildId, actorId } = nukeIds;
@@ -18,7 +18,7 @@ const client = createClient(testEnv);
 await client.stores.load();
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 async function send(content: string) {

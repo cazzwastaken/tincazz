@@ -2,10 +2,10 @@ import { container } from '@sapphire/framework';
 import { Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import { setStoredPrefix } from '../src/features/settings/prefix.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 let client: ReturnType<typeof createClient>;
@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 function makeMessage(content: string, overrides: Record<string, unknown> = {}) {

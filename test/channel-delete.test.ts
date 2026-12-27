@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { moderationChannelLocks } from '../src/db/schema.js';
 import { addAiChatChannel, aiChatChannels } from '../src/features/ai-chat/index.js';
 import { appealsChannelId, setAppealsChannel } from '../src/features/appeals/index.js';
@@ -20,6 +19,7 @@ import {
   gameChannels,
 } from '../src/features/settings/game-channels.js';
 import { logChannelId, setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { installNativeHallRunner, stubHallRunner } from './support/hall-runner-stub.js';
 
@@ -32,7 +32,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);

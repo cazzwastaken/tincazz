@@ -4,12 +4,12 @@ import { container, Events as SapphireEvents } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
 import { addGameChannel } from '../src/features/settings/game-channels.js';
 import { setJackpotRole, setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -70,7 +70,7 @@ describe('gamba', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
   });
 
   afterEach(() => {

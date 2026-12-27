@@ -1,7 +1,6 @@
 import { container } from '@sapphire/framework';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import {
   assertChallengeCapacity,
   ChallengeLimitError,
@@ -13,6 +12,7 @@ import {
   reserveChallengeSlot,
   trackChallengeCard,
 } from '../src/features/coinflip/index.js';
+import { testDatabase } from './support/db.js';
 
 const players = ['1', '2'] as const;
 const guilds = ['10', '20'] as const;
@@ -37,7 +37,7 @@ const view = (challengerId: string) => ({
 
 describe('live challenge limit (model)', () => {
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     clearChallenges();
   });
   afterEach(clearChallenges);
@@ -45,7 +45,7 @@ describe('live challenge limit (model)', () => {
   it('never lets a player hold more live challenges than the cap in a guild', async () => {
     await fc.assert(
       fc.property(fc.array(op, { maxLength: 60 }), async (ops) => {
-        container.db = openDatabase(':memory:');
+        container.db = testDatabase();
         clearChallenges();
         const live: { id: string; player: string; guild: string }[] = [];
         let next = 0;
@@ -131,7 +131,7 @@ describe('live challenge limit (model)', () => {
   it('never admits more concurrent reservations than the cap allows (model)', async () => {
     await fc.assert(
       fc.property(fc.array(fc.nat(coinflip.maxLiveChallenges + 3), { maxLength: 30 }), (picks) => {
-        container.db = openDatabase(':memory:');
+        container.db = testDatabase();
         const held: (() => void)[] = [];
         for (const pick of picks) {
           if (pick === 0 && held.length > 0) {

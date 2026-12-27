@@ -2,7 +2,6 @@ import { type Command, container } from '@sapphire/framework';
 import { Collection, Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   forgetImageRefunds,
   gifUsage,
@@ -15,6 +14,7 @@ import {
 } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
@@ -174,7 +174,7 @@ describe('image cooldown: prefix commands', () => {
   });
 
   it('keeps the cooldown of `?act stats`, which makes no image', async () => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     const stats = () => {
       const message = prefixMessage('?act stats <@400000000000000001>', 'c6');
       Object.assign(message, {

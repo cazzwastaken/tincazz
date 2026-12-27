@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   addAutoRole,
   autoRoles,
@@ -14,12 +14,13 @@ import {
   setLogChannel,
   setMessageLogsMode,
 } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 
 describe('settings store: log channels', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('reads back a channel that was set', () => {
@@ -91,7 +92,7 @@ describe('settings store: auto-roles', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('adds once, then reports exists', () => {
@@ -134,7 +135,7 @@ describe('settings store: jackpot role', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('is unset by default and reads back what was set', () => {

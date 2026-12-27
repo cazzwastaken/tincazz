@@ -10,7 +10,7 @@ import {
 } from 'discord.js';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   onLogMessageBulkDelete,
   onLogMessageDelete,
@@ -25,6 +25,7 @@ import {
   logTamperLimits,
 } from '../src/features/moderation/log-tamper-ports.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 
 const ids = {
   guildId: '500000000000000001',
@@ -48,7 +49,7 @@ let guild: Record<string, unknown>;
 let ports: Partial<LogTamperPorts>;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn() } as unknown as typeof container.logger;
   container.client = { user: { id: ids.botId } } as never;
   sendDm = vi.fn(async (_userId: string, _alert: ContainerBuilder) => undefined);

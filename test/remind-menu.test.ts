@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { ApplicationCommandType, Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { reminders } from '../src/db/schema.js';
 import {
   decodeReminderModalId,
@@ -13,6 +12,7 @@ import {
 } from '../src/features/reminders/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -36,7 +36,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   contentRead = false;
 });
 

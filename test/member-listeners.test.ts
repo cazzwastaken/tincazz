@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
 import { aiChatBypassRole, setAiChatBypassRole } from '../src/features/ai-chat/store.js';
 import { screeningJob } from '../src/features/settings/screening.js';
@@ -13,6 +12,7 @@ import {
   setJackpotRole,
   setLogChannel,
 } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 let client: ReturnType<typeof createClient>;
@@ -25,7 +25,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   add = vi.fn(async () => ({}));
   send = vi.fn(async () => ({}));

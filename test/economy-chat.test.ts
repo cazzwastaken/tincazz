@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
 import { findWallet, isChatRewardable, rewardChat } from '../src/features/economy/index.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const base = {
@@ -32,7 +33,7 @@ describe('isChatRewardable', () => {
 describe('rewardChat', () => {
   let db: Db;
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('pays 5 at most once a minute', () => {
@@ -68,7 +69,7 @@ describe('rewardChat', () => {
     const t = 1_000_000;
     rewardChat(db, 'g', 'u', t);
     // What a restart leaves: the wallet has the time, the process remembers nothing.
-    const restarted = openDatabase(':memory:');
+    const restarted = testDatabase();
     restarted.$client.exec(
       `INSERT INTO wallets (guild_id, user_id, balance, created_at, last_chat_reward_at) VALUES ('g', 'u', 1005, 1, ${t})`,
     );
@@ -107,7 +108,7 @@ describe('rewardChat', () => {
   });
 
   it('keeps two databases apart', () => {
-    const other = openDatabase(':memory:');
+    const other = testDatabase();
     rewardChat(db, 'g', 'u', 1_000_000);
     expect(rewardChat(other, 'g', 'u', 1_000_001)).toEqual({ amount: 5, balance: 1_005 });
   });

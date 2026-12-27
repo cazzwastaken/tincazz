@@ -23,6 +23,7 @@ import {
   snapshotDatabase,
 } from '../src/db/backup.js';
 import { closeDatabase, compactDatabase, compactFreeShare, openDatabase } from '../src/db/index.js';
+import { testDatabase } from './support/db.js';
 
 const realMigrations = join(import.meta.dirname, '..', 'drizzle');
 let dir: string;
@@ -64,7 +65,7 @@ describe('pendingMigrations', () => {
     expect(pendingMigrations(old, realMigrations)).toBe(total - 3);
     old.close();
 
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(pendingMigrations(db.$client, realMigrations)).toBe(0);
   });
 });

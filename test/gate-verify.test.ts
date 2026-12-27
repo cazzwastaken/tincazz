@@ -3,7 +3,6 @@ import { Collection, OverwriteType, PermissionFlagsBits, PermissionsBitField } f
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   dayMs,
   encodeGateVerifyId,
@@ -21,6 +20,7 @@ import {
   dangerousPermissions,
   memberRoleForbiddenPermissions,
 } from '../src/features/settings/config.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '2';
@@ -70,7 +70,7 @@ const verify = (m: ReturnType<typeof member>, panel = press) => {
 };
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   guild = {
     id: guildId,
@@ -115,7 +115,7 @@ describe('the Verify button', () => {
   it('says when the gate is off or its role is gone', async () => {
     guild.roles.cache.delete('10');
     expect(await verify(member())).toBe(gateReplies.roleGone);
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     expect(await verify(member())).toBe(gateReplies.off);
   });
 

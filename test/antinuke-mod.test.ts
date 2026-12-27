@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   endQuarantine,
   isQuarantined,
@@ -18,6 +18,7 @@ import {
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
 import { signal, stubRoleDispatch } from './support/antinuke.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { apiError, makeModWorld, member, moderationCommand, modIds } from './support/moderation.js';
@@ -40,7 +41,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.antinukeTracker = undefined;
   world = makeModWorld();
   owner = { send: vi.fn(async () => undefined) };

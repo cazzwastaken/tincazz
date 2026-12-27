@@ -11,7 +11,7 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   appealLimits,
   appealReplies,
@@ -29,6 +29,7 @@ import { setEscalationRule } from '../src/features/moderation/escalation-rules.j
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { accents } from '../src/features/ui/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { apiError, makeModWorld, moderationCommand, modIds } from './support/moderation.js';
@@ -48,7 +49,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   container.appealAlerts = undefined;
   world = makeModWorld();

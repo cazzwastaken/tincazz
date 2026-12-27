@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { ComponentType, Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { aiChat } from '../src/features/ai-chat/config.js';
 import {
   addAiChatChannel,
@@ -29,6 +28,7 @@ import { botPermissions } from '../src/features/install/permissions.js';
 import { prefixRules } from '../src/features/settings/prefix.js';
 import { actionNames } from '../src/features/social/actions.js';
 import { ticketLimits } from '../src/features/tickets/config.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
 
@@ -551,7 +551,7 @@ describe('help command', () => {
     });
 
     function aiChatOn(on: boolean) {
-      container.db = openDatabase(':memory:');
+      container.db = testDatabase();
       setAiChatEnabled(container.db, '2', true, 1);
       container.aiChat = on
         ? ({ apiKey: 'k', model: 'm', capPico: 1, fetch, limits: {} } as never)

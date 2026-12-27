@@ -12,7 +12,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { pendingScreenings, wallets } from '../src/db/schema.js';
 import { nukeTracker, setAntinukeSettings } from '../src/features/antinuke/index.js';
 import {
@@ -38,6 +38,7 @@ import { assignAutoRoles } from '../src/features/settings/assign.js';
 import { screeningJob } from '../src/features/settings/screening.js';
 import { rememberScreening } from '../src/features/settings/screening-store.js';
 import { addAutoRole } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 vi.mock('../src/features/logs/send.js', () => ({
@@ -131,7 +132,7 @@ const recoverScreenings = () =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   vi.setSystemTime(now);
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   container.moderationMemberLocks = undefined;
   vi.mocked(logMod).mockClear();

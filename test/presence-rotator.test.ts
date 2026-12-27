@@ -1,8 +1,8 @@
 import { container } from '@sapphire/framework';
 import { ActivityType } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { presence, startPresence } from '../src/features/presence/index.js';
+import { testDatabase } from './support/db.js';
 
 function stubClient() {
   const setPresence = vi.fn();
@@ -16,7 +16,7 @@ function stubClient() {
 beforeEach(() => {
   vi.useFakeTimers();
   container.logger = { warn: vi.fn() } as never;
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 afterEach(() => {

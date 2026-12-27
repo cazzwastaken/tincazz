@@ -21,7 +21,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { guildSettings } from '../src/db/schema.js';
 import {
   autoModLimits,
@@ -44,6 +44,7 @@ import {
 import { moderationRequest } from '../src/features/moderation/rest.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { ModMessageSnapshotsListener } from '../src/listeners/mod-message-snapshots.js';
+import { testDatabase } from './support/db.js';
 import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import {
@@ -76,7 +77,7 @@ interface ChannelOptions {
 beforeEach(() => {
   client = createClient(testEnv);
   client.user = { id: botId } as ClientUser;
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.moderationLogBudgets = undefined;
   container.moderationAutoModTimeouts = undefined;
   container.moderationAutoModTriggers = undefined;

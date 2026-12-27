@@ -2,13 +2,13 @@ import { container } from '@sapphire/framework';
 import { Events, SlashCommandBuilder } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { socialActions } from '../src/db/schema.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { messages } from '../src/features/imaging/index.js';
 import { actionNames, actUsage, pairCounts, recordAction } from '../src/features/social/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import {
   cdn,
@@ -41,7 +41,7 @@ beforeEach(() => {
     isThread: () => false,
   } as never);
   stubUserFetch(client);
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   alice = freshUser('Alice');
   bob = freshUser('Bob');
 });
@@ -274,7 +274,7 @@ describe('mentions', () => {
     const fetchMock = await stubAvatarFetch();
     const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
     client.id = botId;
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.aiChat = {} as never;
     setAiChatEnabled(container.db, '2', true, 1);
     try {

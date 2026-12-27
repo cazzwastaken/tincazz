@@ -3,7 +3,6 @@ import { Events, MessageFlags } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { reminders } from '../src/db/schema.js';
 import {
   claimReminder,
@@ -14,6 +13,7 @@ import {
   type Reminder,
   reminderLimits,
 } from '../src/features/reminders/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 
@@ -56,7 +56,7 @@ describe('reminder buttons', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
   });
 
   afterEach(() => {

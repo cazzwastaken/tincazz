@@ -1,13 +1,13 @@
 import { container } from '@sapphire/framework';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { aiChatBudget, aiChatTurns } from '../src/db/schema.js';
 import { aiChat, createAiChatPruneJob, recordTurn } from '../src/features/ai-chat/index.js';
+import { testDatabase } from './support/db.js';
 
 const now = 1_700_000_000_000;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { debug: () => undefined } as never;
 });
 

@@ -11,7 +11,7 @@ import {
 import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { appealProblem, appealReplies, setAppealsChannel } from '../src/features/appeals/index.js';
 import { noCase } from '../src/features/moderation/case-views.js';
 import {
@@ -26,6 +26,7 @@ import { type DynoMessage, parseDynoMessage } from '../src/features/moderation/d
 import { historyButton, historyMenu } from '../src/features/moderation/member-command.js';
 import { getTempBan } from '../src/features/moderation/temp-bans.js';
 import { cardButtons, cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { liveMarkup } from './support/markdown.js';
@@ -120,7 +121,7 @@ beforeAll(async () => {
   await client.stores.load();
 });
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   container.db = db;
 });
 afterEach(() => closeDatabase(db));

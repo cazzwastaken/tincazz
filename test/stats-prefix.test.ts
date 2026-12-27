@@ -2,12 +2,12 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
 import { botsHaveNoWallets, findWallet } from '../src/features/economy/index.js';
 import { messages } from '../src/features/imaging/index.js';
 import { unknownBoard } from '../src/features/stats/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 // Snowflake-length IDs, so the user argument reads mentions of them.
@@ -32,7 +32,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 function message(content: string) {

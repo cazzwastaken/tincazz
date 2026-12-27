@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger, wallets } from '../src/db/schema.js';
 import { adminAdjust, InsufficientFundsError } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 let db: Db;
 const base = { guildId: 'g', userId: '1', actorId: '9', reason: 'because', now: 5 };
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('adminAdjust', () => {

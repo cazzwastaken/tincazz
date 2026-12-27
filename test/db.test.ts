@@ -15,6 +15,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { watchRowChanges } from '../src/db/row-changes.js';
 import {
   flips,
   giveaways,
@@ -56,7 +57,10 @@ describe('database', () => {
       .pluck()
       .all();
 
-    expect((tables as string[]).sort()).toEqual([
+    expect(
+      (tables as string[]).sort(),
+      'The tables are not the ones listed here. For a table you added on purpose, add its name to this list (sorted), and check: a `guild_id` column is deleted with a departed server (src/features/guilds/AGENTS.md), a row per member with a departed member (src/features/members/AGENTS.md), a channel or role ID is cleared when it is deleted (src/features/settings/AGENTS.md), and docs/privacy.md says what is stored. For one you did not add, regenerate the migration after rebasing (src/db/AGENTS.md).',
+    ).toEqual([
       'ai_chat_budget',
       'ai_chat_turns',
       'antinuke_quarantine_roles',
@@ -218,6 +222,16 @@ describe('database', () => {
       ),
     });
     expect(shape(copy)).toEqual(shape(opened));
+    for (const db of [opened, copy]) {
+      // Triggers and constraints work on a copy too, which the settings cache relies on.
+      const seen: string[] = [];
+      watchRowChanges(db, { name: 'test_pots', table: pots, keys: [pots.guildId] }, (guildId) =>
+        seen.push(guildId),
+      );
+      db.insert(pots).values({ guildId: 'g', amount: 1 }).run();
+      expect(seen).toEqual(['g']);
+      expect(() => db.insert(pots).values({ guildId: 'g', amount: 2 }).run()).toThrow(/UNIQUE/);
+    }
     // Each copy is its own database.
     copy.insert(wallets).values({ guildId: 'g', userId: 'u', balance: 1, createdAt: 1 }).run();
     expect(testDatabase().select().from(wallets).all()).toEqual([]);

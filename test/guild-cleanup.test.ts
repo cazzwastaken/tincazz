@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { type Client, Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { departedGuilds, jobRuns, pendingCoinflipChallenges, wallets } from '../src/db/schema.js';
 import {
   clearCachedMarks,
@@ -13,6 +12,7 @@ import {
   markGuildPresent,
   purgeGuild,
 } from '../src/features/guilds/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const day = 86_400_000;
@@ -21,7 +21,7 @@ let warn: ReturnType<typeof vi.fn>;
 let info: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   warn = vi.fn();
   info = vi.fn();
   container.logger = { warn, info, error: vi.fn() } as unknown as typeof container.logger;

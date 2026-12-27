@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { PermissionFlagsBits, PermissionsBitField, RESTJSONErrorCodes } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { reminders } from '../src/db/schema.js';
 import {
   claimReminder,
@@ -15,6 +14,7 @@ import {
   startReminderTimer,
 } from '../src/features/reminders/index.js';
 import { cardReply } from '../src/features/ui/index.js';
+import { testDatabase } from './support/db.js';
 import { apiError } from './support/moderation.js';
 
 const minute = 60_000;
@@ -111,7 +111,7 @@ let warn: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   vi.setSystemTime(start);
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   warn = vi.fn();
   container.logger = { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
   stub = stubClient();

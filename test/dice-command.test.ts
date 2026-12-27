@@ -4,7 +4,6 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { rolls } from '../src/db/schema.js';
 import { clearBudgets, setFrameDelay } from '../src/features/animation/index.js';
 import {
@@ -29,6 +28,7 @@ import { pot } from '../src/features/gamba/config.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -113,7 +113,7 @@ describe('/dice and ?dice', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     setFrameDelay(0);
     clearBudgets();
     // The runIn precondition fetches the channel over REST, which needs a token.

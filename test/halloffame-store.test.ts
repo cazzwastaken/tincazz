@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { hallOfFame, hallTiers } from '../src/features/halloffame/config.js';
 import {
   abandonedHallClaims,
@@ -30,6 +30,7 @@ import {
   setHallThreshold,
 } from '../src/features/halloffame/store.js';
 import { logChannelId, setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 
 const claim = (messageId = 'm1', overrides: Partial<HallClaim> = {}): HallClaim => ({
   guildId: 'g1',
@@ -65,7 +66,7 @@ describe('hall of fame settings', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('defaults to off with the default threshold', () => {
@@ -112,7 +113,7 @@ describe('hall of fame allowed channels', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('adds, lists in order, rejects duplicates and removes', () => {
@@ -150,7 +151,7 @@ describe('hall of fame allowed channels', () => {
 
 describe('hall of fame migration', () => {
   it('creates both tables, the unique hall message index and the settings columns', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     const names = (sql: string) => db.$client.prepare(sql).pluck().all() as string[];
     expect(
       names(
@@ -172,7 +173,7 @@ describe('hall of fame entries', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('claims once: a second claim sees the first, whatever its status', () => {

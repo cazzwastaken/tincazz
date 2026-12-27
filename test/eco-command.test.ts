@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
   botsHaveNoWallets,
@@ -12,6 +11,7 @@ import {
 } from '../src/features/economy/cards.js';
 import { adminAdjust, findWallet } from '../src/features/economy/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 async function run(

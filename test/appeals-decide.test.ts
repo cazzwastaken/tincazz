@@ -10,7 +10,7 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
   type AppealId,
@@ -38,6 +38,7 @@ import {
 } from '../src/features/moderation/cases.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import { testDatabase } from './support/db.js';
 import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import { makeUser } from './support/interaction.js';
@@ -67,7 +68,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   vi.mocked(logMod).mockClear();
   world = makeModWorld();

@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import type { LedgerReason } from '../src/db/schema.js';
 import { coinflip } from '../src/features/coinflip/config.js';
 import { dice } from '../src/features/dice/config.js';
@@ -23,6 +23,7 @@ import {
 import { evaluate } from '../src/features/gamba/evaluate.js';
 import { spinGamba } from '../src/features/gamba/index.js';
 import { maxPotWin, potContribution, potShare, rareWinShare } from '../src/features/gamba/pot.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const DAY = 86_400_000;
@@ -31,7 +32,7 @@ const u = '1';
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   getOrCreateWallet(db, g, u, 0);
   credit(db, { guildId: g, userId: u, amount: 100_000, reason: 'admin_grant', now: 0 });
 });

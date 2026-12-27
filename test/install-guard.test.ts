@@ -2,7 +2,6 @@ import { container, type Precondition, type SapphireClient } from '@sapphire/fra
 import { MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { encodeAppealId } from '../src/features/appeals/index.js';
 import { encodeSpinId } from '../src/features/gamba/custom-ids.js';
 import {
@@ -12,6 +11,7 @@ import {
   utilityCommands,
   utilityHandlers,
 } from '../src/features/install/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 let client: SapphireClient;
@@ -22,7 +22,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
 });
 

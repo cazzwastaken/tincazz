@@ -213,6 +213,21 @@ describe('repo invariants', () => {
     ).toEqual([]);
   });
 
+  it('opens test databases through testDatabase, not by migrating each one', () => {
+    // Only what tests migrating itself, and the helper that migrates once to copy it.
+    const allowed = new Set(['test/db.test.ts', 'test/support/db.ts']);
+    const slow = testFiles.filter(
+      (file) =>
+        file.endsWith('.ts') &&
+        !allowed.has(file) &&
+        /\bopenDatabase\(\s*(['"`]):memory:\1/.test(stripComments(read(file))),
+    );
+    expect(
+      slow,
+      "openDatabase on ':memory:' runs every migration, about 30 ms a call. Use testDatabase() from test/support/db.ts instead: the same database, copied in about 2 ms. Keep openDatabase for a test that needs a file.",
+    ).toEqual([]);
+  });
+
   it('keeps the migration journal in order', () => {
     const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
       entries: { idx: number; when: number; tag: string }[];

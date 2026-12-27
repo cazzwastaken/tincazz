@@ -11,12 +11,13 @@ import {
 } from 'discord.js';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   canLogChannelSignal,
   messageLogCoverage,
 } from '../src/features/moderation/message-audience.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import {
   botId,
   guildId,
@@ -33,7 +34,7 @@ const sourceId = '20';
 const logId = '30';
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   setLogChannel(container.db, guildId, 'mod', logId, 1);
   container.client = { user: { id: botId } as ClientUser } as never;
 });

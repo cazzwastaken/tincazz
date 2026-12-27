@@ -2,7 +2,6 @@ import { container, Events, Identifiers, UserError } from '@sapphire/framework';
 import { MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import {
@@ -12,6 +11,7 @@ import {
   resetCooldownNotices,
 } from '../src/listeners/command-denied.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 // Sapphire keeps global state: share one client across the tests in this file.
@@ -108,7 +108,7 @@ it('replies ephemerally to a denied context menu command', async () => {
 it('stays quiet for an image command a mention left to AI chat, and replies where AI chat is off', async () => {
   const botId = '123456789012345678';
   const previous = { aiChat: container.aiChat, db: container.db };
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   try {
     const petpet = client.stores.get('commands').get('petpet');
     const help = client.stores.get('commands').get('help');

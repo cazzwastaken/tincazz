@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { guildSettings } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
 import {
@@ -15,6 +14,7 @@ import {
   removeGameChannelEverywhere,
 } from '../src/features/settings/game-channels.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
 });
 

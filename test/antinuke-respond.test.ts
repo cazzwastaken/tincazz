@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { container } from '@sapphire/framework';
 import { AuditLogEvent, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   type AntinukeSettings,
   beginQuarantine,
@@ -29,6 +29,7 @@ import {
   stubNukeClient,
 } from './support/antinuke.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 
 const { guildId, ownerId, botId, actorId, otherId, logChannelId } = nukeIds;
 const t0 = 1_800_000_000_000;
@@ -71,7 +72,7 @@ async function settled() {
 const ownerDms = () => world.owner.send.mock.calls.map(([message]) => cardText(message));
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.antinukeTracker = undefined;
   error = vi.fn();
   container.logger = { warn: vi.fn(), error, info: vi.fn(), debug: vi.fn() } as never;

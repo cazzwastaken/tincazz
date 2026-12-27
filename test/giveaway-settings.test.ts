@@ -3,7 +3,6 @@ import { Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } from '
 import * as fc from 'fast-check';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { startingBalance } from '../src/features/economy/config.js';
 import { findWallet } from '../src/features/economy/wallets.js';
@@ -230,7 +229,7 @@ describe('/settings giveaways', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
     send = vi.fn(async (_message: unknown) => ({}));
     client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);

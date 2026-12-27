@@ -12,7 +12,6 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   alreadyBanned,
   banRequestFailed,
@@ -31,6 +30,7 @@ import {
 import type { ModEvent } from '../src/features/logs/index.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
 import { isOwnBanPurge, isOwnDelete } from '../src/features/moderation/own-deletes.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const plain = {
@@ -137,7 +137,7 @@ let deps: TriggerDeps & {
 };
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = {
     warn: vi.fn(),
     info: vi.fn(),

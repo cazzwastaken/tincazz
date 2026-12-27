@@ -1,15 +1,16 @@
 import { beforeEach, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { flips, ledger, playerStats, pots, rolls, spins, wallets } from '../src/db/schema.js';
 import { startingBalance } from '../src/features/economy/config.js';
 import { purgeWallet } from '../src/features/economy/prune.js';
 import { getOrCreateWallet } from '../src/features/economy/wallets.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 function seed(userId: string, guildId = '2') {

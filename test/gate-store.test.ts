@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   clearGatePanelsUsing,
   gatePanel,
@@ -14,6 +13,7 @@ import {
 } from '../src/features/gate/index.js';
 import { purgeGuild } from '../src/features/guilds/purge.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '2';
@@ -33,7 +33,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   gatePanel.reset();
   configSend = vi.fn(async () => ({}));

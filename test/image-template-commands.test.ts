@@ -3,7 +3,6 @@ import { type AttachmentBuilder, Collection, Events, MessageReferenceType } from
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import {
   defaultBounty,
@@ -17,6 +16,7 @@ import {
   watermarkUsage,
 } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
@@ -312,7 +312,7 @@ describe('template prefix commands', () => {
     const fetchMock = stubFetch();
     const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
     client.id = botId;
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.aiChat = {} as never;
     setAiChatEnabled(container.db, '2', true, 1);
     try {

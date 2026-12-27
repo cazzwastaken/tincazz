@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   CollectNotReadyError,
   claimCollect,
@@ -8,6 +8,7 @@ import {
   findWallet,
   getOrCreateWallet,
 } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const HOUR = 3_600_000;
@@ -16,7 +17,7 @@ const u = '1';
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const notReady = (now: number) => {

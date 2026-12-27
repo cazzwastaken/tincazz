@@ -4,7 +4,6 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { rolls } from '../src/db/schema.js';
 import {
   clearBudgets,
@@ -33,6 +32,7 @@ import {
   startingBalance,
 } from '../src/features/economy/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeSelect } from './support/interaction.js';
 
@@ -62,7 +62,7 @@ describe('dice buttons', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     setFrameDelay(0);
     clearBusy();
     clearBudgets();

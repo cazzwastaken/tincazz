@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { AuditLogEvent, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   antinukeHierarchyDelayMs,
   beginQuarantine,
@@ -24,6 +24,7 @@ import {
   nukeRole,
   stubNukeClient,
 } from './support/antinuke.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const { guildId, ownerId, botId, actorId, otherId, logChannelId } = nukeIds;
@@ -44,7 +45,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   notices = stubNukeClient();
   world = makeNukeWorld();

@@ -10,7 +10,6 @@ import {
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import {
@@ -25,6 +24,7 @@ import {
   pipeUsage,
 } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
@@ -498,7 +498,7 @@ describe('mentions are left to AI chat when it answers them', () => {
     const fetchMock = stubFetch();
     const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
     client.id = botId;
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.aiChat = aiChatOn ? ({} as never) : undefined;
     if (aiChatOn) setAiChatEnabled(container.db, '2', true, 1);
     try {

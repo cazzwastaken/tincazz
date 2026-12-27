@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
 import { settleBotFlip } from '../src/features/coinflip/index.js';
 import { settleRoll } from '../src/features/dice/index.js';
 import { claimDaily, debit, findWallet, getOrCreateWallet } from '../src/features/economy/index.js';
 import { playWager } from '../src/features/gamba/play.js';
 import { playerProfile } from '../src/features/stats/index.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 
@@ -19,7 +20,7 @@ const roll = (...draws: number[]) => {
 };
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('playerProfile', () => {

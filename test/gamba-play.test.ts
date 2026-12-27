@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger, playerStats, pots, spins } from '../src/db/schema.js';
 import { InsufficientFundsError } from '../src/features/economy/errors.js';
 import { getOrCreateWallet } from '../src/features/economy/wallets.js';
 import { playWager } from '../src/features/gamba/play.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 let db: Db;
@@ -15,7 +16,7 @@ const roll = (...draws: number[]) => {
 };
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const reasons = () =>

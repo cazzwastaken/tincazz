@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { flips, playerStats, wallets } from '../src/db/schema.js';
 import { settleBotFlip, settleChallenge } from '../src/features/coinflip/index.js';
 import { getOrCreateWallet } from '../src/features/economy/index.js';
 import { leaderboardPage, leaderboardRank, playerProfile } from '../src/features/stats/index.js';
+import { testDatabase } from './support/db.js';
 
 const fund = (db: Db, userId: string) => {
   getOrCreateWallet(db, 'g', userId, 0);
@@ -15,7 +16,7 @@ const fund = (db: Db, userId: string) => {
 
 describe('wash trading flips', () => {
   it('keeps challenge and open flips out of the coinflip board', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     fund(db, '1');
     fund(db, '2');
     let message = 0;
@@ -44,7 +45,7 @@ describe('wash trading flips', () => {
   });
 
   it('still shows every flip in the player-visible totals', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     fund(db, '1');
     fund(db, '2');
     settleChallenge(
@@ -73,7 +74,7 @@ describe('wash trading flips', () => {
   });
 
   it('ranks only the bot flips of a player who also flips against members', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     fund(db, '1');
     fund(db, '2');
     settleBotFlip(db, { guildId: 'g', userId: '1', bet: '100', side: 'heads' }, 1, () => 0);
@@ -110,7 +111,7 @@ describe('wash trading flips', () => {
           { maxLength: 25 },
         ),
         (plays) => {
-          const db = openDatabase(':memory:');
+          const db = testDatabase();
           fund(db, '1');
           fund(db, '2');
           let wagered = 0;
@@ -156,7 +157,7 @@ describe('wash trading flips', () => {
   });
 
   it('backfills the bot columns from existing flips in the migration', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     fund(db, '1');
     settleBotFlip(db, { guildId: 'g', userId: '1', bet: '100', side: 'heads' }, 1, () => 0);
     settleBotFlip(db, { guildId: 'g', userId: '1', bet: '200', side: 'heads' }, 2, () => 1);

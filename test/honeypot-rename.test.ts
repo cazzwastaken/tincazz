@@ -8,7 +8,6 @@ import {
   Routes,
 } from 'discord.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import {
   claimHoneypotRename,
   createHoneypotRotationJob,
@@ -24,6 +23,7 @@ import {
 import type { ConfigEvent } from '../src/features/logs/index.js';
 import { ModerationDispatchRefused, moderationRequest } from '../src/features/moderation/rest.js';
 import { setLogChannel } from '../src/features/settings/index.js';
+import { testDatabase } from './support/db.js';
 
 const renameBits = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.ManageChannels;
 
@@ -40,7 +40,7 @@ const me = {} as never;
 let log: ReturnType<typeof vi.fn<(guildId: string, event: ConfigEvent) => void>>;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   log = vi.fn<(guildId: string, event: ConfigEvent) => void>();
   setHoneypot(container.db, '2', '70', 'card-1', 1);

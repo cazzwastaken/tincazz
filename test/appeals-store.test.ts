@@ -7,7 +7,7 @@ import {
 } from 'discord.js';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   appealCard,
   appealCaseLines,
@@ -38,6 +38,7 @@ import {
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
 import { plainText, staffText } from '../src/features/moderation/staff-text.js';
 import { markdownName } from '../src/features/ui/names.js';
+import { testDatabase } from './support/db.js';
 
 const guildId = '100000000000000001';
 const staffId = '100000000000000002';
@@ -69,7 +70,7 @@ const claim = (caseId: number, now = t0) =>
   claimAppeal(db, { guildId, caseId, userId, channelId: '70', text: 'Please let me back', now });
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   setAppealsChannel(db, guildId, '70', t0);
 });
 

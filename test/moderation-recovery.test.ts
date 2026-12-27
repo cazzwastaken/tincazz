@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { logMod } from '../src/features/logs/index.js';
 import { modLogCard } from '../src/features/logs/mod-cards.js';
 import { getCase, reserveCase } from '../src/features/moderation/cases.js';
@@ -9,6 +9,7 @@ import {
   recoverPendingCases,
   recoveryLimits,
 } from '../src/features/moderation/recovery.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/index.js', () => ({ logMod: vi.fn(async () => undefined) }));
 
@@ -24,7 +25,7 @@ function seed(guildId: string, interactionId: string, status?: 'applied') {
 }
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn() } as never;
   vi.mocked(logMod).mockClear();
 });

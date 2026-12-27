@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   claimHoneypotRename,
   clearHoneypot,
@@ -17,12 +17,13 @@ import {
   setHoneypotRotationBlocked,
 } from '../src/features/honeypot/store.js';
 import { logChannelId, setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 
 describe('honeypot store', () => {
   let db: Db;
 
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
 
   it('reads an unset guild as no channel and zero kicks', () => {

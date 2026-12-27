@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   antinukeLimits,
   antinukePermissions,
@@ -20,10 +20,11 @@ import {
 } from '../src/features/antinuke/index.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import { dangerousPermissions } from '../src/features/settings/config.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('the permissions quarantine takes', () => {

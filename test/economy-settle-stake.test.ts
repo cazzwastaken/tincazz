@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger } from '../src/db/schema.js';
 import {
   getOrCreateWallet,
   InsufficientFundsError,
   settleStake,
 } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   getOrCreateWallet(db, 'g', '1', 1);
 });
 

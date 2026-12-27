@@ -7,18 +7,18 @@ import {
 } from 'discord.js';
 import { expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { HoneypotListener } from '../src/listeners/honeypot.js';
 import { createShutdown, trackListeners } from '../src/shutdown.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 
 it('a shutdown between the ban and the unban waits for the unban and its log', async () => {
   const client = createClient(testEnv);
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   setLogChannel(container.db, '2', 'mod', '90', 1);

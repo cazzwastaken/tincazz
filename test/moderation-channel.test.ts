@@ -15,7 +15,7 @@ import {
   Routes,
 } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
 import { beginQuarantine, endQuarantine, quarantinedText } from '../src/features/antinuke/store.js';
 import { logMod } from '../src/features/logs/index.js';
@@ -30,6 +30,7 @@ import { decodePurgeId } from '../src/features/moderation/custom-ids.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { purgeConfirmTtlMs, skipPurgeMessage } from '../src/features/moderation/purge-requests.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/index.js', () => ({ logMod: vi.fn(async () => undefined) }));
 
@@ -47,7 +48,7 @@ const logged = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
 const cardText = () =>
   JSON.stringify(vi.mocked(logMod).mock.calls.map(([, event]) => modLogCard(event, 0)));
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   vi.clearAllMocks();
   container.logger = logged as never;
   container.moderationPurges = undefined;

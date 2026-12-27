@@ -3,8 +3,8 @@ import { Events } from 'discord.js';
 import * as fc from 'fast-check';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { findWallet } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 function makeMessage(client: ReturnType<typeof createClient>, content: string) {
@@ -50,7 +50,7 @@ describe('?gamba fuzz', () => {
     try {
       await fc.assert(
         fc.property(betArgument, async (argument) => {
-          container.db = openDatabase(':memory:');
+          container.db = testDatabase();
           const message = makeMessage(client, `?gamba ${argument}`);
           client.emit(Events.MessageCreate, message as never);
           await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1), {
