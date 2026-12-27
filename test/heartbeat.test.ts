@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { container } from '@sapphire/framework';
 import { type Client, Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The packages and built-ins `file` loads at run time, itself and through its relative imports. */
+function externalImports(file: string, seen = new Set<string>()): Set<string> {
+  const found = new Set<string>();
+  if (seen.has(file)) return found;
+  seen.add(file);
+  const imports = readFileSync(file, 'utf8').matchAll(
+    /^(?:import|export)\s(?!type\b)(?:[^'";]*?\sfrom\s)?\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/gm,
+  );
+  for (const [, declared, dynamic] of imports) {
+    const target = declared ?? dynamic ?? '';
+    if (!target.startsWith('.')) found.add(target);
+    else {
+      const next = resolve(dirname(file), target.replace(/\.js$/, '.ts'));
+      for (const name of externalImports(next, seen)) found.add(name);
+    }
+  }
+  return found;
+}
+
 describe('heartbeat', () => {
+  it('keeps the bot framework out of the healthcheck, which starts every 30 seconds', () => {
+    const src = resolve(import.meta.dirname, '../src');
+    // The walk does see the framework where it is imported.
+    expect(externalImports(join(src, 'features/health/index.ts'))).toContain('@sapphire/framework');
+    const packages = [...externalImports(join(src, 'healthcheck.ts'))].filter(
+      (name) => !name.startsWith('node:'),
+    );
+    expect(packages).toEqual(['zod']);
+  });
+
   it('judges health from the file age', () => {
     expect(isHealthy(undefined, 1000)).toBe(false);
     expect(isHealthy(1000, 1000 + heartbeat.maxAgeMs)).toBe(true);
