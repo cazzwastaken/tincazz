@@ -360,6 +360,7 @@ describe('a prefix command from someone without permission', () => {
     ['warn', `${absentId} x`],
     ['note', `${absentId} x`],
     ['revoke-warning', '1'],
+    ['edit-case', '1 x'],
     ['history', absentId],
     ['case', '1'],
   ])('refuses ?%s without asking Discord anything', async (name, raw) => {

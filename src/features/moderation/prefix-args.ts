@@ -123,6 +123,13 @@ interface Flag {
   actions: readonly PrefixAction[];
 }
 
+/** The actions that take a case number instead of a member, and the refusal without one. */
+const caseNumberErrors: Partial<Record<MemberAction, string>> = {
+  case: 'Give the number of the case to open.',
+  'edit-case': 'Give the number of the case to edit.',
+  'revoke-warning': 'Give the number of the warning case to revoke.',
+};
+
 /** The flags a line may carry, and what each one sets. A map, so `constructor` is no flag. */
 const flags = new Map<string, Flag>([
   ['--duration', { key: 'duration', value: true, actions: ['ban', 'timeout'] }],
@@ -257,27 +264,21 @@ export function parsePrefixMember(
     }
     args.deleteHours = hours;
   }
-  if (action === 'revoke-warning' || action === 'case') {
+  const caseNumberError = caseNumberErrors[action];
+  if (caseNumberError !== undefined) {
     const number = Number(rest[0]?.text);
     if (!rest[0] || !Number.isInteger(number) || number < 1) {
-      return {
-        ok: false,
-        error:
-          action === 'case'
-            ? 'Give the number of the case to open.'
-            : 'Give the number of the warning case to revoke.',
-      };
+      return { ok: false, error: caseNumberError };
     }
     args.caseNumber = number;
     args.target = undefined;
-    args.text = reasonText(raw, rest, 1, cuts);
   }
   if (action === 'timeout' && args.duration === undefined) {
     // `?timeout <user> 30m <reason>`: the duration comes right after the member.
     args.duration = rest[1]?.text;
     args.text = reasonText(raw, rest, 2, cuts);
   }
-  if (action !== 'case' && action !== 'revoke-warning' && args.target === undefined) {
+  if (caseNumberError === undefined && args.target === undefined) {
     return { ok: false, error: 'Name the member to act on.' };
   }
   return { ok: true, value: args };

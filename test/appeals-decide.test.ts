@@ -29,6 +29,7 @@ import {
 } from '../src/features/appeals/index.js';
 import type { ModEvent } from '../src/features/logs/events.js';
 import { logMod } from '../src/features/logs/send.js';
+import { recordCaseEdit } from '../src/features/moderation/case-edits.js';
 import {
   auditReason,
   caseByInteraction,
@@ -341,6 +342,24 @@ describe('Accept', () => {
     expect(getAppeal(container.db, guildId, 1)?.status).toBe('open');
     expect(world.unban).not.toHaveBeenCalled();
     expect(cardEdit).not.toHaveBeenCalled();
+  });
+
+  it("still matches Discord's ban after its reason was edited, and shows staff the new one", async () => {
+    recordCaseEdit(container.db, {
+      guildId,
+      caseId: 1,
+      actorId,
+      reason: 'Ban evasion',
+      createdAt: 3,
+    });
+    await accept();
+    expect(world.unban).toHaveBeenCalledOnce();
+    expect(getAppeal(container.db, guildId, 1)?.status).toBe('accepted');
+    const card = json(cardEdit.mock.calls.at(-1));
+    expect(card).toContain('**Ban reason:** Ban evasion');
+    expect(card).toContain('Edited by staff since the ban');
+    // The user is only ever told what the ban DM said.
+    expect(json(userSend.mock.calls)).not.toContain('Ban evasion');
   });
 
   it('leaves the appeal open when the bot cannot unban', async () => {

@@ -419,6 +419,21 @@ describe('pressing Appeal again', () => {
     });
   });
 
+  it('posts the reason staff corrected, and follows a correction made while it is open', async () => {
+    const caseId = await banned();
+    const source = appealsWorld();
+    const edit = vi.fn(async () => ({}));
+    Object.assign(source.channel.messages, { edit });
+    await mod('edit-case', { case: caseId, reason: 'First correction' });
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    expect(json(source.send.mock.calls[0])).toContain('**Ban reason:** First correction');
+
+    await mod('edit-case', { case: caseId, reason: 'Second correction' });
+    await vi.waitFor(() =>
+      expect(json(edit.mock.calls.at(-1))).toContain('**Ban reason:** Second correction'),
+    );
+  });
+
   it('shows the decision, with a denial’s reason', async () => {
     const caseId = await banned();
     appealsWorld();

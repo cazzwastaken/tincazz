@@ -240,6 +240,23 @@ export const memberCommandSpecs = {
       builder.addIntegerOption(caseNumber('id', 'The case number, from /history or the mod log'));
     },
   },
+  'edit-case': {
+    name: 'edit-case',
+    description: 'Correct the reason of a case; the original stays readable',
+    permissions: PermissionFlagsBits.ManageMessages,
+    usage: 'edit-case <case> <new reason>',
+    kind: 'member',
+    action: 'edit-case',
+    options: (builder) => {
+      builder
+        .addIntegerOption(caseNumber('case', 'The case number, from /history or the mod log'))
+        .addStringOption((option) =>
+          reason(option)
+            .setDescription('The new reason, or the new text of a note')
+            .setRequired(true),
+        );
+    },
+  },
   history: {
     name: 'history',
     description: 'Privately browse a user’s cases, newest first, even after they left',

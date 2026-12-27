@@ -48,6 +48,19 @@ export function staffText(text: string): string {
   return literalText(text, { maskedLink: true });
 }
 
+/** Cuts escaped text to `max` UTF-16 units with an ellipsis, never inside a pair or an escape. */
+export function clipEscaped(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = max - 1;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+
+  // Keep escaped backslashes in pairs so the ellipsis never follows a dangling escape.
+  let start = end;
+  while (text[start - 1] === '\\') start--;
+  return `${text.slice(0, end - ((end - start) % 2))}…`;
+}
+
 // Control characters except line breaks and tabs, plus format characters that can hide or
 // reorder text on cards.
 const invisible = /[^\P{Cc}\n\t]|[\p{Bidi_Control}\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]/gu;

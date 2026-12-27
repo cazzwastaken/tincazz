@@ -9,6 +9,7 @@ import type { RestoreResult } from '../antinuke/restore.js';
 import type { AntinukeSettings } from '../antinuke/store.js';
 import type { AdminAction } from '../economy/admin.js';
 import type { GiveawaySettingsChange } from '../giveaways/settings.js';
+import type { CaseEdit } from '../moderation/case-edits.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
@@ -405,6 +406,8 @@ export type ModEvent =
       detail?: CaseDetail;
       outcome?: CaseOutcome;
     }
+  /** Staff corrected a case's reason. The card never shows a note's text, old or new. */
+  | { type: 'case_edited'; entry: ModerationCase; edit: CaseEdit; previous: string }
   | { type: 'cases_unconfirmed'; ids: number[]; count: number }
   /** Join gate kicks past the per-window case cards, summarised at the end of the burst. */
   | {

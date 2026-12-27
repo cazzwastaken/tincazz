@@ -11,6 +11,7 @@ import type { Db } from '../../db/index.js';
 import { appealCaseLines } from '../appeals/cards.js';
 import { getAppeal } from '../appeals/store.js';
 import { accents, card } from '../ui/index.js';
+import { type CaseEdit, caseEdits, correctedReasons } from './case-edits.js';
 import {
   type HistoryCursor,
   hasImportedCases,
@@ -23,7 +24,7 @@ import {
 import { encodeHistoryId } from './custom-ids.js';
 import { isEscalationCase } from './escalation-rules.js';
 import { readableDynoSources } from './import-source.js';
-import { staffText } from './staff-text.js';
+import { clipEscaped, staffText } from './staff-text.js';
 
 const noReason = 'No reason provided.';
 
@@ -65,12 +66,14 @@ const statusAccents: Record<ModerationCase['status'], number> = {
   pending: accents.gold,
 };
 
-const channelActions: ReadonlySet<ModerationCase['action']> = new Set([
-  'purge',
-  'slowmode',
-  'lock',
-  'unlock',
-]);
+const channelActions = ['purge', 'slowmode', 'lock', 'unlock'] as const;
+
+/** Whether the case's target is a channel, not a user. */
+export function isChannelCase(
+  action: ModerationCase['action'],
+): action is (typeof channelActions)[number] {
+  return (channelActions as readonly string[]).includes(action);
+}
 
 /** A user as a mention with their ID, which stays readable for someone who left. */
 export const userText = (id: string) => `<@${id}> (\`${id}\`)`;
@@ -78,7 +81,7 @@ export const userText = (id: string) => `<@${id}> (\`${id}\`)`;
 /** The case's target: a channel for channel actions, a user otherwise. */
 export function targetText(entry: Pick<ModerationCase, 'action' | 'targetId'>): string {
   const { action, targetId } = entry;
-  return channelActions.has(action) ? `<#${targetId}> (\`${targetId}\`)` : userText(targetId);
+  return isChannelCase(action) ? `<#${targetId}> (\`${targetId}\`)` : userText(targetId);
 }
 
 /** The reply to a repeated interaction that already reserved a case. */
@@ -87,6 +90,35 @@ export function previousReceipt(entry: ModerationCase): string {
   return entry.status === 'unknown' || entry.status === 'pending'
     ? `${text} Check Discord’s audit log before trying again.`
     : text;
+}
+
+/** Discord's limit for the text of one message, across every text block of a card. */
+const cardTextMax = 4000;
+
+/**
+ * The current reason of a corrected case, who corrected it and when, and the original. With room,
+ * each correction in between keeps the start of its text; only the original is ever cut, when
+ * `room` runs out.
+ */
+function editedTexts(entry: ModerationCase, edits: readonly CaseEdit[], room: number): string[] {
+  const label = entry.action === 'note' ? 'Staff note' : 'Reason';
+  const current = `**${label} (edited):** ${staffText(edits.at(-1)?.reason ?? entry.reason)}`;
+  const list = (texts: boolean) =>
+    edits
+      .map(({ actorId, createdAt, reason }, index) => {
+        const text = texts && index < edits.length - 1 ? `: ${clippedReason(reason)}` : '';
+        return `**Edit ${index + 1}:** <@${actorId}> <t:${Math.floor(createdAt / 1000)}:f>${text}`;
+      })
+      .join('\n');
+  const head = `**Original ${label.toLowerCase()}:** `;
+  const original = staffText(entry.reason);
+  const left = room - current.length - head.length;
+  const full = list(true);
+  const history = full.length + original.length <= left ? full : list(false);
+  return [
+    current,
+    `${head}${clipEscaped(original, Math.max(left - history.length, 100))}\n${history}`,
+  ];
 }
 
 /** The private card of one case: what happened, to whom, and whether Discord applied it. */
@@ -134,14 +166,22 @@ export function showCase(db: Db, entry: ModerationCase): PrivateCaseView {
     const appeal = getAppeal(db, entry.guildId, entry.id);
     if (appeal) details.push(...appealCaseLines(appeal));
   }
-  const texts = [
-    `## Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}`,
-    details.join('\n'),
-    `**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${staffText(entry.reason)}`,
-  ];
-  if (entry.status === 'pending' || entry.status === 'unknown') {
-    texts.push('⚠️ The Discord result is not confirmed. Check its audit log before trying again.');
+  const texts = [`## Case #${entry.id} — ${entry.action.replaceAll('-', ' ')}`, details.join('\n')];
+  const unconfirmed =
+    entry.status === 'pending' || entry.status === 'unknown'
+      ? ['⚠️ The Discord result is not confirmed. Check its audit log before trying again.']
+      : [];
+  const edits = caseEdits(db, entry.guildId, entry.id);
+  if (edits.length === 0) {
+    texts.push(
+      `**${entry.action === 'note' ? 'Staff note' : 'Reason'}:** ${staffText(entry.reason)}`,
+    );
+  } else {
+    // One spare for the line break between the original and the edits.
+    const used = [...texts, ...unconfirmed].reduce((sum, text) => sum + text.length, 1);
+    texts.push(...editedTexts(entry, edits, cardTextMax - used));
   }
+  texts.push(...unconfirmed);
   return {
     components: [card(statusAccents[entry.status], ...texts)],
     flags: MessageFlags.IsComponentsV2,
@@ -161,7 +201,7 @@ function clippedReason(reason: string): string {
   return '…';
 }
 
-function historyLine(db: Db, entry: ModerationCase): string {
+function historyLine(db: Db, entry: ModerationCase, corrected: string | undefined): string {
   const revoked =
     entry.importChannelId === null &&
     entry.action === 'warn' &&
@@ -174,12 +214,13 @@ function historyLine(db: Db, entry: ModerationCase): string {
         ? 'revoked'
         : statusLabels[entry.status];
   // A note's text stays in the case; history only says one exists.
+  const reason = corrected ?? entry.reason;
   const why =
-    entry.action === 'note'
+    (entry.action === 'note'
       ? '*(note text in the case)*'
-      : entry.reason === noReason
+      : reason === noReason
         ? '*(no reason)*'
-        : clippedReason(entry.reason);
+        : clippedReason(reason)) + (corrected === undefined ? '' : ' *(edited)*');
   const until =
     entry.expiresAt === null ? '' : ` · until <t:${Math.floor(entry.expiresAt / 1000)}:d>`;
   return `#${entry.id} · ${entry.action.replaceAll('-', ' ')} · ${status} · <@${entry.actorId}> · <t:${Math.floor(entry.createdAt / 1000)}:d>${until} · ${why}`;
@@ -204,10 +245,15 @@ export async function showHistory(
     const which = cursor ? (cursor.direction === 'older' ? 'older ' : 'newer ') : '';
     return caseNotice(`No ${which}${kind} for ${userText(targetId)}.`);
   }
+  const corrected = correctedReasons(
+    db,
+    guild.id,
+    page.entries.map(({ id }) => id),
+  );
   const container = card(
     accents.brand,
     `## ${activeWarnings ? 'Active warnings' : 'Moderation history'} for ${userText(targetId)}`,
-    page.entries.map((entry) => historyLine(db, entry)).join('\n'),
+    page.entries.map((entry) => historyLine(db, entry, corrected.get(entry.id))).join('\n'),
     '-# Open one with `/case`.',
   );
   if (page.older || page.newer) {

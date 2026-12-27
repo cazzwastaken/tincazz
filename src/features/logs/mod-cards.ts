@@ -266,6 +266,32 @@ function caseCard(event: CaseEvent, now: number): ContainerBuilder {
   );
 }
 
+function caseEditedCard(
+  { entry, edit, previous }: Extract<ModEvent, { type: 'case_edited' }>,
+  now: number,
+): ContainerBuilder {
+  const note = entry.action === 'note';
+  return build(
+    accents.brand,
+    `Case #${entry.id} · ${note ? 'Note' : 'Reason'} edited`,
+    [
+      channelActions.has(entry.action)
+        ? `**Channel:** <#${entry.targetId}>`
+        : `**Member:** ${who(entry.targetId)}`,
+      `**Edited by:** ${who(edit.actorId)}`,
+      ...(entry.actorId === edit.actorId ? [] : [`**Moderator:** ${who(entry.actorId)}`]),
+      ...(note
+        ? [`**Note:** private, open it with \`/case id:${entry.id}\``]
+        : [
+            `**Before:** ${previous === noReason ? '*(no reason)*' : staffText(previous)}`,
+            `**After:** ${staffText(edit.reason)}`,
+          ]),
+      "-# Discord's audit log and ban list keep the original. The member was not told.",
+    ],
+    now,
+  );
+}
+
 const auditTitles: Record<AuditAction, string> = {
   kick: 'Member kicked',
   ban: 'Member banned',
@@ -628,6 +654,8 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         now,
       );
     }
+    case 'case_edited':
+      return caseEditedCard(event, now);
     case 'cases_unconfirmed': {
       const listed = event.ids.map((id) => `#${id}`);
       if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);

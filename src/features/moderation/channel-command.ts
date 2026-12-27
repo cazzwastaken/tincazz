@@ -48,7 +48,8 @@ function isModerationChannel(channel: BaseChannel | null): channel is Moderation
   return channel?.type === ChannelType.GuildText || channel?.type === ChannelType.GuildAnnouncement;
 }
 
-const authority = {
+/** The permission each channel action needs in its channel. */
+export const channelAuthority = {
   purge: [PermissionFlagsBits.ManageMessages, 'Manage Messages'],
   slowmode: [PermissionFlagsBits.ManageChannels, 'Manage Channels'],
   lock: [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
@@ -102,7 +103,7 @@ const pickChannel = 'Pick a text or announcement channel in this server.';
 
 /** What an action needs in the channel it changes, of the staff member and of the bot. */
 function targetAuthority(type: ChannelAction['type']) {
-  const [permission, label] = authority[type];
+  const [permission, label] = channelAuthority[type];
   const required = PermissionFlagsBits.ViewChannel | permission;
   return type === 'purge'
     ? {
@@ -119,7 +120,7 @@ function channelActorProblem(
   target: ModerationChannel | undefined,
   type: ChannelAction['type'],
 ): string | undefined {
-  const [permission, label] = authority[type];
+  const [permission, label] = channelAuthority[type];
   if (actor.isCommunicationDisabled()) {
     return 'You cannot use moderation actions while timed out.';
   }

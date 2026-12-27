@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import { type Client, type Guild, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { correctedReasons } from '../moderation/case-edits.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { banState } from '../moderation/member-write.js';
 import { plainText } from '../moderation/staff-text.js';
@@ -199,7 +200,13 @@ async function deliverAppeal(
   let messageId: string;
   try {
     const sent = await channel.send({
-      ...cardReply(appealCard(pending, current.entry, { username: user.username, pingRoleId })),
+      ...cardReply(
+        appealCard(pending, current.entry, {
+          username: user.username,
+          correctedReason: correctedReasons(db, guildId, [caseId]).get(caseId),
+          pingRoleId,
+        }),
+      ),
       // Only the ping role staff chose may be mentioned.
       allowedMentions: pingRoleId ? { parse: [], roles: [pingRoleId] } : { parse: [] },
       nonce: pending.publishToken,
