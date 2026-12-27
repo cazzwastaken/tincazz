@@ -253,6 +253,23 @@ exports[`registers the same /settings command 1`] = `
           ],
           "type": 1,
         },
+        {
+          "description": "Log joins and leaves in the mod log (default: off)",
+          "description_localizations": undefined,
+          "name": "joins",
+          "name_localizations": undefined,
+          "options": [
+            {
+              "description": "On or off",
+              "description_localizations": undefined,
+              "name": "enabled",
+              "name_localizations": undefined,
+              "required": true,
+              "type": 5,
+            },
+          ],
+          "type": 1,
+        },
       ],
       "type": 2,
     },

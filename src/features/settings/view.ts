@@ -61,6 +61,7 @@ import { defaultPrefix, storedPrefix } from './prefix.js';
 import {
   autoRoles,
   jackpotRoleId,
+  joinLogs,
   logChannelId,
   messageLogsMode,
   moderationDmDefaults,
@@ -326,6 +327,7 @@ export function buildSettingsView(
     autoRoles: { member: roleView('member'), bot: roleView('bot') },
     logs,
     messageLogsMode: mode,
+    joinLogs: joinLogs(db, guildId),
     alwaysRoles: alwaysRoleView,
     gameChannels: areGameChannelsRestricted(db, guildId) ? gameChannels(db, guildId) : undefined,
     aiChat: {

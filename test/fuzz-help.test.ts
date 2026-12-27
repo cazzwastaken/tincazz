@@ -94,9 +94,9 @@ const known: [string, HelpPage][] = [
   ['purge', 'moderation'],
   ['cases', 'moderation'],
   ['logs', 'moderation'],
-  ['gate', 'moderation'],
-  ['verify', 'moderation'],
-  ['verification', 'moderation'],
+  ['gate', 'protection'],
+  ['verify', 'protection'],
+  ['verification', 'protection'],
   ['tickets', 'tickets'],
   ['ticket', 'tickets'],
   ['support', 'tickets'],
@@ -128,9 +128,11 @@ const known: [string, HelpPage][] = [
   ['giveaways', 'giveaways'],
   ['appeal', 'moderation'],
   ['appeals', 'moderation'],
-  ['antinuke', 'moderation'],
-  ['nuke', 'moderation'],
-  ['raid', 'moderation'],
+  ['antinuke', 'protection'],
+  ['nuke', 'protection'],
+  ['raid', 'protection'],
+  ['protection', 'protection'],
+  ['honeypot', 'protection'],
 ];
 
 const whitespace = fc.stringMatching(/^[ \t\n]{0,4}$/);

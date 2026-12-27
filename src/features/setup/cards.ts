@@ -128,6 +128,7 @@ function logsCard(
       const log = view.logs[kind];
       return `**${logRoutes[kind].label}:** ${log.channelId ? `<#${log.channelId}>` : 'not set'} — ${logRoutes[kind].description}${log.problem ? ` ⚠️ ${log.problem}` : ''}`;
     }),
+    `**Join and leave log:** ${view.joinLogs ? 'on, in the mod log' : 'off'} — change it with \`/settings logs joins\``,
     'Choose all logs for one destination, or set each route separately. Choose a channel, then press the button to apply. Keep the mod log staff-only: case cards carry reasons.',
     '-# To turn off an existing route, use `/settings logs clear`.',
     ...(channelId
@@ -217,6 +218,18 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
         '/settings logs messages': {
           description:
             'Log deleted messages, and optionally edits with their text, in the mod log. The Message logging page sets it.',
+        },
+        '/settings logs joins': {
+          description:
+            'Log who joins (account age, earlier cases) and who leaves in the mod log, with one summary for a burst.',
+          warnings: [
+            view.joinLogs && !view.logs.mod.channelId
+              ? 'No mod log is set, so nothing is posted'
+              : undefined,
+            view.joinLogs && audit
+              ? 'Without **View Audit Log**, kicks and bans made outside the bot show as leaves'
+              : undefined,
+          ],
         },
         '/settings moderation dm': {
           description: 'Choose whether punished members get a DM and see the reason.',

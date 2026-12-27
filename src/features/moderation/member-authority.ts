@@ -10,6 +10,8 @@ const kick = [PermissionFlagsBits.KickMembers, 'Kick Members'] as const;
 const ban = [PermissionFlagsBits.BanMembers, 'Ban Members'] as const;
 const timeout = [PermissionFlagsBits.ModerateMembers, 'Moderate Members'] as const;
 const staff = [PermissionFlagsBits.ManageMessages, kick[0], ban[0], timeout[0]];
+/** Whoever may have made any case, channel actions included; the case's own check comes after. */
+const caseEditors = [...staff, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageRoles];
 const unknownModerator = "I couldn't check your server permissions. No action was taken.";
 
 export const nativeMemberPermissions = {
@@ -22,7 +24,7 @@ export const nativeMemberPermissions = {
 
 export type NativeMemberAction = keyof typeof nativeMemberPermissions;
 export type MemberWriteAction = NativeMemberAction | 'warn' | 'note' | 'revoke-warning';
-export type MemberAction = MemberWriteAction | 'case' | 'history';
+export type MemberAction = MemberWriteAction | 'case' | 'history' | 'edit-case';
 
 export function isNativeMemberAction(action: MemberAction): action is NativeMemberAction {
   return Object.hasOwn(nativeMemberPermissions, action);
@@ -43,6 +45,10 @@ export function moderatorProblem(actor: GuildMember | undefined, action: MemberA
   if (isNativeMemberAction(action)) {
     const [permission, name] = nativeMemberPermissions[action];
     if (!actor.permissions.has(permission)) return `You need **${name}** in this server.`;
+  } else if (action === 'edit-case') {
+    if (!actor.permissions.any(caseEditors)) {
+      return 'You need **Manage Messages**, **Kick Members**, **Ban Members**, **Moderate Members**, **Manage Channels**, or **Manage Roles** in this server.';
+    }
   } else if (!actor.permissions.any(staff)) {
     return 'You need **Manage Messages**, **Kick Members**, **Ban Members**, or **Moderate Members** in this server.';
   }

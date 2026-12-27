@@ -1,6 +1,7 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
 import { gateJoin, gateRoleBlocked } from '../features/gate/kick.js';
+import { logMemberJoin } from '../features/moderation/join-log.js';
 import { enforceAlwaysRoles } from '../features/roles/index.js';
 import { assignAutoRoles } from '../features/settings/assign.js';
 import { finishScreening, recordMemberJoin } from '../features/settings/screening.js';
@@ -20,6 +21,8 @@ export class MemberJoinListener extends Listener {
       const joinedAt = member.joinedTimestamp;
       // The join gate kicks accounts that are too young before they get any role.
       const gate = await gateJoin(member);
+      // A gate kick has a case card (or a place in the gate's summary) of its own.
+      if (gate !== 'kicked') logMemberJoin(member);
       if (gate === 'kicked' || gate === 'stale' || gate === 'retry-check') return;
       // A newer membership can supersede this join while the gate is waiting.
       const current = member.guild.members.cache.get(member.id);

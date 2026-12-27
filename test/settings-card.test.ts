@@ -80,6 +80,7 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
     alwaysRoles: roles(300),
     logs: { economy: log, mod: log, config: log },
     messageLogsMode: 'content',
+    joinLogs: true,
     gameChannels: ids(25, 400),
     aiChat: {
       enabled: true,
@@ -175,6 +176,7 @@ function emptyView(): SettingsView {
     alwaysRoles: [],
     logs: { economy: unset, mod: unset, config: unset },
     messageLogsMode: 'off',
+    joinLogs: false,
     gameChannels: undefined,
     aiChat: {
       enabled: false,

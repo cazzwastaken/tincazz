@@ -52,6 +52,14 @@ export function finish(key: string, now: number, outcome: GuardOutcome): void {
   guard().set(key, { state: 'done', outcome, until: now + honeypotConfig.cooldownMs });
 }
 
+/** Whether a softban of this account is running, or worked at or after `since`. */
+export function softbannedAround(guildId: string, userId: string, since: number): boolean {
+  const entry = guard().get(guardKey(guildId, userId));
+  if (!entry) return false;
+  if (entry.state === 'in-flight') return true;
+  return entry.outcome === 'softbanned' && entry.until - honeypotConfig.cooldownMs >= since;
+}
+
 const notified = (): Map<string, number> => {
   container.honeypotNotified ??= new Map();
   return container.honeypotNotified;

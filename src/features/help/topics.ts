@@ -9,6 +9,7 @@ import { topic as giveaways } from './pages/giveaways.js';
 import { topic as halloffame } from './pages/halloffame.js';
 import { topic as images } from './pages/images.js';
 import { topic as moderation } from './pages/moderation.js';
+import { topic as protection } from './pages/protection.js';
 import { topic as reminders } from './pages/reminders.js';
 import { topic as setup } from './pages/setup.js';
 import { topic as social } from './pages/social.js';
@@ -34,6 +35,7 @@ export const helpTopics = {
   tickets,
   setup,
   moderation,
+  protection,
   aichat,
 } satisfies Record<string, HelpTopic>;
 

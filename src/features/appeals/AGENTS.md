@@ -20,6 +20,10 @@ once per server and kind (`alerts.ts`) until an appeal goes through or the setti
 card's History button (`history.ts`, `appeal-history.ts`) is a server handler; `/case` shows an
 appeal's status through `appealCaseLines`.
 
+The card shows a ban reason staff corrected (`correctedReason` in `AppealCardExtras`) and
+`/edit-case` refreshes it. That is display only: `matchesAppealedBan` compares Discord's ban with the
+case's own reason, so never pass it a corrected one, and never show the user a correction.
+
 ## Where to change things
 
 `config.ts` (text limits), `checks.ts` (who may appeal which ban, the channel rule; the user's text is cut and cleaned by

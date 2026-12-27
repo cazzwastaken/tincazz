@@ -24,6 +24,7 @@ import {
   setAppealsChannel,
 } from '../src/features/appeals/index.js';
 import { purgeGuild } from '../src/features/guilds/purge.js';
+import { recordCaseEdit } from '../src/features/moderation/case-edits.js';
 import { auditReason, getCase } from '../src/features/moderation/cases.js';
 import { setEscalationRule } from '../src/features/moderation/escalation-rules.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
@@ -419,6 +420,21 @@ describe('pressing Appeal again', () => {
     });
   });
 
+  it('posts the reason staff corrected, and follows a correction made while it is open', async () => {
+    const caseId = await banned();
+    const source = appealsWorld();
+    const edit = vi.fn(async () => ({}));
+    Object.assign(source.channel.messages, { edit });
+    await mod('edit-case', { case: caseId, reason: 'First correction' });
+    expect(await submit(caseId)).toContain(appealReplies.sent);
+    expect(json(source.send.mock.calls[0])).toContain('**Ban reason:** First correction');
+
+    await mod('edit-case', { case: caseId, reason: 'Second correction' });
+    await vi.waitFor(() =>
+      expect(json(edit.mock.calls.at(-1))).toContain('**Ban reason:** Second correction'),
+    );
+  });
+
   it('shows the decision, with a denial’s reason', async () => {
     const caseId = await banned();
     appealsWorld();
@@ -657,6 +673,39 @@ describe('the appeal form', () => {
     expect(await submit(caseId, ` ${'​'.repeat(50)} pls `)).toContain(`${appealLimits.textMin}`);
     expect(getAppeal(container.db, guildId, caseId)).toBeUndefined();
   });
+
+  it.each(['confirmed', 'lost'])(
+    'shows a reason edited while the card is being posted (answer %s)',
+    async (answer) => {
+      const caseId = await banned();
+      const source = appealsWorld();
+      const edit = vi.fn(async (_id: string, _body: unknown) => ({}));
+      Object.assign(source.channel.messages, { edit });
+      const send = source.send.getMockImplementation();
+      if (!send) throw new Error('Missing Discord send fixture');
+      source.send.mockImplementationOnce(async (message) => {
+        const sent = await send(message);
+        recordCaseEdit(container.db, {
+          guildId,
+          caseId,
+          actorId,
+          reason: 'Raid leader',
+          createdAt: Date.now(),
+        });
+        if (answer === 'lost') throw new Error('response lost');
+        return sent;
+      });
+      if (answer === 'lost') {
+        expect(await submit(caseId)).toContain(appealReplies.postUncertain);
+        ageClaim(caseId);
+      }
+      expect(await submit(caseId)).toContain(appealReplies.sent);
+      expect(json(source.send.mock.calls[0])).not.toContain('Raid leader');
+      await vi.waitFor(() => expect(edit).toHaveBeenCalledOnce());
+      expect(edit.mock.calls[0]?.[0]).toBe(source.messages.first()?.id);
+      expect(json(edit.mock.calls[0])).toContain('Raid leader');
+    },
+  );
 
   it('finds an unconfirmed card in the original channel without posting to the new one', async () => {
     const caseId = await banned();

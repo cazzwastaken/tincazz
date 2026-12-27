@@ -12,7 +12,7 @@ import {
   TextInputStyle,
 } from 'discord.js';
 import type { ModerationCase } from '../moderation/cases.js';
-import { staffText } from '../moderation/staff-text.js';
+import { clipEscaped, staffText } from '../moderation/staff-text.js';
 import { accents, card, cardReply, markdownName, serverName } from '../ui/index.js';
 import { appealLimits } from './config.js';
 import { type AppealBanId, appealTextInputId, encodeAppealId } from './custom-ids.js';
@@ -24,19 +24,6 @@ const at = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
 const cardTextMax = 4000;
 /** The most an escaped reason (the ban's or a denial's) takes on the card. */
 const reasonMax = 1100;
-
-/** Cuts text to `max` UTF-16 units with an ellipsis, never inside a surrogate pair. */
-function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  let end = max - 1;
-  const last = text.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end--;
-
-  // Keep escaped backslashes in pairs so the ellipsis never follows a dangling escape.
-  let start = end;
-  while (text[start - 1] === '\\') start--;
-  return `${text.slice(0, end - ((end - start) % 2))}…`;
-}
 
 /** The Appeal button under a ban DM. */
 function appealButtonRow(ban: AppealBanId) {
@@ -161,7 +148,7 @@ function decisionLines(appeal: Appeal, unban: ModerationCase | undefined): strin
   const outcome = appealUnbanText(appeal, unban);
   if (outcome) lines.push(outcome);
   if (appeal.decisionReason) {
-    lines.push(`**Reason:** ${clip(staffText(appeal.decisionReason), reasonMax)}`);
+    lines.push(`**Reason:** ${clipEscaped(staffText(appeal.decisionReason), reasonMax)}`);
   }
   if (appeal.userNotified === true) lines.push('-# The user was told by DM.');
   if (appeal.userNotified === false) lines.push("-# I couldn't DM the user the decision.");
@@ -197,6 +184,8 @@ export interface AppealCardExtras {
   unban?: ModerationCase;
   /** The banned user's username, when Discord could tell. */
   username?: string;
+  /** The ban case's current reason, when staff corrected it (`correctedReasons`). */
+  correctedReason?: string;
   /** The role the card pings: only when it is first posted, never on an edit. */
   pingRoleId?: string;
 }
@@ -209,14 +198,19 @@ export interface AppealCardExtras {
 export function appealCard(
   appeal: Appeal,
   ban: ModerationCase,
-  { unban, username, pingRoleId }: AppealCardExtras = {},
+  { unban, username, correctedReason, pingRoleId }: AppealCardExtras = {},
 ): ContainerBuilder {
   const name = username ? ` · ${markdownName(username)}` : '';
   const head = [
     `## Ban appeal · case #${ban.id}`,
     `**User:** <@${appeal.userId}>${name} (${appeal.userId})`,
     `**Banned:** ${at(ban.createdAt)} by <@${ban.actorId}>${ban.expiresAt ? `, until ${at(ban.expiresAt)}` : ''}`,
-    `**Ban reason:** ${clip(staffText(ban.reason), reasonMax)}`,
+    `**Ban reason:** ${clipEscaped(staffText(correctedReason ?? ban.reason), reasonMax)}`,
+    ...(correctedReason === undefined
+      ? []
+      : [
+          `-# Edited by staff since the ban. The user may know the original: see \`/case id:${ban.id}\`.`,
+        ]),
     `**Appeal** (${at(appeal.createdAt)}):`,
   ].join('\n');
   const ping = pingRoleId ? [`<@&${pingRoleId}>`] : [];
@@ -300,7 +294,7 @@ export function appealCaseLines(appeal: Appeal): string[] {
       : '';
   const lines = [`**Appeal:** ${appeal.status} by <@${appeal.decidedBy}>${when}${unban}`];
   if (appeal.decisionReason) {
-    lines.push(`**Denial reason:** ${clip(staffText(appeal.decisionReason), reasonMax)}`);
+    lines.push(`**Denial reason:** ${clipEscaped(staffText(appeal.decisionReason), reasonMax)}`);
   }
   return lines;
 }

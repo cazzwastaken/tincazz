@@ -40,6 +40,12 @@ decision by the owner. The other rows are settled.
   a bot flagged for spam.
 - **`/raid ban` stays inside the anti-nuke limit**, small as the default is: otherwise it would be the
   quickest way for a stolen staff account to empty a server. The owner decides who is trusted.
+- **A case's reason is corrected beside the case, never in it.** Overwriting it would break appeals
+  and timed bans, which compare it with Discord's ban reason, and hide what staff first wrote.
+  Discord can't change a ban's reason without lifting the ban, so Tincazz doesn't try.
+- **The leave log never asks Discord why someone left.** One audit log request per leave would use up
+  the rate limit in a raid. It waits a few seconds for the audit event instead, and a removal it
+  can't recognise shows as a leave.
 - **No fallback between log routes**, and routine success stays quiet.
 - **Message logging and AI chat are off until a server turns them on**; reading recent channel
   messages for AI chat is a separate opt-in.

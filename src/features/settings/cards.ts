@@ -33,6 +33,8 @@ export interface SettingsView {
   alwaysRoles: { roleId: string; problem?: string }[];
   logs: Record<LogKind, { channelId?: string; problem?: string }>;
   messageLogsMode: MessageLogsMode;
+  /** Whether joins and leaves are posted to the mod log. */
+  joinLogs: boolean;
   /** Undefined means unrestricted; an empty allowlist means games are paused. */
   gameChannels: string[] | undefined;
   /** AI chat: on for this server, the channels it is limited to (none: every channel) and whether this bot has an API key. */
@@ -351,6 +353,12 @@ export const settingsSections: readonly SectionSpec[] = [
         command: '/settings logs messages',
       },
       {
+        on: view.joinLogs,
+        name: 'Join and leave log',
+        state: view.joinLogs ? 'on' : 'off',
+        command: '/settings logs joins',
+      },
+      {
         on: view.moderation.dm.notify,
         name: 'Moderation DMs',
         state: dmText(view.moderation.dm),
@@ -411,6 +419,11 @@ export const settingsSections: readonly SectionSpec[] = [
           `${count(timedBans, 'timed ban')} ${timedBans === 1 ? 'is' : 'are'} waiting but there is no mod log, so nobody sees when they are lifted or fail${cmd('/settings logs set type:mod')}`,
         );
       }
+      if (view.joinLogs && !view.logs.mod.channelId) {
+        problems.push(
+          `The join and leave log is on but no mod log is set${cmd('/settings logs set')}`,
+        );
+      }
       if (view.messageLogsMode !== 'off' && !view.logs.mod.channelId) {
         problems.push(`Message logging is on but no mod log is set${cmd('/settings logs set')}`);
       } else if (coverage && coverage.checked > 0 && coverage.passing === 0) {
@@ -443,6 +456,12 @@ export const settingsSections: readonly SectionSpec[] = [
           );
           if (coverage.whyNone) lines.push(`⚠️ ${coverage.whyNone}`);
         }
+      }
+      lines.push(
+        `**Join and leave log:** ${view.joinLogs ? 'on' : 'off'}${cmd('/settings logs joins')}`,
+      );
+      if (view.joinLogs && !view.logs.mod.channelId) {
+        lines.push('⚠️ No mod log is set, so no join or leave is posted. Use `/settings logs set`.');
       }
       const { timedBans } = view.moderation;
       const cannotLift = missingPermissions?.some(({ name }) => name === 'Ban Members');

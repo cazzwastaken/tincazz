@@ -11,6 +11,7 @@ import {
   type TextChannel,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { correctedReasons } from '../moderation/case-edits.js';
 import { getCase } from '../moderation/cases.js';
 import { cardReply } from '../ui/index.js';
 import { appealCard } from './cards.js';
@@ -91,7 +92,11 @@ export async function refreshAppealCard(db: Db, guild: Guild, appeal: Appeal): P
     }
     const ban = getCase(db, appeal.guildId, appeal.caseId);
     if (!ban) return;
-    const extras = { unban: appealUnban(db, current), username };
+    const extras = {
+      unban: appealUnban(db, current),
+      username,
+      correctedReason: correctedReasons(db, ban.guildId, [ban.id]).get(ban.id),
+    };
     await channel.messages.edit(appeal.messageId, {
       ...cardReply(appealCard(current, ban, extras)),
       allowedMentions: { parse: [] },

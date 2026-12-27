@@ -17,7 +17,13 @@ import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { logChannelAlreadySet, messageLogsLabels } from './cards.js';
 import { logChannelProblem } from './channels.js';
-import { logChannelId, messageLogsMode, setLogChannel, setMessageLogsMode } from './store.js';
+import {
+  logChannelId,
+  messageLogsMode,
+  setJoinLogs,
+  setLogChannel,
+  setMessageLogsMode,
+} from './store.js';
 
 export type LogRoute = LogKind | 'all';
 export type LogSettingsResult =
@@ -205,6 +211,30 @@ export function messageLogCoverageText(modLog: string | undefined, coverage?: Me
       ? `\n**${passing} of ${checked}** text channels pass the privacy check and are logged.`
       : '') + (whyNone ? `\n⚠️ ${whyNone}` : '')
   );
+}
+
+/** Turns the join and leave log on or off. */
+export async function updateJoinLogs(
+  context: SettingsWriteContext,
+  enabled: boolean,
+): Promise<LogSettingsResult> {
+  const guild = await authorizedGuild(context);
+  if (typeof guild === 'string') return { ok: false, text: guild, unauthorized: true };
+  const { db, actorId } = context;
+  const now = Date.now();
+  const state = enabled ? 'on' : 'off';
+  if (setJoinLogs(db, guild.id, enabled, now) === enabled) {
+    return refused(`The join and leave log is already **${state}**.`);
+  }
+  void logConfig(guild.id, { type: 'join_logs_toggled', actorId, enabled }, now);
+  const how = enabled
+    ? ' The mod log gets a card for each join and leave, and one summary for the rest of a burst. Kicks and bans keep their own cards.'
+    : '';
+  const missing =
+    enabled && !logChannelId(db, guild.id, 'mod')
+      ? '\n⚠️ Set a mod log with `/settings logs set` to receive these logs.'
+      : '';
+  return { ok: true, text: `The join and leave log is now **${state}**.${how}${missing}` };
 }
 
 /** Change message logging deliberately, preserving its audit route and audience checks. */

@@ -1,6 +1,8 @@
 import { container } from '@sapphire/framework';
 import { type Client, type Guild, PermissionFlagsBits } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { track } from '../../shutdown.js';
+import { correctedReasons } from '../moderation/case-edits.js';
 import { classifyDiscordError } from '../moderation/discord-errors.js';
 import { banState } from '../moderation/member-write.js';
 import { plainText } from '../moderation/staff-text.js';
@@ -114,11 +116,23 @@ function confirmAppealCard(db: Db, appeal: Appeal, messageId: string): Appeal | 
   return saved.messageId === messageId ? saved : undefined;
 }
 
-/** A card that reached staff: sent, or (the ban was lifted meanwhile) shown closed, with why. */
-function confirmed(db: Db, guild: Guild, saved: Appeal): Reply {
-  if (!isLiftedAppeal(saved)) return appealReplies.sent;
-  void refreshAppealCard(db, guild, saved);
+/**
+ * A card that reached staff: sent, or (the ban was lifted meanwhile) shown closed, with why.
+ * `shownReason` is the corrected ban reason the card was posted with, undefined when it had none or
+ * that is unknown. `/edit-case` can't refresh a card that is not attached yet, so an edit made
+ * meanwhile is shown now.
+ */
+function confirmed(db: Db, guild: Guild, saved: Appeal, shownReason?: string): Reply {
+  const lifted = isLiftedAppeal(saved);
+  if (lifted || correctedReason(db, saved) !== shownReason) {
+    void track(refreshAppealCard(db, guild, saved));
+  }
+  if (!lifted) return appealReplies.sent;
   return { why: appealStatusText(saved, appealUnban(db, saved)), closed: saved };
+}
+
+function correctedReason(db: Db, { guildId, caseId }: AppealBanId | Appeal): string | undefined {
+  return correctedReasons(db, guildId, [caseId]).get(caseId);
 }
 
 async function deliverAppeal(
@@ -196,10 +210,17 @@ async function deliverAppeal(
   // is left out, and the card is posted without a ping.
   const roleId = appealsPingRoleId(db, guildId);
   const pingRoleId = roleId && guild.roles.cache.get(roleId)?.mentionable ? roleId : undefined;
+  const shownReason = correctedReason(db, id);
   let messageId: string;
   try {
     const sent = await channel.send({
-      ...cardReply(appealCard(pending, current.entry, { username: user.username, pingRoleId })),
+      ...cardReply(
+        appealCard(pending, current.entry, {
+          username: user.username,
+          correctedReason: shownReason,
+          pingRoleId,
+        }),
+      ),
       // Only the ping role staff chose may be mentioned.
       allowedMentions: pingRoleId ? { parse: [], roles: [pingRoleId] } : { parse: [] },
       nonce: pending.publishToken,
@@ -219,7 +240,7 @@ async function deliverAppeal(
     return failed;
   }
   const saved = confirmAppealCard(db, pending, messageId);
-  return saved ? confirmed(db, guild, saved) : appealReplies.postUncertain;
+  return saved ? confirmed(db, guild, saved, shownReason) : appealReplies.postUncertain;
 }
 
 /**

@@ -8,7 +8,8 @@ every exported class is a piece and names itself in its constructor. Current gro
   timed bans changed by hand). `appeal-ban-remove.ts` closes the open ban appeals of a user unbanned
   in Discord.
 - Member join, leave, screening and always-role restoration (the member join listener runs the
-  gate's age kick first).
+  gate's age kick first, then the join log; the leave listener hands every leave, bots and uncached
+  members included, to `features/moderation/join-log.ts` first, which returns at once when it is off).
 - Channel and role delete cleanup: `channel-delete.ts` and `role-delete.ts` walk the registry in
   `features/settings/cleanup.ts` (see `src/features/settings/AGENTS.md`; add a cleanup there, not
   here). Chat rewards.

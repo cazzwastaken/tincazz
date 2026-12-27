@@ -10,6 +10,7 @@ import type { Db } from '../../db/index.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { addBotText } from '../install/index.js';
 import { accents } from '../ui/index.js';
+import { editCase } from './case-edit-command.js';
 import {
   caseNotice,
   noCase,
@@ -74,6 +75,7 @@ export async function runMemberAction(
     if (typeof target === 'string') return target;
     return showHistory(db, guild, actor, target.id, options.getBoolean('active-warnings') === true);
   }
+  if (action === 'edit-case') return editCase(request, actor);
 
   const previous = caseByInteraction(db, guild.id, commandId);
   if (previous) return previousReceipt(previous);

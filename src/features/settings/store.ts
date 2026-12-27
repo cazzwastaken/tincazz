@@ -110,6 +110,30 @@ export function setMessageLogsMode(
   return previous;
 }
 
+/** Whether joins and leaves are posted to the mod log: off by default. */
+export function joinLogs(db: DbOrTx, guildId: string): boolean {
+  const row = db
+    .select({ enabled: guildSettings.joinLogs })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.enabled ?? false;
+}
+
+/** Turns the join and leave log on or off and returns whether it was on. */
+export function setJoinLogs(db: DbOrTx, guildId: string, enabled: boolean, now: number): boolean {
+  const previous = joinLogs(db, guildId);
+  if (previous === enabled) return previous;
+  db.insert(guildSettings)
+    .values({ guildId, joinLogs: enabled, updatedAt: now })
+    .onConflictDoUpdate({
+      target: guildSettings.guildId,
+      set: { joinLogs: enabled, updatedAt: now },
+    })
+    .run();
+  return previous;
+}
+
 export function jackpotRoleId(db: DbOrTx, guildId: string): string | undefined {
   const row = db.select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).get();
   return row?.gambaJackpotRoleId ?? undefined;

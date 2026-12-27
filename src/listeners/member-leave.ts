@@ -3,6 +3,7 @@ import type { GuildMember, PartialGuildMember } from 'discord.js';
 import { logEconomy } from '../features/logs/send.js';
 import { members } from '../features/members/config.js';
 import { markDeparted } from '../features/members/departures.js';
+import { logMemberLeave } from '../features/moderation/join-log.js';
 import { forgetScreening } from '../features/settings/screening-store.js';
 import { ticketOpenerLeft } from '../features/tickets/index.js';
 
@@ -12,6 +13,7 @@ export class MemberLeaveListener extends Listener {
   }
 
   public override run(member: GuildMember | PartialGuildMember) {
+    logMemberLeave(member);
     try {
       forgetScreening(member.guild.id, member.user.id, member.joinedTimestamp ?? undefined);
       if (member.user.bot) return;

@@ -56,7 +56,8 @@ State held in memory, which another process would not see:
 - Synced card timers and edit chains (`ui/card-sync.ts`).
 - Per-member moderation locks (`moderation/member-locks.ts`), the anti-nuke window
   (`antinuke/tracker.ts`), the join gate's kick queues (`gate/kick.ts`), the honeypot guard
-  (`honeypot/guard.ts`) and ticket activity (`tickets/activity.ts`).
+  (`honeypot/guard.ts`), the join and leave log's held leaves and bursts (`moderation/join-log.ts`)
+  and ticket activity (`tickets/activity.ts`).
 - Sapphire's command cooldown buckets (the image cooldown among them), the prefix cooldown
   notices (`listeners/command-denied.ts`) and the AI chat rate limits (`ai-chat/limits.ts`).
 

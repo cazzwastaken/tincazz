@@ -11,7 +11,7 @@ export type Options = ModerationOptions;
 
 export function selectTarget(
   options: Options,
-  action: Exclude<MemberAction, 'case' | 'revoke-warning'>,
+  action: Exclude<MemberAction, 'case' | 'edit-case' | 'revoke-warning'>,
 ): { id: string } | string {
   // These take a user ID too, for someone who already left.
   const byId = ['ban', 'unban', 'history', 'warn', 'note'];

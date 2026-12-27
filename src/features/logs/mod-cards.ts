@@ -266,6 +266,63 @@ function caseCard(event: CaseEvent, now: number): ContainerBuilder {
   );
 }
 
+function caseEditedCard(
+  { entry, edit, previous }: Extract<ModEvent, { type: 'case_edited' }>,
+  now: number,
+): ContainerBuilder {
+  const note = entry.action === 'note';
+  return build(
+    accents.brand,
+    `Case #${entry.id} · ${note ? 'Note' : 'Reason'} edited`,
+    [
+      channelActions.has(entry.action)
+        ? `**Channel:** <#${entry.targetId}>`
+        : `**Member:** ${who(entry.targetId)}`,
+      `**Edited by:** ${who(edit.actorId)}`,
+      ...(entry.actorId === edit.actorId ? [] : [`**Moderator:** ${who(entry.actorId)}`]),
+      ...(note
+        ? [`**Note:** private, open it with \`/case id:${entry.id}\``]
+        : [
+            `**Before:** ${previous === noReason ? '*(no reason)*' : staffText(previous)}`,
+            `**After:** ${staffText(edit.reason)}`,
+          ]),
+      "-# Discord's audit log and ban list keep the original. The member was not told.",
+    ],
+    now,
+  );
+}
+
+/** A span in its largest whole unit, rounded down: `3 days`, `5 hours`. */
+function spanText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'less than a minute';
+  if (minutes < 60) return plural(minutes, 'minute');
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? plural(hours, 'hour') : plural(Math.floor(hours / 24), 'day');
+}
+
+function memberBurstCard(
+  event: Extract<ModEvent, { type: 'member_burst' }>,
+  now: number,
+): ContainerBuilder {
+  const named = (ids: string[], total: number) =>
+    `${plural(total, 'account')}: ${ids.map(mention).join(' ')}${total > ids.length ? ` and ${(total - ids.length).toLocaleString('en-US')} more` : ''}`;
+  const { joined, joinedCount, left, leftCount, bots, newAccounts, withCases } = event;
+  return build(
+    newAccounts > 0 ? accents.gold : accents.brand,
+    'Many joins and leaves',
+    [
+      'The first ones in this minute have their own cards; this covers the rest.',
+      ...(joinedCount > 0 ? [`**Joined:** ${named(joined, joinedCount)}`] : []),
+      ...(newAccounts > 0 ? [`**New accounts:** ${newAccounts} younger than a week`] : []),
+      ...(withCases > 0 ? [`**With earlier cases:** ${withCases}. See \`/history\`.`] : []),
+      ...(leftCount > 0 ? [`**Left:** ${named(left, leftCount)}`] : []),
+      ...(bots > 0 ? [`**Bots:** ${bots} of these`] : []),
+    ],
+    now,
+  );
+}
+
 const auditTitles: Record<AuditAction, string> = {
   kick: 'Member kicked',
   ban: 'Member banned',
@@ -628,6 +685,33 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
         now,
       );
     }
+    case 'case_edited':
+      return caseEditedCard(event, now);
+    case 'member_joined':
+      return build(
+        event.isNew ? accents.gold : accents.brand,
+        event.bot ? 'Bot joined' : 'Member joined',
+        [
+          `**${event.bot ? 'Bot' : 'Member'}:** ${who(event.userId)}`,
+          `**Account age:** ${spanText(now - event.accountCreatedAt)}${event.isNew ? ' (new account)' : ''}, created ${time(event.accountCreatedAt)}`,
+          `**Earlier cases:** ${event.cases === 0 ? 'none' : `${event.cases}. See \`/history user-id:${event.userId}\`.`}`,
+        ],
+        now,
+      );
+    case 'member_left':
+      return build(
+        accents.brand,
+        event.bot ? 'Bot left' : 'Member left',
+        [
+          `**${event.bot ? 'Bot' : 'Member'}:** ${who(event.userId)}`,
+          event.joinedAt === null
+            ? "**Member for:** unknown, I hadn't seen them since I last started"
+            : `**Member for:** ${spanText(event.leftAt - event.joinedAt)}, since ${time(event.joinedAt)}`,
+        ],
+        now,
+      );
+    case 'member_burst':
+      return memberBurstCard(event, now);
     case 'cases_unconfirmed': {
       const listed = event.ids.map((id) => `#${id}`);
       if (event.count > event.ids.length) listed.push(`and ${event.count - event.ids.length} more`);

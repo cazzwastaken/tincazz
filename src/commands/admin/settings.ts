@@ -78,6 +78,7 @@ import {
 } from '../../features/settings/index.js';
 import {
   logsClearCommand,
+  logsJoinsCommand,
   logsMessagesCommand,
   logsSetCommand,
 } from '../../features/settings/logs-command.js';
@@ -92,7 +93,12 @@ import { cardReply, errorReply } from '../../features/ui/index.js';
  * `test/settings-registration.test.ts` compares the two.
  */
 export const handlers: Record<string, Record<string, SettingsHandler>> = {
-  logs: { set: logsSetCommand, clear: logsClearCommand, messages: logsMessagesCommand },
+  logs: {
+    set: logsSetCommand,
+    clear: logsClearCommand,
+    messages: logsMessagesCommand,
+    joins: logsJoinsCommand,
+  },
   moderation: { dm: moderationDmCommand },
   escalation: { add: escalationAddCommand, remove: escalationRemoveCommand },
   appeals: { set: appealsSetCommand, clear: appealsClearCommand },
@@ -273,6 +279,14 @@ export class SettingsCommand extends Command {
                         value: mode,
                       })),
                     ),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('joins')
+                .setDescription('Log joins and leaves in the mod log (default: off)')
+                .addBooleanOption((o) =>
+                  o.setName('enabled').setDescription('On or off').setRequired(true),
                 ),
             ),
         )

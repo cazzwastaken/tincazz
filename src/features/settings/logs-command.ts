@@ -9,7 +9,12 @@ import {
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { settingsNeedsManageServer } from './cards.js';
 import type { SettingsDeps } from './deps.js';
-import { type LogRoute, updateLogDestination, updateMessageLogging } from './log-settings.js';
+import {
+  type LogRoute,
+  updateJoinLogs,
+  updateLogDestination,
+  updateMessageLogging,
+} from './log-settings.js';
 import { setLogChannel } from './store.js';
 
 /** The `/settings logs` subcommands; the writes they share with `/setup` are in `log-settings.ts`. */
@@ -63,6 +68,25 @@ export async function logsClearCommand(
   }
   return interaction.reply(
     cardReply(card(accents.brand, `Cleared the ${kind} log.`), { ephemeral: true }),
+  );
+}
+
+export async function logsJoinsCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const result = await updateJoinLogs(
+    {
+      db,
+      getGuild: () => interaction.guild,
+      manageServerText: settingsNeedsManageServer,
+      actorId: interaction.user.id,
+    },
+    interaction.options.getBoolean('enabled', true),
+  );
+  return interaction.editReply(
+    cardReply(card(result.ok ? accents.brand : accents.error, result.text)),
   );
 }
 

@@ -1,8 +1,8 @@
 # commands/admin: staff and server-management commands
 
 - Top-level staff moderation commands: `/warn`, `/note`, `/revoke-warning`, `/kick`, `/ban`,
-  `/unban`, `/timeout`, `/untimeout`, `/case`, `/history`, `/purge`, `/slowmode`, `/lock` and
-  `/unlock`. Each has a `?` prefix equivalent and private case/history replies. The "Mod history"
+  `/unban`, `/timeout`, `/untimeout`, `/case`, `/edit-case`, `/history`, `/purge`, `/slowmode`,
+  `/lock` and `/unlock`. Each has a `?` prefix equivalent and private case/history replies. The "Mod history"
   user context menu mirrors `/history` (`?case` and `?history` DM their cards). Logic is in
   `src/features/moderation/` (see its AGENTS.md).
 - `/raid` (`pause`, `resume`, `status`, `ban`): Manage Server, plus Ban Members for `ban`; slash
@@ -12,7 +12,7 @@
   destinations, message logging, then optional settings and the commands that configure them
   (ban appeals and a ticket panel can be applied in the card), and a finish summary.
 - `/settings` (Manage Server): the server's command prefix (`prefix set|clear`, slash only so a
-  bad prefix can't lock staff out), config, mod and economy log channels, message logging, moderation
+  bad prefix can't lock staff out), config, mod and economy log channels, message logging, the join and leave log, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
   the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and allowed

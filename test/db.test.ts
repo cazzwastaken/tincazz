@@ -76,6 +76,7 @@ describe('database', () => {
       'job_runs',
       'ledger',
       'moderation_appeals',
+      'moderation_case_edits',
       'moderation_cases',
       'moderation_channel_locks',
       'moderation_escalation_rules',

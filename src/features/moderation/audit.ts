@@ -7,6 +7,7 @@ import {
   type GuildAuditLogsEntry,
 } from 'discord.js';
 import type { AuditAction, AutoModActionFacts, ModEvent } from '../logs/index.js';
+import { noteRemoval } from './join-log.js';
 import { bindSignalRoute } from './message-audience.js';
 import { admitLaterModEvent, logNoisyModEvent, sendAdmittedModEvent } from './message-budget.js';
 
@@ -170,6 +171,7 @@ export function onModAuditEntry(entry: GuildAuditLogsEntry, guild: Guild) {
   if (!botId) return;
   const event = auditLogEvent(entry, botId);
   if (!event) return;
+  if (event.action === 'kick' || event.action === 'ban') noteRemoval(guild.id, event.targetId);
   const options = { bucket: 'audit', at: entry.createdTimestamp } as const;
   // An audit entry that arrives first still gets its own card. If it matches a pending card,
   // wait for delivery so a dropped AutoMod card doesn't erase the native audit signal.

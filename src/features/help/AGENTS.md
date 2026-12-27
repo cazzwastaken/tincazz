@@ -10,8 +10,10 @@ effect name is an alias of the effects page and every `/act` action name one of 
 The effects page lists every effect by family (one line each) and the values some take, all read
 from the effect registry (`features/imaging/effect-registry.ts`); the images page only points to
 it. `hp:*` custom IDs. Each page stays under Discord's 4000 characters and 40 components
-(`test/help.test.ts`); moderation is close to the characters and home (a text and a separator per
-topic) to the components, so trim before adding there. The tickets page reads its limits and
+(`test/help.test.ts`). Home (a text and a separator per topic) is at the component limit: one more
+topic needs a change to its layout first. When a page is full of characters, move a section to the
+page it fits better instead of dropping facts: moderation holds staff actions, cases, appeals and
+logs, protection the raid tools, join gate, honeypot and anti-nuke. The tickets page reads its limits and
 permission names from `features/tickets/config.ts`; the setup page (the welcome, `/setup` step by
 step, `/settings show`, the invite's permissions) counts `botPermissions`, and owns the `setup`,
 `settings`, `invite`, `permissions` and `prefix` aliases.

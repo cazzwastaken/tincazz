@@ -158,9 +158,9 @@ describe('help pages', () => {
   it('points admins to the private setup and documents anti-nuke access', () => {
     expect(page('home')).toContain('`/setup` (private guided setup)');
     expect(page('setup')).toContain('With Manage Server, run `/setup`');
-    const text = page('moderation', '!');
-    expect(text).toContain('`!help setup`');
-    expect(text).toContain('Owner/top-role admin');
+    expect(page('moderation', '!')).toContain('`!help setup`');
+    expect(page('protection', '!')).toContain('Owner/top-role admin');
+    expect(page('protection', '!')).toContain('`!antinuke restore`');
   });
 
   it('walks admins through the welcome, /setup and the permissions', () => {
@@ -228,7 +228,7 @@ describe('help pages', () => {
   });
 
   it('explains the join gate and what staff still set up', () => {
-    const text = page('moderation');
+    const text = page('protection');
     expect(text).toContain('/settings gate set channel:#verify role:@Member');
     expect(text).toContain('/role add-all');
     expect(text).toContain('up to 365 days');
@@ -491,10 +491,10 @@ describe('parseTopic', () => {
       ['purge', 'moderation'],
       ['cases', 'moderation'],
       ['logs', 'moderation'],
-      ['gate', 'moderation'],
+      ['gate', 'protection'],
       ['appeals', 'moderation'],
       ['/appeal', 'moderation'],
-      ['?verify', 'moderation'],
+      ['?verify', 'protection'],
       ['/ticket', 'tickets'],
       ['Support', 'tickets'],
       ['?setup', 'setup'],
