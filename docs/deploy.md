@@ -355,6 +355,34 @@ docker compose exec bot node -e "require('better-sqlite3')('/app/data/tincazz.db
 docker compose cp bot:/app/data/backup.db .
 ```
 
+## The hourly runtime line
+
+Every hour the bot logs one line about its own process. It holds numbers only: no IDs, no names,
+nothing a user wrote. The first comes an hour after a start. Read them with:
+
+```sh
+docker compose logs bot | grep -F 'runtime:'
+```
+
+```text
+runtime: uptime_s=3605 loop_p50_ms=20.1 loop_p99_ms=27.2 loop_max_ms=48.8 rss_mb=210 heap_used_mb=80 heap_total_mb=96 image_running=0 image_queued=0 image_finished=12 image_refused=1 gateway_ping_ms=42
+```
+
+| Field                                       | Meaning                                                                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uptime_s`                                  | Seconds since the process started. A drop means it restarted.                                                                                                                                             |
+| `loop_p50_ms`, `loop_p99_ms`, `loop_max_ms` | How long the event loop took to come around, since the line before. It is sampled every 20 ms, so **20 is idle, not 0**. A high max alone is one stall, for example a backup.                             |
+| `rss_mb`                                    | Memory the process holds. It moves with image work. A rise on every line for days, with `heap_used_mb`, is a leak.                                                                                        |
+| `heap_used_mb`, `heap_total_mb`             | The JavaScript part of it.                                                                                                                                                                                |
+| `image_running`, `image_queued`             | Image jobs at that moment.                                                                                                                                                                                |
+| `image_finished`, `image_refused`           | Image jobs that ended (failed ones too), and that were turned away because the user had one running or the queue was full, since the line before. Many refusals: the machine is too small for the demand. |
+| `gateway_ping_ms`                           | Discord's answer time on the gateway. `-1` right after a reconnect.                                                                                                                                       |
+
+The line is a warning when `loop_p99_ms` is 100 or more. Idle it is about 21, and it was 27 with two
+image jobs running without a break, so 100 means commands were often late in that hour. Look at
+what else ran in the log, and at the CPU of the VPS: another service using it slows the loop too. A
+stall of over 3 seconds makes Discord show "The application did not respond".
+
 ## Troubleshooting
 
 **`docker ps` shows the bot as `unhealthy`.** The image's healthcheck (`dist/healthcheck.js`) fails

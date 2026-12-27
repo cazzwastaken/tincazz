@@ -169,6 +169,7 @@ export {
   downloadImage,
   type Fetcher,
   type ImageFormat,
+  requireImage,
   sniffImage,
 } from './fetch.js';
 export { glitchFrames, vignetteMask } from './filter-effects.js';

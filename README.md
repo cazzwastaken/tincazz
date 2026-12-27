@@ -41,6 +41,8 @@ Rules and payouts: [games](docs/games.md).
 
 ### Images
 
+These take GIF, PNG, JPEG, WebP and AVIF images (AVIF still only).
+
 - `/bubble`: put a speech bubble on an image, GIF, avatar or a whole message (reply to it, paste
   its link, or right-click > Apps > Bubble message).
 - `/caption`: add a white caption bar above an image, GIF, avatar or a whole message (reply to it,
@@ -110,6 +112,8 @@ Where AI chat is on, a mention followed by an image, template or social command 
 - Reminders: `/remind set in:2h text:stretch` (also `?remind 2h stretch`, and the "Remind me"
   message menu) reminds you in the channel or by DM, once or repeating, with snooze buttons.
   Channel reminders are recorded in the server's mod log. See [reminders](docs/reminders.md).
+- Your data: `/privacy export` privately sends you a file with what the bot stores about you, in
+  every server. See [privacy](docs/privacy.md#getting-a-copy).
 
 ### AI chat
 
@@ -201,10 +205,10 @@ Staff tools, logs and protection; see [moderation](docs/moderation.md).
 
 Tincazz can be added to a server or to your own Discord account.
 
-| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, tickets, moderation, honeypot, join gate, `/setup`, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                        |
-| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/pipe`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/hand`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping`, `/remind` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message, Remind me and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
+| Install                                                      | What works                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server** (`bot` and `applications.commands` scopes)        | Everything: games, coins, stats, giveaways, Hall of Fame, tickets, moderation, honeypot, join gate, `/setup`, `/settings`, the image commands and the `?` prefix                                                                                                                                                                                                                                                                                                    |
+| **User app** (`applications.commands` scope on your account) | `/avatar`, `/bubble`, `/caption`, `/effect`, `/pipe`, `/gif`, `/greentext`, `/meme`, `/motivate`, `/petpet`, `/hand`, `/quote`, `/ship`, `/act`, `/triggered`, `/wanted`, `/jail`, `/rip`, `/watermark`, `/frame`, `/help`, `/ping`, `/privacy`, `/remind` and the Avatar, Bubble message, Caption message, Convert to GIF, Greentext message, Pet, Quote message, Remind me and Ship menus, in the bot's DMs, other DMs and group DMs, and servers without the bot |
 
 - Server features need the bot itself in the server. A server that added the app with only
   `applications.commands` gets a private reply asking an admin to add Tincazz.

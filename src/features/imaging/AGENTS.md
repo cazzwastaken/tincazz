@@ -20,6 +20,12 @@ The detail is in `docs/internals/`. Read the file before changing its area:
 
 - Sources: the URL allowlist (`urls.ts`), the capped downloader with redirect checks, source
   picking (attachment, link, reply, message link, avatar, sticker), message-link parsing.
+- Formats: GIF, PNG, JPEG, WebP and still AVIF, told by their bytes (`sniffImage`). Bytes go
+  through `requireImage` before sharp sees them: for AVIF it also reads the boxes (`avif.ts`) and
+  refuses animated files (libvips has no AVIF sequences), any part over `maxSourceSide`, and parts
+  over `maxCodedPixels` together: a small AVIF can be made from many huge tiles, which sharp's
+  metadata does not show and the decoder takes seconds and most of a gigabyte for. HEIC is refused: the
+  bundled libheif has no HEVC decoder. After a sharp upgrade, run `test/imaging-avif.test.ts`.
 - Rendering: decode, bubble and caption rendering with sharp, the Discord-style message screenshot
   (`message.ts`), GIF encoding with a size ladder, text sanitising, prefix argument parsing.
 - Quotes: `quote.ts` (themed avatar, fancy text, attribution), `quote-themes.ts` (every text colour
@@ -112,7 +118,7 @@ one per usable CPU and two at most (`limits.concurrency`; `IMAGE_CONCURRENCY` ov
 
 Every image command has `cooldownDelay: limits.cooldownMs` (10 s per user and command), which
 Sapphire takes before the command runs. It is there to space out image jobs, so a run that started
-none gives it back (`cooldown.ts`): `imageCooldown(command, userId, run)` wraps the body of each
+none gives it back (`cooldown.ts`, on `cooldownTaken` of `src/cooldown.ts`): `imageCooldown(command, userId, run)` wraps the body of each
 `chatInputRun`, `contextMenuRun` and hand-written `messageRun` (`runPrefixImage` does it itself),
 and `queuedJob` marks the run when its job starts. A usage or validation error, a missing
 permission and a job refused before it starts (`busyUser`, `busy`) hand the cooldown back; a job

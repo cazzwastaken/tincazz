@@ -19,21 +19,21 @@ moderation events. Most of it is looked at and dropped. What is kept is listed b
 Mostly Discord IDs (server, channel, message, role, user), numbers and timestamps (UTC). Text
 written by people is stored only where marked.
 
-| What                         | Contents                                                                                                                                             | Why                                   | Kept                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Coins and games              | Balance, daily streak and claim times, every coin change (staff may add a note), spins, dice rolls, coinflips, per-player totals, the pot            | The economy, history and leaderboards | While in the server, 30 days after leaving (below); history less, see "When data is deleted" |
-| Social counts                | Who did which `/act` to whom, how often                                                                                                              | `/act stats`                          | As above                                                                                     |
-| Server settings              | Channels, roles, thresholds, the prefix, **staff's AI chat instructions**, warning rules, users staff blocked from giveaways or trusted in anti-nuke | Configuration                         | Until changed, or the server's data is deleted                                               |
-| Moderation cases             | Target, moderator, action, **reason**, time, outcome; imported Dyno history                                                                          | Case history                          | Until the server's data is deleted                                                           |
-| Ban appeals                  | **The appeal text**, the decision, who decided and **the reason given**                                                                              | One appeal per ban                    | Until the server's data is deleted                                                           |
-| Timed bans, locks, anti-nuke | User and role IDs, expiry, the ban reason, earlier channel permissions                                                                               | To lift, unlock or restore            | Until done or undone, or the server's data is deleted                                        |
-| Join screening               | User ID and join time of a member who still needs roles                                                                                              | Auto-roles after screening            | Until the roles are given or the member leaves                                               |
-| Tickets                      | Opener, claimer, closer, times, **intake form answers**, **close reason**; panel and question text                                                   | Running tickets                       | Answers 30 days after closing; the rest until the server's data is deleted. No messages      |
-| Giveaways                    | **Prize and description**, host, winners; entries with the member's join date                                                                        | Running, drawing and rerolling        | Entries 30 days after the end; the giveaway and winners until the server's data is deleted   |
-| Hall of Fame                 | IDs of the inducted message, its channel and author, reaction count                                                                                  | One post per message                  | Until the server's data is deleted (some are removed earlier with their channel or message)  |
-| Reminders                    | Owner, **reminder text**, a message link, where and when (the daily card's **Remind me** saves the server's name and your streak in the text)        | Delivering it                         | Until cancelled; delivered or failed ones 7 days                                             |
-| AI chat memory               | **Your question and the answer**, with up to 400 characters of a message you replied to, and the asker's ID                                          | So a reply continues the conversation | 6 hours                                                                                      |
-| AI chat budget               | Money spent per day, no people or servers                                                                                                            | The daily cap                         | About 2 days                                                                                 |
+| What                         | Contents                                                                                                                                                                    | Why                                   | Kept                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Coins and games              | Balance, daily streak and claim times, every coin change (which staff member made it, if any, and their **note**), spins, dice rolls, coinflips, per-player totals, the pot | The economy, history and leaderboards | While in the server, 30 days after leaving (below); history less, see "When data is deleted" |
+| Social counts                | Who did which `/act` to whom, how often                                                                                                                                     | `/act stats`                          | As above                                                                                     |
+| Server settings              | Channels, roles, thresholds, the prefix, **staff's AI chat instructions**, warning rules, users staff blocked from giveaways or trusted in anti-nuke                        | Configuration                         | Until changed, or the server's data is deleted                                               |
+| Moderation cases             | Target, moderator, action, **reason**, time, outcome; imported Dyno history                                                                                                 | Case history                          | Until the server's data is deleted                                                           |
+| Ban appeals                  | **The appeal text**, the decision, who decided and **the reason given**                                                                                                     | One appeal per ban                    | Until the server's data is deleted                                                           |
+| Timed bans, locks, anti-nuke | User and role IDs, expiry, the ban reason, earlier channel permissions                                                                                                      | To lift, unlock or restore            | Until done or undone, or the server's data is deleted                                        |
+| Join screening               | User ID and join time of a member who still needs roles                                                                                                                     | Auto-roles after screening            | Until the roles are given or the member leaves                                               |
+| Tickets                      | Opener, claimer, closer, times, **intake form answers**, **close reason**; panel and question text, who made a panel                                                        | Running tickets                       | Answers 30 days after closing; the rest until the server's data is deleted. No messages      |
+| Giveaways                    | **Prize and description**, host, winners; entries with the member's join date                                                                                               | Running, drawing and rerolling        | Entries 30 days after the end; the giveaway and winners until the server's data is deleted   |
+| Hall of Fame                 | IDs of the inducted message, its channel and author, reaction count                                                                                                         | One post per message                  | Until the server's data is deleted (some are removed earlier with their channel or message)  |
+| Reminders                    | Owner, **reminder text**, a message link, where and when (the daily card's **Remind me** saves the server's name and your streak in the text)                               | Delivering it                         | Until cancelled; delivered or failed ones 7 days                                             |
+| AI chat memory               | **Your question and the answer**, with up to 400 characters of a message you replied to, and the asker's ID                                                                 | So a reply continues the conversation | 6 hours                                                                                      |
+| AI chat budget               | Money spent per day, no people or servers                                                                                                                                   | The daily cap                         | About 2 days                                                                                 |
 
 Images, attachments, ticket messages and ordinary channel messages are not stored in the database.
 
@@ -91,7 +91,8 @@ The bot has no analytics or advertising and publishes no web page or API.
 
 In DMs, group chats and servers without the bot, the image commands work on what you pick: the
 picture or the message is read, the result posted, and nothing about it is saved in the database
-(`/act` counts are not kept there either). `/remind` stores your reminder as above.
+(`/act` counts are not kept there either). `/remind` stores your reminder as above. `/privacy export`
+works there too.
 
 ## Operator logs and backups
 
@@ -109,8 +110,11 @@ picture or the message is read, the result posted, and nothing about it is saved
   days, coin changes after a year. Your newest 1,000 chat rewards there can stay longer, because
   giveaway loyalty bonuses count them. Balances and totals stay.
 - **You leave a server**: about 30 days later your wallet, coin history, game records, coinflips
-  and social counts there are deleted. Other records that name you stay: moderation cases,
-  appeals, tickets, giveaways, Hall of Fame records and your reminders.
+  and social counts there are deleted. Other records that name you stay as long as the table above
+  says: moderation cases, timed bans, appeals, tickets, giveaways, blocks from giveaways, Hall of
+  Fame records, anti-nuke's trusted users and quarantines, and your reminders. So does what you did
+  as staff: cases you made, tickets you claimed or closed, appeals you decided, ticket panels you
+  made, and coins you gave or took, which stay in the other member's coin history for up to a year.
 - **The bot is removed from a server**: that server's data is deleted 30 days after the bot records
   it, once Discord confirms it is gone. A removal the bot missed while offline can take longer to
   be recorded ([details](deploy.md#troubleshooting)). Adding it back within the 30 days keeps the
@@ -123,11 +127,30 @@ picture or the message is read, the result posted, and nothing about it is saved
   6 hours anyway.
 - Messages the bot posted or DMed can be deleted in Discord by whoever Discord lets.
 
-## Asking for deletion or a copy
+## Getting a copy
 
-There is no command that erases or exports everything about one person. Ask the operator of the bot
-you use; they would have to do it by hand in the database. For server records (cases, tickets, Hall
-of Fame posts), ask that server's staff too.
+`/privacy export` gives you a JSON file with what the database holds about you in every server, in a
+reply only you can see. It works in any server and in DMs, once every 10 minutes. The
+`readme` at the start of the file explains each part.
+
+- **Other people are left out.** You see `staff`, `other member` or a count instead of who it was.
+- **Moderation cases** show the action, dates and number. The reason, the moderator
+  and any internal notes staff keep are left out: ask that server's staff.
+- **What you did as staff**, and a server's anti-nuke records, are left out.
+- **AI chat** leaves out what your question quoted from a message you replied to. An answer is given
+  as the bot wrote it.
+- A large file is compressed (`.json.gz`). If it is still too large, the oldest entries of the long
+  lists (coin changes, spins, rolls, coinflips) are left out and the end of the file says so: ask the
+  operator for the rest.
+- What the bot keeps only in memory, posted in Discord, logged or backed up is not in it.
+
+The bot does not keep the file.
+
+## Asking for deletion
+
+There is no command that erases everything about one person. Ask the operator of the bot you use;
+they would have to do it by hand in the database. For server records (cases, tickets, Hall of Fame
+posts), ask that server's staff too.
 
 To reach the operator of the instance run by this project, open a
 [GitHub issue](https://github.com/cazzwastaken/tincazz/issues) saying only that you have a privacy

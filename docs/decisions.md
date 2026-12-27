@@ -12,6 +12,9 @@ changed.
 | A starboard                                                 | The [Hall of Fame](halloffame.md) does that job: reaction-triggered, with allowed channels and an audience check.                                                                        |
 | Web dashboard (review recommendation)                       | It would open a public port (the bot only makes outbound connections today), need OAuth and add a second permission model next to Discord's. `/settings` and `/setup` configure the bot. |
 | More casino games before coin sinks (review recommendation) | Coins have faucets and games but little to spend them on. Add somewhere to spend them before another way to gamble them.                                                                 |
+| `/privacy export` as one compressed file for everyone       | A phone cannot open a `.gz`. Only an export too large to send as it is gets compressed.                                                                                                  |
+| Moderation reasons and moderators in `/privacy export`      | It would name staff members and hand out what they wrote for each other. The file gives the case and says to ask the server's staff.                                                     |
+| Animated AVIF and HEIC pictures                             | The image library cannot decode them. The bot says so instead of drawing one frame or failing halfway.                                                                                   |
 | Coin transfers between members (review recommendation)      | Transfers invite farming faucets on spare accounts and trading coins outside the game.                                                                                                   |
 
 "Review recommendation" means a suggestion from the December 2026 review of the project, not yet a

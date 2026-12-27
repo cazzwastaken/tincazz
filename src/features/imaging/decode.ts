@@ -82,9 +82,12 @@ async function askMaxFrames(
   }
 }
 
-/** Source size from the header probe: a single page is measured after EXIF orientation. */
+/**
+ * Source size from the header probe: a single page is measured after EXIF orientation. The pages of
+ * an AVIF are separate pictures, not frames, so only its first is used.
+ */
 function sourceSize(head: Metadata) {
-  const pages = head.pages ?? 1;
+  const pages = head.format === 'heif' ? 1 : (head.pages ?? 1);
   if (pages === 1) {
     return { width: head.autoOrient.width, pageHeight: head.autoOrient.height, pages };
   }

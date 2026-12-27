@@ -1,9 +1,10 @@
+import { checkAvif, isAvif } from './avif.js';
 import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
 import { checkUrl, type UrlCheck } from './urls.js';
 
 export type Fetcher = typeof fetch;
-export type ImageFormat = 'gif' | 'png' | 'jpeg' | 'webp';
+export type ImageFormat = 'gif' | 'png' | 'jpeg' | 'webp' | 'avif';
 type Allowed = Extract<UrlCheck, { ok: true }>;
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
@@ -12,6 +13,7 @@ function hasBytes(bytes: Uint8Array, expected: number[], offset = 0): boolean {
   return expected.every((byte, i) => bytes[offset + i] === byte);
 }
 
+/** What an image file says it is, by its first bytes. Before decoding one, use {@link requireImage}. */
 export function sniffImage(bytes: Uint8Array): ImageFormat | null {
   // "GIF87a" or "GIF89a"
   if (
@@ -27,7 +29,14 @@ export function sniffImage(bytes: Uint8Array): ImageFormat | null {
   if (hasBytes(bytes, [0x52, 0x49, 0x46, 0x46]) && hasBytes(bytes, [0x57, 0x45, 0x42, 0x50], 8)) {
     return 'webp';
   }
-  return null;
+  return isAvif(bytes) ? 'avif' : null;
+}
+
+/** Throws an `ImagingError` unless the bytes are an image that is safe to hand to the decoder. */
+export function requireImage(bytes: Uint8Array): void {
+  const format = sniffImage(bytes);
+  if (!format) throw new ImagingError(messages.notImage);
+  if (format === 'avif') checkAvif(bytes);
 }
 
 /** Release a body we will not read so the socket is not leaked. */
@@ -125,7 +134,7 @@ async function downloadMedia(
     throw new ImagingError(messages.video);
   }
   const data = await readCapped(response, limits.downloadBytes);
-  if (!sniffImage(data)) throw new ImagingError(messages.notImage);
+  requireImage(data);
   return data;
 }
 

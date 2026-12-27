@@ -11,7 +11,7 @@ import { startGiveaways } from '../features/giveaways/index.js';
 import { createGiveawayPruneJob } from '../features/giveaways/job.js';
 import { clearCachedMarks, createGuildCleanupJob } from '../features/guilds/index.js';
 import { startHallOfFame } from '../features/halloffame/index.js';
-import { startHeartbeat } from '../features/health/index.js';
+import { createRuntimeLogJob, startHeartbeat } from '../features/health/index.js';
 import { createHoneypotRotationJob, ensureAllCards } from '../features/honeypot/index.js';
 import { createMemberReconcileJob } from '../features/members/job.js';
 import {
@@ -70,6 +70,7 @@ export class ReadyListener extends Listener {
       createHistoryPruneJob(),
       createHoneypotRotationJob(),
       ticketAutoCloseJob,
+      createRuntimeLogJob(),
     ]);
     stopOnShutdown(stopJobs);
     restoreChallengeCards(client);

@@ -19,6 +19,8 @@ export class ImageJobs {
   private readonly queueSize: number;
   private readonly timeoutMs: number;
   private running = 0;
+  private settledJobs = 0;
+  private refusedJobs = 0;
   private readonly waiting: Waiting[] = [];
   private readonly users = new Set<string>();
 
@@ -60,10 +62,25 @@ export class ImageJobs {
     return this.waiting.length;
   }
 
+  /** Jobs that ran and ended since startup, failed ones included. */
+  get finished(): number {
+    return this.settledJobs;
+  }
+
+  /** Jobs turned away since startup, for a busy user or a full queue. */
+  get refused(): number {
+    return this.refusedJobs;
+  }
+
+  private refuse(message: string): Promise<never> {
+    this.refusedJobs++;
+    return Promise.reject(new ImagingError(message));
+  }
+
   run<T>(userId: string, task: (signal: AbortSignal, deadline: number) => Promise<T>): Promise<T> {
-    if (this.users.has(userId)) return Promise.reject(new ImagingError(messages.busyUser));
+    if (this.users.has(userId)) return this.refuse(messages.busyUser);
     if (this.running >= this.concurrency && this.waiting.length >= this.queueSize) {
-      return Promise.reject(new ImagingError(messages.busy));
+      return this.refuse(messages.busy);
     }
     this.users.add(userId);
     return new Promise<T>((resolve, reject) => {
@@ -87,6 +104,7 @@ export class ImageJobs {
           clearTimeout(timer);
           this.users.delete(userId);
           this.running--;
+          this.settledJobs++;
           this.startWaiting();
         };
         result.then(
