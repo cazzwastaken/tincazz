@@ -87,6 +87,7 @@ function attachmentFacts(attachment: APIAttachment) {
     name: attachment.filename,
     url: attachment.url,
     size: attachment.size,
+    description: attachment.description,
     contentType: attachment.content_type ?? null,
     flags: attachment.flags ?? 0,
   };

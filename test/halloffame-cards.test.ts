@@ -295,6 +295,28 @@ describe('hallCard media', () => {
     expect(hallUploadName(image('SPOILER_x.gif', true), 3)).toBe('SPOILER_hall-3.gif');
   });
 
+  it("gives every image alt text: the author's own, but never a spoiler's", () => {
+    const images = [
+      { ...image('a.png'), alt: 'A cat\n<@123> on a roof' },
+      image('b.png'),
+      { ...image('SPOILER_c.png', true), alt: 'The ending' },
+    ];
+    const { card } = render({
+      body: emptyBody({
+        images,
+        embedMedia: [{ url: 'https://media.discordapp.net/x.png', gif: false, spoiler: false }],
+      }),
+      uploaded: images.map((img, i) => hallUploadName(img, i)),
+    });
+    const items = walk(card).find((node) => node.type === 12)?.items as { description: string }[];
+    expect(items.map((item) => item.description)).toEqual([
+      'A cat @user on a roof',
+      'Image from the message',
+      'Spoiler image from the message',
+      'Image from a link',
+    ]);
+  });
+
   it('references only images the runner uploaded, with spoiler flags', () => {
     const uploaded = twoImages.images.map((img, i) => hallUploadName(img, i));
     const { card, input } = render({ body: twoImages, uploaded });

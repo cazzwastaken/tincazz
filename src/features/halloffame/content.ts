@@ -206,6 +206,8 @@ export interface AttachmentFacts {
   name: string;
   url: string;
   size: number;
+  /** The alt text its author wrote. */
+  description?: string | null | undefined;
   contentType?: string | null | undefined;
   /** Discord's attachment flags bitfield: `IsSpoiler` is set however the file is named. */
   flags?: number | null | undefined;
@@ -259,6 +261,8 @@ export interface HallImage {
   url: string;
   size: number;
   spoiler: boolean;
+  /** The alt text its author wrote, if any. */
+  alt?: string | undefined;
 }
 
 export interface HallSticker {
@@ -352,6 +356,7 @@ export function planAttachments(
         url: attachment.url,
         size: attachment.size,
         spoiler: isSpoilerAttachment(attachment),
+        alt: attachment.description ?? undefined,
       });
     } else {
       // A spoiler's name is hidden on Discord too (a file named SPOILER_plans.zip, or flagged).
@@ -517,7 +522,7 @@ export function bodyHashParts(body: MessageBody): unknown {
     forwarded: body.forwarded,
     text: body.text,
     note: body.note ?? null,
-    images: body.images.map((i) => [i.id, i.name, i.size, i.spoiler]),
+    images: body.images.map((i) => [i.id, i.name, i.size, i.spoiler, i.alt ?? null]),
     stickers: body.stickers.map((s) => [s.name, s.url ?? null]),
     files: body.files,
     moreFiles: body.moreFiles,
