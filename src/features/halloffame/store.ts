@@ -300,7 +300,7 @@ export function setHallRenderedHash(
 
 /**
  * Turns posted entries whose hall message was deleted into tombstones, so the source is never
- * posted again, and returns them. Rows deleted first (the source went away) are not found.
+ * posted again, and returns them. Entries being deleted (the source went away) are not found.
  */
 export function markHallMessagesRemoved(
   db: DbOrTx,
@@ -321,54 +321,98 @@ export function markHallMessagesRemoved(
     .all();
 }
 
+const isEntry = (guildId: string, messageId: string, status: HallStatus) =>
+  and(
+    eq(hallOfFameEntries.guildId, guildId),
+    eq(hallOfFameEntries.messageId, messageId),
+    eq(hallOfFameEntries.status, status),
+  );
+
 /**
- * Deletes the entry of a deleted source message and returns it. Delete the hall message only
- * after this returns a `posted` row, so the hall message's own delete event finds no row.
+ * Marks the entry of a deleted source message `deleting` and returns it: a posted one, or with
+ * `foundCard` a claim still `publishing` whose card was found. Do it before deleting the hall
+ * message, so that message's own delete event makes no tombstone and a delete that fails is tried
+ * again ({@link deletingHallEntries}). `updatedAt` stays the time of this call.
  */
-export function deleteHallEntry(
+export function beginHallDelete(
   db: DbOrTx,
   guildId: string,
   messageId: string,
+  now: number,
+  foundCard?: string,
 ): HallEntry | undefined {
   return db
-    .delete(hallOfFameEntries)
-    .where(and(eq(hallOfFameEntries.guildId, guildId), eq(hallOfFameEntries.messageId, messageId)))
+    .update(hallOfFameEntries)
+    .set({
+      status: 'deleting',
+      updatedAt: now,
+      ...(foundCard === undefined ? {} : { hallMessageId: foundCard }),
+    })
+    .where(isEntry(guildId, messageId, foundCard === undefined ? 'posted' : 'publishing'))
     .returning()
     .get();
 }
 
-/** Same as {@link deleteHallEntry} for a bulk delete. */
-export function deleteHallEntries(db: DbOrTx, guildId: string, messageIds: string[]): HallEntry[] {
-  if (messageIds.length === 0) return [];
-  return db
-    .delete(hallOfFameEntries)
+/** Drops an entry whose hall message is gone, or given up on. */
+export function finishHallDelete(db: DbOrTx, guildId: string, messageId: string): void {
+  db.delete(hallOfFameEntries)
+    .where(isEntry(guildId, messageId, 'deleting'))
+    .run();
+}
+
+/** Same for hall messages Discord says were deleted. */
+export function finishHallDeletes(db: DbOrTx, hallMessageIds: string[]): void {
+  if (hallMessageIds.length === 0) return;
+  db.delete(hallOfFameEntries)
     .where(
-      and(eq(hallOfFameEntries.guildId, guildId), inArray(hallOfFameEntries.messageId, messageIds)),
+      and(
+        inArray(hallOfFameEntries.hallMessageId, hallMessageIds),
+        eq(hallOfFameEntries.status, 'deleting'),
+      ),
     )
-    .returning()
+    .run();
+}
+
+/** Entries whose hall message still has to be deleted, oldest first. */
+export function deletingHallEntries(db: DbOrTx): HallEntry[] {
+  return db
+    .select()
+    .from(hallOfFameEntries)
+    .where(eq(hallOfFameEntries.status, 'deleting'))
+    .orderBy(asc(hallOfFameEntries.updatedAt))
     .all();
+}
+
+/** Deletes the tombstone of a deleted source message, which can never be posted again anyway. */
+export function deleteHallTombstone(db: DbOrTx, guildId: string, messageId: string): void {
+  db.delete(hallOfFameEntries)
+    .where(isEntry(guildId, messageId, 'removed'))
+    .run();
 }
 
 const inSourceChannel = (channelId: string) =>
   or(eq(hallOfFameEntries.channelId, channelId), eq(hallOfFameEntries.parentChannelId, channelId));
 
 /**
- * Deletes the entries of a deleted source channel or thread and returns them. Deleting a channel
- * or forum sends no delete event for its threads, so entries from its threads go with it. With
- * `keepPublishing` the claims still `publishing` stay (see {@link publishingHallEntriesBySourceChannel}).
+ * {@link beginHallDelete} for every posted entry of a deleted source channel or thread, whose
+ * tombstones are deleted. Deleting a channel or forum sends no delete event for its threads, so
+ * entries from its threads go with it. Claims still `publishing` stay (see
+ * {@link publishingHallEntriesBySourceChannel}).
  */
-export function deleteHallEntriesBySourceChannel(
+export function beginHallDeletesBySourceChannel(
   db: DbOrTx,
   channelId: string,
-  options: { keepPublishing?: boolean } = {},
+  now: number,
 ): HallEntry[] {
-  const where = options.keepPublishing
-    ? and(
-        inSourceChannel(channelId),
-        sql`${hallOfFameEntries.status} <> ${'publishing' satisfies HallStatus}`,
-      )
-    : inSourceChannel(channelId);
-  return db.delete(hallOfFameEntries).where(where).returning().all();
+  db.delete(hallOfFameEntries)
+    .where(and(inSourceChannel(channelId), eq(hallOfFameEntries.status, 'removed')))
+    .run();
+  return db
+    .update(hallOfFameEntries)
+    .set({ status: 'deleting', updatedAt: now })
+    .where(and(inSourceChannel(channelId), eq(hallOfFameEntries.status, 'posted')))
+    .returning()
+    .all();
 }
 
 /** The claims of a source channel or thread that are still `publishing`. */

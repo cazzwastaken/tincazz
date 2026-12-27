@@ -18,7 +18,9 @@ import { trackTicket } from './activity.js';
 import { openTicketsText, ticketChannelName, ticketHeaderCard } from './cards.js';
 import { ticketAccessBits, ticketLimits } from './config.js';
 import { ticketAnswerInputId } from './custom-ids.js';
+import { closeGoneTickets, deletePlace } from './gone.js';
 import {
+  abandonOpen,
   activeTicketsOf,
   getTicketCategory,
   getTicketPanel,
@@ -27,6 +29,7 @@ import {
   releaseTicket,
   reserveTicket,
   setTicketChannel,
+  setTicketHeader,
   type Ticket,
   type TicketAnswer,
   type TicketCategory,
@@ -73,10 +76,16 @@ function threadRefusal(
     : undefined;
 }
 
+export interface OpenRefusal {
+  reason: string;
+  /** At the limit: the tickets that count. One may be deleted, which only Discord can say. */
+  full?: readonly Ticket[];
+}
+
 /**
  * Why this member can't open a ticket of this type now, checked before a form is shown: no Send
  * Messages in Threads where a thread ticket would open, their open ticket limit, or their opening
- * cooldown.
+ * cooldown. Asks Discord nothing, since a form must be shown within 3 seconds.
  */
 export function openRefusal(
   db: Db,
@@ -84,14 +93,14 @@ export function openRefusal(
   userId: string,
   permissions: Readonly<PermissionsBitField> | null,
   now: number,
-): string | undefined {
+): OpenRefusal | undefined {
   const refusal = threadRefusal(category, permissions);
-  if (refusal) return refusal;
+  if (refusal) return { reason: refusal };
   const { maxOpen } = ticketSettings(db, category.guildId);
   const active = activeTicketsOf(db, category.guildId, userId, now);
-  if (active.length >= maxOpen) return limitText(active, maxOpen);
+  if (active.length >= maxOpen) return { reason: limitText(active, maxOpen), full: active };
   const until = openCooldownEnd(db, category.guildId, userId, now);
-  return until === undefined ? undefined : cooldownText(until);
+  return until === undefined ? undefined : { reason: cooldownText(until) };
 }
 
 /** The form's answers, in question order, bounded and cleaned for storage. */
@@ -161,13 +170,13 @@ export function threadStaffIds(
 }
 
 /** Adds members to a thread a few at a time; one that can't be added is skipped. */
-async function addToThread(thread: ThreadChannel, userIds: readonly string[]) {
+export async function addToThread(thread: ThreadChannel, userIds: readonly string[]) {
   for (let start = 0; start < userIds.length; start += ticketLimits.threadAddBatch) {
     const batch = userIds.slice(start, start + ticketLimits.threadAddBatch);
     const results = await Promise.allSettled(batch.map((id) => thread.members.add(id)));
     const failed = results.filter(({ status }) => status === 'rejected').length;
     if (failed > 0) {
-      container.logger.warn(`Tickets: could not add ${failed} staff to thread ${thread.id}`);
+      container.logger.warn(`Tickets: could not add ${failed} members to thread ${thread.id}`);
     }
   }
 }
@@ -213,8 +222,10 @@ async function openChannel(
 /**
  * Opens a ticket: reserves its number within the member's limit and cooldown, makes its private
  * thread (in the panel's channel) or channel, and posts its first message, which adds the staff to
- * a thread and pings them when the type does. Anything that fails gives the number back and removes
- * what was made. Never throws.
+ * a thread and pings them when the type does. At the limit, tickets whose thread or channel Discord
+ * no longer has are closed and the reservation is tried once more. Anything that fails removes what
+ * was made, then gives the number back. Asks Discord, so answer or defer the interaction first.
+ * Never throws.
  */
 export async function openTicket(db: Db, request: OpenRequest, now: number): Promise<OpenResult> {
   const { guild, user } = request;
@@ -224,19 +235,24 @@ export async function openTicket(db: Db, request: OpenRequest, now: number): Pro
   const refusal = threadRefusal(category, request.permissions);
   if (refusal) return { ok: false, reason: refusal };
   const { maxOpen } = ticketSettings(db, guild.id);
-  const reservation = reserveTicket(
-    db,
-    {
-      guildId: guild.id,
-      categoryId: category.id,
-      openerId: user.id,
-      mode: category.mode,
-      creationId: request.creationId,
-      answers: request.answers,
-    },
-    maxOpen,
-    now,
-  );
+  const reserve = () =>
+    reserveTicket(
+      db,
+      {
+        guildId: guild.id,
+        categoryId: category.id,
+        openerId: user.id,
+        mode: category.mode,
+        creationId: request.creationId,
+        answers: request.answers,
+      },
+      maxOpen,
+      now,
+    );
+  let reservation = reserve();
+  if ('full' in reservation && (await closeGoneTickets(db, reservation.full, now))) {
+    reservation = reserve();
+  }
   if ('full' in reservation) return { ok: false, reason: limitText(reservation.full, maxOpen) };
   if ('waitUntil' in reservation) {
     return { ok: false, reason: cooldownText(reservation.waitUntil) };
@@ -277,6 +293,7 @@ export async function openTicket(db: Db, request: OpenRequest, now: number): Pro
       ),
       allowedMentions: { users: [user.id], roles: category.pingStaff ? [...staffRoleIds] : [] },
     });
+    setTicketHeader(db, guild.id, ticket.id, header.id);
     if (place.isThread()) await addToThread(place, threadStaffIds(guild, staffRoleIds, user.id));
     if (!markTicketOpen(db, guild.id, ticket.id, header.id, Date.now())) {
       throw new Error('The open was abandoned');
@@ -288,8 +305,11 @@ export async function openTicket(db: Db, request: OpenRequest, now: number): Pro
       `Tickets: could not open ticket #${ticket.id} in guild ${guild.id}`,
       error,
     );
-    releaseTicket(db, guild.id, ticket.id);
-    await place?.delete(`Ticket #${ticket.id} could not open`).catch(() => undefined);
+    if (!place || (await deletePlace(place, `Ticket #${ticket.id} could not open`))) {
+      releaseTicket(db, guild.id, ticket.id);
+    } else {
+      abandonOpen(db, guild.id, ticket.id, place.id);
+    }
     return { ok: false, reason: failureText(error) };
   }
 }

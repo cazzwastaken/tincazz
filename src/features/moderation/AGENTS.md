@@ -36,6 +36,9 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
 
 ## Discord notes
 
+- Anyone can send a prefix command, so it refuses from the cached member before any request to
+  Discord (`memberPrefixRefusal`, `cachedChannelProblem`); whoever passes still gets the fresh
+  check. A new prefix flag names the actions that take it (`prefix-args.ts`): others refuse it.
 - Checks the staff member's permission and role hierarchy separately from the bot's (permissions
   table in `docs/moderation.md`). Each moderation command defaults to its own staff permission for
   visibility only; the runtime checks stay.

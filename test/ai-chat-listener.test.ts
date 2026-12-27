@@ -900,6 +900,34 @@ describe('AI chat failures', () => {
     expect(spentToday(container.db, Date.now())).toBe(0);
   });
 
+  describe('when the connection drops after the provider began to answer', () => {
+    const cutOff = () =>
+      new Response(
+        new ReadableStream({ pull: (controller) => controller.error(new TypeError('cut')) }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+
+    it('keeps the worst case of the dropped call and settles the retry to its usage', async () => {
+      fetchMock.mockResolvedValueOnce(cutOff()).mockResolvedValueOnce(completion('Here you go.'));
+      const message = makeMessage(ask);
+      await emit(message);
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions('Here you go.')));
+      expect(spentToday(container.db, Date.now())).toBe(
+        reservedFor('1') + costPico({ promptTokens: 100, completionTokens: 20, cachedTokens: 0 }),
+      );
+    });
+
+    it('does not retry when the budget has no room beside the dropped call', async () => {
+      setRuntime({ capPico: 2 * reservedFor('1') - 1 });
+      fetchMock.mockImplementation(async () => cutOff());
+      const message = makeMessage(ask);
+      await emit(message);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(message.reply).toHaveBeenCalledWith(answered(replyOptions(replies.failure)));
+      expect(spentToday(container.db, Date.now())).toBe(reservedFor('1'));
+    });
+  });
+
   it('says an answer ran out of room when the model thought up to the token cap', async () => {
     fetchMock.mockImplementation(
       async () =>

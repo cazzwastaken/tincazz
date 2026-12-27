@@ -95,6 +95,19 @@ describe('quarantines', () => {
     expect(quarantineRoles(db, 'g', 'u')).toEqual([{ roleId: 'r1', status: 'attempted' }]);
   });
 
+  it('starts another attempt only from an outcome that is settled', () => {
+    const key = { guildId: 'g', userId: 'u', roleId: 'r1' };
+    beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: ['r1'], now: 1 });
+    expect(markQuarantineRoleAttempt(db, key, 1)).toBe(true);
+    expect(markQuarantineRoleAttempt(db, key, 2)).toBe(false);
+    setQuarantineRoleStatus(db, key, 'unknown');
+    expect(markQuarantineRoleAttempt(db, key, 3)).toBe(false);
+    setQuarantineRoleStatus(db, key, 'removed');
+    expect(markQuarantineRoleAttempt(db, key, 4)).toBe(true);
+    // Dated by the last removal, which is what a rejoin is compared with.
+    expect(heldBackRoleIds(db, 'g', 'u', 4)).toEqual(new Set(['r1']));
+  });
+
   it('ends a quarantine with its roles, and only in its server', () => {
     beginQuarantine(db, { guildId: 'g', userId: 'u', roleIds: ['r1'], now: 1 });
     beginQuarantine(db, { guildId: 'h', userId: 'u', roleIds: ['r1'], now: 1 });

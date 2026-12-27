@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/index.js';
 import { jobRuns, ledger, socialActions, wallets } from '../src/db/schema.js';
 import { members } from '../src/features/members/config.js';
+import { markPresent } from '../src/features/members/departures.js';
 import { createMemberReconcileJob } from '../src/features/members/job.js';
 import { reconcileGuild } from '../src/features/members/reconcile.js';
 import { setLogChannel } from '../src/features/settings/store.js';
@@ -267,6 +268,22 @@ it('treats Unknown User (a deleted account) as absent, for wallets and wallet-le
   expect(departedAtOf('3')).toBeUndefined();
   expect(countUsers().size).toBe(0);
   expect(container.logger.warn).not.toHaveBeenCalled();
+});
+
+it('keeps the wallet of a member who came back while the lookup was in flight', async () => {
+  seed('3', 700, now - members.graceMs);
+  const result = await reconcileGuild(
+    container.db,
+    guild(['1'], 1, '2', async () => {
+      // Discord had already answered that they were gone.
+      markPresent(container.db, '2', '3');
+      throw Object.assign(new Error('unknown member'), { code: 10007 });
+    }),
+    now,
+  );
+  expect(result).toMatchObject({ purged: [], coinsRemoved: 0 });
+  expect(departedAtOf('3')).toBeNull();
+  expectLedgerConsistent(container.db);
 });
 
 it('keeps wallet-less counts made while the lookup was in flight', async () => {

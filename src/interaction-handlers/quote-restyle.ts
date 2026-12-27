@@ -46,16 +46,8 @@ export class QuoteRestyleHandler extends ServerInteractionHandler {
     if (!takeRestyleSlot(button.userId)) {
       return interaction.reply(errorReply(messages.quoteRestyleTooFast));
     }
+    // An unexpected failure is answered by the interaction error listener.
     await interaction.deferUpdate();
-    try {
-      await this.restyle(interaction, button);
-    } catch (error) {
-      await interaction.followUp(errorReply(messages.quoteRestyleFailed)).catch(() => undefined);
-      throw error;
-    }
-  }
-
-  private async restyle(interaction: ButtonInteraction, button: RestyleButton) {
     const target = await linkedMessage(interaction, `${button.channelId}-${button.messageId}`);
     if (!target) return this.retire(interaction, messages.quoteRestyleGone);
     const result = await produceQuote(interaction, target, {

@@ -5,7 +5,7 @@ import {
   type Message,
   type User,
 } from 'discord.js';
-import { botsHaveNoWallets, getOrCreateWallet } from '../../features/economy/index.js';
+import { botsHaveNoWallets, getOrCreateWallet, playerArg } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { playerProfile, profileCard, recentPlays } from '../../features/stats/index.js';
 import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
@@ -45,9 +45,9 @@ export class StatsCommand extends Command {
   public override async messageRun(message: Message, args: Args) {
     // Stats are per guild, so there is nothing to show in a DM.
     if (!message.guildId) return;
-    const target = (await args.pickResult('user')).unwrapOr(message.author);
-    if (target.bot) return message.reply(messageErrorReply(botsHaveNoWallets));
-    return message.reply(this.view(message.guildId, message.author, target));
+    const player = await playerArg(message, args);
+    if ('error' in player) return message.reply(messageErrorReply(player.error));
+    return message.reply(this.view(message.guildId, message.author, player.user));
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {

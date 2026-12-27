@@ -28,6 +28,8 @@ import {
   markTicketOpen,
   reserveTicket,
   setTicketAutoClose,
+  setTicketChannel,
+  setTicketHeader,
   setTicketMaxOpen,
   setTicketTranscripts,
   type TicketCategory,
@@ -240,6 +242,27 @@ describe('auto-close', () => {
     await autoClose(2 * hour, world.guild);
     expect(status(latest)).toBe('closed');
   });
+
+  it('leaves a ticket someone writes in while the ones before it close', async () => {
+    setTicketMaxOpen(db, ids.guild, 5, 1);
+    setTicketAutoClose(db, ids.guild, 1, 1);
+    const target = seedPanel(db);
+    const first = await openFrom(target);
+    const second = await openFrom(target);
+    const now = Date.UTC(2026, 5, 1);
+    touchTicket(db, ids.guild, first.id, now - 3 * hour);
+    touchTicket(db, ids.guild, second.id, now - 2 * hour);
+    const thread = world.opened.find(({ id }) => id === first.channelId);
+    thread?.messages.fetch.mockImplementationOnce(async () => {
+      touchTicket(db, ids.guild, second.id, now - 1);
+      return new Collection();
+    });
+
+    await autoClose(now, world.guild);
+
+    expect(status(first)).toBe('closed');
+    expect(status(second)).toBe('open');
+  });
 });
 
 describe('activity', () => {
@@ -337,6 +360,86 @@ describe('activity', () => {
     expect(getTicket(db, ids.guild, cutOff.ticket.id)).toBeUndefined();
     post(ticket.channelId ?? '', ids.opener);
     expect(lastActivity(ticket)).not.toBe(5);
+  });
+});
+
+describe('opens a restart cut off', () => {
+  /** A ticket still `opening`, whose thread exists, with or without its first message recorded. */
+  async function cutOff(headerMessageId?: string) {
+    const target = seedPanel(db);
+    const reserved = reserveTicket(
+      db,
+      {
+        guildId: ids.guild,
+        categoryId: target.category.id,
+        openerId: ids.opener,
+        mode: 'thread',
+        creationId: snowflake(),
+        answers: [],
+      },
+      1,
+      nextOpenAt,
+    );
+    if (!('ticket' in reserved)) throw new Error('refused');
+    const { id } = reserved.ticket;
+    const thread = world.thread(world.panelChannel, { name: 'ticket' });
+    setTicketChannel(db, ids.guild, id, thread.id);
+    if (headerMessageId) setTicketHeader(db, ids.guild, id, headerMessageId);
+    return { ticket: { id }, thread };
+  }
+
+  async function restart() {
+    client.guilds.cache.set(ids.guild, world.guild as never);
+    try {
+      await startTickets(db);
+    } finally {
+      client.guilds.cache.delete(ids.guild);
+    }
+  }
+
+  it('completes one whose first message was posted, adding its people again', async () => {
+    const { ticket, thread } = await cutOff('header-1');
+    await restart();
+    expect(getTicket(db, ids.guild, ticket.id)).toMatchObject({
+      status: 'open',
+      channelId: thread.id,
+      headerMessageId: 'header-1',
+    });
+    expect(thread.members.add.mock.calls.map(([userId]) => userId)).toEqual([
+      ids.opener,
+      ids.staff,
+    ]);
+    expect(thread.delete).not.toHaveBeenCalled();
+    expect(container.ticketActivity?.has(thread.id)).toBe(true);
+  });
+
+  it('deletes the thread of one with no first message, then gives its number back', async () => {
+    const { ticket, thread } = await cutOff();
+    await restart();
+    expect(thread.delete).toHaveBeenCalledOnce();
+    expect(getTicket(db, ids.guild, ticket.id)).toBeUndefined();
+  });
+
+  it('gives the number back when that thread is already gone', async () => {
+    const { ticket, thread } = await cutOff();
+    world.channels.delete(thread.id);
+    await restart();
+    expect(getTicket(db, ids.guild, ticket.id)).toBeUndefined();
+  });
+
+  it('keeps the number while the thread cannot be deleted, and tries again hourly', async () => {
+    const { ticket, thread } = await cutOff();
+    thread.delete.mockRejectedValueOnce(discordError(RESTJSONErrorCodes.MissingPermissions));
+    await restart();
+    expect(status(ticket)).toBe('opening');
+
+    // An open may be under way until it is stale.
+    const reservedAt = getTicket(db, ids.guild, ticket.id)?.createdAt ?? 0;
+    await autoClose(reservedAt + ticketLimits.openingStaleMs - 1, world.guild);
+    expect(thread.delete).toHaveBeenCalledOnce();
+    await autoClose(reservedAt + ticketLimits.openingStaleMs, world.guild);
+    expect(thread.delete).toHaveBeenCalledTimes(2);
+    expect(getTicket(db, ids.guild, ticket.id)).toBeUndefined();
   });
 });
 
@@ -521,8 +624,9 @@ describe('deletes', () => {
     expect(status(stays)).toBe('open');
     expect(status(archived)).toBe('open');
     // Only the threads the cache no longer has are checked with Discord.
-    expect(fetch).not.toHaveBeenCalledWith(stays.channelId);
-    expect(fetch).toHaveBeenCalledWith(archived.channelId);
+    const asked = fetch.mock.calls.map(([id]) => id);
+    expect(asked).not.toContain(stays.channelId);
+    expect(asked).toContain(archived.channelId);
     expect(container.ticketActivity?.has(left.channelId ?? '')).toBe(false);
   });
 

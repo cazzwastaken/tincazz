@@ -210,6 +210,22 @@ describe('askModel', () => {
     });
   });
 
+  it('calls an answer cut off after a 200 invalid, since it may have been billed', async () => {
+    for (const [stream, type] of [
+      [true, 'text/event-stream'],
+      [false, 'application/json'],
+    ] as const) {
+      const cut = async () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => controller.error(new TypeError('terminated')),
+          }),
+          { status: 200, headers: { 'content-type': type } },
+        );
+      expect(await ask(cut, { stream }), type).toEqual({ kind: 'invalid' });
+    }
+  });
+
   it('aborts a request that outlives the timeout', async () => {
     const hang = (_url: string, init: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
@@ -235,6 +251,19 @@ describe('cleanAnswer', () => {
     const out = cleanAnswer('😀'.repeat(aiChat.maxFileChars + 1000));
     expect(Array.from(out)).toHaveLength(aiChat.maxFileChars);
     expect(out.endsWith('…')).toBe(true);
+  });
+
+  it('drops reasoning exactly as one pattern per kind of block would (property)', async () => {
+    const pieces = fc.constantFrom('<think>', '</think>', '<THINK>', '<thi', 'nk>', '<', 'a', ' ');
+    await fc.assert(
+      fc.property(fc.array(pieces, { maxLength: 30 }), (parts) => {
+        const content = parts.join('');
+        const reference = content
+          .replace(/<think>[\s\S]*?<\/think>/gi, '')
+          .replace(/<think>[\s\S]*$/i, '');
+        expect(cleanAnswer(content)).toBe(reference.trim());
+      }),
+    );
   });
 
   it('never returns more than the limit or an untrimmed string (property)', async () => {

@@ -8,6 +8,8 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type Guild,
+  type GuildMember,
+  type Message,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
@@ -96,6 +98,64 @@ function refreshChannelContext(guild: Guild, actorId: string, originId: string, 
   ]);
 }
 
+const pickChannel = 'Pick a text or announcement channel in this server.';
+
+/** What an action needs in the channel it changes, of the staff member and of the bot. */
+function targetAuthority(type: ChannelAction['type']) {
+  const [permission, label] = authority[type];
+  const required = PermissionFlagsBits.ViewChannel | permission;
+  return type === 'purge'
+    ? {
+        required: required | PermissionFlagsBits.ReadMessageHistory,
+        names: `View Channel, Read Message History and ${label}`,
+      }
+    : { required, names: `View Channel and ${label}` };
+}
+
+/** Why the staff member may not act from `origin` on `target` (undefined: not cached). */
+function channelActorProblem(
+  actor: GuildMember,
+  origin: ModerationChannel,
+  target: ModerationChannel | undefined,
+  type: ChannelAction['type'],
+): string | undefined {
+  const [permission, label] = authority[type];
+  if (actor.isCommunicationDisabled()) {
+    return 'You cannot use moderation actions while timed out.';
+  }
+  if (
+    origin.id !== target?.id &&
+    !origin.permissionsFor(actor)?.has(PermissionFlagsBits.ViewChannel | permission)
+  ) {
+    return `You need View Channel and ${label} where you run the command.`;
+  }
+  const { required, names } = targetAuthority(type);
+  if (target && !target.permissionsFor(actor)?.has(required)) {
+    return `You need ${names} in the target channel.`;
+  }
+  return undefined;
+}
+
+/**
+ * Why the sender of a prefix channel command is refused, from the cache alone, so ordinary members
+ * cannot make the bot ask Discord. What is not cached is left to the action's own fresh check.
+ */
+export function cachedChannelProblem(
+  db: Db,
+  guild: Guild,
+  message: Pick<Message, 'author' | 'channelId' | 'member'>,
+  targetId: string | undefined,
+  type: ChannelAction['type'],
+): string | undefined {
+  if (isQuarantined(db, guild.id, message.author.id)) return quarantinedStaffText(db, guild.id);
+  const origin = guild.channels.cache.get(message.channelId);
+  if (!guild.available || !message.member || !origin) return undefined;
+  if (!isModerationChannel(origin)) return pickChannel;
+  const target = targetId ? guild.channels.cache.get(targetId) : origin;
+  if (target && !isModerationChannel(target)) return pickChannel;
+  return channelActorProblem(message.member, origin, target, type);
+}
+
 /** Uses the current cache after the REST refresh, including later gateway updates. */
 function checkChannelAction(
   db: Db,
@@ -112,29 +172,15 @@ function checkChannelAction(
   const origin = guild.channels.cache.get(originId) ?? null;
   const target = guild.channels.cache.get(targetId) ?? null;
   if (!isModerationChannel(origin) || !isModerationChannel(target)) {
-    return 'Pick a text or announcement channel in this server.';
+    return pickChannel;
   }
   if (type === 'slowmode' && target.type !== ChannelType.GuildText) {
     return 'Slowmode is only available in text channels.';
   }
 
-  const [permission, label] = authority[type];
-  if (actor.isCommunicationDisabled()) {
-    return 'You cannot use moderation actions while timed out.';
-  }
-  const visibleAndManage = PermissionFlagsBits.ViewChannel | permission;
-  if (originId !== targetId && !origin.permissionsFor(actor)?.has(visibleAndManage)) {
-    return `You need View Channel and ${label} where you run the command.`;
-  }
-  const required =
-    type === 'purge' ? visibleAndManage | PermissionFlagsBits.ReadMessageHistory : visibleAndManage;
-  const names =
-    type === 'purge'
-      ? `View Channel, Read Message History and ${label}`
-      : `View Channel and ${label}`;
-  if (!target.permissionsFor(actor)?.has(required)) {
-    return `You need ${names} in the target channel.`;
-  }
+  const problem = channelActorProblem(actor, origin, target, type);
+  if (problem) return problem;
+  const { required, names } = targetAuthority(type);
   if (!target.permissionsFor(bot)?.has(required) || bot.isCommunicationDisabled()) {
     return `I need ${names} in the target channel.`;
   }

@@ -96,6 +96,13 @@ describe('prefix claims', () => {
     expectLedgerConsistent(container.db);
   });
 
+  it('?collect without a wallet pays once the hour it announced has passed', async () => {
+    expect(cardText(await send('?collect'))).toContain('Nothing to collect yet.');
+    vi.setSystemTime(NOW + HOUR);
+    expect(cardText(await send('?collect'))).toContain('+25 coins · 1 hour stacked');
+    expectLedgerConsistent(container.db);
+  });
+
   it('?bailout refuses a funded wallet and pays a broke one', async () => {
     getOrCreateWallet(container.db, '2', '1', NOW);
     expect(cardText(await send('?bailout'))).toContain('Bailout is only for balances under');

@@ -1,13 +1,14 @@
 import { container } from '@sapphire/framework';
-import { DiscordAPIError, type Guild, RESTJSONErrorCodes } from 'discord.js';
+import type { Guild } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { logConfig } from '../logs/send.js';
 import { staffText } from '../moderation/staff-text.js';
 import { trackOpenTickets, untrackTicket } from './activity.js';
 import { closeTicket, resumeTicketCloses } from './close.js';
+import { closeGoneTickets, deletedReason } from './gone.js';
 import { ticketPanels } from './panel.js';
+import { finishResumedOpens, type ResumedOpens, resumeOpens } from './resume-open.js';
 import {
-  abandonOpeningTickets,
   clearTicketParentEverywhere,
   clearTicketTranscriptsEverywhere,
   closeTicketsInChannel,
@@ -17,11 +18,8 @@ import {
   openTicketChannels,
   openTicketsOf,
   removeTicketStaffRoleEverywhere,
-  type Ticket,
   type TicketCategory,
 } from './store.js';
-
-const deletedReason = 'Its thread or channel was deleted';
 
 const typeNames = (categories: readonly Pick<TicketCategory, 'label'>[]) =>
   categories.map(({ label }) => `**${staffText(label)}**`).join(', ');
@@ -31,41 +29,6 @@ function byGuild<T extends { guildId: string }>(rows: readonly T[]): Map<string,
   const grouped = new Map<string, T[]>();
   for (const row of rows) grouped.set(row.guildId, [...(grouped.get(row.guildId) ?? []), row]);
   return grouped;
-}
-
-/** Whether Discord says the channel no longer exists (not merely that the bot can't see it). */
-async function channelGone(channelId: string): Promise<boolean> {
-  try {
-    await container.client.channels.fetch(channelId);
-    return false;
-  } catch (error) {
-    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownChannel) {
-      return true;
-    }
-    throw error;
-  }
-}
-
-/** Closes the tickets of these threads that Discord no longer has, with no transcript. */
-async function closeGoneThreads(
-  db: Db,
-  candidates: readonly Pick<Ticket, 'guildId' | 'id' | 'channelId'>[],
-  now: number,
-) {
-  for (const ticket of candidates) {
-    if (!ticket.channelId) continue;
-    try {
-      if (await channelGone(ticket.channelId)) {
-        closeTicketsInChannel(db, ticket.channelId, deletedReason, now);
-        untrackTicket(ticket.channelId);
-      }
-    } catch (error) {
-      container.logger.warn(
-        `Tickets: could not check the thread of ticket #${ticket.id} in guild ${ticket.guildId}`,
-        error,
-      );
-    }
-  }
 }
 
 /**
@@ -123,7 +86,7 @@ export function ticketThreadParentDeleted(db: Db, guildId: string, now: number):
   const unseen = openThreadTickets(db, guildId).filter(
     ({ channelId }) => channelId !== null && !cache.has(channelId),
   );
-  if (unseen.length > 0) void closeGoneThreads(db, unseen, now);
+  if (unseen.length > 0) void closeGoneTickets(db, unseen, now);
 }
 
 /** A deleted role is no longer staff of any ticket type; logged once with the types it staffed. */
@@ -161,15 +124,17 @@ export async function ticketOpenerLeft(db: Db, guild: Guild, userId: string): Pr
 }
 
 /**
- * At startup: drops opens a restart cut off, tracks the open tickets' activity again and checks
- * every panel is still posted (re-posting the deleted ones). Open tickets whose thread or channel
- * was deleted while the bot was offline are closed, with no transcript: only those not in the
- * cache of a server the bot is in are asked about, and only Discord's Unknown Channel closes one.
- * Closes a restart cut off are then finished.
+ * At startup: completes or drops the opens a restart cut off (`resume-open.ts`), tracks the open
+ * tickets' activity again and checks every panel is still posted (re-posting the deleted ones).
+ * Open tickets whose thread or channel was deleted while the bot was offline are closed, with no
+ * transcript: only those not in the cache of a server the bot is in are asked about, and only
+ * Discord's Unknown Channel closes one. Closes a restart cut off are then finished.
  */
 export async function startTickets(db: Db, now = Date.now()): Promise<void> {
+  let resumed: ResumedOpens = { opened: [], halfMade: [] };
   try {
-    abandonOpeningTickets(db);
+    // No open can still be running, so all of them.
+    resumed = resumeOpens(db, now);
     trackOpenTickets(db);
   } catch (error) {
     container.logger.error('Tickets: could not restore open tickets', error);
@@ -178,7 +143,8 @@ export async function startTickets(db: Db, now = Date.now()): Promise<void> {
   const missing = openTicketChannels(db).filter(
     ({ guildId, channelId }) => guilds.cache.has(guildId) && !channels.cache.has(channelId),
   );
-  await closeGoneThreads(db, missing, now);
+  await closeGoneTickets(db, missing, now);
+  await finishResumedOpens(db, guilds.cache, resumed);
   await resumeTicketCloses(db, guilds.cache);
   await ticketPanels.ensureAll();
 }

@@ -235,10 +235,12 @@ or keep those channels in a category that is not allowed.
   edit or reaction.
 - **Deleted originals**: while the bot is online, deleting the original (or bulk deleting it, or
   deleting its channel or thread, or the channel or forum a thread belongs to) deletes the hall post
-  too. This is driven by Discord's delete events, so an original deleted **while the bot was
-  offline** is not noticed at the next start: the post is only checked again when its original
-  gets an edit or a reaction, and a deleted message can get neither. Such a post stays until staff
-  delete it by hand.
+  too. If Discord doesn't delete it at once, Tincazz tries again every hour and when it restarts;
+  while Discord refuses (the bot lost access to the hall channel), for up to 7 days, after which
+  staff have to delete the post by hand. This is driven by Discord's delete events, so an original
+  deleted **while the bot was offline** is not noticed at the next start: the post is only checked
+  again when its original gets an edit or a reaction, and a deleted message can get neither. Such a
+  post stays until staff delete it by hand.
 - **Deleted hall posts**: if staff delete a post from the hall, Tincazz remembers and never posts
   that message again, whatever happens to its reactions.
 - **Changed source**: if the channel later becomes private (see the audience check above),

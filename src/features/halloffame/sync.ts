@@ -4,6 +4,7 @@ import { hallCard, hallRenderHash } from './cards.js';
 import { hallOfFame as config } from './config.js';
 import { eligibility } from './eligibility.js';
 import { type HallSourceMessage, hallErrorKind } from './port.js';
+import { dropHallEntry } from './recover.js';
 import {
   attachImages,
   cardInput,
@@ -16,7 +17,6 @@ import { type HallJob, type HallState, keyOf } from './runner-state.js';
 import type { EmojiCount } from './score.js';
 import {
   bumpHallPeak,
-  deleteHallEntry,
   getHallEntry,
   type HallEntry,
   hallAllowedChannels,
@@ -25,14 +25,6 @@ import {
   markHallMessagesRemoved,
   setHallRenderedHash,
 } from './store.js';
-
-/** The source is gone: delete the row first, so our own delete event finds nothing to tombstone. */
-async function dropEntry(state: HallState, entry: HallEntry): Promise<void> {
-  const { db, forget, discardHallMessage } = state;
-  forget(keyOf(entry.guildId, entry.messageId));
-  const removed = deleteHallEntry(db, entry.guildId, entry.messageId);
-  if (removed?.status === 'posted') await discardHallMessage(removed);
-}
 
 /** Refreshes the card of a posted entry after a reaction or an edit. Call it with the lock held. */
 export async function sync(state: HallState, entry: HallEntry, job: HallJob): Promise<void> {
@@ -91,7 +83,7 @@ export async function sync(state: HallState, entry: HallEntry, job: HallJob): Pr
   } catch (error) {
     const kind = hallErrorKind(error);
     if (kind === 'unknown-message' || kind === 'unknown-channel') {
-      await dropEntry(state, entry);
+      await dropHallEntry(state, guildId, messageId);
     } else if (kind === 'forbidden') {
       noteFailure(entry.channelId);
       logger.debug(`Hall of Fame cannot read ${messageId} any more`);

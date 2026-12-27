@@ -51,9 +51,10 @@ so the account can rejoin once its owner has secured it. Staff set it up with
 - **Bursts**: a burst of messages from one account is handled once. For a minute afterwards
   further messages from it are only deleted.
 - **When it can't softban** (no Ban Members, the member's highest role is at or above the bot's,
-  a staff action on that member is running, or Discord didn't return the member, uncached or
+  a staff action on that member is running, someone already banned them, or Discord didn't return the member, uncached or
   behind a user-installed app's reply, so it can't tell whether they're staff), it deletes the
-  message and posts a **Honeypot failed** card saying why.
+  message and posts a **Honeypot failed** card saying why. A ban that staff or another bot placed
+  first stays: Tincazz checks right before its own ban, and stops if Discord doesn't answer.
 
 ## The warning card
 

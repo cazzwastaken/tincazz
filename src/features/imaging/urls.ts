@@ -79,16 +79,22 @@ const count = (text: string, char: string) => text.split(char).length - 1;
 /** Drops sentence punctuation and closing brackets the url did not open from its end. */
 function trimUrl(url: string): string {
   let end = url.length;
+  // How many more of each closing bracket than of its opener are left: counted once, when the
+  // first one is met (what was dropped before it is no bracket of its kind), then kept up to date.
+  const surplus: Record<string, number> = {};
   for (;;) {
     const last = url[end - 1] ?? '';
-    const head = url.slice(0, end);
     const opener = closers[last];
-    if ('.,;:!?'.includes(last) || (opener && count(head, opener) < count(head, last))) {
-      end--;
-    } else {
-      return head;
+    if (opener) {
+      const extra = surplus[last] ?? count(url, last) - count(url, opener);
+      if (extra <= 0) break;
+      surplus[last] = extra - 1;
+    } else if (!'.,;:!?'.includes(last)) {
+      break;
     }
+    end--;
   }
+  return url.slice(0, end);
 }
 
 /** URLs in free text, in order (a `|` ends one, so `||link||` is found), without trailing punctuation or an unbalanced closing bracket. */
@@ -96,7 +102,7 @@ export function extractUrls(text: string): string[] {
   return (text.match(/https?:\/\/[^\s<>|]+/gi) ?? []).map(trimUrl);
 }
 
-export function sameUrl(a: string, b: string): boolean {
+function sameUrl(a: string, b: string): boolean {
   try {
     return new URL(a).href === new URL(b).href;
   } catch {

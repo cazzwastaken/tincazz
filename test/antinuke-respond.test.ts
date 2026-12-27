@@ -18,6 +18,7 @@ import {
 } from '../src/features/antinuke/index.js';
 import { admitLaterModEvent } from '../src/features/moderation/message-budget.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { createShutdown } from '../src/shutdown.js';
 import {
   apiError,
   auditEntry,
@@ -482,6 +483,93 @@ describe('quarantine', () => {
       roleId: staff.id,
       status: 'unknown',
     });
+  });
+
+  it('takes a removed role again when the member was given it back, and restore still returns it', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    expect(world.removeRole).toHaveBeenCalledTimes(2);
+
+    world.actor.roles.cache.set(staff.id, staff);
+    burst(actorId, 5, { start: t0 + 300_000 });
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledTimes(2));
+    expect(world.removeRole).toHaveBeenCalledTimes(3);
+    expect(world.removeRole).toHaveBeenLastCalledWith(expect.objectContaining({ role: staff.id }));
+    expect(world.actor.roles.cache.has(staff.id)).toBe(false);
+    expect(ownerDms()[1]).toContain(`**Removed:** **role-${staff.id}**`);
+    expect(ownerDms()[1]).not.toContain('Skipped before sending');
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual([
+      { roleId: staff.id, status: 'removed' },
+      { roleId: mods.id, status: 'removed' },
+    ]);
+
+    expect(await restoreQuarantine(world.guild as never, actorId)).toMatchObject({
+      added: [staff.id, mods.id],
+      skipped: [],
+    });
+    expect(isQuarantined(container.db, guildId, actorId)).toBe(false);
+  });
+
+  it('records the outcome of the second removal, so restore leaves a role Discord kept', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    burst(actorId, 5);
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledOnce());
+    world.actor.roles.cache.set(staff.id, staff);
+    world.actor.roles.cache.set(mods.id, mods);
+    world.removeRole.mockImplementation(async ({ role }) => {
+      if (role === staff.id) throw apiError(RESTJSONErrorCodes.MissingPermissions, 403);
+      throw new Error('Discord did not confirm the moderation request (HTTP 503)');
+    });
+    burst(actorId, 5, { start: t0 + 300_000 });
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledTimes(2));
+    const statuses = [
+      { roleId: staff.id, status: 'refused' },
+      { roleId: mods.id, status: 'unknown' },
+    ];
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual(statuses);
+    expect(world.removeRole).toHaveBeenCalledTimes(4);
+
+    // The unconfirmed one is not sent a third time, though they still hold it.
+    burst(actorId, 5, { start: t0 + 600_000 });
+    await vi.waitFor(() => expect(world.owner.send).toHaveBeenCalledTimes(3));
+    expect(world.removeRole.mock.calls.slice(4).map(([{ role }]) => role)).toEqual([staff.id]);
+    expect(quarantineRoles(container.db, guildId, actorId)).toEqual(statuses);
+  });
+
+  it('is waited for by a shutdown, alert included', async () => {
+    enable();
+    const { staff, mods } = world.roles;
+    const sent = signal();
+    const accepted = signal();
+    world.removeRole.mockImplementationOnce(async ({ user, role }) => {
+      sent.resolve();
+      await accepted.promise;
+      world.actor.roles.cache.delete(role);
+      return user;
+    });
+    burst(actorId, 5);
+    await sent.promise;
+    const close = vi.fn(async () => {
+      expect(world.owner.send).toHaveBeenCalledOnce();
+    });
+    const stopping = createShutdown({
+      logger: { info: () => {}, error: () => {} },
+      stopIntake: async () => {},
+      close,
+      exit: () => {},
+      drainMs: 5000,
+      timeoutMs: 6000,
+    })('SIGTERM', 0);
+    await settled();
+    expect(close).not.toHaveBeenCalled();
+    accepted.resolve();
+    await stopping;
+    expect(close).toHaveBeenCalledOnce();
+    expect(world.owner.send).toHaveBeenCalledOnce();
+    expect(world.removeRole.mock.calls.map(([{ role }]) => role)).toEqual([staff.id, mods.id]);
   });
 
   it('removes nothing when the quarantine cannot be saved', async () => {

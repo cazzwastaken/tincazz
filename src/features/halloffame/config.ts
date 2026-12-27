@@ -57,6 +57,12 @@ export const hallOfFame = {
   deletedChannelMemoryMs: 10 * minute,
   /** A claim still `publishing` this long after it was made is recovered at startup and hourly. */
   publishStaleMs: 5 * minute,
+  /**
+   * The delete of a card whose original is gone is tried again at startup and hourly. While Discord
+   * refuses it (staff took the bot's access away) that goes on for this long, so access given back
+   * within a week still removes the card; then the card is left for staff to delete.
+   */
+  deleteRetryMs: 7 * 24 * 60 * minute,
   /** How often abandoned claims are looked for, besides once at startup. */
   recoveryIntervalMs: 60 * minute,
   /** Pages of 100 hall messages scanned for the card of an abandoned claim. */

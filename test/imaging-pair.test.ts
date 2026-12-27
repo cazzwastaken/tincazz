@@ -103,10 +103,13 @@ describe('producePairImage', () => {
     const result = await producePairImage(
       [`${cdn}/avatars/1/a.png`, `${cdn}/avatars/2/b.png`],
       render,
-      { kind: 'pair', fileName: 'pair.gif', userId: 'u1' },
+      { kind: 'pair', fileName: 'pair.gif', alt: 'Two pictures', userId: 'u1' },
       { fetch: fetch as never, jobs: new ImageJobs() },
     );
-    expect('file' in result && result.file.name).toBe('pair.gif');
+    expect('file' in result && result.file).toMatchObject({
+      name: 'pair.gif',
+      description: 'Two pictures',
+    });
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
       `${cdn}/avatars/1/a.png`,
       `${cdn}/avatars/2/b.png`,
@@ -126,7 +129,7 @@ describe('producePairImage', () => {
     await producePairImage(
       [same, same],
       render,
-      { kind: 'pair', fileName: 'p.gif', userId: 'u2' },
+      { kind: 'pair', fileName: 'p.gif', alt: 'Two pictures', userId: 'u2' },
       {
         fetch: fetch as never,
         jobs: new ImageJobs(),
@@ -138,7 +141,7 @@ describe('producePairImage', () => {
     await producePairImage(
       ['https://evil.example/a.png', same],
       render,
-      { kind: 'pair', fileName: 'p.gif', userId: 'u3' },
+      { kind: 'pair', fileName: 'p.gif', alt: 'Two pictures', userId: 'u3' },
       { fetch: fetch as never, jobs: new ImageJobs() },
     );
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([same]);
@@ -155,7 +158,7 @@ describe('producePairImage', () => {
     const result = await producePairImage(
       [`${cdn}/avatars/1/a.png`, `${cdn}/avatars/2/b.png`],
       render,
-      { kind: 'pair', fileName: 'p.gif', userId: 'u4' },
+      { kind: 'pair', fileName: 'p.gif', alt: 'Two pictures', userId: 'u4' },
       { fetch: fetch as never, jobs: new ImageJobs() },
     );
     expect('file' in result).toBe(true);
@@ -177,7 +180,7 @@ describe('producePairImage', () => {
       const result = await producePairImage(
         [`${cdn}/avatars/1/a.png`, `${cdn}/avatars/2/b.png`],
         async () => ({ gif: await gifOf(), step: 0 }),
-        { kind: 'pair', fileName: 'p.gif', userId: 'u6' },
+        { kind: 'pair', fileName: 'p.gif', alt: 'Two pictures', userId: 'u6' },
         { fetch: fetch as never, jobs: new ImageJobs({ timeoutMs: 20 }) },
       );
       expect('error' in result).toBe(true);
@@ -194,7 +197,7 @@ describe('producePairImage', () => {
       async () => {
         throw new ImagingError(messages.outputTooBig);
       },
-      { kind: 'pair', fileName: 'p.gif', userId: 'u5' },
+      { kind: 'pair', fileName: 'p.gif', alt: 'Two pictures', userId: 'u5' },
       { fetch: (async () => new Response('x', { status: 404 })) as never, jobs: new ImageJobs() },
     );
     expect(result).toEqual({ error: messages.outputTooBig });

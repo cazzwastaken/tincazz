@@ -579,11 +579,15 @@ describe('economy fuzz', () => {
                 if (!isExpectedFailure(step, error)) throw error;
                 const after = snapshot(db);
                 if (
-                  (step.kind === 'wager' || step.kind === 'flipBot' || step.kind === 'diceRoll') &&
+                  (step.kind === 'wager' ||
+                    step.kind === 'flipBot' ||
+                    step.kind === 'diceRoll' ||
+                    step.kind === 'collect') &&
                   !existed
                 ) {
-                  // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet;
-                  // that is all they may leave. settleChallenge is fully atomic.
+                  // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet,
+                  // claimCollect so that it starts accruing; that is all they may leave.
+                  // settleChallenge is fully atomic.
                   const created = findWallet(db, step.who.guildId, step.who.userId);
                   expect(created?.balance).toBe(startingBalance);
                   after.wallets = after.wallets.filter(

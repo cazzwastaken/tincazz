@@ -3,8 +3,11 @@ import { limits } from './config.js';
 import { ImagingError, messages } from './errors.js';
 import { type Frames, keptPage, sampleGroups } from './frames.js';
 
-/** Most source pages decoded per sharp call: bounds memory on long animations. */
-const maxChunkPages = 25;
+/**
+ * Most decoded bytes per sharp call. A call replays the animation up to its first page, so smaller
+ * chunks make long animations slower and larger ones take more memory.
+ */
+const maxChunkBytes = 48 * 1024 * 1024;
 /** Browsers and Discord play a missing delay, or one of 10 ms or less, at this speed. */
 const defaultDelayMs = 100;
 const playedDelay = (ms: number | undefined) =>
@@ -119,9 +122,9 @@ export function decodeGeometry(
   return { width, pageHeight };
 }
 
-/** Pages per decode call so one chunk at the working size stays within `limits.maxStripPixels`. */
+/** Pages per decode call: as many RGBA pages of the working size as fit `maxChunkBytes`, at least one. */
 export function decodeChunkPages(width: number, pageHeight: number): number {
-  return clamp(Math.floor(limits.maxStripPixels / (width * pageHeight)), 1, maxChunkPages);
+  return Math.max(1, Math.floor(maxChunkBytes / (width * pageHeight * 4)));
 }
 
 function thumbnailGeometry(width: number, height: number, maxWidth: number, maxHeight: number) {

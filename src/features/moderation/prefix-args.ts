@@ -1,5 +1,6 @@
 import type { Guild } from 'discord.js';
 import { channelLimits } from './channel-actions.js';
+import type { ChannelCommandAction } from './command-specs.js';
 import type { MemberAction } from './member-authority.js';
 import { memberLimits, parseModerationUserId } from './member-inputs.js';
 import type { ModerationOptions } from './options.js';
@@ -51,6 +52,8 @@ export interface PrefixToken {
   text: string;
   start: number;
   end: number;
+  /** Whether it opens with a quote, so it is staff's own words and never a flag. */
+  quoted: boolean;
 }
 
 /** Splits a line into tokens, keeping quoted text together and remembering where each sits. */
@@ -59,8 +62,9 @@ export function scanPrefix(text: string): PrefixToken[] {
   let current = '';
   let start = -1;
   let quote: string | undefined;
+  let quoted = false;
   const flush = (end: number) => {
-    if (start >= 0 && current) tokens.push({ text: current, start, end });
+    if (start >= 0 && current) tokens.push({ text: current, start, end, quoted });
     current = '';
     start = -1;
   };
@@ -75,8 +79,11 @@ export function scanPrefix(text: string): PrefixToken[] {
       flush(index);
       continue;
     }
-    if (start < 0) start = index;
     const closing = quotePairs.get(char);
+    if (start < 0) {
+      start = index;
+      quoted = closing !== undefined;
+    }
     if (closing) quote = closing;
     else current += char;
   }
@@ -103,18 +110,44 @@ export function prefixChannelId(token: string | undefined): string | undefined {
   return mention?.[1];
 }
 
-/** The flags a line may carry, and the value each one sets. */
-const flags: Record<string, { key: string; value: boolean }> = {
-  '--duration': { key: 'duration', value: true },
-  '--delete-hours': { key: 'deleteHours', value: true },
-  '--author': { key: 'authorId', value: true },
-  '--channel': { key: 'channel', value: true },
-  '--notify': { key: 'notify', value: false },
-  '--no-notify': { key: 'notify', value: false },
-  '--include-reason': { key: 'includeReason', value: false },
-  '--no-include-reason': { key: 'includeReason', value: false },
-  '--active-warnings': { key: 'activeWarnings', value: false },
-};
+type PrefixAction = MemberAction | ChannelCommandAction;
+
+const dmActions: readonly PrefixAction[] = ['warn', 'kick', 'ban', 'timeout'];
+const channelActions: readonly PrefixAction[] = ['purge', 'slowmode', 'lock', 'unlock'];
+
+interface Flag {
+  key: string;
+  /** Whether the next token is its value. */
+  value: boolean;
+  /** The actions that take it. */
+  actions: readonly PrefixAction[];
+}
+
+/** The flags a line may carry, and what each one sets. A map, so `constructor` is no flag. */
+const flags = new Map<string, Flag>([
+  ['--duration', { key: 'duration', value: true, actions: ['ban', 'timeout'] }],
+  ['--delete-hours', { key: 'deleteHours', value: true, actions: ['ban'] }],
+  ['--author', { key: 'authorId', value: true, actions: ['purge'] }],
+  ['--channel', { key: 'channel', value: true, actions: channelActions }],
+  ['--notify', { key: 'notify', value: false, actions: dmActions }],
+  ['--no-notify', { key: 'notify', value: false, actions: dmActions }],
+  ['--include-reason', { key: 'includeReason', value: false, actions: dmActions }],
+  ['--no-include-reason', { key: 'includeReason', value: false, actions: dmActions }],
+  ['--active-warnings', { key: 'activeWarnings', value: false, actions: ['history'] }],
+]);
+
+/**
+ * The flag a token spells, or undefined for plain text. The whole token counts, so
+ * `--notify=false` is an unknown flag and refused, never read as `--notify`. A keyboard may turn
+ * `--` into one long dash, which is only read as a flag before a name we know: a reason can hold
+ * a dash.
+ */
+function flagName({ text, quoted }: PrefixToken): string | undefined {
+  if (quoted) return undefined;
+  const name = text.replace(/^[—–]/u, '--');
+  if (/^--[a-z]/iu.test(text)) return text;
+  return flags.has(name.split('=', 1)[0] ?? '') ? name : undefined;
+}
 
 type FlagValues = Record<string, string | boolean>;
 
@@ -124,8 +157,12 @@ interface Cut {
   end: number;
 }
 
-/** The flags of a line, and the tokens that are not flags. */
+/**
+ * The flags of a line, and the tokens that are not flags. A flag the action does not take is refused:
+ * left in the reason, a misspelled `--duration` would make a timed ban permanent.
+ */
 function readFlags(
+  action: PrefixAction,
   tokens: PrefixToken[],
 ): PrefixParse<{ values: FlagValues; rest: PrefixToken[]; cuts: Cut[] }> {
   const values: FlagValues = {};
@@ -133,18 +170,25 @@ function readFlags(
   const cuts: Cut[] = [];
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] as PrefixToken;
-    const flag = flags[token.text];
-    if (!flag) {
+    const name = flagName(token);
+    if (name === undefined) {
       rest.push(token);
       continue;
     }
+    const flag = flags.get(name);
+    if (!flag?.actions.includes(action)) {
+      return {
+        ok: false,
+        error: `This command has no \`${name.slice(0, 40)}\` option. If it belongs to the reason, put it in "quotes".`,
+      };
+    }
     if (!flag.value) {
-      values[flag.key] = !token.text.startsWith('--no-');
+      values[flag.key] = !name.startsWith('--no-');
       cuts.push(token);
       continue;
     }
     const value = tokens[index + 1];
-    if (value === undefined) return { ok: false, error: `\`${token.text}\` needs a value.` };
+    if (value === undefined) return { ok: false, error: `\`${name}\` needs a value.` };
     values[flag.key] = value.text;
     cuts.push({ start: token.start, end: value.end });
     index++;
@@ -192,7 +236,7 @@ export function parsePrefixMember(
   action: MemberAction,
   raw: string,
 ): PrefixParse<PrefixMemberArgs> {
-  const flags = readFlags(scanPrefix(raw));
+  const flags = readFlags(action, scanPrefix(raw));
   if (!flags.ok) return flags;
   const { values, rest, cuts } = flags.value;
   const args: PrefixMemberArgs = {
@@ -241,10 +285,10 @@ export function parsePrefixMember(
 
 /** The arguments of a channel moderation command. */
 export function parsePrefixChannel(
-  action: 'purge' | 'slowmode' | 'lock' | 'unlock',
+  action: ChannelCommandAction,
   raw: string,
 ): PrefixParse<PrefixChannelArgs> {
-  const flags = readFlags(scanPrefix(raw));
+  const flags = readFlags(action, scanPrefix(raw));
   if (!flags.ok) return flags;
   const { values, rest, cuts } = flags.value;
   const args: PrefixChannelArgs = {

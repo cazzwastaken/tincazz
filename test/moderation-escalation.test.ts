@@ -312,6 +312,28 @@ describe('warning escalation', () => {
       expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
     });
 
+    it('refuses a timeout when staff gave a longer one after the rule was checked', async () => {
+      rule(2, 'timeout', day);
+      await warn('first', { notify: false });
+      const longer = Date.now() + 2 * day;
+      // The server is read again just before the timeout is sent, once its case is saved.
+      world.guild.fetch.mockImplementation(async () => {
+        if (cases().some(({ action }) => action === 'timeout')) {
+          world.target.communicationDisabledUntilTimestamp = longer;
+        }
+        return undefined;
+      });
+      const reply = await warn('second', { notify: false });
+      expect(reply).toContain('already timed out until a later time');
+      expect(world.target.disableCommunicationUntil).not.toHaveBeenCalled();
+      expect(world.target.communicationDisabledUntilTimestamp).toBe(longer);
+      expect(cases().map(({ action, status }) => [action, status])).toEqual([
+        ['warn', 'applied'],
+        ['warn', 'applied'],
+        ['timeout', 'failed'],
+      ]);
+    });
+
     it('when the user is already banned, or the ban list cannot be read', async () => {
       rule(2, 'ban', null);
       world.members.delete(targetId);

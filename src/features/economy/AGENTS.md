@@ -26,7 +26,9 @@ the player-visible `/coins history`, and
 `rounding.ts` unbiased whole-coin rounding (coinflip rake, dice).
 
 `claims.ts` `runClaim` is the one claim path of the slash commands, `?daily` / `?collect` /
-`?bailout` and the daily card's Collect button. `custom-ids.ts` has the card's `eco:*` button IDs
+`?bailout` and the daily card's Collect button. `player-arg.ts` `playerArg` reads whose card
+`?balance` and `?stats` show: the caller only when no argument is given, else a refusal for someone
+it cannot find or a bot. `custom-ids.ts` has the daily card's `eco:*` button IDs
 (owner only, handled by `interaction-handlers/economy-buttons.ts`). `daily-reminder.ts` is its
 Remind me button: one DM reminder through `saveReminder`, due at the next UTC midnight, worked out
 from the wallet (never the card) and not duplicated per server and day. It is not exported from

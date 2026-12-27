@@ -35,7 +35,6 @@ import {
   recordReroll,
   refreshPendingGiveaways,
   requestGiveawayCardRefresh,
-  requestGiveawayRefresh,
   updateGiveaway,
 } from '../src/features/giveaways/store.js';
 import { logEconomy, logMod } from '../src/features/logs/send.js';
@@ -731,7 +730,8 @@ describe('delivering the result', () => {
     expect(read()).toMatchObject({
       round: 3,
       announcedRound: 3,
-      nextSyncAt: now + minute + claimWithinMs,
+      // Both windows run from the announcements, 9's too, though it was drawn earlier.
+      nextSyncAt: now + 2 * claimWithinMs,
     });
 
     await sync(now + claimWithinMs + 1);
@@ -923,6 +923,78 @@ describe('delivering the result', () => {
     expect(api.announcements()).toHaveLength(5);
   });
 
+  it('runs each claim window from its announcement, however late that is', async () => {
+    setGiveawaySettings(db, '10', { dmWinners: true }, now);
+    const claimWithinMs = 10 * minute;
+    const row = open({ endsAt: now, claimWithinMs });
+    enter(row, ['7', '8']);
+    const post = api.post.getMockImplementation();
+    if (!post) throw new Error('Missing post implementation');
+    const refuse = async () => {
+      throw missingAccess();
+    };
+    const holder = () => giveawayWinners(db, '10', 1).find((winner) => winner.state === 'won');
+    const shown = (at: number) => `<t:${Math.floor((at + claimWithinMs) / 1000)}:R>`;
+
+    // Every try after the window drawn with the winner has passed renews it, card included.
+    api.post.mockImplementation(refuse);
+    let at = now;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(sync(at)).rejects.toThrow();
+      expect(holder()?.claimDeadline).toBe(at + claimWithinMs);
+      expect(lastCard()).toContain(shown(at));
+      at += 2 * claimWithinMs;
+    }
+    const first = holder()?.userId as string;
+
+    api.post.mockImplementation(post);
+    await sync(at);
+    expect(read()).toMatchObject({ round: 1, announcedRound: 1, nextSyncAt: at + claimWithinMs });
+    expect(winnersOf()).toEqual([first]);
+    expect(api.announcements()).toHaveLength(1);
+    for (const text of [
+      lastCard(),
+      cardText(api.announcements()[0]?.body),
+      cardText(api.dms[0]?.body),
+    ]) {
+      expect(text).toContain(shown(at));
+    }
+
+    // Announced: another sync leaves the window alone, and it runs out on time.
+    await sync(at + minute);
+    expect(holder()?.claimDeadline).toBe(at + claimWithinMs);
+
+    // The redraw's own announcement is late too.
+    at += claimWithinMs;
+    api.post.mockImplementation(refuse);
+    await expect(sync(at)).rejects.toThrow();
+    expect(read()).toMatchObject({ round: 2, announcedRound: 1 });
+    api.post.mockImplementation(post);
+    at += 2 * claimWithinMs;
+    await sync(at);
+    const second = holder()?.userId as string;
+    expect(second).not.toBe(first);
+    expect(read()).toMatchObject({ round: 2, announcedRound: 2 });
+    expect(holder()?.claimDeadline).toBe(at + claimWithinMs);
+    expect(claimPrize(db, row, second, at + claimWithinMs - 1)).toBe('claimed');
+  });
+
+  it('renews the window of a rerolled winner announced late, not the standing one', async () => {
+    const claimWithinMs = 10 * minute;
+    const row = open({ endsAt: now, winnerCount: 2, claimWithinMs });
+    recordDraw(db, row, { winners: ['7', '8'], entryCount: 3, poolHash: 'a' }, now);
+    await sync(now);
+    recordReroll(db, read(), { replaced: ['7'], winners: ['9'], poolHash: 'b' }, now + minute);
+    await sync(now + 5 * minute);
+    const deadlines = giveawayWinners(db, '10', 1)
+      .filter((winner) => winner.state === 'won')
+      .map((winner) => [winner.userId, winner.claimDeadline]);
+    expect(deadlines).toEqual([
+      ['8', now + claimWithinMs],
+      ['9', now + 5 * minute + claimWithinMs],
+    ]);
+  });
+
   it('redraws no claim when the post was deleted while the bot was away', async () => {
     const claimWithinMs = 10 * minute;
     const row = open({ endsAt: now, claimWithinMs });
@@ -970,7 +1042,7 @@ describe('failures', () => {
       nextSyncAt: now + giveaway.accessRetryMs,
     });
 
-    requestGiveawayRefresh(db, '10', row.messageId as string, now + 1000);
+    requestGiveawayCardRefresh(db, row, now + 1000);
     refreshPendingGiveaways(db, now + 1000);
     expect(dueGiveaways(db, now + 1000, 5)).toEqual([]);
 

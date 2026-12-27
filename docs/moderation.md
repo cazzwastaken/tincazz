@@ -89,7 +89,7 @@ Every staff command also works as a `?` command (or with [your server's prefix](
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
 `?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
 `?purge <count> [reason] [--author <user>]`, `?slowmode <duration> [reason]`, `?lock [reason]` and
-`?unlock [reason]`. Add `--channel #channel` (or put the mention right after the count or duration) to a channel command to act on another channel; a channel the bot cannot find is refused, never replaced by the current one. A reason keeps your wording, quotes and line breaks included; flags can sit before or after it, and `--delete-hours` must be 0, 1, 24 or 168. Channel command reasons stop at 300 characters. A `?purge` leaves its own line and its confirmation prompt alone.
+`?unlock [reason]`. Add `--channel #channel` (or put the mention right after the count or duration) to a channel command to act on another channel; a channel the bot cannot find is refused, never replaced by the current one. A reason keeps your wording, quotes and line breaks included; flags can sit before or after it, and `--delete-hours` must be 0, 1, 24 or 168. A flag the command doesn't have, or a misspelled one (`--durations`), is refused with the usage instead of ending up in the reason; put text that starts with `--` in quotes to keep it. A long dash your keyboard made from `--` works too (`—duration 7d`). Channel command reasons stop at 300 characters. A `?purge` leaves its own line and its confirmation prompt alone.
 `?case` and `?history` DM the private card to the moderator, including any staff note text, and
 leave only a delivery acknowledgment in the channel. If Discord cannot deliver the DM, the channel
 reply says so without revealing the case or history. Other prefix answers are public cards, except
@@ -512,8 +512,9 @@ the bot is offline or the server is unavailable cannot be monitored.
 
 While a quarantine is open, Tincazz warns the mod log and owner if Discord's audit log reports a
 held-back role was given back, including by a role command through Tincazz. This needs **View Audit
-Log**. It doesn't remove the role again; check the actor recorded by Discord. `/antinuke
-restore` does not trigger this warning.
+Log**. It doesn't remove the role again on its own; check the actor recorded by Discord. If the
+member then reaches the threshold again, a role whose removal Discord confirmed is taken again, and
+restoring still gives it back. `/antinuke restore` does not trigger this warning.
 
 **Restore.** `/antinuke restore user` ends a quarantine and gives back only roles that Tincazz
 removed or may have removed, that still exist, that the member doesn't already have and that it

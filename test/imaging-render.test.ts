@@ -629,6 +629,16 @@ describe('frame-wise ops', () => {
     60_000,
   );
 
+  it.each([
+    ['square', 256, 256, 100],
+    ['landscape', 498, 280, 100],
+    ['tall', 32, 256, 15],
+  ])('petpet decodes a %s animation within the pixel budget', async (_name, width, height, fit) => {
+    const input = await makeGif({ width, height, frames: 100, delay: 40, loop: 0 });
+    const { decoded } = await buildRung(input, { kind: 'petpet' }, 512);
+    expect(decoded).toBe(fit);
+  });
+
   it('renders a caption over the budget as sampling it after would', async () => {
     const input = await makeGif({ width: 512, height: 512, frames: 100, delay: 40, loop: 0 });
     const result = await renderImage(input, caption);

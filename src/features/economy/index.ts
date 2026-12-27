@@ -12,6 +12,7 @@ export * from './errors.js';
 export * from './giveaway.js';
 export * from './history.js';
 export * from './ledger.js';
+export * from './player-arg.js';
 export * from './prune.js';
 export * from './time.js';
 export * from './wallets.js';

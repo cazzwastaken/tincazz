@@ -3,7 +3,7 @@
 Settings, trusted IDs and quarantines are in `store.ts`. A per-executor sliding window runs over
 raw audit entries and applied or unconfirmed top-level moderation bans and kicks (`tracker.ts`,
 `detect.ts`; in memory, deduped by ID). The quarantine and alert are in `respond.ts` (trusted
-actors only alert; roles are saved before removal and never retried). Also `restore.ts`,
+actors only alert; roles are saved before removal, an uncertain removal is never retried). Also `restore.ts`,
 `health.ts` (whether protection works), the alert text (`report.ts`) and `/antinuke`
 (`commands.ts`).
 
@@ -35,7 +35,9 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   before quarantine and between role removals.
 - The default 5 actions in 60 seconds can quarantine a non-owner admin responding to a raid.
 - Quarantine saves the roles before removing them, one request each with the `Tincazz anti-nuke`
-  audit prefix, which `moderation/rest.ts` never retries.
+  audit prefix, which `moderation/rest.ts` never retries. Only a role whose row is `removed` and
+  which the fresh member read shows again (someone gave it back) is taken again by a later response;
+  `attempted`, `unknown` and `pending` rows are left alone. The response is tracked (`shutdown.ts`).
 - It removes `dangerousPermissions`, which auto-roles and always-roles refuse (their
   `memberRoleForbiddenPermissions` is a superset), and both also skip a member's held-back roles,
   so nothing hands a quarantined role straight back.

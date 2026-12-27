@@ -276,6 +276,47 @@ describe('reminder timer', () => {
     expect(row(reminder.id)?.status).toBe('delivered');
   });
 
+  describe('nonces', () => {
+    /** The nonce of a send, which Discord must enforce and takes up to 25 characters of. */
+    function nonceOf(send: ReturnType<typeof vi.fn>, call: number) {
+      const payload = send.mock.calls[call]?.[0] as { nonce: string; enforceNonce: boolean };
+      expect(payload.enforceNonce).toBe(true);
+      expect(payload.nonce.length).toBeLessThanOrEqual(25);
+      return payload.nonce;
+    }
+
+    it.each(['dm', 'channel'] as const)(
+      'are the same for a retry and new for the next occurrence (%s)',
+      async (target) => {
+        const send = target === 'dm' ? stub.dmSend : stub.channelSend;
+        send.mockRejectedValueOnce(apiError(0 as RESTJSONErrorCodes, 500));
+        const input = { delayMs: hour, intervalMs: hour };
+        create(target === 'dm' ? dm(input) : inChannel(input));
+        startReminderTimer(stub.client as never);
+        await vi.advanceTimersByTimeAsync(hour + reminderLimits.retryMs);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(nonceOf(send, 1)).toBe(nonceOf(send, 0));
+        await vi.advanceTimersByTimeAsync(hour);
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(nonceOf(send, 2)).not.toBe(nonceOf(send, 0));
+      },
+    );
+
+    it('differ between reminders due at once, and for the DM a channel falls back to', async () => {
+      stub.channelSend.mockRejectedValueOnce(apiError(RESTJSONErrorCodes.MissingPermissions, 403));
+      create(inChannel());
+      create(dm());
+      startReminderTimer(stub.client as never);
+      await vi.advanceTimersByTimeAsync(2 * minute);
+      const nonces = [
+        nonceOf(stub.channelSend, 0),
+        nonceOf(stub.dmSend, 0),
+        nonceOf(stub.dmSend, 1),
+      ];
+      expect(new Set(nonces).size).toBe(3);
+    });
+  });
+
   it('sends a recurring reminder missed for days once, late, and moves it to the future', async () => {
     const reminder = create(dm({ delayMs: hour, intervalMs: hour }), start - 3 * day);
     startReminderTimer(stub.client as never);

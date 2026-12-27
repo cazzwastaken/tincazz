@@ -35,6 +35,8 @@ export interface CloseRequest {
   /** Who closed it; null when the bot did on its own (inactivity, the opener left). */
   closedBy: string | null;
   reason: string | null;
+  /** Auto-close: only if nobody wrote after this time. */
+  quietSince?: number;
 }
 
 export type CloseResult = { ok: true; text: string } | { ok: false; reason: string };
@@ -415,11 +417,12 @@ export async function closeTicket(
     db,
     guild.id,
     ticket.id,
-    { closedBy: request.closedBy, reason },
+    { closedBy: request.closedBy, reason, quietSince: request.quietSince },
     now,
   );
   if (!closing) {
     const status = getTicket(db, guild.id, ticket.id)?.status;
+    if (status === 'open') return { ok: false, reason: 'Someone just wrote in that ticket.' };
     return { ok: false, reason: status === 'closing' ? ticketClosing : ticketAlreadyClosed };
   }
   if (closing.channelId) untrackTicket(closing.channelId);

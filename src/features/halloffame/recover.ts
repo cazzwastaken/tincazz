@@ -1,11 +1,17 @@
-/** Claims left `publishing`: finding their card again, adopting it or releasing the claim. */
+/**
+ * What an earlier run or a failed request left: claims still `publishing` (finding their card
+ * again, adopting it or releasing the claim) and cards still to delete.
+ */
 import { jumpUrl } from './cards.js';
 import { hallOfFame as config } from './config.js';
-import { hallErrorKind } from './port.js';
+import { type HallErrorKind, hallErrorKind } from './port.js';
 import { type HallState, keyOf } from './runner-state.js';
 import {
   abandonedHallClaims,
-  deleteHallEntry,
+  beginHallDelete,
+  deleteHallTombstone,
+  deletingHallEntries,
+  finishHallDelete,
   getHallEntry,
   type HallEntry,
   markHallPosted,
@@ -34,25 +40,53 @@ export async function findPostedCard(
 }
 
 /**
- * The source of this entry is gone: delete its row and, when it has one, its card. A claim still
+ * Deletes the card of a `deleting` entry, and its row once the card is gone. Otherwise the row
+ * stays for the recovery and what went wrong is returned.
+ */
+export async function deleteHallCard(
+  state: HallState,
+  entry: HallEntry,
+): Promise<HallErrorKind | undefined> {
+  const { db, discord, logger } = state;
+  if (entry.hallMessageId !== null) {
+    try {
+      await discord.deleteHall(entry.hallChannelId, entry.hallMessageId);
+    } catch (error) {
+      const kind = hallErrorKind(error);
+      if (kind !== 'unknown-message' && kind !== 'unknown-channel') {
+        logger.warn(
+          `Hall of Fame could not delete hall message ${entry.hallMessageId}, will try again`,
+          error,
+        );
+        return kind;
+      }
+    }
+  }
+  finishHallDelete(db, entry.guildId, entry.messageId);
+  return undefined;
+}
+
+/**
+ * The source of this entry is gone: delete its card, if it has one, and its row. A claim still
  * `publishing` may have a card that Discord created and nothing recorded, so it is looked for
  * first, and when that fails the claim stays: the recovery adopts it and the next sync, finding
  * the source gone, deletes the card. Call it with the message's lock held.
  */
-export async function dropAbandonedClaim(
+export async function dropHallEntry(
   state: HallState,
   guildId: string,
   messageId: string,
 ): Promise<void> {
-  const { db, logger, discardHallMessage } = state;
+  const { db, logger, now, forget } = state;
+  forget(keyOf(guildId, messageId));
   const row = getHallEntry(db, guildId, messageId);
-  if (row === undefined) return;
-  if (row.status === 'posted') {
-    deleteHallEntry(db, guildId, messageId);
-    await discardHallMessage(row);
+  if (row?.status === 'posted') {
+    const deleting = beginHallDelete(db, guildId, messageId, now());
+    if (deleting) await deleteHallCard(state, deleting);
     return;
   }
-  if (row.status !== 'publishing') return;
+  if (row?.status === 'removed') deleteHallTombstone(db, guildId, messageId);
+  if (row?.status !== 'publishing') return;
   let found: string | undefined;
   try {
     found = await findPostedCard(state, row);
@@ -63,9 +97,37 @@ export async function dropAbandonedClaim(
     );
     return;
   }
-  releaseHallClaim(db, guildId, messageId);
-  if (found !== undefined) {
-    await discardHallMessage({ hallChannelId: row.hallChannelId, hallMessageId: found });
+  if (found === undefined) {
+    releaseHallClaim(db, guildId, messageId);
+    return;
+  }
+  const deleting = beginHallDelete(db, guildId, messageId, now(), found);
+  if (deleting) await deleteHallCard(state, deleting);
+}
+
+/**
+ * Tries the deletes that failed again. A hall channel that refuses one is not asked about its
+ * other cards in this run. A refusal is final after `deleteRetryMs`; other errors never are.
+ */
+async function retryDeletes(state: HallState) {
+  const { db, logger, now, lock } = state;
+  const refusing = new Set<string>();
+  for (const { guildId, messageId } of deletingHallEntries(db)) {
+    if (state.stopped) return;
+    await lock.run(keyOf(guildId, messageId), async () => {
+      const entry = getHallEntry(db, guildId, messageId);
+      if (entry?.status !== 'deleting') return;
+      if (!refusing.has(entry.hallChannelId)) {
+        const kind = await deleteHallCard(state, entry);
+        if (kind === 'forbidden') refusing.add(entry.hallChannelId);
+        else if (kind !== 'rejected') return;
+      }
+      if (entry.updatedAt > now() - config.deleteRetryMs) return;
+      finishHallDelete(db, guildId, messageId);
+      logger.warn(
+        `Hall of Fame gave up deleting hall message ${entry.hallMessageId} in channel ${entry.hallChannelId}: Discord keeps refusing`,
+      );
+    });
   }
 }
 
@@ -137,4 +199,5 @@ export async function recover(state: HallState, options: { all?: boolean } = {})
       logger.warn(`Hall of Fame recovery of ${claim.messageId} failed`, error);
     }
   }
+  await retryDeletes(state);
 }

@@ -49,6 +49,7 @@ describe('profileCard', () => {
       'Dice **6** · won **2** · net **-126**',
       '-# Daily streak: 3 days',
       'https://cdn/a.png',
+      '"description":"Profile picture"',
     ]) {
       expect(text).toContain(line);
     }

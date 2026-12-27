@@ -44,7 +44,8 @@ The detail is in `docs/internals/`. Read the file before changing its area:
 - The Discord adapters, each importing only the ones before it: `discord-inputs.ts` (attachments,
   stickers, avatars, a prefix reply, `messageInputs`, `interactionInputs`, mention names),
   `discord-messages.ts` (`messageSnapshot`, `linkedMessage` and the read checks),
-  `discord-produce.ts` (`queuedJob` and the `produce*` family) and `discord-replies.ts`
+  `discord-produce.ts` (`queuedJob` and the `produce*` family; every image gets alt text, fixed
+  words from `alt-text.ts` and never what people typed) and `discord-replies.ts`
   (`canAttachFiles`, the prefix cards, `replyWithImage`). For the commands: `slash-options.ts`
   (the `image` / `url` / `user` options) and `prefix-command.ts` (`prefixImageGuard`,
   `runPrefixImage`; it imports AI chat, which imports this folder's index, so it is not exported

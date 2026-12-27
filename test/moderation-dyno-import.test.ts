@@ -12,7 +12,7 @@ import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
-import { appealableCase, appealReplies, setAppealsChannel } from '../src/features/appeals/index.js';
+import { appealProblem, appealReplies, setAppealsChannel } from '../src/features/appeals/index.js';
 import { noCase } from '../src/features/moderation/case-views.js';
 import {
   caseByInteraction,
@@ -412,13 +412,14 @@ describe('/settings import dyno', () => {
     expect(rejected.content).toContain('not a recorded warning');
     expect(getTempBan(db, guildId, targetId)).toBeUndefined();
     expect(
-      appealableCase(db, { guildId, caseId: ban.id, interactionId: ban.interactionId }, targetId),
+      appealProblem(db, { guildId, caseId: ban.id, interactionId: ban.interactionId }, targetId, 1),
     ).toEqual({ why: appealReplies.notAppealable });
     expect(
-      appealableCase(
+      appealProblem(
         db,
         { guildId, caseId: first.id, interactionId: first.interactionId },
         targetId,
+        1,
       ),
     ).toMatchObject({ entry: { id: first.id } });
   });

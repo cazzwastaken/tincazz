@@ -33,20 +33,37 @@ function errorCode(error: unknown): string {
   return error instanceof DiscordAPIError ? `${error.code}/${error.status}` : 'no code';
 }
 
+interface FireNonce {
+  nonce: string;
+  enforceNonce: true;
+}
+
+/**
+ * The nonce of one fire: the same on every retry, so Discord answers one whose first send went
+ * through but looked failed with that message instead of a second. Discord remembers nonces for a
+ * few minutes only, which covers the first retries. The DM a channel reminder falls back to is
+ * another message. At most 22 characters (Discord allows 25) for any row ID and time.
+ */
+function fireNonce(row: Reminder, scheduledAt: number, fallback: boolean): FireNonce {
+  const nonce = `r${row.id.toString(36)}-${scheduledAt.toString(36)}${fallback ? 'd' : ''}`;
+  return { nonce, enforceNonce: true };
+}
+
 /** A channel post of a fire: pings the owner and nobody else, whatever the text holds. */
-function channelPayload(row: Reminder, view: ContainerBuilder) {
-  return { ...cardReply(view), allowedMentions: { users: [row.userId] } };
+function channelPayload(row: Reminder, view: ContainerBuilder, nonce: FireNonce) {
+  return { ...cardReply(view), ...nonce, allowedMentions: { users: [row.userId] } };
 }
 
 async function sendDm(
   client: Client,
   row: Reminder,
   view: ContainerBuilder,
+  nonce: FireNonce,
 ): Promise<'sent' | 'terminal' | 'transient'> {
   try {
     const dm = await client.users.createDM(row.userId);
     // A DM keeps the client's mention default.
-    await dm.send(cardReply(view));
+    await dm.send({ ...cardReply(view), ...nonce });
     return 'sent';
   } catch (error) {
     container.logger.warn(`Reminder #${row.id}: DM failed (${errorCode(error)})`);
@@ -59,6 +76,7 @@ async function postInChannel(
   client: Client,
   row: Reminder,
   view: ContainerBuilder,
+  nonce: FireNonce,
 ): Promise<'sent' | 'transient' | ReminderFallback> {
   const guild = row.guildId === null ? undefined : client.guilds.cache.get(row.guildId);
   // An outage (or a server not yet streamed in at startup) is not a departure: retry later.
@@ -89,7 +107,7 @@ async function postInChannel(
   const blocker = channelBlocker(channel, owner, me);
   if (blocker) return blocker;
   try {
-    await channel.send(channelPayload(row, view));
+    await channel.send(channelPayload(row, view, nonce));
     return 'sent';
   } catch (error) {
     container.logger.warn(`Reminder #${row.id}: channel send failed (${errorCode(error)})`);
@@ -104,7 +122,7 @@ async function postInChannel(
  * Delivers one claimed fire. A channel reminder that cannot be posted (the channel is gone, the
  * bot or the owner cannot post, the owner is timed out or left, or Discord refuses the send) comes
  * by DM with a line saying why; a recurring one then stops (`sent-last`). `scheduledAt` is the
- * fire's `dueAt` before the claim, for the "late by" line.
+ * fire's `dueAt` before the claim, for the "late by" line and the send's nonce.
  */
 export async function deliverReminder(
   client: Client,
@@ -115,12 +133,18 @@ export async function deliverReminder(
   const lateMs = now - scheduledAt;
   const view = (fallback: ReminderFallback | null, last: boolean) =>
     deliveredCard(claimed, { lateMs, fallback, last, now });
-  if (claimed.target === 'dm') return sendDm(client, claimed, view(null, false));
+  const nonce = fireNonce(claimed, scheduledAt, false);
+  if (claimed.target === 'dm') return sendDm(client, claimed, view(null, false), nonce);
 
-  const posted = await postInChannel(client, claimed, view(null, false));
+  const posted = await postInChannel(client, claimed, view(null, false), nonce);
   if (posted === 'sent' || posted === 'transient') return posted;
   const recurring = claimed.intervalMs !== null;
-  const sent = await sendDm(client, claimed, view(posted, recurring));
+  const sent = await sendDm(
+    client,
+    claimed,
+    view(posted, recurring),
+    fireNonce(claimed, scheduledAt, true),
+  );
   if (sent !== 'sent') return sent;
   return recurring ? 'sent-last' : 'sent';
 }

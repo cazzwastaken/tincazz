@@ -51,6 +51,11 @@ function pruneClosed(now: number): void {
   }
 }
 
+/** Whether the message is claimed: settled, closed, or being settled right now. */
+export function isClosed(messageId: string): boolean {
+  return state().closed.has(messageId);
+}
+
 /** Claims a challenge message: true only for the first caller. Also cancels its expiry timer. */
 export function tryClose(messageId: string): boolean {
   const { closed } = state();

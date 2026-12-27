@@ -1,3 +1,4 @@
+import { container } from '@sapphire/framework';
 import {
   Collection,
   Events,
@@ -947,8 +948,9 @@ describe('restyle buttons', () => {
     }
   }, 30_000);
 
-  it('answers privately when a redraw fails unexpectedly', async () => {
+  it('answers privately once, and logs once, when a redraw fails unexpectedly', async () => {
     stubFetch();
+    const error = vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
     const broken = Object.defineProperty({ ...targetMessage() }, 'author', {
       get() {
         throw new Error('boom');
@@ -956,9 +958,15 @@ describe('restyle buttons', () => {
     });
     const { guild } = guildWith(broken);
     const interaction = press(nextMaker(), {}, guild);
-    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled(), { timeout: 10_000 });
+    // Logged last, when Sapphire hands the error to its listeners.
+    await vi.waitFor(() => expect(error).toHaveBeenCalled(), { timeout: 10_000 });
+    await vi.waitFor(() => expect(interaction.followUp).toHaveBeenCalled());
 
-    expect(interaction.followUp).toHaveBeenCalledWith(errorReply(messages.quoteRestyleFailed));
+    expect(interaction.followUp).toHaveBeenCalledExactlyOnceWith(
+      errorReply('Something went wrong running that. It has been logged.'),
+    );
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 
   it('throttles a second restyle by the same person', async () => {

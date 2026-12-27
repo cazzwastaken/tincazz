@@ -4,7 +4,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { pendingCoinflipChallenges } from '../../db/schema.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { type ChallengeClosedReason, type ChallengeView, challengeClosedCard } from './cards.js';
-import { scheduleExpiry } from './challenges.js';
+import { isClosed, scheduleExpiry } from './challenges.js';
 import { coinflip } from './config.js';
 import { decodeCoinflipId } from './custom-ids.js';
 import { ChallengeLimitError } from './errors.js';
@@ -111,6 +111,10 @@ export function reserveChallengeSlot(guildId: string, challengerId: string): () 
   };
 }
 
+/**
+ * Saves a posted challenge and arms its expiry. Nothing to track when a button already closed it:
+ * a press can arrive before Discord's answer to the post does.
+ */
 export function trackChallengeCard(
   guildId: string,
   channelId: string,
@@ -118,6 +122,7 @@ export function trackChallengeCard(
   view: ChallengeView,
   edit: EditCard,
 ): void {
+  if (isClosed(messageId)) return;
   container.db
     .insert(pendingCoinflipChallenges)
     .values({ ...view, guildId, channelId, messageId })

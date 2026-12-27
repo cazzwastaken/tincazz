@@ -25,9 +25,9 @@ import {
   antinukeSettings,
   beginQuarantine,
   discardUnsentQuarantineRoles,
-  heldBackRoleIds,
   isTrusted,
   markQuarantineRoleAttempt,
+  quarantineRoles,
   setQuarantineRoleStatus,
 } from './store.js';
 import type { NukeSummary } from './tracker.js';
@@ -92,7 +92,8 @@ function currentRemovalProblem(
 /**
  * Takes the actor's roles that carry moderator permissions, where the bot can: the quarantine and
  * every role it is about to remove are saved first, then each is removed once, one request per
- * role, and its outcome saved. An uncertain removal is never sent again.
+ * role, and its outcome saved. An uncertain removal is never sent again; a role confirmed removed
+ * and since given back is taken again.
  */
 async function quarantine(
   guild: Guild,
@@ -148,7 +149,9 @@ async function quarantine(
   const roleIds = removable.map(({ id }) => id);
   if (!save(roleIds)) return outcome;
   outcome.saved = true;
-  const previouslyHeld = heldBackRoleIds(container.db, guild.id, actorId);
+  const previous = new Map(
+    quarantineRoles(container.db, guild.id, actorId).map(({ roleId, status }) => [roleId, status]),
+  );
 
   const reason = `${antinukeAuditPrefix}: quarantined for mass destructive actions`;
   for (const role of removable) {
@@ -164,8 +167,10 @@ async function quarantine(
       if (outcome.interrupted) break;
       continue;
     }
-    // Do not retry a possibly applied removal or overwrite an existing restoration record.
-    if (previouslyHeld.has(role.id)) {
+    // Never retry a removal that may have applied, or overwrite its restoration record. A confirmed
+    // one is over: the fresh read shows someone gave the role back since.
+    const before = previous.get(role.id);
+    if (before === 'attempted' || before === 'unknown' || before === 'pending') {
       outcome.skipped.push(ref(role));
       continue;
     }

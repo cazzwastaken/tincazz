@@ -25,6 +25,7 @@ import {
   liveChallengeCount,
   notYourChallenge,
   notYourFlip,
+  rematchFailed,
   rematchTaken,
   restoreChallengeCards,
   scheduleExpiry,
@@ -40,6 +41,7 @@ import {
 } from '../src/features/economy/index.js';
 import { pot } from '../src/features/gamba/config.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { errorReply } from '../src/features/ui/index.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 
@@ -803,7 +805,7 @@ describe('coinflip buttons', () => {
       expect(flipCount()).toBe(1);
     });
 
-    it('logs a failed rematch reply at error and leaves the result card stripped', async () => {
+    it('logs a failed rematch reply at error and tells the presser privately', async () => {
       const error = vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
       const { interaction } = press('3');
       interaction.announce.mockRejectedValueOnce(new Error('Missing Permissions'));
@@ -811,7 +813,7 @@ describe('coinflip buttons', () => {
 
       expect(String(error.mock.calls[0]?.[0])).toContain('Missing Permissions');
       expect(buttonIds(interaction.update.mock.calls[0])).toEqual([]);
-      expect(interaction.reply).not.toHaveBeenCalled();
+      expect(interaction.followUp).toHaveBeenCalledExactlyOnceWith(errorReply(rematchFailed));
     });
 
     it('a stake check happens at accept time, not when the rematch is sent', async () => {

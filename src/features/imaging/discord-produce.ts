@@ -6,6 +6,7 @@ import {
   type Message,
   type User,
 } from 'discord.js';
+import { avatarAlt, imageAlt, quoteAlt } from './alt-text.js';
 import { imageJobStart } from './cooldown.js';
 import { authorAvatar, avatarUrl, replyData } from './discord-inputs.js';
 import { ImagingError, messages } from './errors.js';
@@ -42,12 +43,14 @@ interface JobOutput {
 
 /**
  * Runs `task` (downloads and drawing) as one queued job, so the timeout, the concurrency limit and
- * the per-user lock cover the downloads too, and attaches the GIF as `fileName`. `ImagingError`s
- * become their user-safe message; anything unexpected is rethrown.
+ * the per-user lock cover the downloads too, and attaches the GIF as `fileName` with the alt text
+ * `alt` (fixed words, see `alt-text.ts`). `ImagingError`s become their user-safe message; anything
+ * unexpected is rethrown.
  */
 export async function queuedJob(
   kind: string,
   fileName: string,
+  alt: string,
   userId: string,
   deps: ProduceDeps,
   task: (fetcher: Fetcher, signal: AbortSignal, deadline: number) => Promise<JobOutput>,
@@ -65,7 +68,7 @@ export async function queuedJob(
     container.logger?.debug(
       `imaging ${kind}: ${Date.now() - started}ms, ${input}${output.gif.length} bytes out, ladder step ${output.step}`,
     );
-    return { file: new AttachmentBuilder(output.gif, { name: fileName }) };
+    return { file: new AttachmentBuilder(output.gif, { name: fileName, description: alt }) };
   } catch (error) {
     if (error instanceof ImagingError) return { error: error.message };
     throw error;
@@ -87,8 +90,9 @@ function renderJob(
         : op.kind === 'petpet' && op.hand === 'cartoon'
           ? 'hand.gif'
           : `${op.kind}.gif`,
+  alt = imageAlt(op),
 ): Promise<Produced> {
-  return queuedJob(op.kind, fileName, userId, deps, async (fetcher, signal, deadline) => {
+  return queuedJob(op.kind, fileName, alt, userId, deps, async (fetcher, signal, deadline) => {
     const buffer = await prepare(fetcher, signal);
     const rendered = await renderImage(buffer, op, { signal, deadline });
     return { gif: rendered.gif, step: rendered.step, inputBytes: buffer.length };
@@ -138,43 +142,51 @@ export async function produceGreentextImage(
   if (explicit && !explicit.ok) return { error: explicit.message };
   const targetImage = !explicit && target ? visibleReplyImage(replyData(target)) : null;
 
-  return queuedJob('greentext', 'greentext.gif', user.id, deps, async (fetch, signal, deadline) => {
-    let input: Buffer | undefined;
-    let story = text;
-    if (targetImage) {
-      try {
-        input = await downloadImage(targetImage.check, { fetch, signal });
-      } catch (error) {
-        // A link or untyped attachment in a message might not be an image at all.
-        if (
-          !(error instanceof ImagingError) ||
-          (error.message !== messages.notImage && error.message !== messages.video)
-        ) {
-          throw error;
+  const alt = imageAlt({ kind: 'greentext', text });
+  return queuedJob(
+    'greentext',
+    'greentext.gif',
+    alt,
+    user.id,
+    deps,
+    async (fetch, signal, deadline) => {
+      let input: Buffer | undefined;
+      let story = text;
+      if (targetImage) {
+        try {
+          input = await downloadImage(targetImage.check, { fetch, signal });
+        } catch (error) {
+          // A link or untyped attachment in a message might not be an image at all.
+          if (
+            !(error instanceof ImagingError) ||
+            (error.message !== messages.notImage && error.message !== messages.video)
+          ) {
+            throw error;
+          }
+        }
+        if (input && !supplied && targetImage.link) {
+          story = greentextText(raw, targetImage.link);
+          if (!story) throw new ImagingError(messages.greentextNoText);
         }
       }
-      if (input && !supplied && targetImage.link) {
-        story = greentextText(raw, targetImage.link);
-        if (!story) throw new ImagingError(messages.greentextNoText);
+      if (!input) {
+        const pick =
+          explicit ??
+          pickSource({
+            avatarUrl: target ? await authorAvatar(target) : avatarUrl(user, options.member),
+          });
+        if (!pick.ok) throw new ImagingError(pick.message ?? messages.notAllowed);
+        input = await downloadImage(pick.check, { fetch, signal });
       }
-    }
-    if (!input) {
-      const pick =
-        explicit ??
-        pickSource({
-          avatarUrl: target ? await authorAvatar(target) : avatarUrl(user, options.member),
-        });
-      if (!pick.ok) throw new ImagingError(pick.message ?? messages.notAllowed);
-      input = await downloadImage(pick.check, { fetch, signal });
-    }
 
-    const result = await renderImage(
-      input,
-      { kind: 'greentext', text: story },
-      { signal, deadline },
-    );
-    return { gif: result.gif, step: result.step, inputBytes: input.length };
-  });
+      const result = await renderImage(
+        input,
+        { kind: 'greentext', text: story },
+        { signal, deadline },
+      );
+      return { gif: result.gif, step: result.step, inputBytes: input.length };
+    },
+  );
 }
 
 /** An avatar as `avatar.gif`, animated when the avatar is. */
@@ -191,6 +203,7 @@ export async function produceAvatarImage(
     userId,
     deps,
     'avatar.gif',
+    avatarAlt,
   );
 }
 
@@ -242,10 +255,17 @@ export async function produceQuoteImage(
     if (error instanceof ImagingError) return { error: error.message };
     throw error;
   }
-  return queuedJob('quote', 'quote.gif', userId, deps, async (fetch, signal, deadline) => {
-    const quote = await renderQuote(snapshot, { fetch, signal, deadline, ...options });
-    return { gif: quote.gif, step: quote.step };
-  });
+  return queuedJob(
+    'quote',
+    'quote.gif',
+    quoteAlt,
+    userId,
+    deps,
+    async (fetch, signal, deadline) => {
+      const quote = await renderQuote(snapshot, { fetch, signal, deadline, ...options });
+      return { gif: quote.gif, step: quote.step };
+    },
+  );
 }
 
 /**
@@ -261,12 +281,13 @@ export async function producePairImage(
     signal: AbortSignal,
     deadline: number,
   ) => Promise<Pick<DrawnResult, 'gif' | 'step'>>,
-  options: { kind: string; fileName: string; userId: string },
+  options: { kind: string; fileName: string; alt: string; userId: string },
   deps: ProduceDeps = {},
 ): Promise<Produced> {
   return queuedJob(
     options.kind,
     options.fileName,
+    options.alt,
     options.userId,
     deps,
     async (fetch, signal, deadline) => {

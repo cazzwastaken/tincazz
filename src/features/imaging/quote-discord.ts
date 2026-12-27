@@ -9,6 +9,7 @@ import {
   MessageReferenceType,
 } from 'discord.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
+import { conversationAlt } from './alt-text.js';
 import { limits } from './config.js';
 import { type InteractionContext, invokerMember, messageMentionNames } from './discord-inputs.js';
 import { messageSnapshot, readableChannel, writtenByPerson } from './discord-messages.js';
@@ -141,6 +142,7 @@ export async function produceQuote(
     produced = await queuedJob(
       'quote',
       'quote.gif',
+      conversationAlt,
       context.user.id,
       deps,
       async (fetch, signal, deadline) => {

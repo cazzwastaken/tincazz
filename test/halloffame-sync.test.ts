@@ -410,33 +410,27 @@ describe('hall of fame sync', () => {
     expect(h.fake.log.fetchMessage).toBeGreaterThan(fetched);
   });
 
-  it('deletes the row before the hall message when the source is gone', async () => {
+  it('makes no tombstone of a hall message it deletes because the source is gone', async () => {
     const h = await posted();
     const hallId = entry()?.hallMessageId as string;
-    let rowWhenDeleted: unknown = 'unset';
+    let tombstoned: unknown = 'unset';
     h.fake.beforeDelete = () => {
-      rowWhenDeleted = entry();
+      // Our own delete event can arrive before the request returns.
+      tombstoned = h.runner.onHallMessagesDeleted(guildId, [hallId]);
     };
     h.fake.messages.delete(messageId);
     h.runner.onMessageUpdate(guildId, messageId);
     await h.settle();
 
-    expect(rowWhenDeleted).toBeUndefined();
+    expect(tombstoned).toEqual([]);
     expect(h.fake.log.deleted).toEqual([{ channelId: hallChannelId, messageId: hallId }]);
     expect(entry()).toBeUndefined();
-    // Our own delete event finds no row, so nothing is tombstoned.
-    expect(h.runner.onHallMessagesDeleted(guildId, [hallId])).toEqual([]);
   });
 
   it('removes the hall post when the source message is deleted', async () => {
     const h = await posted();
     const hallId = entry()?.hallMessageId as string;
-    let rowWhenDeleted: unknown = 'unset';
-    h.fake.beforeDelete = () => {
-      rowWhenDeleted = entry();
-    };
     await h.runner.onSourceMessagesDeleted(guildId, [messageId, '999']);
-    expect(rowWhenDeleted).toBeUndefined();
     expect(h.fake.posted.has(hallId)).toBe(false);
     expect(entry()).toBeUndefined();
   });

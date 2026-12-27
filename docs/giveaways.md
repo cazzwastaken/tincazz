@@ -158,8 +158,8 @@ twice. Before a pick counts, Tincazz checks them again over Discord: still enter
 server, not blocked, and still meeting every rule (bypass roles honoured). A pick that fails is
 dropped and another drawn, until all places are filled or nobody eligible is left. If fewer
 people qualify than there are places, the giveaway ends with fewer winners ("No one eligible
-entered" when there is none). A claim window starts when the winners are recorded, so a draw that
-takes a while never shortens it.
+entered" when there is none). A claim window starts when the winners are announced, so a slow draw or
+an announcement Tincazz could not post at first never shortens it.
 
 When many picks in a row fail, Tincazz reads the server's member list once and draws among the
 entrants on it who qualify, with the same odds; each winner is still checked again. A large draw

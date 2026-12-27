@@ -7,7 +7,8 @@ something breaks. For local development see the [README](../README.md).
 
 Every push to `main` that passes CI (lint, typecheck, tests, build) builds a Docker image and
 publishes it to `ghcr.io/cazzwastaken/tincazz` (see `.github/workflows/docker.yml`). `v*` git tags
-publish versioned images, and every image is also tagged `sha-<commit>`. The server only needs
+publish versioned images, and every image is also tagged `sha-<commit>`. Only `main` moves `latest`,
+never a version tag. The server only needs
 Docker, `docker-compose.yml` and a `.env` file.
 
 Before merging or deploying to `main`, do any manual step the change needs: a new intent or
@@ -38,6 +39,12 @@ A running server must grant **Ban Members** before anyone uses `/settings honeyp
   job's name, and list every job that must pass in its `needs`.
 - `docker.yml` (pushes to `main` and `v*` tags) runs CI, publishes the image and, for `main`,
   deploys it. Only its `publish` job may write packages.
+- A `main` run acts only while its commit is the tip of `main`, checked at the start, before the
+  publish and before the deploy. An older one (a re-run, or overtaken by a merge) skips the rest with
+  an "Outdated commit" notice, and the newer commit's run publishes and deploys. So if the newest
+  run fails, or its commit was pushed with `[skip ci]`, nothing newer than the last deploy ships:
+  re-run it or merge a fix. To go back to an older build, see [Rolling back](#rolling-back), not a
+  re-run.
 - Actions are pinned to a commit SHA with the version as a comment.
 - Dependabot opens weekly pull requests with conventional prefixes (`chore(deps)` for npm,
   `ci(deps)` for actions, `build(deps)` for Docker).

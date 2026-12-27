@@ -35,6 +35,18 @@ describe('visible reply images', () => {
     expect(visibleReplyImage(reply({ content: `||${png}||` }))).toBeNull();
   });
 
+  it('reads a full-length message of hidden links without holding the event loop', () => {
+    // One long url to trim, then as many spoiler links as fit: this took 2 s when the whole
+    // message was searched again for each link.
+    const link = '||https://i.giphy.com||';
+    const long = `||https://a/${')'.repeat(2386)}||`;
+    const content = long + link.repeat(Math.floor((4000 - long.length) / link.length));
+    expect(content.length).toBeGreaterThan(3950);
+    const start = performance.now();
+    expect(visibleReplyImage(reply({ content }))).toBeNull();
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('does not expose an embed when Discord normalized the hidden link', () => {
     const tenor = 'https://media.tenor.com/post.gif';
     expect(

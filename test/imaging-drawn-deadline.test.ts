@@ -64,7 +64,7 @@ describe('drawn encodes and the job deadline', () => {
         given = deadline;
         return encodeDrawn(async () => frames(8, 8, 1), { deadline });
       },
-      { kind: 'pair', fileName: 'pair.gif', userId: 'u1' },
+      { kind: 'pair', fileName: 'pair.gif', alt: 'Two pictures', userId: 'u1' },
       { fetch: (async () => new Response(null, { status: 404 })) as never, jobs },
     );
     expect(given).toBeGreaterThanOrEqual(before + 7000);

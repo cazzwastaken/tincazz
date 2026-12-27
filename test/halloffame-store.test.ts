@@ -4,13 +4,15 @@ import { hallOfFame, hallTiers } from '../src/features/halloffame/config.js';
 import {
   abandonedHallClaims,
   addHallAllowed,
+  beginHallDelete,
+  beginHallDeletesBySourceChannel,
   bumpHallPeak,
   claimHallEntry,
   clearHallChannelEverywhere,
-  deleteHallEntries,
   deleteHallEntriesByHallChannel,
-  deleteHallEntriesBySourceChannel,
-  deleteHallEntry,
+  deletingHallEntries,
+  finishHallDelete,
+  finishHallDeletes,
   getHallEntry,
   getHallEntryByHallMessage,
   type HallClaim,
@@ -233,7 +235,7 @@ describe('hall of fame entries', () => {
     const details = { hallMessageId: 'hm', peakCount: 5, renderedHash: 'h' };
     expect(markHallPosted(db, 'g1', 'm1', details, 1)).toBeUndefined();
     claimHallEntry(db, claim(), 1);
-    deleteHallEntry(db, 'g1', 'm1');
+    releaseHallClaim(db, 'g1', 'm1');
     expect(markHallPosted(db, 'g1', 'm1', details, 2)).toBeUndefined();
     expect(getHallEntryByHallMessage(db, 'g1', 'hm')).toBeUndefined();
 
@@ -347,50 +349,44 @@ describe('hall of fame entries', () => {
     expect(markHallMessagesRemoved(db, [], 61)).toEqual([]);
   });
 
-  it('does not tombstone a row that was deleted first (source deleted before the hall post)', () => {
+  it('keeps an entry being deleted out of everything but the retries, until its card is gone', () => {
     post(db, 'm1', 'hm1');
-    const deleted = deleteHallEntry(db, 'g1', 'm1');
-    expect(deleted).toMatchObject({ status: 'posted', hallMessageId: 'hm1' });
-    // The caller now deletes the hall message; its delete event finds nothing to tombstone.
-    expect(markHallMessagesRemoved(db, ['hm1'], 5)).toEqual([]);
+    expect(beginHallDelete(db, 'g2', 'm1', 20)).toBeUndefined();
+    expect(beginHallDelete(db, 'g1', 'm1', 20)).toMatchObject({ hallMessageId: 'hm1' });
+    // The first call is what the retries are measured from.
+    expect(beginHallDelete(db, 'g1', 'm1', 30)).toBeUndefined();
+    expect(deletingHallEntries(db)).toMatchObject([{ messageId: 'm1', updatedAt: 20 }]);
+
+    expect(claimHallEntry(db, claim('m1'), 40).kind).toBe('existing');
+    expect(bumpHallPeak(db, 'g1', 'm1', 99, 40)).toBeUndefined();
+    expect(setHallRenderedHash(db, 'g1', 'm1', 'new', 40)).toBe(false);
+    expect(markHallMessagesRemoved(db, ['hm1'], 40)).toEqual([]);
+    expect(beginHallDeletesBySourceChannel(db, 'c1', 40)).toEqual([]);
+    expect(deletingHallEntries(db)).toMatchObject([{ messageId: 'm1', updatedAt: 20 }]);
+
+    finishHallDelete(db, 'g1', 'm1');
     expect(getHallEntry(db, 'g1', 'm1')).toBeUndefined();
   });
 
-  it('deletes by source message, returning the row once', () => {
-    post(db, 'm1');
-    expect(deleteHallEntry(db, 'g1', 'm2')).toBeUndefined();
-    expect(deleteHallEntry(db, 'g2', 'm1')).toBeUndefined();
-    expect(deleteHallEntry(db, 'g1', 'm1')?.hallMessageId).toBe('hm-m1');
-    expect(deleteHallEntry(db, 'g1', 'm1')).toBeUndefined();
-    // Deleting the source also forgets a tombstone, which can no longer matter.
-    post(db, 'm3', 'hm3');
-    markHallMessagesRemoved(db, ['hm3'], 1);
-    expect(deleteHallEntry(db, 'g1', 'm3')?.status).toBe('removed');
+  it('finishes deletes by hall message, leaving posted entries', () => {
+    post(db, 'm1', 'hm1');
+    post(db, 'm2', 'hm2');
+    beginHallDelete(db, 'g1', 'm1', 20);
+    finishHallDeletes(db, ['hm1', 'hm2']);
+    expect(getHallEntry(db, 'g1', 'm1')).toBeUndefined();
+    expect(getHallEntry(db, 'g1', 'm2')?.status).toBe('posted');
   });
 
-  it('deletes a bulk of source messages in one guild', () => {
-    post(db, 'm1');
-    post(db, 'm2');
-    post(db, 'm3');
-    claimHallEntry(db, claim('m4', { guildId: 'g2' }), 1);
-    const rows = deleteHallEntries(db, 'g1', ['m1', 'm3', 'm4', 'nope']);
-    expect(rows.map((row) => row.messageId).sort()).toEqual(['m1', 'm3']);
-    expect(getHallEntry(db, 'g1', 'm2')).toBeDefined();
-    expect(getHallEntry(db, 'g2', 'm4')).toBeDefined();
-    expect(deleteHallEntries(db, 'g1', [])).toEqual([]);
+  it('deletes a claim only with the card that was found for it', () => {
+    claimHallEntry(db, claim('m1'), 1);
+    expect(beginHallDelete(db, 'g1', 'm1', 2)).toBeUndefined();
+    expect(beginHallDelete(db, 'g1', 'm1', 2, 'hm1')).toMatchObject({
+      status: 'deleting',
+      hallMessageId: 'hm1',
+    });
   });
 
-  it('deletes by source channel, thread included', () => {
-    claimHallEntry(db, claim('m1', { channelId: 'c1' }), 1);
-    claimHallEntry(db, claim('m2', { channelId: 'c1' }), 1);
-    claimHallEntry(db, claim('m3', { channelId: 'thread' }), 1);
-    const rows = deleteHallEntriesBySourceChannel(db, 'c1');
-    expect(rows.map((row) => row.messageId).sort()).toEqual(['m1', 'm2']);
-    expect(getHallEntry(db, 'g1', 'm3')).toBeDefined();
-    expect(deleteHallEntriesBySourceChannel(db, 'c1')).toEqual([]);
-  });
-
-  it('can keep the claims that are still publishing, and list them', () => {
+  it('keeps the claims of a source channel that are still publishing, and lists them', () => {
     claimHallEntry(db, claim('m1', { channelId: 'c1' }), 1);
     claimHallEntry(db, claim('m2', { channelId: 'c1' }), 1);
     markHallPosted(db, 'g1', 'm2', { hallMessageId: 'h2', peakCount: 5, renderedHash: 'x' }, 2);
@@ -401,27 +397,36 @@ describe('hall of fame entries', () => {
         .map((row) => row.messageId)
         .sort(),
     ).toEqual(['m1', 'm3']);
-    const rows = deleteHallEntriesBySourceChannel(db, 'c1', { keepPublishing: true });
+    const rows = beginHallDeletesBySourceChannel(db, 'c1', 3);
     expect(rows.map((row) => row.messageId)).toEqual(['m2']);
     expect(getHallEntry(db, 'g1', 'm1')?.status).toBe('publishing');
     expect(getHallEntry(db, 'g1', 'm3')?.status).toBe('publishing');
     expect(getHallEntry(db, 'g1', 'm4')?.status).toBe('publishing');
   });
 
-  it('deletes the entries of threads when their parent channel is deleted', () => {
-    claimHallEntry(db, claim('m1', { channelId: 'c1' }), 1);
-    claimHallEntry(db, claim('m2', { channelId: 't1', parentChannelId: 'c1' }), 1);
-    claimHallEntry(db, claim('m3', { channelId: 't2', parentChannelId: 'c1' }), 1);
-    claimHallEntry(db, claim('m4', { channelId: 't3', parentChannelId: 'c2' }), 1);
-    claimHallEntry(db, claim('m5', { channelId: 'c3' }), 1);
-    expect(getHallEntry(db, 'g1', 'm2')?.parentChannelId).toBe('c1');
-    expect(getHallEntry(db, 'g1', 'm1')?.parentChannelId).toBeNull();
-    const rows = deleteHallEntriesBySourceChannel(db, 'c1');
+  it('finds the entries of threads when their parent channel is deleted', () => {
+    const posted = (messageId: string, over: Partial<HallClaim>) => {
+      claimHallEntry(db, claim(messageId, over), 1);
+      const details = { hallMessageId: `h-${messageId}`, peakCount: 5, renderedHash: 'x' };
+      markHallPosted(db, 'g1', messageId, details, 2);
+    };
+    posted('m1', { channelId: 'c1' });
+    posted('m2', { channelId: 't1', parentChannelId: 'c1' });
+    posted('m3', { channelId: 't2', parentChannelId: 'c1' });
+    posted('m4', { channelId: 't3', parentChannelId: 'c2' });
+    posted('m5', { channelId: 'c3' });
+    posted('m6', { channelId: 'c1' });
+    markHallMessagesRemoved(db, ['h-m6'], 3);
+    const rows = beginHallDeletesBySourceChannel(db, 'c1', 4);
     expect(rows.map((row) => row.messageId).sort()).toEqual(['m1', 'm2', 'm3']);
-    expect(getHallEntry(db, 'g1', 'm4')).toBeDefined();
-    expect(getHallEntry(db, 'g1', 'm5')).toBeDefined();
+    // A tombstone has no card left, so it goes at once.
+    expect(getHallEntry(db, 'g1', 'm6')).toBeUndefined();
+    expect(getHallEntry(db, 'g1', 'm4')?.status).toBe('posted');
+    expect(getHallEntry(db, 'g1', 'm5')?.status).toBe('posted');
     // A deleted thread still matches by its own id.
-    expect(deleteHallEntriesBySourceChannel(db, 't3').map((row) => row.messageId)).toEqual(['m4']);
+    expect(beginHallDeletesBySourceChannel(db, 't3', 5).map((row) => row.messageId)).toEqual([
+      'm4',
+    ]);
   });
 
   it('deletes by hall channel, leaving entries in another hall channel', () => {

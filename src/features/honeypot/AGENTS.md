@@ -22,6 +22,10 @@ User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep 
   (`memberUnchecked`) so a moderator is never taken for a plain member. The DM goes to that member, and the
   app's message is deleted after the softban because the ban wipe does not cover it. This bot's
   own messages are always ignored.
+- The user's ban is read (forced) after the DM, right before `bans.create`: banning someone already
+  banned succeeds, and the unban would lift the ban staff placed. Only Unknown Ban continues.
+- The listener returns the handler's promise and tracks the log, so a shutdown never stops between
+  the ban and the unban.
 - Both DMs name the server as `src/features/ui/AGENTS.md` says, never by the raw name.
 - The bot-wide DM budget (`takeDm`) is for softban DMs only. Exempt members' DMs have their own
   per-member cooldown (`tryNotify`, `notifyCooldownMs`), so staff posting there can't use up the

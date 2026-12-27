@@ -52,6 +52,17 @@ describe('a source deleted while its claim is still publishing', () => {
     expect(entry()).toBeUndefined();
   });
 
+  it('keeps the card it found until its delete works', async () => {
+    const h = await claimKeptWithCard();
+    h.fake.faults.deleteHall = 'other';
+    await h.runner.onSourceMessagesDeleted(guildId, [messageId]);
+    expect(entry()).toMatchObject({ status: 'deleting', hallMessageId: h.fake.log.send[0]?.id });
+    h.fake.faults.deleteHall = undefined;
+    await h.runner.recover();
+    expect(h.fake.posted.size).toBe(0);
+    expect(entry()).toBeUndefined();
+  });
+
   it('removes the card Discord created when the channel is deleted', async () => {
     const h = await claimKeptWithCard();
     await h.runner.onSourceChannelDeleted(sourceChannelId);

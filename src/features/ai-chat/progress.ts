@@ -2,6 +2,7 @@ import { aiChat } from './config.js';
 import { editPayload } from './edit.js';
 import type { ReplyOptions } from './reply-options.js';
 import { replyOptions } from './reply-options.js';
+import { withoutThinking } from './request.js';
 
 /** What a word the model may be in the middle of writing could still turn into. */
 const startsAs = (text: string, word: string) =>
@@ -14,11 +15,10 @@ const startsAs = (text: string, word: string) =>
  * its body. Too little text shows nothing, so the reply does not flicker into existence.
  */
 export function visibleProgress(raw: string): string | undefined {
-  const withoutThinking = raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<think>[\s\S]*$/i, '')
-    .replace(/<(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?$/i, '');
-  let text = withoutThinking.trimStart().replace(/^[`"']+/, '');
+  let text = withoutThinking(raw)
+    .replace(/<(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?$/i, '')
+    .trimStart()
+    .replace(/^[`"']+/, '');
   if (/^SEARCH\s*:/i.test(text) || startsAs(text.replace(/\s/g, ''), 'SEARCH:')) return undefined;
   if (/^EMBED\s*:/i.test(text)) {
     const newline = text.indexOf('\n');
@@ -28,8 +28,8 @@ export function visibleProgress(raw: string): string | undefined {
     return undefined;
   }
   text = text.trim();
-  if (Array.from(text).length < aiChat.stream.minChars) return undefined;
   const chars = Array.from(text);
+  if (chars.length < aiChat.stream.minChars) return undefined;
   const room = aiChat.maxReplyChars - aiChat.stream.cursor.length - 2;
   return chars.length <= room ? text : `${chars.slice(0, room - 1).join('')}…`;
 }
@@ -48,10 +48,15 @@ export interface Progress {
   ): Promise<{ posted: false } | { posted: true; id: string | undefined }>;
 }
 
+/** How much longer the text must be before it is read again early, when there was nothing to show. */
+const rereadGrowth = 1.125;
+
 /**
  * Posts and edits one reply as the answer streams in. At most one post or edit is pending at a
  * time and it shows the newest text when it runs, so a fast stream never queues a backlog of
- * edits; the throttle counts from the first post being queued, not from when it lands. A failed
+ * edits; the throttle counts from the first post being queued, not from when it lands. Reading
+ * the text costs its whole length, so it is throttled too, never done for every delta: with
+ * nothing new to show it is read again after `editMs` or once it has grown enough. A failed
  * edit is simply skipped (the finished answer still replaces it), and nothing is posted until
  * there is text worth showing. `post` is the question's own reply; `edit` changes a posted reply
  * (a message edit, or the interaction reply again).
@@ -63,8 +68,11 @@ export function createProgress(io: {
 }): Progress {
   const now = io.now ?? Date.now;
   let posted: unknown;
-  let latest: string | undefined;
-  let lastAt: number | undefined;
+  let shown: string | undefined;
+  let newest = '';
+  // The next read waits for this time, or for the text to reach this length.
+  let nextAt = 0;
+  let nextLength = 0;
   let pending = false;
   let closed = false;
   let chain: Promise<void> = Promise.resolve();
@@ -73,20 +81,23 @@ export function createProgress(io: {
   return {
     show(raw) {
       if (closed) return;
-      const text = visibleProgress(raw);
-      if (text === undefined || text === latest) return;
-      latest = text;
-      // A pending step shows `latest` when it runs, so the newest text is not lost.
-      if (pending) return;
-      if (lastAt !== undefined && now() - lastAt < aiChat.stream.editMs) return;
-      lastAt = now();
+      // A pending step reads `newest` when it runs, so the newest text is not lost.
+      newest = raw;
+      if (pending || (now() < nextAt && raw.length < nextLength)) return;
       pending = true;
       chain = chain
         .then(async () => {
-          if (closed || latest === undefined) return;
-          const shown = progressReply(latest);
-          if (posted === undefined) posted = await io.post(shown);
-          else await io.edit(posted, shown);
+          if (closed) return;
+          const text = visibleProgress(newest);
+          nextAt = now() + aiChat.stream.editMs;
+          if (text === undefined || text === shown) {
+            nextLength = newest.length * rereadGrowth;
+            return;
+          }
+          nextLength = Number.POSITIVE_INFINITY;
+          shown = text;
+          if (posted === undefined) posted = await io.post(progressReply(text));
+          else await io.edit(posted, progressReply(text));
         })
         .catch(() => undefined)
         .finally(() => {

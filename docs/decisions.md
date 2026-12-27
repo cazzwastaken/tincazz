@@ -26,6 +26,8 @@ decision by the owner. The other rows are settled.
   parodies.
 - **Low-volatility gamba with a small house edge**, not big headline multipliers
   ([games](games.md)).
+- **No rate limit on gamba**: `/gamba`, `?gamba` and their buttons are meant to be spammed, so they
+  have no cooldown, lock or queue. Make a spin cheaper instead of limiting it.
 - **Coins, settings and history are per server.** There is no global wallet.
 - **Uncertain moderation writes are never retried**: staff are told instead of the bot guessing.
 - **No fallback between log routes**, and routine success stays quiet.
