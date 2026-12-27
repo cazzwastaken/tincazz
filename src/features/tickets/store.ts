@@ -333,7 +333,11 @@ export function addTicketCategory(
     .insert(ticketCategories)
     .values({
       guildId,
-      id: sql<number>`(select coalesce(max(${ticketCategories.id}), 0) + 1 from ${ticketCategories} where ${ticketCategories.guildId} = ${guildId})`,
+      // Above the types of existing tickets too: those keep the ID of a type removed since.
+      id: sql<number>`(select max(
+        (select coalesce(max(${ticketCategories.id}), 0) from ${ticketCategories} where ${ticketCategories.guildId} = ${guildId}),
+        (select coalesce(max(${tickets.categoryId}), 0) from ${tickets} where ${tickets.guildId} = ${guildId})
+      ) + 1)`,
       panelId,
       position,
       ...input,
@@ -637,6 +641,14 @@ export function setTicketChannel(db: DbOrTx, guildId: string, id: number, channe
     .run();
 }
 
+/** Records the first message of a ticket being opened, so a restart from here on completes it. */
+export function setTicketHeader(db: DbOrTx, guildId: string, id: number, headerMessageId: string) {
+  db.update(tickets)
+    .set({ headerMessageId })
+    .where(and(byGuildAndId(guildId, id), eq(tickets.status, 'opening')))
+    .run();
+}
+
 /** `opening` to `open` with its first message; false if the open was abandoned meanwhile. */
 export function markTicketOpen(
   db: DbOrTx,
@@ -664,9 +676,30 @@ export function releaseTicket(db: DbOrTx, guildId: string, id: number): boolean 
   );
 }
 
-/** Drops every unfinished open; at startup none can still be running. */
-export function abandonOpeningTickets(db: DbOrTx): Ticket[] {
-  return db.delete(tickets).where(eq(tickets.status, 'opening')).returning().all();
+/**
+ * Marks an open that failed but whose thread or channel is still there: it keeps its number, since
+ * that place may hold its controls, and counts against neither the limit nor the cooldown. With no
+ * first message recorded, the next {@link unfinishedOpens} run deletes the place.
+ */
+export function abandonOpen(db: DbOrTx, guildId: string, id: number, channelId: string): void {
+  db.update(tickets)
+    .set({ channelId, headerMessageId: null, createdAt: 0 })
+    .where(and(byGuildAndId(guildId, id), eq(tickets.status, 'opening')))
+    .run();
+}
+
+/** Every open still `opening` that was reserved up to `before`; without it, all of them. */
+export function unfinishedOpens(db: DbOrTx, before?: number): Ticket[] {
+  return db
+    .select()
+    .from(tickets)
+    .where(
+      and(
+        eq(tickets.status, 'opening'),
+        before === undefined ? undefined : lte(tickets.createdAt, before),
+      ),
+    )
+    .all();
 }
 
 export function getTicket(db: DbOrTx, guildId: string, id: number): Ticket | undefined {
@@ -718,19 +751,25 @@ export function openTicketChannels(
 
 /**
  * `open` to `closing`, with who closed it and why; the row, or undefined when it was not open (the
- * first close wins).
+ * first close wins), or was active after `quietSince` when that is given.
  */
 export function beginTicketClose(
   db: DbOrTx,
   guildId: string,
   id: number,
-  close: { closedBy: string | null; reason: string | null },
+  close: { closedBy: string | null; reason: string | null; quietSince?: number | undefined },
   now: number,
 ): Ticket | undefined {
   return db
     .update(tickets)
     .set({ status: 'closing', closedAt: now, closedBy: close.closedBy, closeReason: close.reason })
-    .where(and(byGuildAndId(guildId, id), eq(tickets.status, 'open')))
+    .where(
+      and(
+        byGuildAndId(guildId, id),
+        eq(tickets.status, 'open'),
+        close.quietSince === undefined ? undefined : lte(tickets.lastActivityAt, close.quietSince),
+      ),
+    )
     .returning()
     .get();
 }

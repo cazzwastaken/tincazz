@@ -14,6 +14,7 @@ import {
   ticketPanels,
   ticketsNeedManageServer,
 } from '../src/features/tickets/index.js';
+import { notThisTicket } from '../src/features/tickets/interactions.js';
 import {
   getTicketCategory,
   getTicketPanel,
@@ -202,7 +203,50 @@ describe('/ticket for members without a staff role', () => {
   });
 });
 
+describe('ticket controls used outside their ticket', () => {
+  it.each(['claim', 'unclaim', 'close'] as const)('refuses the %s button', async (kind) => {
+    const { ticket } = await threadTicket();
+    // Such as the leftover thread of an open that failed, whose number another ticket got.
+    const press = await interact(
+      client,
+      ticketButton(
+        client,
+        world,
+        encodeTicketId({ kind, guildId: ids.guild, ticketId: ticket.id }),
+        { ...staff, channelId: ids.otherChannel },
+      ),
+    );
+    expect(privateText(press)).toBe(notThisTicket);
+    expect(press.showModal).not.toHaveBeenCalled();
+    expect(getTicket(db, ids.guild, ticket.id)).toEqual(ticket);
+  });
+
+  it('refuses the close form', async () => {
+    const { ticket, thread } = await threadTicket();
+    const form = await interact(
+      client,
+      ticketModal(
+        client,
+        world,
+        encodeTicketId({ kind: 'reason', guildId: ids.guild, ticketId: ticket.id }),
+        {},
+        { ...staff, channelId: ids.otherChannel },
+      ),
+    );
+    expect(privateText(form)).toBe(notThisTicket);
+    expect(getTicket(db, ids.guild, ticket.id)?.status).toBe('open');
+    expect(thread.locked).toBe(false);
+  });
+});
+
 describe('/ticket for staff', () => {
+  it('refuses to take the bot itself out', async () => {
+    const { thread } = await threadTicket();
+    const remove = await slash('remove', staff, thread.id, { user: { id: ids.bot } });
+    expect(privateText(remove)).toContain('I have to stay in the ticket');
+    expect(thread.members.remove).not.toHaveBeenCalled();
+  });
+
   it('lets a staff role holder claim, add and remove, said in the ticket for everyone', async () => {
     const { ticket, thread } = await threadTicket();
     const ref = { guildId: ids.guild, ticketId: ticket.id };

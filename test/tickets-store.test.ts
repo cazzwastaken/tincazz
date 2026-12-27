@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/index.js';
 import { ticketLimits } from '../src/features/tickets/config.js';
 import {
-  abandonOpeningTickets,
+  abandonOpen,
   activeTicketsOf,
   addTicketCategory,
   addTicketQuestion,
@@ -40,7 +40,9 @@ import {
   ticketQuestionList,
   ticketSettings,
   ticketStaffRoleIds,
+  touchTicket,
   unclaimTicketRow,
+  unfinishedOpens,
 } from '../src/features/tickets/store.js';
 import { testDatabase } from './support/db.js';
 
@@ -138,6 +140,26 @@ describe('ticket numbering', () => {
     expect([t1.id, t2.id, u1.id]).toEqual([1, 2, 1]);
   });
 
+  it('never gives a new ticket type the ID a ticket still has', () => {
+    const db = testDatabase();
+    const { id: panelId } = panel(db);
+    type(db, panelId);
+    const removed = type(db, panelId);
+    openOne(db, { categoryId: removed.id });
+    removeTicketCategory(db, guildA, removed.id);
+    expect(type(db, panelId).id).toBe(removed.id + 1);
+    // Another server's tickets don't matter.
+    expect(type(db, panel(db, guildB).id, guildB).id).toBe(1);
+  });
+
+  it('keeps the number of a failed open whose place is still there, holding nobody back', () => {
+    const db = testDatabase();
+    const failed = reserved(db, {}, 1, 1_000_000);
+    abandonOpen(db, guildA, failed.id, 'thread-1');
+    expect(unfinishedOpens(db, 0)).toMatchObject([{ id: failed.id, channelId: 'thread-1' }]);
+    expect(reserved(db, {}, 1, 1_000_001).id).toBe(failed.id + 1);
+  });
+
   it('gives back the number of an open that failed', () => {
     const db = testDatabase();
     const { id } = reserved(db, {}, 1, 1);
@@ -216,8 +238,6 @@ describe('ticket reservation', () => {
     expect(reserveTicket(db, opening(), 1, 1_000 + ticketLimits.openingStaleMs + 1)).toMatchObject({
       created: true,
     });
-    expect(abandonOpeningTickets(db)).toHaveLength(2);
-    expect(activeTicketsOf(db, guildA, 'opener', 1_000)).toEqual([]);
   });
 
   it('keeps the limit and one ticket per creation ID over any run of opens and closes', async () => {
@@ -289,6 +309,18 @@ describe('ticket state changes', () => {
     // An open still in progress can't be closed.
     const opened = reserved(db, { openerId: 'other' }, 1, 1);
     expect(closeRow(db, guildA, opened.id, { closedBy: null, reason: null }, 7)).toBe(undefined);
+  });
+
+  it('begins an auto-close only while the ticket has been quiet long enough', () => {
+    const db = testDatabase();
+    const ticket = openOne(db);
+    const quietSince = 5_000;
+    const close = { closedBy: null, reason: 'Quiet', quietSince };
+    touchTicket(db, guildA, ticket.id, quietSince + 1);
+    expect(beginTicketClose(db, guildA, ticket.id, close, 9_000)).toBeUndefined();
+    expect(getTicket(db, guildA, ticket.id)?.status).toBe('open');
+    touchTicket(db, guildA, ticket.id, quietSince);
+    expect(beginTicketClose(db, guildA, ticket.id, close, 9_000)?.status).toBe('closing');
   });
 
   it('closes only the open tickets of a deleted thread or channel', () => {

@@ -213,6 +213,18 @@ export async function addToTicket(
   };
 }
 
+/** Why `userId` can't be taken out of the ticket, whoever asks: its opener, or this bot. */
+export function ticketRemoveRefusal(
+  guild: Guild,
+  ticket: Pick<Ticket, 'openerId'>,
+  userId: string,
+): string | undefined {
+  if (userId === ticket.openerId) return 'They opened this ticket: close it instead.';
+  return userId === guild.members.me?.id
+    ? 'I have to stay in the ticket to save its transcript and close it.'
+    : undefined;
+}
+
 export async function removeFromTicket(
   db: DbOrTx,
   guild: Guild,
@@ -220,9 +232,9 @@ export async function removeFromTicket(
   actor: TicketActor,
   target: GuildMember,
 ): Promise<ActionResult> {
-  const refusal = ticketActionRefusal('remove', ticket, actor);
+  const refusal =
+    ticketActionRefusal('remove', ticket, actor) ?? ticketRemoveRefusal(guild, ticket, target.id);
   if (refusal) return refused(refusal);
-  if (target.id === ticket.openerId) return refused('They opened this ticket: close it instead.');
   const place = ticket.channelId ? await ticketPlace(guild, ticket.channelId) : undefined;
   if (!place) return refused(placeGone);
   try {

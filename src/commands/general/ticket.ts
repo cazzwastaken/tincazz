@@ -17,6 +17,7 @@ import {
   ticketActor,
   ticketCloseReply,
   ticketLimits,
+  ticketRemoveRefusal,
   unclaimTicket,
 } from '../../features/tickets/index.js';
 import { errorReply } from '../../features/ui/index.js';
@@ -89,8 +90,8 @@ export class TicketCommand extends Command {
     const actor = ticketActor(db, ticket, interaction);
     const refusal =
       ticketActionRefusal(action, ticket, actor) ??
-      (action === 'remove' && interaction.options.getUser('user', true).id === ticket.openerId
-        ? 'They opened this ticket: close it instead.'
+      (action === 'remove'
+        ? ticketRemoveRefusal(guild, ticket, interaction.options.getUser('user', true).id)
         : undefined);
     if (refusal) return interaction.reply(errorReply(refusal));
 

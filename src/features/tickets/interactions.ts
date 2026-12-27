@@ -16,6 +16,7 @@ import {
 import { ticketCloseModal, ticketFormModal } from './cards.js';
 import { type CloseResult, closeTicket, ticketAlreadyClosed, ticketClosing } from './close.js';
 import { encodeTicketId, ticketReasonInputId } from './custom-ids.js';
+import { closeGoneTickets } from './gone.js';
 import { type OpenResult, openRefusal, openTarget, openTicket, readTicketAnswers } from './open.js';
 import { getTicket, type Ticket, ticketQuestionList } from './store.js';
 
@@ -33,6 +34,9 @@ const openReply = (result: OpenResult) =>
       : card(accents.error, result.reason),
   );
 
+export const pressAgain =
+  'Your earlier ticket was deleted, so it no longer counts. Choose the ticket type again to open a new one.';
+
 /** A text input's value, or null when Discord left it out (an unfilled optional one). */
 function inputValue(interaction: ModalSubmitInteraction, customId: string): string | null {
   try {
@@ -42,7 +46,12 @@ function inputValue(interaction: ModalSubmitInteraction, customId: string): stri
   }
 }
 
-/** A panel button or menu choice: shows the type's form, or opens the ticket at once. */
+/**
+ * A panel button or menu choice: shows the type's form, or opens the ticket at once. At the
+ * member's limit it defers first, since one of their tickets may be deleted and only Discord can
+ * say: `openTicket` checks, and a type with a form, which can't follow a deferred reply, is checked
+ * here and asks for another press.
+ */
 export async function startTicket(
   interaction: PanelInteraction,
   panelId: number,
@@ -53,20 +62,27 @@ export async function startTicket(
   const { db } = container;
   const target = openTarget(db, guild.id, panelId, categoryId);
   if (typeof target === 'string') return interaction.reply(errorReply(target));
-  const refusal = openRefusal(
-    db,
-    target.category,
-    interaction.user.id,
-    interaction.memberPermissions,
-    Date.now(),
-  );
-  if (refusal) return interaction.reply(errorReply(refusal));
+  const checkRefusal = () =>
+    openRefusal(
+      db,
+      target.category,
+      interaction.user.id,
+      interaction.memberPermissions,
+      Date.now(),
+    );
+  const refusal = checkRefusal();
+  if (refusal && !refusal.full) return interaction.reply(errorReply(refusal.reason));
   const questions = ticketQuestionList(db, guild.id, categoryId);
-  if (questions.length > 0) {
+  if (!refusal && questions.length > 0) {
     const formId = encodeTicketId({ kind: 'form', guildId: guild.id, panelId, categoryId });
     return interaction.showModal(ticketFormModal(formId, target.category, questions));
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (refusal?.full && questions.length > 0) {
+    await closeGoneTickets(db, refusal.full, Date.now());
+    const reason = checkRefusal()?.reason ?? pressAgain;
+    return interaction.editReply(openReply({ ok: false, reason }));
+  }
   const result = await openTicket(
     db,
     {
@@ -123,9 +139,18 @@ export function ticketActionReply(result: ActionResult) {
 export const ticketCloseReply = (closed: CloseResult) =>
   cardReply(closed.ok ? card(accents.brand, closed.text) : card(accents.error, closed.reason));
 
-/** Why a control of a ticket that isn't open does nothing. */
-const notOpen = (status: Ticket['status'] | undefined) =>
-  errorReply(status === 'closing' ? ticketClosing : ticketAlreadyClosed);
+export const notThisTicket =
+  "This isn't that ticket's thread or channel: use the buttons on the ticket's own first message.";
+
+/** Why a control used in `channelId` does nothing: its ticket isn't open, or is elsewhere. */
+function controlRefusal(
+  ticket: Pick<Ticket, 'status' | 'channelId'> | undefined,
+  channelId: string | null,
+): string | undefined {
+  if (ticket?.status === 'closing') return ticketClosing;
+  if (ticket?.status !== 'open') return ticketAlreadyClosed;
+  return ticket.channelId === channelId ? undefined : notThisTicket;
+}
 
 /** Claim, Unclaim or Close on a ticket's first message; Close asks for a reason first. */
 export async function ticketControl(
@@ -137,7 +162,8 @@ export async function ticketControl(
   if (!guild) return;
   const { db } = container;
   const ticket = getTicket(db, guild.id, ticketId);
-  if (ticket?.status !== 'open') return interaction.reply(notOpen(ticket?.status));
+  const misplaced = controlRefusal(ticket, interaction.channelId);
+  if (!ticket || misplaced) return interaction.reply(errorReply(misplaced ?? ticketAlreadyClosed));
   const actor = ticketActor(db, ticket, interaction);
   const refusal = ticketActionRefusal(kind, ticket, actor);
   if (refusal) return interaction.reply(errorReply(refusal));
@@ -159,7 +185,8 @@ export async function submitCloseForm(
   if (!guild) return;
   const { db } = container;
   const ticket = getTicket(db, guild.id, ticketId);
-  if (ticket?.status !== 'open') return interaction.reply(notOpen(ticket?.status));
+  const misplaced = controlRefusal(ticket, interaction.channelId);
+  if (!ticket || misplaced) return interaction.reply(errorReply(misplaced ?? ticketAlreadyClosed));
   const actor = ticketActor(db, ticket, interaction);
   const refusal = ticketActionRefusal('close', ticket, actor);
   if (refusal) return interaction.reply(errorReply(refusal));

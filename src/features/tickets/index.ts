@@ -11,6 +11,7 @@ export {
   type TicketActor,
   ticketActionRefusal,
   ticketActor,
+  ticketRemoveRefusal,
   unclaimTicket,
 } from './actions.js';
 export { noteTicketActivity } from './activity.js';

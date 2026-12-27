@@ -10,7 +10,7 @@ import {
   ThreadAutoArchiveDuration,
 } from 'discord.js';
 import * as fc from 'fast-check';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import type { Db } from '../src/db/index.js';
 import { ticketAccessBits, ticketLimits } from '../src/features/tickets/config.js';
@@ -24,6 +24,7 @@ import {
   ticketPanels,
   ticketQuestionList,
 } from '../src/features/tickets/index.js';
+import { pressAgain } from '../src/features/tickets/interactions.js';
 import { ticketTypeGone } from '../src/features/tickets/open.js';
 import {
   addTicketStaffRole,
@@ -68,7 +69,10 @@ beforeEach(() => {
   world = ticketWorld(client);
 });
 
-afterEach(() => ticketPanels.reset());
+afterEach(() => {
+  vi.restoreAllMocks();
+  ticketPanels.reset();
+});
 
 type Target = { panel: TicketPanel; category: TicketCategory };
 
@@ -127,6 +131,27 @@ describe('opening a thread ticket', () => {
       headerMessageId: thread.history[0]?.id,
     });
     expect(container.ticketActivity?.get(thread.id)).toMatchObject({ id: 1 });
+  });
+
+  it('records the first message before adding the staff, so a restart keeps the ticket', async () => {
+    const target = seedPanel(db);
+    const create = world.panelChannel.threads.create.getMockImplementation();
+    if (!create) throw new Error('no thread stub');
+    const seen: unknown[] = [];
+    world.panelChannel.threads.create.mockImplementation(async (options) => {
+      const thread = await create(options);
+      const add = thread.members.add.getMockImplementation();
+      thread.members.add.mockImplementation(async (id: string) => {
+        if (id === ids.staff) {
+          const row = getTicket(db, ids.guild, 1);
+          seen.push([row?.status, row?.headerMessageId === thread.history[0]?.id]);
+        }
+        return add ? add(id) : id;
+      });
+      return thread;
+    });
+    expect(await openTicket(db, request(target), now)).toMatchObject({ ok: true });
+    expect(seen).toEqual([['opening', true]]);
   });
 
   it('answers the panel button privately with a link to the new ticket', async () => {
@@ -198,7 +223,8 @@ describe('open refusals', () => {
     expect(world.opened).toHaveLength(1);
     // The same refusal before a form is shown, so nobody fills one in for nothing.
     expect(
-      openRefusal(db, target.category, ids.opener, new PermissionsBitField(memberBits), now),
+      openRefusal(db, target.category, ids.opener, new PermissionsBitField(memberBits), now)
+        ?.reason,
     ).toBe(limited);
     // Others still open theirs.
     const other = await openTicket(
@@ -225,7 +251,9 @@ describe('open refusals', () => {
     const end = now + ticketLimits.openCooldownMs;
     const wait = `You opened a ticket just now. You can open another <t:${Math.floor(end / 1000)}:R>.`;
     const permissions = new PermissionsBitField(memberBits);
-    expect(openRefusal(db, target.category, ids.opener, permissions, end - 1)).toBe(wait);
+    expect(openRefusal(db, target.category, ids.opener, permissions, end - 1)).toEqual({
+      reason: wait,
+    });
     expect(await openTicket(db, request(target), end - 1)).toEqual({ ok: false, reason: wait });
     expect(world.opened).toHaveLength(1);
     expect(openRefusal(db, target.category, ids.opener, permissions, end)).toBeUndefined();
@@ -268,7 +296,94 @@ describe('open refusals', () => {
   });
 });
 
+describe('at the limit, with a ticket whose thread is gone', () => {
+  /** An open ticket whose thread was deleted unnoticed: discord.js still has it cached. */
+  async function goneTicket(options: Parameters<typeof seedPanel>[1] = {}) {
+    const target = seedPanel(db, options);
+    const first = await openTicket(db, request(target), now);
+    if (!first.ok) throw new Error(first.reason);
+    world.channels.delete(first.channelId);
+    return { target, channelId: first.channelId };
+  }
+
+  /** What Discord answers about a channel: `force` skips the stale cache. */
+  const discordSays = (code?: RESTJSONErrorCodes) =>
+    vi.spyOn(client.channels, 'fetch').mockImplementation(async (id, options) => {
+      if (!options?.force) return client.channels.cache.get(id) ?? null;
+      if (code) throw discordError(code);
+      const found = world.channels.get(id);
+      if (!found) throw discordError(RESTJSONErrorCodes.UnknownChannel, 404);
+      return found as never;
+    });
+
+  it('closes it and opens the new one from the button', async () => {
+    const { target } = await goneTicket();
+    discordSays();
+    const press = await interact(
+      client,
+      ticketButton(client, world, openId(target), { userId: ids.opener }),
+    );
+    expect(cardText(press.editReply.mock.calls[0]?.[0])).toBe(
+      `Your ticket is open: <#${world.opened[1]?.id}>`,
+    );
+    expect(getTicket(db, ids.guild, 1)?.status).toBe('closed');
+    expect(getTicket(db, ids.guild, 2)?.status).toBe('open');
+  });
+
+  it('closes it and asks for another press when the type has a form, which then shows', async () => {
+    const { target } = await goneTicket({ questions: [{ label: 'What happened?' }] });
+    discordSays();
+    const press = () =>
+      interact(client, ticketButton(client, world, openId(target), { userId: ids.opener }));
+    const first = await press();
+    expect(first.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(first.showModal).not.toHaveBeenCalled();
+    expect(cardText(first.editReply.mock.calls[0]?.[0])).toBe(pressAgain);
+    expect(getTicket(db, ids.guild, 1)?.status).toBe('closed');
+    expect((await press()).showModal).toHaveBeenCalledOnce();
+  });
+
+  it('still refuses when Discord does not say the thread is gone', async () => {
+    const { target, channelId } = await goneTicket();
+    discordSays(RESTJSONErrorCodes.MissingAccess);
+    expect(await openTicket(db, request(target), now)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining(`<#${channelId}>`),
+    });
+    expect(getTicket(db, ids.guild, 1)?.status).toBe('open');
+  });
+
+  it('asks Discord nothing for a member below their limit', async () => {
+    const { target } = await goneTicket();
+    setTicketMaxOpen(db, ids.guild, 2, 1);
+    const fetch = discordSays();
+    const later = now + ticketLimits.openCooldownMs;
+    expect((await openTicket(db, request(target), later)).ok).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('open failures', () => {
+  it('keeps the number while the thread it could not delete exists', async () => {
+    const target = seedPanel(db);
+    const create = world.panelChannel.threads.create.getMockImplementation();
+    if (!create) throw new Error('no implementation');
+    world.panelChannel.threads.create.mockImplementationOnce(async (options) => {
+      const thread = await create(options);
+      thread.send.mockRejectedValueOnce(new Error('socket hang up'));
+      thread.delete.mockRejectedValueOnce(discordError(RESTJSONErrorCodes.MissingPermissions));
+      return thread;
+    });
+    expect((await openTicket(db, request(target), now)).ok).toBe(false);
+    expect(getTicket(db, ids.guild, 1)).toMatchObject({
+      status: 'opening',
+      channelId: world.opened[0]?.id,
+    });
+    // It holds the member back no more than any failed open.
+    expect((await openTicket(db, request(target), now)).ok).toBe(true);
+    expect(getTicket(db, ids.guild, 2)?.status).toBe('open');
+  });
+
   it('gives the number back and deletes the thread when Discord refuses its first message', async () => {
     const target = seedPanel(db);
     const create = world.panelChannel.threads.create.getMockImplementation();

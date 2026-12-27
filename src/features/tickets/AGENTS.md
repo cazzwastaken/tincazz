@@ -15,6 +15,8 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 | `cards.ts`                  | Panel, header, closed, transcript and DM cards; the form and close modals        |
 | `panel.ts`                  | `ticketPanels`, a `syncedCards` sync: edited on change, re-posted when deleted   |
 | `open.ts`                   | `openTicket`: reserve within limit and cooldown, make the place, post, mark open |
+| `resume-open.ts`            | `resumeOpens`, `finishResumedOpens`: opens left `opening` (startup, hourly)      |
+| `gone.ts`                   | `closeGoneTickets` (asks Discord, never the cache), `deletePlace`                |
 | `header.ts`                 | `findTicketPlace`, `ticketPlace`, `refreshTicketHeader` (the first message)      |
 | `transcript.ts`             | `collectTranscript`, `transcriptHeader`, `transcriptEntry`, `discordRefused`     |
 | `close.ts`                  | `closeTicket`: first close wins, transcript, DM, then lock/archive or delete     |
@@ -26,7 +28,7 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
 | `autocomplete.ts`           | The `panel` and `category` option choices                                        |
 | `log-text.ts`               | `TicketConfigChange` and its log card text (`ticketChangeText`)                  |
 | `lifecycle.ts`              | Channel, thread, role and member cleanup; `startTickets` at ready                |
-| `job.ts`                    | `ticket-autoclose`, hourly: old answers, unfinished closes, quiet tickets        |
+| `job.ts`                    | `ticket-autoclose`, hourly: old answers, unfinished opens/closes, quiet tickets  |
 
 ## Rules
 
@@ -43,7 +45,15 @@ or a private channel. Staff act in it with `/ticket` or its first message's butt
   role mention only notifies or adds anyone when the bot may mention that role, and the bot does
   not ask for Mention Everyone. Pings use `allowedMentions.roles` only when `pingStaff` is on.
 - Every open reserves its number first (`reserveTicket`, keyed by the interaction ID so a retry
-  finds it) and releases it when Discord refuses; rows stuck in `opening` are dropped at startup.
+  finds it) and releases it when Discord refuses, but only once its thread or channel is gone: a
+  number is never reused while a place with its controls may exist (`abandonOpen` keeps the row).
+- `headerMessageId` is stored as soon as the first message is sent. An `opening` row that has it is
+  completed at startup; one without it has its place deleted, then its row.
+- The controls and the close form only work in the ticket's own `channelId` (`controlRefusal`).
+- Discord is asked about deleted tickets only for a member at their limit, and only after the reply
+  is deferred: `openRefusal` must stay instant, since a form has to be shown within 3 seconds.
+- A new ticket type's ID is above every ID its server's tickets still have (`addTicketCategory`).
+- Auto-close passes `quietSince`, checked in the same update that begins the close.
 - A member opens one ticket per server every `openCooldownMs`, taken from their newest row's
   `createdAt` (any status), so ticket rows of members still there must not be deleted early. The
   limit is checked first; a retried interaction finds its ticket before either.

@@ -179,8 +179,9 @@ same and more, inside the ticket:
 | `/ticket remove user`    | Staff                                | Takes a member out (not the member who opened it). In a channel, someone with a staff role still sees it. |
 | `/ticket rename name`    | Staff                                | Renames the thread or channel (Discord allows two renames every 10 minutes).                              |
 
-Refusals are private; what staff do is said in the ticket for everyone in it. Who counts as staff
-is read from the interaction itself, so a role given or taken a moment ago already counts. Staff
+Refusals are private; what staff do is said in the ticket for everyone in it. `remove` takes out
+neither the member who opened the ticket nor Tincazz itself. Who counts as staff is read from the
+interaction itself, so a role given or taken a moment ago already counts. Staff
 quarantined by [anti-nuke](moderation.md#anti-nuke) are refused all of it, buttons included, until
 they are restored; like any member, they can still close a ticket they opened themselves. In a
 channel ticket, `add` and `remove` need the bot to have **Manage Roles** in that channel.
@@ -252,9 +253,13 @@ Tincazz keeps a closed ticket's form answers for 30 days, then removes them from
 | The transcript channel                   | Transcripts stop until you pick a channel again; the config log says so.                       |
 | The member who opened a ticket leaves    | Their open tickets close ("The member left the server"), with transcripts.                     |
 
-A ticket that was halfway open when the bot restarted is dropped and no longer counts against the
-member's limit, and a ticket whose thread or channel was deleted while the bot was offline is
-closed at startup, with no transcript. A close cut off by a restart is finished at startup. When Tincazz leaves a server, its tickets and panels are
+A ticket that was halfway open when the bot restarted is completed if its first message was already
+posted. Otherwise its thread or channel is deleted and it no longer counts against the member's
+limit; if Discord refuses that delete, Tincazz tries again every hour. A ticket whose thread or
+channel was deleted while the bot was offline is closed at startup, with no transcript. If the bot
+missed the delete some other way, the ticket is closed when its member, at their limit, tries to
+open another; for a ticket type with a form they are asked to choose it once more. A close cut off
+by a restart is finished at startup. When Tincazz leaves a server, its tickets and panels are
 deleted with the rest of the server's data after 30 days.
 
 ## Permissions
