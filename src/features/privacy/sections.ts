@@ -377,6 +377,7 @@ export const serverSections: readonly Section[] = [
     name: 'giveawayWins',
     about: 'Giveaways that drew you as a winner. `replaced` means the prize went to someone else.',
     columns: ['giveaway_winners.user_id'],
+    // The table's key gives a giveaway one row per member, so its number is enough to page by.
     pages: paged<typeof giveawayWinners.$inferSelect>(
       ({ db, guildId, userId }, after) =>
         db
