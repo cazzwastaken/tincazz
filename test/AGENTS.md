@@ -96,6 +96,7 @@ the spy, not with a fixed sleep.
 | `card.ts`           | `cardText`, `cardButtons`                                 | a payload's text and its enabled button IDs      |
 | `db.ts`             | `testDatabase`                                            | a migrated in-memory database, without migrating |
 | `migrations.ts`     | `copyMigrations`, `readJournal`                           | the schema of an older release                   |
+| `git.ts`            | `scratchGit`, `decoyRepo`                                 | git in a test's own repo, whatever `GIT_DIR` is  |
 | `images.ts`         | `makeGif`, `makePng`, `makeJpeg`, `frameColor`, `pixelAt` | image fixtures with a known colour per frame     |
 | `render.ts`         | `pipe`, `rungs`, `tallGif`, `expectNeverRises`            | the `imaging-render*` files and the size ladder  |
 | `warp.ts`           | `pattern`, `mapOf`, `turnsDuring`                         | warp effects: distinct pixels, event-loop turns  |

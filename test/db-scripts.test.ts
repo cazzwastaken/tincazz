@@ -1,10 +1,12 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -13,18 +15,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { check, generate } from '../scripts/db-generate.js';
 import { regenerate } from '../scripts/db-regenerate.js';
+import { decoyRepo, scratchGit } from './support/git.js';
+
+const repo = join(import.meta.dirname, '..');
 
 // These run the real drizzle-kit and git in a small project of their own.
 let root: string;
+let decoy: ReturnType<typeof decoyRepo>;
 
-const git = (...args: string[]) => {
-  const { status, stderr } = spawnSync(
-    'git',
-    ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
-    { cwd: root, encoding: 'utf8' },
-  );
-  if (status !== 0) throw new Error(stderr);
-};
+const git = (...args: string[]) => scratchGit(root, ...args);
 
 const commit = () => {
   git('add', '-A');
@@ -56,13 +55,13 @@ const sql = () => Object.keys(migrations()).filter((path) => path.endsWith('.sql
 let printed: string;
 
 beforeEach(() => {
+  decoy = decoyRepo();
   printed = '';
   vi.spyOn(process.stdout, 'write').mockImplementation((text) => {
     printed += String(text);
     return true;
   });
   root = mkdtempSync(join(tmpdir(), 'tincazz-dbkit-'));
-  const repo = join(import.meta.dirname, '..');
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'));
   mkdirSync(join(root, 'src/db'), { recursive: true });
   writeFileSync(
@@ -79,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
+  decoy.verify();
 });
 
 describe('pnpm db:generate', () => {
@@ -110,6 +110,7 @@ describe('pnpm db:generate', () => {
 describe('pnpm db:generate --check', () => {
   it('passes only when the migrations cover the schema, and writes nothing', () => {
     const before = migrations();
+    const { mode } = statSync(join(root, 'drizzle'));
     expect(check(root)).toEqual({ kind: 'unchanged' });
     schema({ a: ['id', 'old', 'extra'] });
     expect(check(root)).toEqual({ kind: 'failed', reason: expect.stringContaining('covers') });
@@ -117,6 +118,7 @@ describe('pnpm db:generate --check', () => {
     schema({ a: ['id', 'fresh'] });
     expect(check(root).kind).toBe('failed');
     expect(migrations()).toEqual(before);
+    expect(statSync(join(root, 'drizzle')).mode).toBe(mode);
   }, 60_000);
 });
 
@@ -166,10 +168,43 @@ describe('pnpm db:regenerate', () => {
     const before = migrations();
     expect(regenerate(root, 'ours', false)).toEqual({
       kind: 'failed',
-      reason: expect.stringContaining('as it was'),
+      reason: expect.stringContaining('not touched'),
     });
     expect(migrations()).toEqual(before);
   }, 60_000);
+
+  it.each([
+    ['db-regenerate.ts', '--name', 'ours'],
+    ['db-generate.ts', '--check'],
+  ])(
+    'leaves everything as it was when %s is killed half way',
+    async (script, ...args) => {
+      rebasedBranch();
+      const before = migrations();
+      // A drizzle-kit that never finishes, and says when it was started.
+      rmSync(join(root, 'node_modules'));
+      mkdirSync(join(root, 'node_modules/drizzle-kit'), { recursive: true });
+      writeFileSync(
+        join(root, 'node_modules/drizzle-kit/bin.cjs'),
+        "require('node:fs').writeFileSync('started', ''); setInterval(() => {}, 1000);",
+      );
+      for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL'] as const) {
+        const child = spawn(
+          process.execPath,
+          ['--import', import.meta.resolve('tsx'), join(repo, 'scripts', script), ...args],
+          { cwd: root, detached: true, stdio: 'ignore' },
+        );
+        const exited = new Promise((resolve) => child.once('exit', resolve));
+        await vi.waitFor(() => expect(existsSync(join(root, 'started'))).toBe(true), 20_000);
+        // The whole group, as Ctrl-C and a timeout do.
+        process.kill(-(child.pid as number), signal);
+        await exited;
+        expect(migrations(), signal).toEqual(before);
+        rmSync(join(root, 'started'));
+      }
+    },
+    60_000,
+  );
 
   it('refuses when a migration that is on main was changed or deleted here', () => {
     const path = join(root, 'drizzle/0000_init.sql');

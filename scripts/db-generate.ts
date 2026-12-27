@@ -4,50 +4,64 @@
 // ask: it prints an error, writes no migration and still exits 0. `--check` (CI) writes nothing and
 // fails when the schema has changes no migration covers.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const noChanges = 'No schema changes, nothing to migrate';
 
 export type Outcome =
   { kind: 'unchanged' } | { kind: 'written'; files: string[] } | { kind: 'failed'; reason: string };
 
-/** The migrations in `drizzle/`, as file names. */
-export function sqlFiles(root: string): string[] {
-  const folder = join(root, 'drizzle');
+/** The migrations in a folder, as file names. */
+function sqlFiles(folder: string): string[] {
   if (!existsSync(folder)) return [];
   return readdirSync(folder)
     .filter((name) => name.endsWith('.sql'))
     .sort();
 }
 
-/** Copies `drizzle/` aside; `restore` puts it back as it was, `discard` drops the copy. */
-export function saveMigrations(root: string): { restore(): void; discard(): void } {
-  const folder = join(root, 'drizzle');
-  const copy = mkdtempSync(join(tmpdir(), 'tincazz-drizzle-'));
-  const existed = existsSync(folder);
-  if (existed) cpSync(folder, copy, { recursive: true });
-  const discard = () => rmSync(copy, { recursive: true, force: true });
-  return {
-    restore() {
-      rmSync(folder, { recursive: true, force: true });
-      if (existed) cpSync(copy, folder, { recursive: true });
-      discard();
-    },
-    discard,
-  };
+/**
+ * Runs `use` with the path of an empty folder outside the repo. Work happens there, so being killed
+ * half way leaves `drizzle/` as it was.
+ */
+export function withStage<T>(use: (stage: string) => T): T {
+  const stage = mkdtempSync(join(tmpdir(), 'tincazz-drizzle-'));
+  try {
+    return use(stage);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 const renameHelp =
   'If it wanted to ask about a rename, it needs a terminal: src/db/AGENTS.md ("Generating a rename") has a command that gives it one.';
 
-/** Runs drizzle-kit in `root`. Its questions reach the user only when `interactive`. */
-export function generate(root: string, args: readonly string[], interactive: boolean): Outcome {
-  const before = new Set(sqlFiles(root));
+/**
+ * Runs drizzle-kit in `root`. Its questions reach the user only when `interactive`. With a `stage`
+ * it continues the migrations in `<stage>/drizzle` instead of the repo's.
+ */
+export function generate(
+  root: string,
+  args: readonly string[],
+  interactive: boolean,
+  stage?: string,
+): Outcome {
+  const folder = join(stage ?? root, 'drizzle');
+  const before = new Set(sqlFiles(folder));
+  const options = [...args];
+  if (stage) {
+    const config = join(stage, 'drizzle.config.ts');
+    // drizzle-kit reads `out` as relative to where it runs.
+    writeFileSync(
+      config,
+      `import config from ${JSON.stringify(join(root, 'drizzle.config.ts'))};\nexport default { ...config, out: ${JSON.stringify(relative(root, folder))} };\n`,
+    );
+    options.push('--config', relative(root, config));
+  }
   const drizzleKit = join(root, 'node_modules', 'drizzle-kit', 'bin.cjs');
   const run = (terminal: boolean) => {
-    const result = spawnSync(process.execPath, [drizzleKit, 'generate', ...args], {
+    const result = spawnSync(process.execPath, [drizzleKit, 'generate', ...options], {
       cwd: root,
       encoding: 'utf8',
       stdio: terminal ? 'inherit' : ['ignore', 'pipe', 'pipe'],
@@ -56,7 +70,7 @@ export function generate(root: string, args: readonly string[], interactive: boo
     process.stdout.write(output);
     return { output, status: result.status };
   };
-  const written = () => sqlFiles(root).filter((name) => !before.has(name));
+  const written = () => sqlFiles(folder).filter((name) => !before.has(name));
 
   let { output, status } = run(interactive);
   // In a terminal the output went straight to it. With nothing written, ask again without one.
@@ -72,20 +86,18 @@ export function generate(root: string, args: readonly string[], interactive: boo
   };
 }
 
-/** Whether `drizzle/` covers the schema. Leaves `drizzle/` as it was. */
+/** Whether `drizzle/` covers the schema. Never writes to it. */
 export function check(root: string): Outcome {
-  const saved = saveMigrations(root);
-  try {
-    const outcome = generate(root, ['--name', 'check'], false);
+  return withStage((stage) => {
+    cpSync(join(root, 'drizzle'), join(stage, 'drizzle'), { recursive: true });
+    const outcome = generate(root, ['--name', 'check'], false, stage);
     if (outcome.kind === 'unchanged') return outcome;
     return {
       kind: 'failed',
       reason:
         'src/db/schema.ts has changes no migration in drizzle/ covers. Run `pnpm db:generate --name <change>` and commit what it writes.',
     };
-  } finally {
-    saved.restore();
-  }
+  });
 }
 
 export const isTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);

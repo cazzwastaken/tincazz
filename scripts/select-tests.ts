@@ -99,7 +99,7 @@ function testsOfPiece(path: string, { sources, tests }: Tree): string[] {
       ([file, content]) => inFile.test(posix.basename(file, '.test.ts')) || inText.test(content),
     )
     .map(([file]) => file);
-  if (path.startsWith('src/commands/') && found.length > 0) return found;
+  if (path.startsWith('src/commands/')) return found;
 
   const features = new Set(
     [...source.matchAll(/\/features\/([\w-]+)\//g)].map((match) => match[1] as string),

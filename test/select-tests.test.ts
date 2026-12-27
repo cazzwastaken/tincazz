@@ -22,6 +22,7 @@ const tree: Tree = {
       'src/listeners/entry-gone.ts',
       "import { forget } from '../features/halls/index.js';\nimport { card } from '../features/ui/index.js';\nexport class EntryGone {}",
     ],
+    ['src/commands/games/unnamed.ts', "import { forget } from '../../features/halls/index.js';"],
     ['src/listeners/lonely.ts', 'export class Lonely {}'],
     [
       'src/features/dice/index.ts',
@@ -93,6 +94,13 @@ describe('the tests for a change', () => {
     // Nothing to test in a deleted file or a guide.
     expect(select('src/features/unused.ts', [], true).uncovered).toEqual([]);
     expect(select('README.md').uncovered).toEqual([]);
+  });
+
+  it('does not take the tests of its feature for those of a command nobody tests', () => {
+    expect(select('src/commands/games/unnamed.ts')).toEqual({
+      tests: [],
+      uncovered: ['src/commands/games/unnamed.ts'],
+    });
   });
 
   it('always adds the guards, and nothing when nothing changed', () => {

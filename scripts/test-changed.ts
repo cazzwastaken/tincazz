@@ -5,30 +5,24 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { createVitest } from 'vitest/node';
+import { git } from './git.js';
 import { type Change, selectTests } from './select-tests.js';
 
 const base = 'origin/main';
 const root = process.cwd();
 
-function git(...args: string[]): string {
-  const { status, stdout, stderr } = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-  if (status !== 0) throw new Error(`git ${args.join(' ')} failed: ${stderr.trim()}`);
-  return stdout;
+function gitPaths(...args: string[]): string[] {
+  const output = git(root, ...args, '-z');
+  if (!output) throw new Error(`git ${args.join(' ')} failed`);
+  return output.toString('utf8').split('\0').filter(Boolean);
 }
 
 function changedFiles(): Change[] {
-  let from: string;
-  try {
-    from = git('merge-base', base, 'HEAD').trim();
-  } catch (error) {
-    throw new Error(`Cannot compare with ${base}: run \`git fetch origin\` first.`, {
-      cause: error,
-    });
-  }
-  const tracked = git('diff', '--name-only', '--no-renames', '-z', from).split('\0');
-  const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0');
+  const from = git(root, 'merge-base', base, 'HEAD')?.toString('utf8').trim();
+  if (!from) throw new Error(`Cannot compare with ${base}: run \`git fetch origin\` first.`);
+  const tracked = gitPaths('diff', '--name-only', '--no-renames', from);
+  const untracked = gitPaths('ls-files', '--others', '--exclude-standard');
   return [...new Set([...tracked, ...untracked])]
-    .filter(Boolean)
     .sort()
     .map((path) => ({ path, deleted: !existsSync(join(root, path)) }));
 }

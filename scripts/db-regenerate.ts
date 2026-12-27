@@ -1,17 +1,12 @@
 // `pnpm db:regenerate --name <change>`: replaces this branch's migrations with one generated on top of
 // origin/main's. A migration must be the newest when it merges, so this is what to run after
 // rebasing onto a main that gained one, also while its journal still has conflict markers.
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { generate, isTerminal, type Outcome, report, saveMigrations } from './db-generate.js';
+import { dirname, join, relative } from 'node:path';
+import { generate, isTerminal, type Outcome, report, withStage } from './db-generate.js';
+import { git } from './git.js';
 
 const base = 'origin/main';
-
-function git(root: string, ...args: string[]): Buffer | undefined {
-  const { status, stdout } = spawnSync('git', args, { cwd: root, maxBuffer: 1 << 28 });
-  return status === 0 ? stdout : undefined;
-}
 
 const statementsOf = (sql: string) =>
   sql
@@ -25,6 +20,37 @@ function working(root: string, path: string): Buffer | undefined {
     return readFileSync(join(root, path));
   } catch {
     return undefined;
+  }
+}
+
+/** Every file in `<root>/drizzle`, relative to `root`. */
+const migrationFiles = (root: string) =>
+  readdirSync(join(root, 'drizzle'), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+
+function writeFiles(root: string, files: ReadonlyMap<string, Buffer>): void {
+  for (const [path, content] of files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+}
+
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** Replaces the branch's `own` files by what is in `stage`: the only step that changes `drizzle/`. */
+function install(root: string, own: readonly string[], stage: string): void {
+  const files = new Map(
+    migrationFiles(stage).map((path) => [path, readFileSync(join(stage, path))]),
+  );
+  // Milliseconds of work: a handler, even an empty one, keeps a signal from cutting it in half.
+  const finishFirst = () => undefined;
+  for (const signal of signals) process.on(signal, finishFirst);
+  try {
+    writeFiles(root, files);
+    for (const path of own) if (!files.has(path)) rmSync(join(root, path));
+  } finally {
+    for (const signal of signals) process.off(signal, finishFirst);
   }
 }
 
@@ -59,33 +85,19 @@ export function regenerate(root: string, name: string | undefined, interactive: 
     );
   }
 
-  const own = readdirSync(join(root, 'drizzle'), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
-    .filter((path) => !onMain.has(path));
+  const own = migrationFiles(root).filter((path) => !onMain.has(path));
   const old = own
     .filter((path) => path.endsWith('.sql'))
     .map((path) => ({ path, sql: readFileSync(join(root, path), 'utf8') }));
 
-  const saved = saveMigrations(root);
-  let outcome: Outcome;
-  try {
-    for (const path of own) rmSync(join(root, path));
+  const outcome = withStage((stage) => {
     // The journal, and a snapshot whose number both sides used, go back to what main has.
-    for (const [path, content] of onMain) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), content);
-    }
-    outcome = generate(root, ['--name', name], interactive);
-  } catch (error) {
-    saved.restore();
-    throw error;
-  }
-  if (outcome.kind === 'failed') {
-    saved.restore();
-    return refused(`${outcome.reason} drizzle/ is as it was before.`);
-  }
-  saved.discard();
+    writeFiles(stage, onMain);
+    const result = generate(root, ['--name', name], interactive, stage);
+    if (result.kind !== 'failed') install(root, own, stage);
+    return result;
+  });
+  if (outcome.kind === 'failed') return refused(`${outcome.reason} drizzle/ was not touched.`);
 
   const files = outcome.kind === 'written' ? outcome.files : [];
   const fresh = new Set(

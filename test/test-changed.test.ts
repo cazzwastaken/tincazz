@@ -3,18 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { decoyRepo, scratchGit } from './support/git.js';
 
 // Runs the real command in a small repo of its own.
 const repo = join(import.meta.dirname, '..');
 let root: string;
+let decoy: ReturnType<typeof decoyRepo>;
 
 function run(command: string, args: string[]): { status: number | null; output: string } {
   const env = { ...process.env, NO_COLOR: '1', VITEST: undefined, VITEST_WORKER_ID: undefined };
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env });
   return { status: result.status, output: result.stdout + result.stderr };
 }
-const git = (...args: string[]) =>
-  run('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
 const testChanged = (...args: string[]) =>
   run(process.execPath, [
     join(repo, 'node_modules/tsx/dist/cli.mjs'),
@@ -28,6 +28,7 @@ function write(path: string, content: string): void {
 }
 
 beforeEach(() => {
+  decoy = decoyRepo();
   root = mkdtempSync(join(tmpdir(), 'tincazz-changed-'));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'));
   write('.gitignore', 'node_modules\n');
@@ -38,13 +39,14 @@ beforeEach(() => {
     'test/add.test.ts',
     "import { expect, it } from 'vitest';\nimport { add } from '../src/add.js';\nit('adds', () => expect(add(1, 2)).toBe(3));\n",
   );
-  git('init', '-q');
-  git('add', '-A');
-  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'base');
-  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  scratchGit(root, 'init', '-q');
+  scratchGit(root, 'add', '-A');
+  scratchGit(root, 'commit', '-qm', 'base');
+  scratchGit(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
+  decoy.verify();
 });
 
 it('passes or fails with the tests of what changed, committed or not', () => {
@@ -57,7 +59,7 @@ it('passes or fails with the tests of what changed, committed or not', () => {
   expect(good.status).toBe(0);
 
   write('src/add.ts', 'export const add = (a: number, b: number) => a - b;\n');
-  git('-c', 'commit.gpgsign=false', 'commit', '-qam', 'break it');
+  scratchGit(root, 'commit', '-qam', 'break it');
   const bad = testChanged();
   expect(bad.output).toMatch(/Tests +1 failed/);
   expect(bad.status).toBe(1);
@@ -74,7 +76,7 @@ it('fails when no test covers a changed or new source file', () => {
 }, 60_000);
 
 it('fails, rather than testing nothing, without origin/main', () => {
-  git('update-ref', '-d', 'refs/remotes/origin/main');
+  scratchGit(root, 'update-ref', '-d', 'refs/remotes/origin/main');
   const { status, output } = testChanged();
   expect(status).toBe(1);
   expect(output).toContain('git fetch origin');
