@@ -18,6 +18,8 @@ import {
   pots,
   reminders,
   rolls,
+  shopCosmetics,
+  shopRolePurchases,
   socialActions,
   spins,
   tickets,
@@ -213,7 +215,7 @@ export const serverSections: readonly Section[] = [
   {
     name: 'wallet',
     about:
-      'Your coins, your /daily streak and when you last claimed each reward. `left` is when the bot saw you leave.',
+      'Your coins, your /daily streak, whether you hold a streak freeze and when you last claimed each reward. `left` is when the bot saw you leave.',
     columns: ['wallets.user_id'],
     single: true,
     pages: all(
@@ -226,12 +228,65 @@ export const serverSections: readonly Section[] = [
       (row) => ({
         balance: row.balance,
         dailyStreak: row.dailyStreak,
+        streakFreeze: row.streakFreeze,
         lastDaily: time(row.lastDailyAt),
         lastBailout: time(row.lastBailoutAt),
         lastChatReward: time(row.lastChatRewardAt),
         lastCollect: time(row.lastCollectAt),
         left: time(row.departedAt),
         created: time(row.createdAt),
+      }),
+    ),
+  },
+  {
+    name: 'shopCosmetics',
+    about: 'Accents, titles and badges you bought in /shop, and which ones you wear.',
+    columns: ['shop_cosmetics.user_id'],
+    pages: all(
+      ({ db, guildId, userId }) =>
+        db
+          .select()
+          .from(shopCosmetics)
+          .where(and(eq(shopCosmetics.guildId, guildId), eq(shopCosmetics.userId, userId)))
+          .orderBy(desc(shopCosmetics.boughtAt), desc(shopCosmetics.itemId))
+          .all(),
+      (row) => ({
+        item: row.itemId,
+        kind: row.kind,
+        wearing: row.equipped,
+        price: row.pricePaid,
+        bought: time(row.boughtAt),
+      }),
+    ),
+  },
+  {
+    name: 'shopRoles',
+    about:
+      'Roles you bought in /shop. `price` is the first payment; renewals are in `coinChanges`. `ends` is empty for a role bought for good. `pending` is still being given, `refunded` was paid back, `ended` is over.',
+    columns: ['shop_role_purchases.user_id'],
+    pages: paged<typeof shopRolePurchases.$inferSelect>(
+      ({ db, guildId, userId }, after) =>
+        db
+          .select()
+          .from(shopRolePurchases)
+          .where(
+            and(
+              eq(shopRolePurchases.guildId, guildId),
+              eq(shopRolePurchases.userId, userId),
+              after ? lt(shopRolePurchases.id, after.id) : undefined,
+            ),
+          )
+          .orderBy(desc(shopRolePurchases.id))
+          .limit(pageRows)
+          .all(),
+      (row) => ({
+        number: row.id,
+        roleId: row.roleId,
+        status: row.status,
+        price: row.price,
+        durationMs: row.durationMs,
+        bought: time(row.createdAt),
+        ends: time(row.expiresAt),
       }),
     ),
   },

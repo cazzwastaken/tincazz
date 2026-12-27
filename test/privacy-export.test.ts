@@ -41,6 +41,8 @@ const notUserIds = new Set([
   'guild_id',
   'message_id',
   'role_id',
+  // A name from the shop's catalogue.
+  'item_id',
   'interaction_id',
   // Snowflakes that name a message: AI chat's question, its reply and the answer before it, and
   // the post of a giveaway.
@@ -137,8 +139,49 @@ describe('every user ID column', () => {
   });
 });
 
+describe('the shop', () => {
+  it('gives the freeze, what is owned and worn, and every role purchase, newest first', async () => {
+    const mine = { guild_id: guildId, user_id: me };
+    const table = (name: string) => tableOf(`${name}.user_id`);
+    seedRow(db, table('wallets'), [], { ...mine, streak_freeze: 1 });
+    const cosmetic = { ...mine, kind: 'accent', price_paid: 2_000 };
+    seedRow(db, table('shop_cosmetics'), [], {
+      ...cosmetic,
+      item_id: 'rose',
+      equipped: 0,
+      bought_at: 1,
+    });
+    seedRow(db, table('shop_cosmetics'), [], {
+      ...cosmetic,
+      item_id: 'mint',
+      equipped: 1,
+      bought_at: 2,
+    });
+    const role = { ...mine, role_id: '7', price: 900, duration_ms: null, expires_at: null };
+    seedRow(db, table('shop_role_purchases'), [], { ...role, id: 1, status: 'refunded' });
+    seedRow(db, table('shop_role_purchases'), [], {
+      ...role,
+      id: 2,
+      status: 'active',
+      duration_ms: 1_000,
+      expires_at: 5_000,
+    });
+    expect(parse(await buildExport(db, me, 0)).servers[0]).toMatchObject({
+      wallet: { streakFreeze: true },
+      shopCosmetics: [
+        { item: 'mint', kind: 'accent', wearing: true, price: 2_000 },
+        { item: 'rose', wearing: false },
+      ],
+      shopRoles: [
+        { number: 2, roleId: '7', status: 'active', ends: '1970-01-01T00:00:05.000Z' },
+        { number: 1, status: 'refunded', ends: null },
+      ],
+    });
+  });
+});
+
 describe('other people', () => {
-  /** The text that is the user's own, or an ID of a channel or message of theirs. */
+  /** The text that is the user's own, an ID of a channel or message of theirs, or a purchase. */
   const shown = [
     'ai_chat_turns.answer',
     'ai_chat_turns.channel_id',
@@ -152,6 +195,9 @@ describe('other people', () => {
     'reminders.channel_id',
     'reminders.source_url',
     'reminders.text',
+    // What they bought in the shop: a catalogue item and a server role.
+    'shop_cosmetics.item_id',
+    'shop_role_purchases.role_id',
     // The name of the act, not who it was with.
     'social_actions.action',
     'spins.reels',
@@ -171,7 +217,7 @@ describe('other people', () => {
     const leaked = [...text.matchAll(/leak:(\w+\.\w+)/g)].map((match) => match[1]);
     expect(
       [...new Set(leaked)].sort(),
-      'the file shows a text column this test does not know: only add one that holds the own words of the user, or an ID of their own message or channel',
+      'the file shows a text column this test does not know: only add one that holds the own words of the user, an ID of their own message or channel, or what they bought',
     ).toEqual(shown);
   });
 

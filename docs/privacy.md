@@ -141,6 +141,7 @@ reply only you can see. It works in any server and in DMs, once every 10 minutes
 - **Moderation cases** show the action, dates and number. The reason, the moderator
   and any internal notes staff keep are left out: ask that server's staff.
 - **What you did as staff**, and a server's anti-nuke records, are left out.
+- **Your shop purchases** are there: a streak freeze, cosmetics and roles.
 - **AI chat** leaves out what your question quoted from a message you replied to. An answer is given
   as the bot wrote it.
 - A large file is compressed (`.json.gz`). If it is still too large, the oldest entries of the long
