@@ -28,7 +28,8 @@ deletes the migrations that are not on `origin/main`, generates one again on top
 those on `origin/main`, and prints statements you had written by hand (a backfill) to add back.
 
 `test/db-migration-upgrade.test.ts` fills every table with rows and runs each new migration on them:
-a new NOT NULL column without a default fails there, as it would at the deploy.
+a new NOT NULL column without a default, or a unique index over values that repeat, fails there, as
+it would at the deploy.
 
 ## Generating a rename
 

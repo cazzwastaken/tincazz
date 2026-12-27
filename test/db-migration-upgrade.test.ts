@@ -20,7 +20,10 @@ const baseline = '0053_coins-board-index';
  */
 const removedOnPurpose: Record<string, string> = {};
 
-/** Values for columns the made-up ones do not suit (a CHECK on a list, say), by `table.column`. */
+/**
+ * Values for columns the made-up ones do not suit, by `table.column`: a CHECK on a list, or a column
+ * the code already keeps unique, which would otherwise repeat. `row` is 1, 2, 3...
+ */
 const seedValues: Record<string, (row: number) => unknown> = {};
 
 type Column = { name: string; type: string; notnull: number; pk: number };
@@ -51,36 +54,69 @@ function tablesOf(client: Database.Database): string[] {
 const countRows = (client: Database.Database, table: string) =>
   client.prepare(`select count(*) from "${table}"`).pluck().get() as number;
 
-/** Two rows: one with every column filled, one with NULL wherever the schema allows it. */
-function seed(client: Database.Database, table: string): void {
+/** The columns of the primary key and of each unique index, one list per key. */
+function uniqueKeys(client: Database.Database, table: string, columns: Column[]): string[][] {
+  const indexes = client.prepare(`pragma index_list("${table}")`).all() as {
+    name: string;
+    unique: number;
+  }[];
+  const keys = indexes
+    .filter(({ unique }) => unique)
+    .map(({ name }) =>
+      (client.prepare(`pragma index_info("${name}")`).all() as { name: string | null }[]).flatMap(
+        (column) => column.name ?? [],
+      ),
+    );
+  return [columns.filter(({ pk }) => pk).map(({ name }) => name), ...keys].filter(
+    (key) => key.length > 0,
+  );
+}
+
+/**
+ * Row 1 fills every column and row 2 has NULL wherever the schema allows it. The others repeat
+ * row 1 but for one column of each unique key, a different one each time, so that every value that
+ * may repeat does: many wallets in one server, one member in many servers.
+ */
+const rows = [1, 2, 3, 4, 5];
+
+function seedTable(client: Database.Database, table: string): void {
   const columns = client.prepare(`pragma table_info("${table}")`).all() as Column[];
-  const keys = client.prepare(`pragma foreign_key_list("${table}")`).all() as ForeignKey[];
+  const foreign = client.prepare(`pragma foreign_key_list("${table}")`).all() as ForeignKey[];
+  const keys = uniqueKeys(client, table, columns);
   const insert = client.prepare(
     `insert into "${table}" (${columns.map((c) => `"${c.name}"`).join(', ')}) values (${columns.map(() => '?').join(', ')})`,
   );
-  // Rows may refer to a table seeded after this one: the check after the migration looks at both.
-  client.pragma('foreign_keys = OFF');
-  try {
-    for (const row of [1, 2]) {
-      insert.run(
-        ...columns.map((column) => {
-          const own = seedValues[`${table}.${column.name}`];
-          if (own) return own(row);
-          if (row === 2 && !column.notnull && !column.pk) return null;
-          if (column.type.toUpperCase().startsWith('INT')) return row;
-          // The value follows from the name and the row, so a foreign key meets its parent's.
-          const name = keys.find((key) => key.from === column.name)?.to ?? column.name;
-          return `${name}-${row}`;
-        }),
-      );
-    }
-  } catch (error) {
-    throw new Error(
-      `Could not seed ${table}: ${reason(error)}. Give its columns valid values in seedValues of test/db-migration-upgrade.test.ts.`,
+  for (const row of rows) {
+    const changed = new Set(keys.map((key) => key[row % key.length]));
+    insert.run(
+      ...columns.map((column) => {
+        const own = seedValues[`${table}.${column.name}`];
+        if (own) return own(row);
+        if (row === 2 && !column.notnull && !column.pk) return null;
+        const n = row === 2 || changed.has(column.name) ? row : 1;
+        if (column.type.toUpperCase().startsWith('INT')) return n;
+        // The value follows from the name and the row, so a foreign key meets its parent's.
+        const name = foreign.find((key) => key.from === column.name)?.to ?? column.name;
+        return `${name}-${n}`;
+      }),
     );
-  } finally {
-    client.pragma('foreign_keys = ON');
   }
+}
+
+function seed(client: Database.Database, tables: string[]): void {
+  const help = 'Give its columns valid values in seedValues of test/db-migration-upgrade.test.ts.';
+  // Rows may refer to a table seeded after this one: the check comes at the end.
+  client.pragma('foreign_keys = OFF');
+  for (const table of tables) {
+    try {
+      seedTable(client, table);
+    } catch (error) {
+      throw new Error(`Could not seed ${table}: ${reason(error)}. ${help}`);
+    }
+  }
+  client.pragma('foreign_keys = ON');
+  const [broken] = client.pragma('foreign_key_check') as { table: string }[];
+  if (broken) throw new Error(`Seeded ${broken.table} with rows that have no parent. ${help}`);
 }
 
 /** Applies the migrations of `source` after `from` one by one to a database with rows. */
@@ -96,7 +132,7 @@ function upgradeWithRows(source: string, from = baseline): string[] {
         migrationsFolder: copyMigrations(join(dir, `first-${count}`), count, source),
       });
     apply(start);
-    for (const table of tablesOf(client)) seed(client, table);
+    seed(client, tablesOf(client));
 
     for (let count = start + 1; count <= entries.length; count++) {
       const tag = entries[count - 1]?.tag as string;
@@ -105,7 +141,7 @@ function upgradeWithRows(source: string, from = baseline): string[] {
         apply(count);
       } catch (error) {
         throw new Error(
-          `Migration ${tag} fails on a database that has rows, so the bot would not start after the deploy: ${reason(error)}. A new NOT NULL column needs a default (.default(...) in src/db/schema.ts), and a column that becomes NOT NULL needs its NULLs filled first.`,
+          `Migration ${tag} fails on a database that has rows, so the bot would not start after the deploy: ${reason(error)}. A new NOT NULL column needs a default (.default(...) in src/db/schema.ts), and a column that becomes NOT NULL needs its NULLs filled first. A new unique index needs the repeated values removed first; if the code already keeps them unique, give the column distinct ones in seedValues of test/db-migration-upgrade.test.ts.`,
         );
       }
       const after = new Set(tablesOf(client));
@@ -125,7 +161,10 @@ function upgradeWithRows(source: string, from = baseline): string[] {
           `Migration ${tag} leaves a damaged database: integrity ${String(integrity)}, broken foreign keys ${JSON.stringify(broken)}`,
         );
       }
-      for (const table of after) if (!before.has(table)) seed(client, table);
+      seed(
+        client,
+        [...after].filter((table) => !before.has(table)),
+      );
     }
     return tablesOf(client);
   } finally {
@@ -206,6 +245,22 @@ describe('the check itself', () => {
       ].join('--> statement-breakpoint\n'),
     });
     expect(() => upgradeWithRows(source)).toThrow(/Migration 9001_strict fails/);
+  });
+
+  it('refuses a unique index over values that repeat, also part of the primary key', () => {
+    for (const [table, column] of [
+      ['wallets', 'guild_id'],
+      ['wallets', 'user_id'],
+      ['ledger', 'reason'],
+    ]) {
+      const source = withMigrations({
+        tag: '9001_unique',
+        sql: `CREATE UNIQUE INDEX \`one_each\` ON \`${table}\` (\`${column}\`);`,
+      });
+      expect(() => upgradeWithRows(source), `${table}.${column}`).toThrow(
+        /Migration 9001_unique fails .*unique index needs the repeated values removed/s,
+      );
+    }
   });
 
   it('refuses a migration that drops a table or deletes rows', () => {
