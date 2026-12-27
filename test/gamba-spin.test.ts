@@ -75,7 +75,7 @@ describe('spin', () => {
     });
 
     expect(assignJackpotRole).toHaveBeenCalledExactlyOnceWith('77');
-    expect(json(result.announcement)).toContain('You are a pro! You just won <@&77>');
+    expect(json(await result.announcement?.())).toContain('You are a pro! You just won <@&77>');
   });
 
   it('skips the role without calling the assigner when the guild has none', async () => {
@@ -87,8 +87,9 @@ describe('spin', () => {
 
     expect(assignJackpotRole).not.toHaveBeenCalled();
     expect(json(result.card)).toContain('Bet 500');
-    expect(json(result.announcement)).toContain('Won 50,000 on a 500 bet');
-    expect(json(result.announcement)).not.toContain('You are a pro');
+    const announcement = json(await result.announcement?.());
+    expect(announcement).toContain('Won 50,000 on a 500 bet');
+    expect(announcement).not.toContain('You are a pro');
   });
 
   it('notes a failed role assignment in the announcement', async () => {
@@ -98,7 +99,7 @@ describe('spin', () => {
       randomInt: draws(20, 20, 20),
     });
 
-    expect(json(result.announcement)).toContain("couldn't assign the role");
+    expect(json(await result.announcement?.())).toContain("couldn't assign the role");
   });
 
   it('rejects an invalid bet and changes nothing', async () => {
@@ -126,7 +127,7 @@ describe('settleSpin', () => {
       randomInt: () => 20,
     });
     expect(settled.played.evaluation.result).toBe('jackpot');
-    expect(settled.roleAssigned).toBe(false);
+    expect(await settled.roleAssigned).toBe(false);
   });
 });
 

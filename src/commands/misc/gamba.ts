@@ -69,10 +69,11 @@ export class GambaCommand extends Command {
         const followUp = formatGambaFollowUp(
           message.author.toString(),
           played,
-          roleAssigned,
+          await roleAssigned,
           jackpotRoleId,
         );
-        await this.announce(userId, followUp !== undefined, () =>
+        if (followUp === undefined) return;
+        await this.announce(userId, () =>
           sent.reply({ content: followUp, allowedMentions: { users: [userId] } }),
         );
       },
@@ -105,10 +106,7 @@ export class GambaCommand extends Command {
   }
 
   /** Sends the announcement on its own: a failure is logged and never undoes the sent card. */
-  private async announce(userId: string, hasAnnouncement: boolean, send: () => Promise<unknown>) {
-    if (!hasAnnouncement) {
-      return;
-    }
+  private async announce(userId: string, send: () => Promise<unknown>) {
     try {
       await send();
     } catch (error) {

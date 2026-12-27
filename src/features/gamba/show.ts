@@ -6,7 +6,10 @@ import type { SpinMessages } from './spin.js';
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Sends the triple announcement, pinging only the player. A failure is only logged. */
+/**
+ * Sends the triple announcement, pinging only the player, once the jackpot role is settled. A
+ * failure is only logged.
+ */
 async function announce(
   userId: string,
   messages: SpinMessages,
@@ -14,7 +17,8 @@ async function announce(
 ): Promise<void> {
   if (!messages.announcement) return;
   try {
-    await send({ ...cardReply(messages.announcement), allowedMentions: { users: [userId] } });
+    const announcement = await messages.announcement();
+    await send({ ...cardReply(announcement), allowedMentions: { users: [userId] } });
   } catch (error) {
     container.logger.error(
       `gamba: could not send the announcement for ${userId}: ${describe(error)}`,
