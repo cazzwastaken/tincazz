@@ -89,8 +89,9 @@ import { cardReply, errorReply } from '../../features/ui/index.js';
 /**
  * Every `/settings <group> <subcommand>` handler, by the names registered below. `show` (no
  * group) and `import dyno` (its own permission checks) are dispatched in `chatInputRun`.
+ * `test/settings-registration.test.ts` compares the two.
  */
-const handlers: Record<string, Record<string, SettingsHandler>> = {
+export const handlers: Record<string, Record<string, SettingsHandler>> = {
   logs: { set: logsSetCommand, clear: logsClearCommand, messages: logsMessagesCommand },
   moderation: { dm: moderationDmCommand },
   escalation: { add: escalationAddCommand, remove: escalationRemoveCommand },
