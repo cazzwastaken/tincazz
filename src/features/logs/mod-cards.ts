@@ -17,8 +17,9 @@ import type { ModerationCase } from '../moderation/cases.js';
 import { escalationActionText, escalationSkipText } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
 import { staffText } from '../moderation/staff-text.js';
+import { raidLimits } from '../raid/config.js';
 import { accents, card, discordTime } from '../ui/index.js';
-import { build, mention, plural, short, time, who } from './card-kit.js';
+import { build, mention, mentionList, plural, short, time, who } from './card-kit.js';
 import { encodeMessageUserId } from './custom-ids.js';
 import type {
   AiChatDetail,
@@ -579,6 +580,50 @@ export function modLogCard(event: ModEvent, now: number): ContainerBuilder {
               ]
             : []),
           '-# Only the first few kicked in a burst get a DM.',
+        ],
+        now,
+      );
+    }
+    case 'mass_ban': {
+      const { banned, failed, unknown, firstCaseId, lastCaseId } = event;
+      const group = (label: string, ids: string[]) =>
+        ids.length > 0
+          ? [`**${label} (${ids.length}):** ${mentionList(ids, raidLimits.usersShown)}`]
+          : [];
+      return build(
+        accents.error,
+        `Mass ban · ${plural(banned.length, 'user')} banned`,
+        [
+          `**Moderator:** ${who(event.actorId)}`,
+          firstCaseId === lastCaseId
+            ? `**Case:** #${firstCaseId}`
+            : `**Cases:** #${firstCaseId} to #${lastCaseId}, one per user`,
+          `**Reason:** ${staffText(event.reason)}`,
+          ...(event.deleteHours > 0
+            ? [`**Messages deleted:** the last ${plural(event.deleteHours, 'hour')}`]
+            : []),
+          ...group('Banned', banned),
+          ...group('Failed', failed),
+          ...group('Unconfirmed', unknown),
+          ...(unknown.length > 0
+            ? ["Discord's answer was lost for these. Check the ban list; they are not sent again."]
+            : []),
+          ...(event.saved
+            ? []
+            : ["I couldn't save these results. The cases become **unconfirmed** when I restart."]),
+          '-# From `/raid ban`. Nobody was sent a DM.',
+        ],
+        now,
+      );
+    }
+    case 'raid_pause': {
+      const what = [...(event.invites ? ['invites'] : []), ...(event.dms ? ['DMs'] : [])];
+      return build(
+        event.until === undefined ? accents.win : accents.gold,
+        `Raid tools: ${what.join(' and ')} ${event.until === undefined ? 'resumed' : 'paused'}`,
+        [
+          `**Moderator:** ${who(event.actorId)}`,
+          ...(event.until === undefined ? [] : [`**Until:** ${time(event.until)}`]),
         ],
         now,
       );

@@ -130,6 +130,7 @@ const known: [string, HelpPage][] = [
   ['appeals', 'moderation'],
   ['antinuke', 'moderation'],
   ['nuke', 'moderation'],
+  ['raid', 'moderation'],
 ];
 
 const whitespace = fc.stringMatching(/^[ \t\n]{0,4}$/);

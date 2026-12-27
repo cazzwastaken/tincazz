@@ -2,6 +2,7 @@ import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/fram
 import type { ButtonInteraction } from 'discord.js';
 import { giveawayCancelConfirm } from '../features/giveaways/manage.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
+import { massBanConfirm } from '../features/raid/index.js';
 import { roleRunConfirm } from '../features/roles/index.js';
 import { categoryRemoveConfirm, panelDeleteConfirm } from '../features/tickets/index.js';
 import {
@@ -17,6 +18,7 @@ const actions = [
   giveawayCancelConfirm,
   panelDeleteConfirm,
   categoryRemoveConfirm,
+  massBanConfirm,
 ] as readonly ConfirmAction<never>[];
 
 /** Confirm and Cancel on the prompt of a destructive staff command. */
