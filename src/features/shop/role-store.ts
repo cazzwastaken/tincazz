@@ -138,6 +138,12 @@ export function latestPurchase(
     .get();
 }
 
+/** Whether the member bought this role for good and the purchase still stands, sold today or not. */
+export function boughtForGood(db: DbOrTx, buyer: Buyer, roleId: string): boolean {
+  const last = latestPurchase(db, buyer, roleId);
+  return last?.status === 'active' && last.expiresAt === null;
+}
+
 /** Ends an active purchase without a refund; returns whether it was one. */
 export function endPurchase(db: DbOrTx, id: number, now: number): boolean {
   return (

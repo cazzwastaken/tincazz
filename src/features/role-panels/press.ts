@@ -150,7 +150,7 @@ async function changeRoles(guild: Guild, press: RolePanelPress): Promise<PressRe
     return why && rolePanelReplies.cannotGive(id, why);
   };
   const takeProblem = (id: string) => {
-    const why = rolePanelTakeProblem(db, guild, id);
+    const why = rolePanelTakeProblem(db, guild, press.userId, id);
     return why && rolePanelReplies.cannotTake(id, why);
   };
 

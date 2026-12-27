@@ -7,8 +7,13 @@ import { ids } from './tickets.js';
 export const sellRole = (db: Db, roleId: string) =>
   setShopRole(db, { guildId: ids.guild, roleId, price: 1_000, durationMs: null }, 1);
 
-/** A role no longer sold that a member still has for a limited time. */
-export const boughtRole = (db: Db, roleId: string, userId: string) =>
+/** A role no longer sold that a member still has, for a limited time or (`null`) for good. */
+export const boughtRole = (
+  db: Db,
+  roleId: string,
+  userId: string,
+  durationMs: number | null = 1_000,
+) =>
   db
     .insert(shopRolePurchases)
     .values({
@@ -16,9 +21,9 @@ export const boughtRole = (db: Db, roleId: string, userId: string) =>
       userId,
       roleId,
       price: 1_000,
-      durationMs: 1_000,
+      durationMs,
       status: 'active',
-      expiresAt: 2_000,
+      expiresAt: durationMs === null ? null : 1_000 + durationMs,
       createdAt: 1_000,
       updatedAt: 1_000,
     })

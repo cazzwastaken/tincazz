@@ -30,6 +30,8 @@ The role that members get by pressing a **Verify** button is part of the
 - A role sold in the [role shop](games.md#roles) can't be any of these, nor be on a role panel, and
   the shop refuses their roles in turn. This lasts until the last member who bought the role for a
   limited time has lost it. A role panel never gives or takes such a role, even if it ends up on one.
+  A role someone bought for good can go on a panel once it is no longer sold, but the panel never
+  takes it off its buyer.
 
 ## Auto-roles
 
