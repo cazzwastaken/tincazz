@@ -3,7 +3,8 @@
 Tincazz gives staff private slash commands, numbered cases and three independent log routes. The
 moderation commands only work in a server that has installed the bot. The honeypot channel, which
 softbans compromised accounts, has its own guide: [Honeypot](honeypot.md), and so do support
-tickets: [Tickets](tickets.md), and auto-roles, always-roles and `/role`: [Roles](roles.md).
+tickets: [Tickets](tickets.md), auto-roles, always-roles and `/role`: [Roles](roles.md), and roles
+members pick themselves: [Role panels](role-panels.md).
 
 ## Guided server setup
 
@@ -446,15 +447,16 @@ The join gate is off until an admin sets it up. It has two parts, usable togethe
 - **A Verify panel.** `/settings gate set channel:#verify role:@Member` posts a card with a
   **Verify** button in the channel. Pressing it gives the member the role, with a private reply. The
   role must be one the bot can give (below its highest role, not managed by an integration), below
-  your own highest role, without moderator permissions, and not an auto-role, an always-role or the
-  gamba jackpot role, since those would hand it out without verifying. Since anyone can press the
+  your own highest role, without moderator permissions, and not an auto-role, an always-role, the
+  gamba jackpot role or on a [role panel](role-panels.md), since those would hand it out without
+  verifying. Since anyone can press the
   button, "moderator permissions" is stricter here than for auto-roles. Auto-roles, always-roles and
   `/role` already refuse Manage Nicknames, Threads, Events and Expressions, Mute, Deafen and Move
   Members and View Audit Log; the verification role also may not have Create Events or Expressions,
   Priority Speaker, Pin Messages, Bypass Slowmode or the insight and monetization views, and a
   channel overwrite that allows the role any of them is refused too. Those features refuse the
-  verification role in turn. The panel's channel can't be a log, honeypot, Hall of Fame or appeals
-  channel, even if appeals moved but submissions are still stored there. Those settings also refuse
+  verification role in turn. The panel's channel can't be a log, honeypot, Hall of Fame, role
+  panel or appeals channel, even if appeals moved but submissions are still stored there. Those settings also refuse
   the panel channel. Running `set` again with the same channel and role posts the panel again if it
   is missing; another channel moves it and deletes the old panel.
 - **An account age check.** `/settings gate age days:7` kicks accounts younger than 7 days as they
