@@ -406,6 +406,152 @@ describe('buying a role', () => {
   });
 });
 
+/** Whatever Discord answered to a read may be old by the time the read is over. */
+describe('reads that finish after something else changed', () => {
+  /** Holds the next press's reads open after its member was read; returns what lets it go on. */
+  function slowRead() {
+    const gate = deferred<Collection<string, never>>();
+    vi.spyOn(guild.channels, 'fetch').mockImplementationOnce(() => gate.promise);
+    return () => gate.resolve(new Collection());
+  }
+
+  it('leave alone a purchase another press made meanwhile, and its end', async () => {
+    startTimer();
+    const offer = offered();
+    const finish = slowRead();
+    const late = press(offer);
+    await pass(0);
+    expect((await press(offer)).notice.ok).toBe(true);
+    finish();
+    expect(await late).toMatchObject({ notice: { ok: false }, holds: true });
+    expect(purchase()).toMatchObject({ status: 'active', expiresAt: t0 + 30 * day });
+    expect(balance()).toBe(9_000);
+    await pass(30 * day);
+    expect(held.get(userId)).not.toContain(roleId);
+    expect(purchase()?.status).toBe('ended');
+  });
+
+  it('leave alone a purchase the timer settled meanwhile', async () => {
+    startTimer();
+    const offer = offered();
+    const finish = slowRead();
+    const late = press(offer);
+    await pass(0);
+    answer = () => {
+      held.get(userId)?.add(roleId);
+      throw new Error('socket hang up');
+    };
+    await press(offer);
+    await pass(shopRoleTimerLimits.settleAfterMs);
+    expect(purchase()?.status).toBe('active');
+    finish();
+    expect((await late).notice.ok).toBe(false);
+    expect(purchase()?.status).toBe('active');
+    expect(roleCoins()).toEqual(['shop_role -1000']);
+  });
+
+  it('charge nothing for a renewal when the role was taken back meanwhile', async () => {
+    startTimer();
+    await buy();
+    await pass(30 * day - 1);
+    const offer = offered();
+    const finish = slowRead();
+    const late = press(offer);
+    await pass(1);
+    expect(purchase()?.status).toBe('ended');
+    finish();
+    expect((await late).notice.ok).toBe(false);
+    expect(balance()).toBe(9_000);
+    expect(requests).toEqual([`PUT ${roleId}`, `DELETE ${roleId}`]);
+  });
+
+  it('sell nothing new while the role is being taken back, or is due to be', async () => {
+    startTimer();
+    await buy();
+    // Staff took it already, so the member read shows no role while the timer's request runs.
+    held.get(userId)?.delete(roleId);
+    const early = offered();
+    await pass(30 * day - 1);
+    const finish = slowRead();
+    const late = press(early);
+    const removal = deferred<Response>();
+    answer = (method) => (method === 'DELETE' ? removal.promise : noContent());
+    await pass(1);
+    finish();
+    expect((await late).notice.text).toContain('Your time is up');
+    expect((await press(early)).notice.text).toContain('Your time is up');
+    expect(purchase()?.status).toBe('active');
+    removal.resolve(noContent());
+    await pass(0);
+    expect(purchase()?.status).toBe('ended');
+    expect(await buy()).toMatchObject({ notice: { ok: true } });
+    expect(held.get(userId)).toContain(roleId);
+    expect(balance()).toBe(8_000);
+  });
+
+  it('pay nothing back when the queued request went out during the read', async () => {
+    startTimer();
+    const queue = deferred<Response>();
+    answer = () => queue.promise;
+    const other = guild.rest.put(Routes.guildMemberRole(guildId, userId, otherRole));
+    const buying = buy();
+    // The purchase waits so long that the timer reads the member: no role yet.
+    const read = deferred<unknown>();
+    const before = await guild.members.fetch({ user: userId });
+    await pass(0);
+    guild.members.fetch.mockImplementationOnce(() => read.promise as never);
+    await pass(shopRoleTimerLimits.claimMs);
+    // Now the request runs, gives the role and gets no answer, and the read is slower still.
+    answer = () => {
+      held.get(userId)?.add(roleId);
+      throw new Error('socket hang up');
+    };
+    queue.resolve(noContent());
+    await other;
+    await buying;
+    expect(held.get(userId)).toContain(roleId);
+    await pass(2 * shopRoleTimerLimits.settleAfterMs);
+    read.resolve(before);
+    await pass(shopRoleTimerLimits.settleAfterMs);
+    expect(purchase()?.status).toBe('active');
+    expect(roleCoins()).toEqual(['shop_role -1000']);
+  });
+
+  it('settle a purchase whose press failed after Discord gave the role', async () => {
+    startTimer();
+    // Saving the outcome fails once; nothing else would wake the timer.
+    answer = () => {
+      db.$client.exec(
+        "create trigger broken before update of status on shop_role_purchases begin select raise(abort, 'disk'); end",
+      );
+      return noContent();
+    };
+    await expect(buy()).rejects.toThrow();
+    db.$client.exec('drop trigger broken');
+    expect(purchase()?.status).toBe('pending');
+    await pass(shopRoleTimerLimits.claimMs);
+    expect(purchase()?.status).toBe('active');
+    expect(roleCoins()).toEqual(['shop_role -1000']);
+  });
+
+  it('settle a purchase from before a restart once, whatever is pressed meanwhile', async () => {
+    const offer = offered();
+    reservePurchase(db, who, itemId(), offer, Date.now());
+    held.get(userId)?.add(roleId);
+    const member = await guild.members.fetch({ user: userId });
+    const read = deferred<unknown>();
+    startTimer();
+    guild.members.fetch.mockImplementationOnce(() => read.promise as never);
+    await pass(shopRoleTimerLimits.settleAfterMs);
+    expect((await press(offer)).notice.text).toContain('still being checked');
+    read.resolve(member);
+    await pass(0);
+    expect(purchase()?.status).toBe('active');
+    expect(roleCoins()).toEqual(['shop_role -1000']);
+    expect(requests).toEqual([]);
+  });
+});
+
 describe('the end of a timed role', () => {
   it('comes on time, once', async () => {
     startTimer();

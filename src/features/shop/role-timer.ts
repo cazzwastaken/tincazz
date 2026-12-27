@@ -54,9 +54,10 @@ async function settlePurchase(guild: Guild, row: RolePurchase): Promise<void> {
     if (!isGone(error)) return later(row, shopRoleTimerLimits.retryMs);
     has = false;
   }
-  // The request may have started while this read was under way: then it decides.
-  const now = getPurchase(container.db, row.id);
-  if (now?.status !== 'pending' || (now.nextTryAt ?? 0) > Date.now()) return;
+  // The request may have started, and even ended without an answer, while this read was under way:
+  // both move the next try, and this read may be older than the role.
+  const current = getPurchase(container.db, row.id);
+  if (current?.status !== 'pending' || current.nextTryAt !== row.nextTryAt) return;
   if (has) confirmGiven(row.id);
   else confirmNotGiven(row.id, 'absent');
 }

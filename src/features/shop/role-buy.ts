@@ -84,6 +84,11 @@ export async function buyRole(
   const item = shopRoleItem(db, guild.id, itemId);
   if (!item) return refused('This is no longer for sale.');
   const { roleId } = item;
+  // The member read below says nothing about a purchase that moved on while it was under way, so
+  // the purchase is read first and must be the same afterwards.
+  const before = latestPurchase(db, buyer, roleId);
+  const busy = busyText(before);
+  if (busy) return refused(busy);
 
   let member: GuildMember;
   let problem: string | undefined;
@@ -99,9 +104,19 @@ export async function buyRole(
   }
 
   const holds = member.roles.cache.has(roleId);
-  const live = livePurchase(latestPurchase(db, buyer, roleId));
-  if (live?.status === 'pending') return refused('Your last purchase is still being checked.');
-  // Taken away by hand: that purchase is over, and buying starts afresh.
+  const latest = latestPurchase(db, buyer, roleId);
+  if (!samePurchase(before, latest)) {
+    return refused(
+      'Another purchase of this role was still being checked. Look again below.',
+      latest?.status === 'active' ? true : undefined,
+    );
+  }
+  // Its time may have run out during the read.
+  const nowBusy = busyText(latest);
+  if (nowBusy) return refused(nowBusy);
+  const live = livePurchase(latest);
+  // Active since before the read, and the role is not there: taken away by hand. That purchase is
+  // over, and buying starts afresh.
   if (live && !holds) endPurchase(db, live.id, Date.now());
   const renewing = live !== undefined && holds;
   if (holds && (!live || live.expiresAt === null)) {
@@ -116,8 +131,9 @@ export async function buyRole(
     if (text === undefined) throw error;
     return { notice: { ok: false, text }, holds };
   }
+  // The timer now watches this row, whatever becomes of this press.
+  container.shopRoleTimer?.rearm();
   if (renewing) {
-    container.shopRoleTimer?.rearm();
     logRoleBought(paid.purchase, shown.price, true);
     return {
       notice: {
@@ -156,6 +172,24 @@ export async function buyRole(
     holds: true,
   };
 }
+
+/** Why nothing can be bought or ended now: a request for the last purchase may be under way. */
+function busyText(purchase: RolePurchase | undefined): string | undefined {
+  if (purchase?.status === 'pending') return 'Your last purchase is still being checked.';
+  // The timer may be taking the role back: only it ends the purchase then. Another one started now
+  // could lose its role to that request.
+  if (
+    purchase?.status === 'active' &&
+    purchase.expiresAt !== null &&
+    purchase.expiresAt <= Date.now()
+  ) {
+    return 'Your time is up and the role is being taken back. Try again in a moment.';
+  }
+  return undefined;
+}
+
+const samePurchase = (a: RolePurchase | undefined, b: RolePurchase | undefined) =>
+  a?.id === b?.id && a?.status === b?.status && a?.expiresAt === b?.expiresAt;
 
 const left = ({ balance }: Paid) => `Balance: ${coins(balance)}.`;
 

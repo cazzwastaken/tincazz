@@ -38,6 +38,10 @@ Rules:
 - A refund only happens through `refundPurchase`, which moves `pending` on in the same transaction.
 - `next_try_at` is when the timer looks at a row; null means never. The dispatch guard moves it on
   as the request starts, so the timer never reads before that request can land.
+- **A member read only counts for a purchase that did not change during it.** Read the purchase
+  first, then the member, then compare: `buyRole` refuses, and the timer looks again later. A press
+  never ends or replaces a purchase whose time is up; only the timer does, since its request may be
+  on its way.
 - Taking a role back is repeated until it works (it is harmless twice). Without Manage Roles it
   waits an hour, and staff are told once per role (`blocked_at`).
 - A role anti-nuke holds back counts as given, and its expiry waits.
@@ -63,6 +67,7 @@ Rules:
 - A new thing to sell needs its op in `test/fuzz-economy.test.ts`, its label in
   `ledgerReasonLabels`, `docs/games.md`, and, when stored in a table, `guildTables` and
   `purgeWallet`.
-- The freeze price must stay above what saving a capped streak is worth.
-  `test/shop-freeze.test.ts` works that out from the economy config and fails when a faucet change
-  makes the freeze pay.
+- The freeze price stays above what saving a capped streak is worth to someone who takes one bailout
+  a day. That is an assumption: a bailout opens every 30 minutes, and with two or more a day the
+  saved bonus is worth more than the price. It is still no coin loop, because a freeze never pays
+  more than claiming every day does for free. `test/shop-freeze.test.ts` checks both.

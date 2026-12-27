@@ -139,7 +139,7 @@ describe('the streak at every UTC boundary', () => {
 });
 
 describe('the price', () => {
-  it('is above everything a saved streak brings back, one bailout a day included', () => {
+  it('is above what a saved streak brings back, assuming at most one bailout a day', () => {
     let worth = 0;
     for (let streak = 1; streak <= daily.streakCap; streak++) {
       worth += dailyAmount(daily.streakCap) - dailyAmount(streak);
@@ -151,6 +151,40 @@ describe('the price', () => {
     expect(streakFreeze.price).toBeGreaterThan(worth);
     // Missing a day on purpose costs that day's claim on top, so doing it over and over loses.
     expect(streakFreeze.price).toBeGreaterThan(2 * dailyAmount(daily.streakCap));
+  });
+
+  it('is no coin loop: even with every bailout, freezes earn less than claiming daily', () => {
+    /** Claims except on the days missed, and goes broke for each bailout, one every 30 minutes. */
+    const play = (userId: string, misses: (day: number) => boolean) => {
+      getOrCreateWallet(db, '2', userId, 0);
+      const earned = { daily: 0, bailout: 0 };
+      let bought = 0;
+      for (let day = 0; day < 20; day++) {
+        for (let at = day * DAY; at < (day + 1) * DAY; at += bailout.cooldownMs) {
+          const mine = findWallet(db, '2', userId) as NonNullable<ReturnType<typeof findWallet>>;
+          const player = { guildId: '2', userId };
+          // Buys as late as it can: the day after the miss, just before the claim.
+          if (at === day * DAY && day > 0 && misses(day - 1) && !mine.streakFreeze) {
+            credit(db, { ...player, amount: streakFreeze.price, reason: 'admin_grant', now: at });
+            buyStreakFreeze(db, player, freezeOffer(mine), at);
+            bought++;
+          }
+          if (at === day * DAY && !misses(day)) {
+            earned.daily += claimDaily(db, '2', userId, at).amount;
+          }
+          const amount = findWallet(db, '2', userId)?.balance ?? 0;
+          if (amount > 0) debit(db, { ...player, amount, reason: 'admin_take', now: at });
+          earned.bailout += claimBailout(db, '2', userId, at).amount;
+        }
+      }
+      return { ...earned, bought };
+    };
+    const steady = play('8', () => false);
+    const freezer = play('9', (day) => day > 7 && day % 2 === 0);
+    expect(freezer.bought).toBe(6);
+    // The streak was kept, so the bailouts pay the same; the missed claims and the price are lost.
+    expect(freezer.bailout).toBe(steady.bailout);
+    expect(freezer.daily).toBe(steady.daily - 6 * dailyAmount(daily.streakCap));
   });
 });
 

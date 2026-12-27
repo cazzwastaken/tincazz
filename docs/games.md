@@ -146,11 +146,14 @@ A streak freeze costs 2,500 coins and saves your daily streak when you miss one 
 - If you missed more than one day the streak starts over, and you keep the freeze.
 - You can still buy one the day after the missed day, before you claim.
 
-It keeps a streak; it does not make coins. Letting a streak of 7 or more days go costs 1,575 daily
-coins over the six days it takes to grow back (450, 375, 300, 225, 150 and 75). Someone who also
-takes one bailout on each of those days loses up to 550 more of its streak bonus, 2,125 in all,
-still less than the price. Missing days on purpose always loses: each one costs that day's claim
-(925 coins at 7 days) and a new freeze.
+Losing a streak of 7 or more days costs 1,575 daily coins over the six days it takes to grow back
+(450, 375, 300, 225, 150 and 75). It also lowers the streak bonus of your bailouts: by up to 550
+coins in all if you take one a day, so 2,125 together, less than the price. A bailout opens every 30
+minutes while you have fewer than 10 coins, so if you take two or more a day, saving the streak can
+be worth more than the freeze costs.
+
+A freeze still never earns more than claiming every day, which is free. Missing days on purpose
+always loses: each one costs that day's claim (925 coins at 7 days) and a new freeze.
 
 ### Accents, titles and badges
 
