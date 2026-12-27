@@ -7,6 +7,7 @@ import {
   type NukeAction,
   type NukeTracker,
   nukeActionOf,
+  recentNukeActions,
   recordNukeAction,
   sweepNukeTracker,
 } from '../src/features/antinuke/index.js';
@@ -26,6 +27,41 @@ function record(
 ) {
   return recordNukeAction(tracker, { guildId, actorId, id, at, action, threshold, windowMs: W });
 }
+
+describe('what an actor has left', () => {
+  const recent = (tracker: NukeTracker, now: number) =>
+    recentNukeActions(tracker, { guildId: 'g', actorId: 'a', now, windowMs: W });
+
+  it('leaves nothing in the quiet window after a response', () => {
+    const tracker: NukeTracker = new Map();
+    for (let i = 0; i < 5; i++) record(tracker, i);
+    expect(recent(tracker, 5)).toBe(Number.POSITIVE_INFINITY);
+    expect(recent(tracker, 4 + W)).toBe(0);
+  });
+
+  it('is exact: that many more actions never respond, and one more always does', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: 20 }),
+        fc.array(fc.integer({ min: 0, max: W }), { maxLength: 40 }),
+        fc.integer({ min: 0, max: W }),
+        (threshold, gaps, wait) => {
+          const tracker: NukeTracker = new Map();
+          let at = 1;
+          for (const gap of gaps) {
+            at += gap;
+            record(tracker, at, { threshold });
+          }
+          at += wait;
+          const left = threshold - 1 - recent(tracker, at);
+          if (left < 0) return;
+          for (let i = 0; i < left; i++) expect(record(tracker, at, { threshold })).toBeUndefined();
+          expect(record(tracker, at, { threshold })).toBeDefined();
+        },
+      ),
+    );
+  });
+});
 
 describe('which audit entries count', () => {
   it('counts bans, kicks, member prunes, channel deletes and role deletes only', () => {

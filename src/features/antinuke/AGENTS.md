@@ -26,6 +26,9 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
 - Bans and kicks through moderation commands (escalations included) count against the staff member
   in `writeCheckedMember` only when Discord applied the write or might have, regardless of whether
   the case outcome saved.
+- `/raid ban` counts each user the same way. `nukeAllowance` (`detect.ts`) says how many actions
+  someone has left, and it refuses a longer list. A new tool that does several counted actions at
+  once asks it first, or it is a way around the limit.
 - The owner and this bot are never counted (including automatic actions).
 - The owner's DMs (`nukeOwnerCard`, `protectionOwnerCard`) name the server as
   `src/features/ui/AGENTS.md` says and roles through `roleNameText` or `namedRoles`
@@ -42,7 +45,7 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   `memberRoleForbiddenPermissions` is a superset), and both also skip a member's held-back roles,
   so nothing hands a quarantined role straight back.
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
-  member moderation commands, channel actions, appeal decisions, `/role` (whose bulk runs also stop
+  member moderation commands, channel actions, `/raid` except `status`, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
   `show` or `giveaways blocked`), `/setup`, `/eco`, every `/giveaway` subcommand except
   `entrants`, `info` and `list`, every `/tickets` subcommand except `panel list` and

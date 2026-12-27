@@ -129,6 +129,25 @@ export function recordNukeAction(tracker: NukeTracker, input: NukeInput): NukeSu
   return undefined;
 }
 
+/**
+ * How many of an actor's actions still count at `now`. Infinite in the quiet window after a
+ * response: actions are not counted then, so nothing may be allowed on the strength of a zero.
+ */
+export function recentNukeActions(
+  tracker: NukeTracker,
+  {
+    guildId,
+    actorId,
+    now,
+    windowMs,
+  }: { guildId: string; actorId: string; now: number; windowMs: number },
+): number {
+  const actor = tracker.get(guildId)?.actors.get(actorId);
+  if (!actor) return 0;
+  if (now < actor.quietUntil) return Number.POSITIVE_INFINITY;
+  return actor.events.filter(({ at }) => at > now - windowMs).length;
+}
+
 /** Forgets what was seen long enough ago that it can no longer count. */
 function pruneGuild(guild: GuildWindow, now: number, windowMs: number) {
   // Twice the window: an entry that late is no longer a duplicate worth catching.
