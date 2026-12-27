@@ -2,12 +2,13 @@
 
 `card-sync.ts` keeps a card posted (edit, re-post on delete or purge, startup check): `syncedCard`
 for one per guild (the honeypot card and the join gate panel), `syncedCards` for several per guild
-under their own keys (ticket panels, `<guildId>:<panelId>`). A new card the bot keeps posted goes
+under their own keys (ticket panels and role panels, `<guildId>:<panelId>`). A new card the bot keeps posted goes
 through one of them rather than a copy of its edit and re-post logic.
 
 `confirm.ts` is the Confirm/Cancel prompt of a destructive staff command (`cf:<y|n>:<kind>:<token>`,
 handled by `interaction-handlers/confirm-buttons.ts`): `/role add-all` and `remove-all`,
-`/giveaway cancel`, `/tickets panel delete`, `/tickets category remove` and `/raid ban`. The command holds its
+`/giveaway cancel`, `/tickets panel delete`, `/tickets category remove`, `/raid ban` and
+`/rolepanels panel delete`. The command holds its
 request under its interaction ID for 2 minutes (`holdConfirm`, in memory) and answers privately
 with `confirmPrompt`; only the same member can press, once, and the feature's `ConfirmAction.run`
 repeats every permission and quarantine check before it acts. A new prompt adds a name to

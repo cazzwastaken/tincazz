@@ -43,13 +43,14 @@ counts, the window), `respond.ts` (quarantine, alert), `restore.ts`, `health.ts`
   `attempted`, `unknown` and `pending` rows are left alone. The response is tracked (`shutdown.ts`).
 - It removes `dangerousPermissions`, which auto-roles and always-roles refuse (their
   `memberRoleForbiddenPermissions` is a superset), and both also skip a member's held-back roles,
-  so nothing hands a quarantined role straight back.
+  so nothing hands a quarantined role straight back. A role panel changes no role of a quarantined
+  member (`role-panels/press.ts`).
 - A quarantined member's staff actions through the bot are refused (`quarantineRefusal`): the
   member moderation commands, channel actions, `/raid` except `status`, appeal decisions, `/role` (whose bulk runs also stop
   once their starter is quarantined, `roles/bulk.ts`), `/settings` and its forms and selects (not
   `show` or `giveaways blocked`), `/setup`, `/eco`, every `/giveaway` subcommand except
   `entrants`, `info` and `list`, every `/tickets` subcommand except `panel list` and
-  `question list`, the staff powers in a ticket (`/ticket` and its Claim, Unclaim and Close
+  `question list`, every `/rolepanels` subcommand except `panel list`, the staff powers in a ticket (`/ticket` and its Claim, Unclaim and Close
   buttons: `ticketActionRefusal`; opening a ticket and closing one's own are no staff power and
   stay allowed), and `/antinuke` except `status` and `restore` on themselves. A Confirm prompt
   (`ui/confirm.ts`) asks again when it is pressed. A new staff entry point calls it too.

@@ -1060,3 +1060,57 @@ export const socialActions = sqliteTable(
     index('social_actions_guild_to_idx').on(table.guildId, table.toUserId),
   ],
 );
+
+export const rolePanelStyles = ['buttons', 'menu'] as const;
+export type RolePanelStyle = (typeof rolePanelStyles)[number];
+
+/** `any`: a member may hold any number of the panel's roles. `one`: picking one swaps the others. */
+export const rolePanelModes = ['any', 'one'] as const;
+export type RolePanelMode = (typeof rolePanelModes)[number];
+
+/**
+ * A posted card members pick their own roles from (`/rolepanels`). `id` is numbered per server and
+ * can be used again after a delete, so a press also has to come from `message_id`, the current card.
+ * What members picked is not stored: Discord knows who has which role.
+ */
+export const rolePanels = sqliteTable(
+  'role_panels',
+  {
+    guildId: text('guild_id').notNull(),
+    id: integer('id').notNull(),
+    channelId: text('channel_id').notNull(),
+    /** Null until posted. */
+    messageId: text('message_id'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    style: text('style', { enum: rolePanelStyles }).notNull().default('buttons'),
+    mode: text('mode', { enum: rolePanelModes }).notNull().default('any'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.id] }),
+    index('role_panels_channel_idx').on(table.channelId),
+  ],
+);
+
+/**
+ * The roles a panel offers. The key is the server and role, so a role is on one panel at most:
+ * otherwise a second panel would let members around an "only one" panel.
+ */
+export const rolePanelRoles = sqliteTable(
+  'role_panel_roles',
+  {
+    guildId: text('guild_id').notNull(),
+    roleId: text('role_id').notNull(),
+    panelId: integer('panel_id').notNull(),
+    /** Order on the panel, lowest first. */
+    position: integer('position').notNull(),
+    label: text('label').notNull(),
+    emoji: text('emoji'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.roleId] }),
+    index('role_panel_roles_panel_idx').on(table.guildId, table.panelId),
+  ],
+);

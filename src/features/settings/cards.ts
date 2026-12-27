@@ -8,6 +8,7 @@ import type {
   AutoRoleTarget,
   GateAgeAction,
   HoneypotRotation,
+  RolePanelMode,
   TicketMode,
   TicketPanelStyle,
 } from '../../db/schema.js';
@@ -17,6 +18,7 @@ import { gateAgeText } from '../gate/cards.js';
 import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
 import { staffText } from '../moderation/staff-text.js';
+import { rolePanelModeText } from '../role-panels/cards.js';
 import { ticketModeText } from '../tickets/log-text.js';
 import { accents, card, discordTime } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
@@ -31,6 +33,14 @@ export const logChannelAlreadySet = (kind: LogKind, id: string) =>
 export interface SettingsView {
   autoRoles: Record<AutoRoleTarget, { roleId: string; problem?: string }[]>;
   alwaysRoles: { roleId: string; problem?: string }[];
+  /** `/rolepanels`: each panel, with what stops it or some of its roles from working. */
+  rolePanels: {
+    title: string;
+    channelId: string;
+    mode: RolePanelMode;
+    roles: number;
+    problem?: string;
+  }[];
   logs: Record<LogKind, { channelId?: string; problem?: string }>;
   messageLogsMode: MessageLogsMode;
   /** Whether joins and leaves are posted to the mod log. */
@@ -292,6 +302,30 @@ function giveawayLines({ giveaways }: SettingsView, listShown: number): string[]
 }
 
 /** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
+const rolePanelRoleCount = ({ rolePanels }: SettingsView) =>
+  rolePanels.reduce((sum, panel) => sum + panel.roles, 0);
+
+/** A line per role panel, or their count when the section is compact. */
+function rolePanelLines(view: SettingsView, compact: boolean): string[] {
+  const { rolePanels } = view;
+  const guide = '-# `/rolepanels panel create`, then `role add`; `panel list` shows every role.';
+  if (rolePanels.length === 0) return ['**Role panels:** none', guide];
+  if (compact) {
+    const broken = rolePanels.filter(({ problem }) => problem).length;
+    return [
+      `**Role panels:** ${count(rolePanels.length, 'panel')}, ${count(rolePanelRoleCount(view), 'role')}${broken > 0 ? ` ⚠️ ${broken} can't fully work` : ''}`,
+      guide,
+    ];
+  }
+  return [
+    ...rolePanels.map(
+      (panel) =>
+        `**Role panel ${staffText(panel.title)}:** <#${panel.channelId}> · ${count(panel.roles, 'role')} · ${rolePanelModeText[panel.mode]}${warn(panel.problem)}`,
+    ),
+    guide,
+  ];
+}
+
 export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'logs',
@@ -608,7 +642,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'members',
     label: 'Members and roles',
-    description: 'Auto-roles for new joiners and always-roles',
+    description: 'Auto-roles, always-roles and role panels',
     features: (view) => {
       const { member, bot } = view.autoRoles;
       return [
@@ -627,16 +661,31 @@ export const settingsSections: readonly SectionSpec[] = [
           state: view.alwaysRoles.length === 0 ? 'none' : count(view.alwaysRoles.length, 'role'),
           command: '/settings alwaysrole add',
         },
+        {
+          on: view.rolePanels.length > 0,
+          name: 'Role panels',
+          state:
+            view.rolePanels.length === 0
+              ? 'none'
+              : `${count(view.rolePanels.length, 'panel')}, ${count(rolePanelRoleCount(view), 'role')} members can pick`,
+          command: '/rolepanels panel create',
+        },
       ];
     },
     problems: (view) => {
       const roles = [...view.autoRoles.member, ...view.autoRoles.bot, ...view.alwaysRoles];
       const broken = roles.filter(({ problem }) => problem);
-      return broken.length === 0
-        ? []
-        : [
-            `${count(broken.length, 'auto-role or always-role', 'auto-roles or always-roles')} can't be given: open **Members and roles**`,
-          ];
+      const panels = view.rolePanels.filter(({ problem }) => problem);
+      return [
+        ...(broken.length > 0
+          ? [
+              `${count(broken.length, 'auto-role or always-role', 'auto-roles or always-roles')} can't be given: open **Members and roles**`,
+            ]
+          : []),
+        ...(panels.length > 0
+          ? [`${count(panels.length, 'role panel')} can't fully work · \`/rolepanels panel list\``]
+          : []),
+      ];
     },
     lines: (view, { compact }) => {
       // Compact: warnings are numbered, and each distinct one is written out once below.
@@ -660,6 +709,7 @@ export const settingsSections: readonly SectionSpec[] = [
         '-# `/settings autorole add` or `remove` (`target:bots` for bots).',
         `**Always-roles:** ${roleList(view.alwaysRoles)}`,
         '-# `/settings alwaysrole add` or `remove`.',
+        ...rolePanelLines(view, compact),
       ];
       if (legend.length > 0) {
         lines.push(
@@ -897,6 +947,7 @@ function unconfigured(view: SettingsView): boolean {
     view.gate.minAgeDays === 0 &&
     !view.hallOfFame.channelId &&
     view.autoRoles.member.length + view.autoRoles.bot.length + view.alwaysRoles.length === 0 &&
+    view.rolePanels.length === 0 &&
     view.tickets.panels.length === 0
   );
 }

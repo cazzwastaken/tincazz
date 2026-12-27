@@ -18,8 +18,8 @@ that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `setting
 
 - View Channel and Send Messages in the panel's channel, Manage Roles for the role, Kick Members
   for the age kick.
-- Its role can never be an auto-role, always-role or the jackpot role (each side refuses the
-  other), and `/settings gate` needs Manage Server and Manage Roles (and Kick Members to turn the
+- Its role can never be an auto-role, always-role, the jackpot role or on a role panel (each side
+  refuses the other; role panels reuse `gateRoleAssignProblem` and `gateOverwriteProblem`), and `/settings gate` needs Manage Server and Manage Roles (and Kick Members to turn the
   age kick on).
 - Channel permissions stay the admin's job.
 - The age kick DM names the server as `src/features/ui/AGENTS.md` says: never a raw name.

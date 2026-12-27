@@ -37,5 +37,8 @@
   Server members only. Each subcommand is a function in `src/features/tickets/` (see its
   AGENTS.md), mapped by name in `runs`. Its member-facing companion `/ticket` is in
   `commands/general/`. Player and staff guide: `docs/tickets.md`.
+- `/rolepanels` (Manage Server and Manage Roles, re-checked on a fetched member): the `panel` and
+  `role` groups, each subcommand a function in `src/features/role-panels/commands.ts` mapped by
+  name in `runs`. Staff guide: `docs/role-panels.md`.
 - What an anti-nuke quarantined staff member is refused, in every command here, is listed once in
   `src/features/antinuke/AGENTS.md` (`quarantineRefusal`). A new staff entry point calls it too.

@@ -9,6 +9,7 @@ import type { DbOrTx } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { hallSettings } from '../halloffame/store.js';
 import { logKinds } from '../logs/config.js';
+import { rolePanelChannelTaken } from '../role-panels/store.js';
 import { gameChannels } from '../settings/game-channels.js';
 import { logChannelId } from '../settings/store.js';
 import { ticketChannelTaken } from '../tickets/store.js';
@@ -76,5 +77,8 @@ export function honeypotConflict(
     return `<#${channelId}> is the Hall of Fame channel, so it can't be the honeypot.`;
   }
   if (isGateChannel(db, guildId, channelId)) return gateChannelTaken(channelId, 'the honeypot');
-  return ticketChannelTaken(db, guildId, channelId, 'the honeypot');
+  return (
+    ticketChannelTaken(db, guildId, channelId, 'the honeypot') ??
+    rolePanelChannelTaken(db, guildId, channelId, 'the honeypot')
+  );
 }

@@ -36,6 +36,8 @@ Scope: `server` handlers extend `ServerInteractionHandler`; `utility` ones are i
 | `quote-restyle.ts`           | Next and Surprise me on a quote (its maker only)                                 | `server`  |
 | `reminder-buttons.ts`        | Snooze and Stop on a reminder                                                    | `utility` |
 | `reminder-modal.ts`          | The "Remind me" form                                                             | `utility` |
+| `role-panel-buttons.ts`      | A role panel's buttons                                                           | `server`  |
+| `role-panel-menu.ts`         | A role panel's menu                                                              | `server`  |
 | `settings-section-select.ts` | The `/settings show` section menu                                                | `server`  |
 | `setup-components.ts`        | Every `/setup` control                                                           | `server`  |
 | `ticket-open.ts`             | A ticket panel's buttons                                                         | `server`  |

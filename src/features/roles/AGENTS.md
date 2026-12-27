@@ -6,10 +6,11 @@ restore limit, per-server bulk runner and hourly repair job. `commands.ts` handl
 Server to add an always-role.
 
 **Manage Roles** is required for gamba jackpot roles (`?gamba`, `/gamba` and the Spin again/Double
-buttons), `/settings autorole`, always-role assignment, the join gate's Verify button, `/role`,
+buttons), `/settings autorole`, always-role assignment, the join gate's Verify button, role panels, `/role`,
 `/lock` and `/unlock`, giveaway winner roles (best effort, never blocking a draw) and anti-nuke's
 quarantine. The bot's highest role must sit above every role it assigns or removes. The join gate
-role can never be an auto-role, always-role or the jackpot role (`src/features/gate/AGENTS.md`).
+role can never be an auto-role, always-role or the jackpot role (`src/features/gate/AGENTS.md`), and
+neither can a role on a role panel (`src/features/role-panels/AGENTS.md`).
 
 A staff bulk run stops once its starter is anti-nuke quarantined (`stopReason`); always-role runs
 have no actor and are not affected. What quarantine refuses: `src/features/antinuke/AGENTS.md`.

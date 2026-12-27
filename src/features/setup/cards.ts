@@ -306,6 +306,16 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
               : view.alwaysRoles.find(({ problem }) => problem)?.problem,
           ],
         },
+        '/rolepanels panel create': {
+          description:
+            'Post a panel members pick their own roles from, any number or one at a time.',
+          command: '`/rolepanels panel create`, then `role add`',
+          warnings: [
+            roles
+              ? '**Manage Roles** is needed to give the roles members pick'
+              : view.rolePanels.find(({ problem }) => problem)?.problem,
+          ],
+        },
       };
     }
     case 'community':

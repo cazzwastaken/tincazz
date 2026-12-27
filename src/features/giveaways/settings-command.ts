@@ -1,5 +1,6 @@
 import { type ChatInputCommandInteraction, PermissionFlagsBits } from 'discord.js';
 import { logConfig } from '../logs/index.js';
+import { rolePanelRoleTaken } from '../role-panels/store.js';
 import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
@@ -82,8 +83,10 @@ export async function giveawaysSetCommand(
     );
   }
   const problem =
-    (manager ? managerRoleProblem(guildId, manager) : undefined) ??
-    (ping ? pingRoleProblem(interaction, ping) : undefined);
+    (manager
+      ? (managerRoleProblem(guildId, manager) ??
+        rolePanelRoleTaken(db, guildId, manager.id, 'the giveaway manager role'))
+      : undefined) ?? (ping ? pingRoleProblem(interaction, ping) : undefined);
   if (problem) return interaction.reply(errorReply(problem));
 
   const now = Date.now();

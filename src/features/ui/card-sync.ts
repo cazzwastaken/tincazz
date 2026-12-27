@@ -5,7 +5,7 @@ import { cardReply } from './index.js';
 
 /**
  * A card the bot keeps posted (the honeypot warning and the join gate panel, one per guild; ticket
- * panels, several per guild): edited in place, re-posted when someone deletes it, and checked at
+ * panels and role panels, several per guild): edited in place, re-posted when someone deletes it, and checked at
  * startup.
  */
 

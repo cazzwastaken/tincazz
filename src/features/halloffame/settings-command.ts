@@ -13,6 +13,7 @@ import type { Db } from '../../db/index.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { isHoneypotChannel } from '../honeypot/store.js';
 import { logConfig } from '../logs/send.js';
+import { rolePanelChannelTaken } from '../role-panels/store.js';
 import type { SettingsDeps } from '../settings/deps.js';
 import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
@@ -145,6 +146,8 @@ export async function hallSetCommand(interaction: ChatInputCommandInteraction, d
   if (isGateChannel(db, guildId, channel.id)) {
     return interaction.reply(errorReply(gateChannelTaken(channel.id, 'the Hall of Fame channel')));
   }
+  const panel = rolePanelChannelTaken(db, guildId, channel.id, 'the Hall of Fame channel');
+  if (panel) return interaction.reply(errorReply(panel));
   const current = hallSettings(db, guildId);
   const threshold = asked ?? current.threshold;
 
@@ -182,7 +185,7 @@ export async function hallSetCommand(interaction: ChatInputCommandInteraction, d
     ? gateChannelTaken(channel.id, 'the Hall of Fame channel')
     : isHoneypotChannel(db, guildId, channel.id)
       ? hallHoneypotTaken(channel.id)
-      : undefined;
+      : rolePanelChannelTaken(db, guildId, channel.id, 'the Hall of Fame channel');
   if (conflict) {
     void deleteSyncedCard(channel.id, sent.id, 'Hall of Fame intro');
     return interaction.editReply(cardReply(card(accents.error, conflict)));

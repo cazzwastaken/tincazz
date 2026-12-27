@@ -26,6 +26,7 @@ every exported class is a piece and names itself in its constructor. Current gro
 - The honeypot trigger and card re-post after a single or bulk delete (`honeypot.ts`,
   `honeypot-card-delete.ts`, `honeypot-card-bulk-delete.ts`).
 - The join gate panel re-post (`gate-panel-delete.ts`, `gate-panel-bulk-delete.ts`).
+- The role panel re-post (`role-panel-delete.ts`, `role-panel-bulk-delete.ts`).
 - Ready, server departure and return (`guild-leave.ts`, `guild-return.ts`). `guild-return.ts`
   also schedules the setup welcome (`features/setup/welcome.ts`) for a server joined while
   running (`guildCreate`, never `guildAvailable`) that was not marked as departed.

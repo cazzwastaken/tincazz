@@ -1544,6 +1544,7 @@ describe('/settings show names only real commands', () => {
     const view: SettingsView = {
       autoRoles: { member: [{ roleId: '1', problem: 'x' }], bot: [{ roleId: '2' }] },
       alwaysRoles: [{ roleId: '3', problem: 'x' }],
+      rolePanels: [{ title: 'x', channelId: '18', mode: 'any', roles: 1, problem: 'x' }],
       logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
       messageLogsMode: 'content',
       joinLogs: true,
@@ -1636,5 +1637,11 @@ describe('/settings show names only real commands', () => {
     }
     expect(ticketPaths.size).toBeGreaterThan(5);
     for (const path of ticketPaths) expect(tickets, path).toContain(path);
+    const rolePanels = registeredPaths('rolepanels');
+    const rolePanelPaths = texts.flatMap((text) =>
+      [...text.matchAll(/`\/rolepanels ([a-z]+ [a-z]+)`/g)].map(([, path]) => path as string),
+    );
+    expect(rolePanelPaths.length).toBeGreaterThan(0);
+    for (const path of rolePanelPaths) expect(rolePanels, path).toContain(path);
   });
 });
