@@ -18,7 +18,7 @@
     "lint:fix": "biome check --write .",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "test": "vitest run",
-    "test:changed": "vitest run --changed origin/main",
+    "test:changed": "tsx scripts/test-changed.ts",
     "db:generate": "tsx scripts/db-generate.ts",
     "db:regenerate": "tsx scripts/db-regenerate.ts"
   },

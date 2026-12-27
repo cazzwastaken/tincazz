@@ -11,6 +11,12 @@ real token: `testEnv` is enough to build the client. New behavior and bug fixes 
   every test file before it skips them (30 s).
 - The slowest files render images (`imaging-render*.test.ts`, up to a minute each). A file runs its
   tests one after another in one worker, so split a file that takes longer than that.
+- `pnpm test:changed` picks the tests for your changes (`--list` only prints them). Vitest follows
+  imports, but Sapphire loads pieces from their folders, so for a command, handler or listener
+  `scripts/select-tests.ts` picks the tests that load the stores and name it in quotes
+  (`'dice'`, `/dice`), for the last two also those of the features it imports. It fails when a
+  changed source file has none. A feature file selects only the tests that import it: run the
+  tests of its commands too.
 - `vitest.config.ts`: 20 s per test, logs kept for failing tests only, two setup files
   (`support/resolve-ts.ts`, `support/fast-check.ts`), `.claude/**` never collected.
 
@@ -89,6 +95,7 @@ the spy, not with a fixed sleep.
 | `message.ts`        | `makeMessage`, `messageGuild`, `messageChannel`           | a message, for prefix commands                   |
 | `card.ts`           | `cardText`, `cardButtons`                                 | a payload's text and its enabled button IDs      |
 | `db.ts`             | `testDatabase`                                            | a migrated in-memory database, without migrating |
+| `migrations.ts`     | `copyMigrations`, `readJournal`                           | the schema of an older release                   |
 | `images.ts`         | `makeGif`, `makePng`, `makeJpeg`, `frameColor`, `pixelAt` | image fixtures with a known colour per frame     |
 | `render.ts`         | `pipe`, `rungs`, `tallGif`, `expectNeverRises`            | the `imaging-render*` files and the size ladder  |
 | `warp.ts`           | `pattern`, `mapOf`, `turnsDuring`                         | warp effects: distinct pixels, event-loop turns  |
