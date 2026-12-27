@@ -45,6 +45,17 @@ register in the test server. Do not run destructive drills against production me
       DM. Remove the bot from the test guild to check the best-effort departure DM. A Discord outage
       must not be reported as removal. At the default **5 actions in 60 seconds**, a non-owner admin
       responding to a raid can also be quarantined. Check role-removal rate limits during the drill.
+- [ ] **Raid tools.** Run `/raid pause duration:10m` and try to join with an invite from an outside
+      account; compare **Server Settings** with `/raid status`. Pause only DMs, then check that the
+      invite pause kept its end. Pause invites in Server Settings too, run `/raid resume`, and check
+      that `status` still shows that one. Then run `/raid ban` on disposable accounts: one in the
+      server, one that left, one already banned, one with a role above yours, a repeat and a typo.
+      Compare the prompt with the result, `/history` of each user, Discord's audit log and the single
+      mod log card. No one should get a DM. Use `delete-hours` and check that the wiped messages are
+      not logged. Move a target's role above yours between the prompt and Confirm: they must be
+      skipped. With anti-nuke on at 5 actions, a list of 4 should pass and a list of 5 be refused; the
+      owner has no limit. If a list where Discord can ban nobody can be produced, note the HTTP status
+      of error 500000: with a 4xx the cases read **failed**, with a 5xx **unconfirmed**.
 - [ ] **Honeypot.** Set a honeypot with `/settings honeypot set` and post in it as a plain member:
       check the DM, the softban (their last hour of messages gone, then unbanned) and the
       **Honeypot kick** card. Have a member run a command of an app installed only on their

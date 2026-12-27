@@ -15,6 +15,7 @@ import {
   type HistoryCursor,
   hasImportedCases,
   historyPage,
+  isMassBanCase,
   laterCases,
   type ModerationCase,
   warningReversal,
@@ -104,6 +105,9 @@ export function showCase(db: Db, entry: ModerationCase): PrivateCaseView {
   if (entry.relatedCaseId !== null) details.push(`**Related case:** #${entry.relatedCaseId}`);
   if (isEscalationCase(entry)) {
     details.push('**Automatic:** triggered by a warning escalation rule after the related warning');
+  }
+  if (isMassBanCase(entry)) {
+    details.push('**Mass ban:** from a `/raid ban` list; no DM or **Appeal** button was sent');
   }
   if (entry.action === 'warn' && entry.importChannelId === null) {
     const reversal = warningReversal(db, entry.guildId, entry.id);

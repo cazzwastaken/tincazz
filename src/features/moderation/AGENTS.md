@@ -68,6 +68,9 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   roster is read in REST pages with `cache: false` (never a gateway fetch of every member, which
   stays in memory), keeping only the human administrators and their role IDs.
 - Requests carrying a case audit reason are never retried (`rest.ts`).
+- A mass ban (`src/features/raid/`) reserves one case per user as `raid:<command interaction>:<user>`
+  (`massBanInteractionId`) and reuses this folder's checks, guards, dispatch check and settling. A
+  rule added to `/ban` belongs there too (`massBanTargetProblem`).
 - Automatic actions (timed ban expiry `expire:<ban case>`, warning escalation
   `escalate:<warning interaction>`, join gate kicks `gate:<user>:<joined at>`) use deterministic
   interaction IDs so the case table's unique index stops a second run, check permissions as staff

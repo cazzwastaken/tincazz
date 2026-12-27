@@ -170,6 +170,10 @@ Staff tools, logs and protection; see [moderation](docs/moderation.md).
   `/revoke-warning`, internal notes with `/note`, private case history with `/case` and `/history`
   (also right-click a user > Apps > Mod history), and `/purge`, `/slowmode`, `/lock` and `/unlock`
   for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
+- [Raid tools](docs/moderation.md#during-a-raid): `/raid pause` stops invites, DMs between members or
+  both for up to 24 hours, `/raid resume` ends that early and `/raid status` shows it. `/raid ban`
+  bans up to 200 pasted user IDs at once after you confirm, with a case for each, within your
+  anti-nuke limit. Staff run them; nothing starts by itself.
 - [Dyno import](docs/moderation.md#import-dyno-history): `/settings import dyno` previews or
   imports supported legacy Dyno cases without replaying them. Staff need access to the original
   channel to see them in case history.
@@ -244,7 +248,7 @@ For a server admin adding a Tincazz someone already runs. To run your own, start
    | **Add Reactions**            | The honeypot's 🍯 for staff, AI chat's busy reaction                                                                                                             |
    | **Read Message History**     | Replying to messages, `/purge`, message logs, the Hall of Fame and giveaways                                                                                     |
    | **Manage Roles**             | The jackpot role, auto-roles, always-roles, the join gate's verification role, giveaway winner roles, `/role`, `/lock` and `/unlock`, and anti-nuke's quarantine |
-   | **Ban Members**              | `/ban` and `/unban`, timed bans, ban escalation, accepted ban appeals, honeypot softbans                                                                         |
+   | **Ban Members**              | `/ban` and `/unban`, `/raid ban`, timed bans, ban escalation, accepted ban appeals, honeypot softbans                                                            |
    | **Kick Members**             | `/kick`, kick escalation, the join gate's age kick                                                                                                               |
    | **Moderate Members**         | `/timeout` and `/untimeout`, timeout escalation (Timeout Members in Discord's role settings)                                                                     |
    | **Manage Messages**          | `/purge` and the honeypot                                                                                                                                        |
@@ -253,7 +257,7 @@ For a server admin adding a Tincazz someone already runs. To run your own, start
    | **Create Public Threads**    | Only so `/lock` can deny it                                                                                                                                      |
    | **Create Private Threads**   | Ticket threads; `/lock` denies it                                                                                                                                |
    | **View Audit Log**           | Mod log cards for kicks, bans and timeouts made outside Tincazz, naming who deleted a message, noticing a timed ban lifted by hand, and anti-nuke                |
-   | **Manage Server**            | Only to receive AutoMod events for the mod log                                                                                                                   |
+   | **Manage Server**            | `/raid` (pausing invites and DMs, and banning a list of users), and receiving AutoMod events for the mod log                                                     |
 
    Untick the ones for features you won't use. Discord only lets a bot deny a permission in a
    channel (as `/lock` does) when it has that permission itself.

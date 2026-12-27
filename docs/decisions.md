@@ -30,6 +30,13 @@ decision by the owner. The other rows are settled.
   have no cooldown, lock or queue. Make a spin cheaper instead of limiting it.
 - **Coins, settings and history are per server.** There is no global wallet.
 - **Uncertain moderation writes are never retried**: staff are told instead of the bot guessing.
+- **No automatic raid response**: `/raid` only acts when staff run it. A bot that guesses wrong bans
+  or locks out real members; Discord's own raid alerts and AutoMod already watch for one
+  ([during a raid](moderation.md#during-a-raid)).
+- **`/raid ban` sends no DMs, so no Appeal buttons**: up to 200 DMs to strangers at once is what gets
+  a bot flagged for spam.
+- **`/raid ban` stays inside the anti-nuke limit**, small as the default is: otherwise it would be the
+  quickest way for a stolen staff account to empty a server. The owner decides who is trusted.
 - **No fallback between log routes**, and routine success stays quiet.
 - **Message logging and AI chat are off until a server turns them on**; reading recent channel
   messages for AI chat is a separate opt-in.

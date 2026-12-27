@@ -83,8 +83,9 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 | `/purge`                 | Check the newest `count` messages (up to 100) in one channel, optionally from one `author`, and delete eligible messages after you press **Delete messages**. Pinned messages and messages about 14 days old or older are skipped. Only the moderator who ran the command can confirm or cancel, within 2 minutes. Permissions are checked again before deletion. A bulk request reports how many messages were submitted: Discord doesn't say how many still existed when it processed the request. |
 | `/slowmode`              | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                       |
 | `/lock`, `/unlock`       | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Roles and members that the channel's own permissions allow to send messages or use threads, and anyone with Administrator, can still post: the reply says how many, so you can remove those allows. This is not a server lockdown.                                                                                                                               |
+| `/raid`                  | Pause invites and DMs between members, see what is paused, or ban a pasted list of users at once. See [During a raid](#during-a-raid). Slash only.                                                                                                                                                                                                                                                                                                                                                   |
 
-Every staff command also works as a `?` command (or with [your server's prefix](#command-prefix)): `?warn <user> <reason>`, `?kick <user> [reason]`,
+Every staff command but `/raid` also works as a `?` command (or with [your server's prefix](#command-prefix)): `?warn <user> <reason>`, `?kick <user> [reason]`,
 `?ban <user> [reason] [--duration 7d] [--delete-hours 24]`, `?unban <user-id> [reason]`,
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
 `?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
@@ -296,6 +297,7 @@ While appeals are on:
   [warning escalation](#warning-escalation) rule. Ban DMs are sent by default, even when
   `/settings moderation dm` turned DMs off; `notify:false` on the ban (or on the warning that
   escalates) still skips it. A user banned by `user-id` after leaving gets no DM, so no button.
+  Neither does anyone banned with [`/raid ban`](#ban-a-list-of-users).
 - **The button works from the DM.** It opens a form (20 to 1,000 characters). The button only
   works for the banned user, for a ban that went through (applied, or unconfirmed by Discord) and
   that no later unban lifted, while appeals are still on. When the form is sent, the current
@@ -343,6 +345,72 @@ missing, Tincazz posts the saved appeal in the current staff channel. If permiss
 restore **View Channel** and **Read Message History** in the original channel before retrying. If
 Tincazz can't verify the original post (for example, the history is too busy to search), staff
 should review it manually. Tincazz won't blindly post a second copy.
+
+## During a raid
+
+`/raid` holds the tools staff reach for when many unwanted accounts arrive at once. It is slash only
+and needs **Manage Server**. Tincazz never starts any of it by itself: you decide when a raid is on.
+
+**What to do, in order:**
+
+1. **Stop new joins:** `/raid pause duration:2h`. It pauses invites and DMs between members.
+2. **Quiet the channels:** `/lock` or `/slowmode` where they post.
+3. **Collect the accounts.** Copy their user IDs (**User Settings > Advanced > Developer Mode**, then
+   right-click > **Copy User ID**), from the channel, the member list or your join log.
+4. **Ban them:** `/raid ban users:<IDs> reason:Raid delete-hours:Last 24 hours`. Read the prompt,
+   then press the red button. If anti-nuke leaves you too few bans, ask the server owner or a
+   [trusted](#anti-nuke) member to run it.
+5. **Check:** `/raid status`, the mod log card, and the ban list if anything reads **unconfirmed**.
+6. **Reopen:** `/raid resume`, `/unlock`, and the old slowmode. A pause also ends by itself.
+
+Before you ever need it, have the owner run `/antinuke trust` for the people who would respond.
+
+### Pause invites and DMs
+
+`/raid pause duration:` takes 1 minute to 24 hours, Discord's own limit. `what:` picks **Invites**,
+**DMs between members** or both (the default). Running it again sets a new end.
+
+- While **invites** are paused, nobody can join with an invite. Members already here stay.
+- While **DMs** are paused, members who aren't friends can't DM each other through this server.
+- Neither stops anyone already here from posting in channels.
+
+`/raid resume` ends a pause early, `what:` picks which. `/raid status` shows both pauses and their
+end, when Discord last saw a raid or DM spam, and how many users you may ban with `/raid ban` right
+now. Invites can also be paused without an end in **Server Settings > Invites**; `status` shows that
+too, but you turn it off there.
+
+The pause is kept by Discord, so it holds and ends even while Tincazz is offline. If Discord doesn't
+confirm a change, the reply says so: look at `/raid status` before trying again. Each change posts
+one mod log card naming who made it.
+
+### Ban a list of users
+
+`/raid ban users:` takes up to 200 user IDs or mentions, split by spaces, commas or new lines. It
+needs **Ban Members** and **Manage Server**, for you and for Tincazz: Discord asks for both. A longer
+list is refused, not cut. Repeats are dropped, and anything that isn't an ID or a mention is quoted
+back to you. `reason:` and `delete-hours:` work as for `/ban`.
+
+- **Every user gets the checks of `/ban`:** not you, not the owner, not Tincazz, and nobody whose role
+  is at or above yours or the bot's. Users who left can be banned too. Users already banned are
+  listed and left as they are.
+- **You confirm first.** The prompt shows how many will be banned, who is left out and why. When you
+  press the button within 2 minutes, everything is checked again. Someone who can't be banned any
+  more is skipped and listed; nobody is ever added.
+- **Nobody gets a DM**, so nobody gets an **Appeal** button, even with [appeals](#ban-appeals) on. A
+  user you banned by mistake can only reach you outside Tincazz; lift it with `/unban`.
+- **Each user gets their own ban case**, so `/history` shows it. The mod log gets one card for the
+  whole list.
+- **The bans are permanent.** An older [timed ban](#timed-bans) end for the same user is dropped.
+- **It counts toward [anti-nuke](#anti-nuke), one per user.** A list that would reach your limit is
+  refused whole. At the default of 5 actions in 60 seconds that means 4 users. The server owner and
+  members trusted with `/antinuke trust` have no limit, but a trusted member's bans still alert.
+- **Discord may ban only some of them.** The reply and the mod log count who was banned, who was
+  refused, and who is **unconfirmed** because Discord's answer was lost. Tincazz never sends an
+  unconfirmed ban again. Check the ban list, then run the command with the same list: whoever is
+  banned already is left out.
+
+If Tincazz restarts in the middle, the cases still open are marked **unconfirmed** at startup, as for
+any other case.
 
 ## Join gate
 
@@ -454,7 +522,9 @@ recorded it, even if delivered more than once. One prune counts as one operation
 members it removes. This is separate from the mod log: its rate limit never hides an action from
 anti-nuke. Bans and kicks through the moderation commands, including a warning's [escalation](#warning-escalation),
 count against the staff member when Discord applies the action or its outcome can't be confirmed.
-They still count if Tincazz can't save that outcome locally. Never counted:
+They still count if Tincazz can't save that outcome locally. Each user of a
+[`/raid ban`](#ban-a-list-of-users) list counts the same way, and a list that would reach the
+threshold is refused before anyone is banned, in `mode:alert` too. Never counted:
 
 - the server owner and Tincazz itself;
 - anything Tincazz does on its own: lifting timed bans, join gate kicks and honeypot softbans;
@@ -471,7 +541,8 @@ offline.
   Messages, Mention Everyone, Manage Webhooks, Moderate Members), but only those below its own
   highest role and not managed by an integration. It saves the roles first, then removes them one at
   a time; a removal Discord doesn't confirm is never sent again, and the alert says to check it. While
-  quarantined, their staff actions through Tincazz are refused: moderation, `/role`, `/settings`,
+  quarantined, their staff actions through Tincazz are refused: moderation, `/raid` (all but
+  `status`), `/role`, `/settings`,
   `/setup`, `/eco`, `/giveaway` (all but `entrants`, `info` and `list`), `/tickets` (all but
   `panel list` and `question list`), the staff side of `/ticket` and a ticket's buttons (claiming,
   unclaiming, adding, removing, renaming, and closing someone else's ticket; they can still open a
@@ -490,7 +561,7 @@ role changes for the member, Tincazz sends an alert without starting a new quara
 
 **Raid response can trigger anti-nuke.** The default of 5 actions in 60 seconds can quarantine a
 non-owner admin responding to a raid. Consider `mode:alert` while tuning the limit, or use
-`/antinuke trust` for responders or bots you rely on.
+`/antinuke trust` for responders or bots you rely on. [During a raid](#during-a-raid) has the steps.
 
 Either way an alert goes to the mod log (straight away, past its rate limit) and is DMed to the
 owner, so it arrives even without a mod log. It names who did what, the roles removed, and what
@@ -559,6 +630,8 @@ ones it lacks. This table is what each moderation action needs, from staff and f
 | Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                                         |
 | Review cases                           | A server moderation permission                                     | No additional permission                                                               |
 | Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel                     |
+| Pause or resume invites and DMs        | Manage Server                                                      | Manage Server                                                                          |
+| Ban a list of users                    | Ban Members and Manage Server                                      | Ban Members and Manage Server                                                          |
 | Slowmode                               | Manage Channels, View Channel in the channel                       | Manage Channels in the channel                                                         |
 | Lock or unlock                         | Manage Roles, View Channel in the channel                          | Manage Roles in the channel                                                            |
 | Configure routes, message logging, DMs | Manage Server                                                      | View Channel and Send Messages in destinations                                         |
@@ -586,8 +659,8 @@ or **Moderate Members**, granted at the server level.
 Discord hides each top-level command by default from members who lack its staff permission:
 **Manage Messages** for warnings, notes, warning revocation, cases and history; **Kick Members** for
 `/kick`; **Ban Members** for `/ban` and `/unban`; **Moderate Members** for `/timeout` and
-`/untimeout`; **Manage Messages** for `/purge`; **Manage Channels** for `/slowmode`; and **Manage
-Roles** for `/lock` and `/unlock`. The **Mod history** menu uses **Manage Messages**.
+`/untimeout`; **Manage Messages** for `/purge`; **Manage Channels** for `/slowmode`; **Manage
+Roles** for `/lock` and `/unlock`; and **Manage Server** for `/raid`. The **Mod history** menu uses **Manage Messages**.
 
 Warnings, notes, warning revocation and case views actually accept any server moderation permission
 at runtime, so an admin can allow roles with only Kick Members, Ban Members or Moderate Members under
@@ -725,7 +798,8 @@ In a raid or nuke, Discord's own audit log is the complete record.
    messages never appear in a wider log channel.
 2. Keep [Discord AutoMod](https://support.discord.com/hc/en-us/articles/4421269296535-AutoMod-FAQ)
    enabled for spam, mention and keyword rules. Set up [raid alerts and Security Actions](https://support.discord.com/hc/en-us/articles/17439993574167-Activity-Alerts-Security-Actions)
-   for emergency invite and DM pauses. Tincazz does not manage or duplicate those rules.
+   too. Tincazz can [pause invites and DMs](#pause-invites-and-dms) when staff ask, but it does not
+   manage AutoMod rules or react to a raid by itself.
 3. Inventory your Dyno workflows (especially timed bans, appeals, automatic warning escalation and
    open cases) before disabling Dyno. Tincazz has [timed bans](#timed-bans): bans Dyno set to
    expire keep Dyno's timer, so let them run out under Dyno or ban them again here with a
@@ -750,7 +824,7 @@ In a raid or nuke, Discord's own audit log is the complete record.
    bot's anti-nuke off once you switch to `quarantine`.
 5. Tincazz also has a [join gate](#join-gate): a Verify button that gives a role and an account age
    check that kicks or refuses young accounts. It has no captcha, no per-member verification
-   timeout and no raid lockdown, so compare it with what your gate does. Move one server at a time:
+   timeout and no automatic raid lockdown, so compare it with what your gate does. Move one server at a time:
    turn the other bot's verification off as you run `/settings gate set`, reuse its verified role
    (or give the new one to everyone with `/role add-all` before closing the channels), and don't
    let two bots kick on account age at once.

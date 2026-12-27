@@ -10,8 +10,8 @@ it does not accept; none throws.
   once; `splitDurationPrefix` takes a leading duration off a longer text (`?remind 2d 4h stretch`).
   Used by reminders and by the giveaway options that take a combination; moderation durations stay
   single-unit.
-- `moderation.ts`: `parseModerationDuration` with the bounds of a timeout, a timed ban and
-  slowmode (`moderationDurations`) and the hint shown for each (`moderationDurationHints`).
+- `moderation.ts`: `parseModerationDuration` with the bounds of a timeout, a timed ban,
+  slowmode and a raid pause (`moderationDurations`) and the hint shown for each (`moderationDurationHints`).
   Slowmode also takes `off` and a bare number of seconds.
 
 ## Rules

@@ -5,6 +5,9 @@
   `/unlock`. Each has a `?` prefix equivalent and private case/history replies. The "Mod history"
   user context menu mirrors `/history` (`?case` and `?history` DM their cards). Logic is in
   `src/features/moderation/` (see its AGENTS.md).
+- `/raid` (`pause`, `resume`, `status`, `ban`): Manage Server, plus Ban Members for `ban`; slash
+  only, since a pasted list doesn't belong in a channel. Logic in `src/features/raid/` (see its
+  AGENTS.md).
 - `/setup`: private guided setup for Manage Server: the bot's missing permissions, log
   destinations, message logging, then optional settings and the commands that configure them
   (ban appeals and a ticket panel can be applied in the card), and a finish summary.

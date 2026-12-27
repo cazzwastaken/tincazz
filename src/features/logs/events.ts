@@ -447,6 +447,24 @@ export type ModEvent =
   | { type: 'temp_ban_kept'; userId: string; caseId: number; why: 'replaced' | 'unverifiable' }
   /** Discord refused to show bans (Ban Members is missing), so timed bans wait. Once per episode. */
   | { type: 'temp_ban_blocked'; waiting: number; retryAt: number }
+  /** `/raid ban`: one card for the whole list. Each user has their own case, without a card. */
+  | {
+      type: 'mass_ban';
+      actorId: string;
+      firstCaseId: number;
+      lastCaseId: number;
+      reason: string;
+      deleteHours: number;
+      banned: string[];
+      /** Refused by Discord, or never sent. */
+      failed: string[];
+      /** Discord's answer was lost. */
+      unknown: string[];
+      /** False when the outcome could not be saved on the cases. */
+      saved: boolean;
+    }
+  /** `/raid pause` (`until` set) or `/raid resume`. Discord's audit log only names the bot. */
+  | { type: 'raid_pause'; actorId: string; invites: boolean; dms: boolean; until?: number }
   | {
       type: 'audit_action';
       action: AuditAction;

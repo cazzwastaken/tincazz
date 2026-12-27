@@ -3,11 +3,12 @@ import type { Guild, GuildAuditLogsEntry } from 'discord.js';
 import { track } from '../../shutdown.js';
 import { antinukeLimits } from './config.js';
 import { respondToNuke } from './respond.js';
-import { antinukeSettings } from './store.js';
+import { antinukeSettings, isTrusted } from './store.js';
 import {
   type NukeAction,
   type NukeTracker,
   nukeActionOf,
+  recentNukeActions,
   recordNukeAction,
   sweepNukeTracker,
 } from './tracker.js';
@@ -67,6 +68,32 @@ export function countNukeAction(
     container.logger.error(`Anti-nuke: could not count an action in ${guild.id}`);
     return false;
   }
+}
+
+export interface NukeAllowance {
+  /** Actions the actor can still make now without reaching the threshold. */
+  left: number;
+  threshold: number;
+  windowSeconds: number;
+}
+
+/**
+ * How many counted actions an actor has left, for a tool that makes several at once: it refuses
+ * what would set off a response instead of doing it. Undefined when nothing limits them:
+ * anti-nuke is off, or they are the owner or trusted (who are never quarantined).
+ */
+export function nukeAllowance(guild: Guild, actorId: string): NukeAllowance | undefined {
+  const { enabled, threshold, windowSeconds } = antinukeSettings(container.db, guild.id);
+  if (!enabled || actorId === guild.ownerId || isTrusted(container.db, guild.id, actorId)) {
+    return undefined;
+  }
+  const recent = recentNukeActions(nukeTracker(), {
+    guildId: guild.id,
+    actorId,
+    now: Date.now(),
+    windowMs: windowSeconds * 1000,
+  });
+  return { left: Math.max(0, threshold - 1 - recent), threshold, windowSeconds };
 }
 
 /**

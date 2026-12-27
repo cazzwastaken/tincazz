@@ -19,6 +19,11 @@ export function build(
 }
 
 export const mention = (id: string) => `<@${id}>`;
+/** The first `max` users as mentions, then how many more there are. */
+export function mentionList(ids: readonly string[], max: number): string {
+  const named = ids.slice(0, max).map(mention).join(' ');
+  return ids.length > max ? `${named} and ${ids.length - max} more` : named;
+}
 /** A user both ways: the mention reads well, the ID survives a departed or uncached user. */
 export const who = (id: string) => `<@${id}> · \`${id}\``;
 /** A channel name (Discord's longest: 100) inside bold text, so no run of `_` turns it italic. */

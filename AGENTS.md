@@ -77,7 +77,7 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
 - Social action (`/act`): `social`; `docs/social.md`. Help topic: `help`.
 - Hall of Fame: `halloffame`; `docs/halloffame.md`. Honeypot: `honeypot`; `docs/honeypot.md`.
 - Moderation: `moderation` and `src/commands/admin/AGENTS.md`. Join gate `gate`, ban appeals
-  `appeals`, anti-nuke `antinuke`; all in `docs/moderation.md`.
+  `appeals`, anti-nuke `antinuke`, `/raid` `raid`; all in `docs/moderation.md`.
 - AI chat (prompt, model, prices, budget): `ai-chat`; `docs/ai-chat.md`.
 - Tickets: `tickets`; `docs/tickets.md`. Reminders: `reminders`; `docs/reminders.md`.
 - Leaderboards and `/stats`: `stats`. Log event or route: `logs`. `/settings` or a new per-server
@@ -141,6 +141,7 @@ src/
     members/      *
     moderation/   *
     presence/     the bot's rotating status
+    raid/         *
     reminders/    *
     roles/        *
     scheduler/    *

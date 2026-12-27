@@ -57,7 +57,7 @@ export const botPermissions: readonly BotPermission[] = [
     name: 'Manage Roles',
     areas: ['moderation', 'protection', 'members', 'community'],
   },
-  // `/ban`, `/unban`, timed bans, ban escalation, accepted appeals, honeypot softbans.
+  // `/ban`, `/unban`, `/raid ban`, timed bans, ban escalation, accepted appeals, honeypot softbans.
   { bit: PermissionFlagsBits.BanMembers, name: 'Ban Members', areas: ['moderation', 'protection'] },
   // `/kick`, kick escalation, the join gate's age kick.
   {
@@ -99,7 +99,8 @@ export const botPermissions: readonly BotPermission[] = [
     name: 'View Audit Log',
     areas: ['moderation', 'protection'],
   },
-  // Only to receive AutoMod events for the mod log.
+  // `/raid` (Discord asks for it to pause invites or DMs and for a bulk ban), and AutoMod events
+  // for the mod log.
   { bit: PermissionFlagsBits.ManageGuild, name: 'Manage Server', areas: ['moderation'] },
 ];
 

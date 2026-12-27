@@ -18,7 +18,7 @@ import { accents, card } from './index.js';
  */
 
 /** Every prompt there is: a new one adds its name here and its action to `confirm-buttons.ts`. */
-export const confirmKinds = ['role', 'giveaway', 'panel', 'category'] as const;
+export const confirmKinds = ['role', 'giveaway', 'panel', 'category', 'raid-ban'] as const;
 export type ConfirmKind = (typeof confirmKinds)[number];
 
 /** A Confirm or Cancel press. The token is the command's interaction ID. */
