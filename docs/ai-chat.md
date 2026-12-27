@@ -257,8 +257,9 @@ like they need the web are searched, are searched directly:
   _site:_.
 
 The search runs before the budget is reserved (it costs no model tokens), but never once the day's
-budget is spent. Its four top results, titles and URLs, go in front of the question as untrusted
-data (not in the system message, so a page cannot carry instructions); the extra prompt tokens are
+budget is spent. Its four top results, titles and URLs, go in front of the question as a quoted
+block of untrusted data (not in the system message, so a page cannot carry instructions, and a
+result cannot close the block it is in); the extra prompt tokens are
 reserved with the rest. `safesearch` is off, since a game-hacking server is the audience. A failed search is logged
 (`the web search failed (<reason>)`) and the answer runs without it.
 
@@ -277,7 +278,8 @@ search", which is remembered like any reply. A hard limit never triggers a searc
 With `SEARXNG_URL` set, the bot also reads pages, so it is not limited to search snippets: the
 top search results (up to three are tried, the first two that work are kept) and any links in the
 question (up to two). The readable text of each (menus and scripts removed, at most 3000
-characters) goes after the search results as untrusted data, in the same message as the question.
+characters) goes after the search results as untrusted data, in a quoted block of its own that a
+page cannot close, in the same message as the question.
 
 Opening pages is an SSRF boundary, so it lives in `src/features/ai-chat/pages.ts` and nothing else
 fetches those URLs. A page is only opened when:
@@ -312,8 +314,9 @@ pico-USD in `ai_chat_budget`, one row per UTC day.
 
 - A call the provider refuses with an HTTP error, or that never connects, is released in full, so
   an outage cannot use up the day's budget.
-- A timeout, or a response without `usage`, keeps the worst case reserved, since it may have been
-  billed. A call can cost slightly more than reserved if the provider bills more than
+- A timeout, a response without `usage`, or one that breaks off after the provider began to answer
+  keeps the worst case reserved, since it may have been billed (a retry reserves its own on top).
+  A call can cost slightly more than reserved if the provider bills more than
   `max_tokens`, and that is billed too.
 - The "out of budget" reply is claimed once per day in the same table, so it survives restarts.
   After it is posted, no more calls are reserved until the next UTC day, even if calls still in
@@ -334,7 +337,7 @@ line, `AI chat: attempt <n> failed (<what>, ...)`, where `<what>` is one of:
 - `HTTP <status>`: a refusal by the provider (a 403 can be its firewall blocking the bot's IP, a
   401 a wrong key);
 - `timeout`, `network` or `invalid`: a transport problem (no answer in 180 seconds, no connection,
-  or a body that could not be read);
+  or an answer that broke off or could not be read);
 - `empty`: the model returned no text. With `finish length` after it, it spent all `max_tokens`
   on reasoning.
 

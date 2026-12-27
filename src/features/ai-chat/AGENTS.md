@@ -42,8 +42,9 @@ before changing `format.ts`, `reply-options.ts`, `edit.ts`, `progress.ts`, `stre
 - `cost.ts`, `budget.ts`: money is integer pico-USD (price in micro-USD per million tokens times
   tokens). A call reserves its worst case under the daily cap (`worstCaseCostPico`: the prompt's
   bytes as input tokens plus `maxTokens` of output), then settles to the `usage` the response
-  reports (reasoning tokens bill as completion). A provider error or a connection failure
-  releases the reservation; a timeout, an unreadable body or a response without `usage` keeps it.
+  reports (reasoning tokens bill as completion). A provider error or a connection that never
+  answered releases the reservation; a timeout, a body that is unreadable or breaks off after a
+  200, or a response without `usage` keeps it.
   The budget is global per UTC day (table `ai_chat_budget`, no `guild_id`, so it is not in
   `guildTables`), and the "out of budget" reply is claimed once a day in the same table; once it
   is out, `reserve` refuses for the rest of the day, so the bot never starts answering again

@@ -12,8 +12,9 @@ import { readStream } from './stream.js';
 
 /**
  * What came back from one call. `http` and `network` (no response at all) were not billed, so
- * their reservation is released; a timeout or an invalid body may have been billed and keeps it. Nothing here
- * carries a response body or the key: only a kind and a status are ever logged.
+ * their reservation is released; a timeout or `invalid` (a body that cannot be read, or one cut
+ * off after the provider began to answer) may have been billed and keeps it. Nothing here carries
+ * a response body or the key: only a kind and a status are ever logged.
  */
 export type AskResult =
   | { kind: 'answer'; text: string; usage: Usage | undefined }
@@ -79,6 +80,7 @@ export async function askModel(options: AskOptions): Promise<AskResult> {
     onText,
   } = options;
   const started = Date.now();
+  let answering = false;
   try {
     const response = await fetchImpl(chatUrl, {
       method: 'POST',
@@ -114,6 +116,7 @@ export async function askModel(options: AskOptions): Promise<AskResult> {
       await response.body?.cancel().catch(() => undefined);
       return { kind: 'http', status: response.status };
     }
+    answering = true;
     const streamed =
       stream && (response.headers?.get('content-type') ?? '').includes('text/event-stream');
     let parsed: ParsedResponse | undefined;
@@ -138,9 +141,9 @@ export async function askModel(options: AskOptions): Promise<AskResult> {
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') return { kind: 'timeout' };
-    // A body that is not JSON (an HTML error page that still said 200) is a bad response.
-    if (error instanceof SyntaxError) return { kind: 'invalid' };
-    return { kind: 'network' };
+    // Once the provider said 200 it may bill the call, even if the body is not JSON or the
+    // connection dropped halfway.
+    return { kind: answering ? 'invalid' : 'network' };
   } finally {
     if (diag) diag.elapsedMs = Date.now() - started;
   }

@@ -206,6 +206,52 @@ describe('createProgress', () => {
   });
 });
 
+describe('createProgress on a long stream', () => {
+  /** Streams `count` pieces, `msPerPiece` apart, each arriving on its own turn. */
+  async function stream(count: number, msPerPiece: number, piece: (i: number) => string) {
+    let clock = 0;
+    const shown: string[] = [];
+    const io = async (options: unknown) => {
+      shown.push(JSON.stringify(options));
+      return { id: 'r1' };
+    };
+    const progress = createProgress({
+      post: io,
+      edit: (_posted, options) => io(options),
+      now: () => clock,
+    });
+    let raw = '';
+    for (let i = 0; i < count; i++) {
+      raw += piece(i);
+      clock += msPerPiece;
+      progress.show(raw);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return shown;
+  }
+
+  it('shows the answer soon after long reasoning ends', async () => {
+    const pieces = ['<think>', ...Array.from({ length: 500 }, () => 'hmm '), '</think>'];
+    const words = Array.from({ length: 200 }, (_, i) => `w${i} `);
+    const all = [...pieces, ...words];
+    const shown = await stream(all.length, 20, (i) => all[i] ?? '');
+    // 200 words at 20 ms each are 4 seconds: about one step per `editMs`, the newest text last.
+    const steps = Math.floor((words.length * 20) / aiChat.stream.editMs);
+    expect(shown.length).toBeGreaterThanOrEqual(steps);
+    expect(shown.length).toBeLessThanOrEqual(steps + 1);
+    expect(shown.at(-1)).toContain('w120 ');
+    expect(shown.join()).not.toContain('hmm');
+  });
+
+  it('does not read the whole text again for every token', async () => {
+    // Reading every delta of this stream took over 30 seconds.
+    const tag = ['<', 'think', '>'];
+    const started = performance.now();
+    expect(await stream(aiChat.maxTokens, 10, (i) => tag[i % 3] ?? '')).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(4000);
+  });
+});
+
 describe('askModel with streaming', () => {
   const sse = (...events: string[]) =>
     new Response(events.join(''), { headers: { 'content-type': 'text/event-stream' } });

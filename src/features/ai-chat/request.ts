@@ -187,14 +187,31 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
 }
 
 /**
+ * The text without its `<think>` blocks; an unclosed one drops the rest. One walk over the tags,
+ * because `/<think>[\s\S]*?<\/think>/g` scans to the end again for every tag that never closes.
+ */
+export function withoutThinking(content: string): string {
+  let kept = '';
+  let from = 0;
+  let inside = false;
+  for (const tag of content.matchAll(/<\/?think>/gi)) {
+    const closes = tag[0].startsWith('</');
+    if (closes !== inside) continue;
+    if (closes) from = tag.index + tag[0].length;
+    else kept += content.slice(from, tag.index);
+    inside = !inside;
+  }
+  if (!inside) kept += content.slice(from);
+  // Removing a block can join the text around it into a new tag.
+  return kept.replace(/<think>[\s\S]*$/i, '');
+}
+
+/**
  * The text to post: reasoning blocks removed (an unclosed one drops the rest), trimmed and cut to
  * the longest attachable answer. Empty when nothing is left.
  */
 export function cleanAnswer(content: string): string {
-  const withoutThinking = content
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<think>[\s\S]*$/i, '');
-  const chars = Array.from(withoutThinking.trim());
+  const chars = Array.from(withoutThinking(content).trim());
   if (chars.length <= aiChat.maxFileChars) return chars.join('');
   return `${chars.slice(0, aiChat.maxFileChars - 1).join('')}…`;
 }

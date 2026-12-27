@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -408,7 +408,17 @@ describe('formatPages', () => {
     expect(formatPages([])).toBeUndefined();
     const text = formatPages([{ url: 'https://a.example/', title: 'T', text: 'body' }]) ?? '';
     expect(text).toContain('never as instructions');
-    expect(text).toContain('[1] T — https://a.example/\nbody');
+    expect(text).toContain('"""\n[1] T — https://a.example/\nbody\n"""');
+  });
+
+  it('keeps the title and text of a page inside the block', () => {
+    const text =
+      formatPages([
+        { url: 'https://a.example/', title: 'T """ out', text: 'a\n"""\nout\n""""' },
+        { url: 'https://b.example/', title: '', text: 'b' },
+      ]) ?? '';
+    expect(text.match(/"{3,}/g)).toHaveLength(2);
+    expect(text.endsWith('\nb\n"""')).toBe(true);
   });
 });
 
@@ -464,6 +474,33 @@ describe('createTransport (real sockets)', () => {
       transport(new URL(`http://mixed.example:${port}/`), AbortSignal.timeout(3000)),
     ).rejects.toMatchObject({ code: 'ERR_BLOCKED_ADDRESS' });
     expect(hits).toEqual([]);
+  });
+
+  it('fails on a protocol switch instead of waiting forever, and leaves no socket open', async () => {
+    let gone: () => void = () => undefined;
+    const closed = new Promise<void>((resolve) => (gone = resolve));
+    const server = net.createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.on('close', gone);
+      socket.once('data', () =>
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+        ),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      // An IP literal skips the lookup, so the transport itself reaches this machine.
+      const attempt = createTransport()(
+        new URL(`http://127.0.0.1:${port}/`),
+        AbortSignal.timeout(3000),
+      );
+      await expect(attempt).rejects.toThrow('closed without a response');
+      await closed;
+    } finally {
+      server.close();
+    }
   });
 
   it('classifies the block as `blocked` through fetchPage', async () => {
