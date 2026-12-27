@@ -85,7 +85,8 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
   live in `settings`); `docs/roles.md`. Commands usable as a
   user app: `install`.
 - Shared: game playback `animation`, cards, names and Confirm prompts `ui`, duration parsing
-  `duration`, periodic jobs `scheduler`, data of departed servers `guilds` and members `members`.
+  `duration`, periodic jobs `scheduler`, data of departed servers `guilds` and members `members`,
+  a user's copy of their data `privacy`.
 
 ## Before you finish
 
@@ -108,6 +109,7 @@ src/
   index.ts        entry point: env, client, image concurrency, login, shutdown, process errors
                   (an unhandled rejection is logged; an uncaught exception exits 1)
   shutdown.ts     `createShutdown` (once, bounded); `track` work, `stopOnShutdown` timers
+  cooldown.ts     `cooldownTaken`: gives a command's cooldown back when the run did not count
   healthcheck.ts  Docker HEALTHCHECK entry point (reads the heartbeat file, never starts a bot)
   client.ts       builds the SapphireClient (intents, caches, logger, mention policy, piece path)
   logger.ts       `RedactingLogger`: drops Discord request bodies, masks webhook tokens
@@ -141,6 +143,7 @@ src/
     members/      *
     moderation/   *
     presence/     the bot's rotating status
+    privacy/      *
     raid/         *
     reminders/    *
     roles/        *
@@ -184,6 +187,8 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 - Coin amounts and timestamps (epoch milliseconds, UTC) are integers.
 - Every table with a `guild_id` column is deleted with a departed server's data:
   `src/features/guilds/AGENTS.md`.
+- Every column storing a user ID is in `/privacy export` or listed with the reason it is not
+  (`src/features/privacy/AGENTS.md`; `test/privacy-export.test.ts` checks it).
 - Every column storing a channel or role ID is cleared by a cleanup registered in
   `src/features/settings/cleanup.ts`, or listed with its reason in `notCleared` in
   `test/settings-cleanup.test.ts`, which checks both.

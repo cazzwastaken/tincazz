@@ -112,6 +112,7 @@ export {
   type Ticket,
   type TicketCategory,
   type TicketPanel,
+  ticketAnswers,
   ticketChannelTaken,
   ticketPanelList,
   ticketPanelTaken,

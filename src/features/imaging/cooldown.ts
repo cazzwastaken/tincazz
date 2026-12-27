@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { type Command, container } from '@sapphire/framework';
+import type { Command } from '@sapphire/framework';
+import { cooldownTaken } from '../../cooldown.js';
 import { limits } from './config.js';
 
 /**
@@ -40,19 +41,6 @@ export function forgetImageRefunds(): void {
   refunds.clear();
 }
 
-/** One user's entry in Sapphire's cooldown precondition (`@sapphire/ratelimits`). */
-interface Bucket {
-  expires: number;
-}
-
-/** The cooldown precondition's buckets of `command`, keyed by user (the default scope). */
-function buckets(command: Command): Map<string, Bucket> | undefined {
-  const cooldown = container.stores.get('preconditions').get('Cooldown') as
-    | { buckets?: WeakMap<Command, Map<string, Bucket>> }
-    | undefined;
-  return cooldown?.buckets?.get(command);
-}
-
 /**
  * Runs an image command's `messageRun`, `chatInputRun` or `contextMenuRun` body, and gives
  * `userId` their cooldown for `command` back unless an image job started in it (`queuedJob`) or it
@@ -64,24 +52,12 @@ export async function imageCooldown<T>(
   userId: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  const taken = buckets(command)?.get(userId);
-  const expires = taken?.expires;
+  const giveBack = cooldownTaken(command, userId);
   const state: Run = { counts: false };
   try {
     return await runs.run(state, run);
   } finally {
-    // Only the cooldown this run took: a slow run can outlast it, and a later run's is not ours.
-    const held = buckets(command);
-    const current = held?.get(userId);
-    if (
-      !state.counts &&
-      current &&
-      current === taken &&
-      current.expires === expires &&
-      claimRefund(`${command.name}:${userId}`, Date.now())
-    ) {
-      held?.delete(userId);
-    }
+    if (!state.counts) giveBack(() => claimRefund(`${command.name}:${userId}`, Date.now()));
   }
 }
 

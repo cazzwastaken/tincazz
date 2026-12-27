@@ -26,6 +26,7 @@ export const utilityCommands: readonly string[] = [
   'frame',
   'help',
   'ping',
+  'privacy',
   'remind',
 ];
 
