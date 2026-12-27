@@ -11,7 +11,7 @@ and a burst summary card) and the `/settings gate` handlers (`settings-command.t
 `config.ts` (limits, burst window, DM cap, `gateRoleForbiddenPermissions`, the stricter role
 mask), `checks.ts` (role, channel overwrite and channel rules, `gateRoleTaken` for the features
 that refuse its role), `verify.ts` (the button), `kick.ts` (age kicks), `settings-command.ts` for
-`/settings gate`, then `test/gate-*.test.ts`, the `/help` moderation page,
+`/settings gate`, then `test/gate-*.test.ts`, the `/help` protection page,
 `docs/moderation.md#join-gate`.
 
 ## Discord notes

@@ -13,7 +13,7 @@ DMs between members, `status`, and `ban` for up to 200 pasted users. Nothing her
   cases, the one request, the outcome.
 - `pause.ts`: `pause`, `resume` and `status`.
 - Then `test/raid-*.test.ts`, `test/fuzz-raid-targets.test.ts` (stubs in `test/support/raid.ts`),
-  `docs/moderation.md`, `docs/moderation-live-test.md` and the `/help` moderation page.
+  `docs/moderation.md`, `docs/moderation-live-test.md` and the `/help` protection page.
 
 ## Mass ban
 
