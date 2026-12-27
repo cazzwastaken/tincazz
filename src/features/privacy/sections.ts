@@ -742,6 +742,7 @@ const protection =
 export const notExported: Readonly<Record<string, string>> = {
   'ledger.actor_id': `${staffWork}; the member's own row says \`by: staff\``,
   'moderation_cases.actor_id': staffWork,
+  'moderation_case_edits.actor_id': staffWork,
   'moderation_appeals.decided_by': staffWork,
   'tickets.claimed_by': `${staffWork}; the opener's row says \`claimedBy: staff\``,
   'tickets.closed_by': `${staffWork}; the opener's row says who by role`,

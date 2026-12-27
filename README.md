@@ -172,12 +172,15 @@ Staff tools, logs and protection; see [moderation](docs/moderation.md).
   unless staff or the server turn it off), timed bans (`/ban duration:7d`, lifted by Tincazz),
   warnings that time out, kick or ban at a given count (`/settings escalation add`),
   `/revoke-warning`, internal notes with `/note`, private case history with `/case` and `/history`
-  (also right-click a user > Apps > Mod history), and `/purge`, `/slowmode`, `/lock` and `/unlock`
-  for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
+  (also right-click a user > Apps > Mod history), `/edit-case` to correct a case's reason, and
+  `/purge`, `/slowmode`, `/lock` and `/unlock` for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
 - [Raid tools](docs/moderation.md#during-a-raid): `/raid pause` stops invites, DMs between members or
   both for up to 24 hours, `/raid resume` ends that early and `/raid status` shows it. `/raid ban`
   bans up to 200 pasted user IDs at once after you confirm, with a case for each, within your
   anti-nuke limit. Staff run them; nothing starts by itself.
+- [Join and leave log](docs/moderation.md#join-and-leave-log): `/settings logs joins` posts who joins
+  (account age, earlier cases) and who leaves to the mod log. Kicks and bans aren't reported twice,
+  and a raid becomes one summary.
 - [Dyno import](docs/moderation.md#import-dyno-history): `/settings import dyno` previews or
   imports supported legacy Dyno cases without replaying them. Staff need access to the original
   channel to see them in case history.

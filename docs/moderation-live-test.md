@@ -16,6 +16,12 @@ register in the test server. Do not run destructive drills against production me
       case and one delete request should result. Revoke Manage Messages before confirming another
       purge and verify that no messages are deleted. Move the mod log to a wider channel with
       test-only data, and verify that restricted message and AutoMod events are not copied there.
+- [ ] **Corrected reasons.** Ban a test account, run `/edit-case` on the ban and check that Discord's
+      ban list keeps the original reason. Appeal the ban and accept it: the card shows the new reason
+      and the unban goes through. As another moderator without Manage Server, the edit is refused.
+- [ ] **Join and leave log.** Turn on `/settings logs joins`. Join and leave with a test account, then
+      kick it with `/kick`, then in Discord's own menu: each removal has one card, and only the
+      voluntary leave has a leave card.
 - [ ] **Ban wipe and AutoMod.** Ban with `delete-hours` using cached and uncached messages. Compare
       Discord's audit and delete events to the mod log: check for duplicate bot-generated cards and
       confirm a later unrelated deletion is logged normally. Trigger a real AutoMod timeout. Compare

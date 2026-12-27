@@ -24,7 +24,7 @@ written by people is stored only where marked.
 | Coins and games              | Balance, daily streak and claim times, every coin change (which staff member made it, if any, and their **note**), spins, dice rolls, coinflips, per-player totals, the pot | The economy, history and leaderboards | While in the server, 30 days after leaving (below); history less, see "When data is deleted" |
 | Social counts                | Who did which `/act` to whom, how often                                                                                                                                     | `/act stats`                          | As above                                                                                     |
 | Server settings              | Channels, roles, thresholds, the prefix, **staff's AI chat instructions**, warning rules, users staff blocked from giveaways or trusted in anti-nuke                        | Configuration                         | Until changed, or the server's data is deleted                                               |
-| Moderation cases             | Target, moderator, action, **reason**, time, outcome; imported Dyno history                                                                                                 | Case history                          | Until the server's data is deleted                                                           |
+| Moderation cases             | Target, moderator, action, **reason**, time, outcome; **corrections of the reason**, who made them and when; imported Dyno history                                          | Case history                          | Until the server's data is deleted                                                           |
 | Ban appeals                  | **The appeal text**, the decision, who decided and **the reason given**                                                                                                     | One appeal per ban                    | Until the server's data is deleted                                                           |
 | Timed bans, locks, anti-nuke | User and role IDs, expiry, the ban reason, earlier channel permissions                                                                                                      | To lift, unlock or restore            | Until done or undone, or the server's data is deleted                                        |
 | Join screening               | User ID and join time of a member who still needs roles                                                                                                                     | Auto-roles after screening            | Until the roles are given or the member leaves                                               |
@@ -63,6 +63,9 @@ there, whatever the bot's database does:
 - **Logs**: moderation, settings and coin events in the channels staff pick. Message logs, when on,
   post the removed or edited text and files to the mod log, only to an audience that could already
   read the source ([details](moderation.md#message-logging-and-privacy)).
+  The join and leave log, when on, posts the ID of whoever joins or leaves, their account's age, how
+  many cases they have and how long they were a member ([details](moderation.md#join-and-leave-log)).
+  Nothing of it is stored in the database.
 - **Log channel alerts**: deleting messages from a log channel DMs the server's admins and owner
   the deleted content, its author and who deleted it when known (bursts are summarised).
 - **Tickets**: on closing, a transcript with everything said in the ticket goes to the transcript

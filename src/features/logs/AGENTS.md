@@ -13,7 +13,7 @@ Log channels (`config`, `mod`, `economy`; may share one): event types and cards,
   cleared because its channel or role was deleted (`setting_auto_cleared`).
 - `mod` gets staff actions and enforcement, including what the bot does to members on its own
   (cases, Discord audit log and AutoMod events, honeypot softbans, role changes, always-roles given
-  back, message logs). The alerts about enforcement or members go here too, not to `config`:
+  back, message logs, corrected case reasons, the join and leave log). The alerts about enforcement or members go here too, not to `config`:
   `temp_ban_blocked`, `antinuke_protection`, `escalation_skipped`, `ai_chat_failed`, and
   `reminder_created` (a channel reminder, so staff see who set it).
 - Coin events go to `economy`.

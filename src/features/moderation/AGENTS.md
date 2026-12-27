@@ -24,6 +24,10 @@ The per-user guard shared by staff actions, the timer and escalation is in `memb
 Mod log signals: message edits and deletes, the audience guard, the rate budget (AutoMod cards are
 admitted at once and sent after collecting) and Discord audit log and AutoMod events.
 
+Corrected reasons: `case-edits.ts` (the append-only `moderation_case_edits` store) and
+`case-edit-command.ts` (`/edit-case`: who may edit which case). `join-log.ts` is the join and leave
+log (`/settings logs joins`), called by the member listeners and the audit log handler.
+
 `/settings import dyno` previews or stores supported legacy Dyno cases as history only. Imported
 cases follow current read access to the original channel and never count as active warnings or
 participate in appeals.
@@ -79,6 +83,13 @@ Reserve the case before any Discord write, never replay an uncertain one. Touch
   warning escalation follows a staff action, so it names that moderator instead, runs under the
   same guard right after the warning, applies only if the moderator and the bot both pass the
   escalated action's own checks, and goes through `writeCheckedMember`, never a copy of it.
+- `moderation_cases.reason` never changes after the case is reserved: Discord's ban reason is built
+  from it (`auditReason`), and appeals, timed bans and recovery compare the two. A correction is a
+  row in `moderation_case_edits`; read it (`correctedReasons`, `caseEdits`) only to show it to staff,
+  and never spread it into a `ModerationCase`.
+- A leave is held for a few seconds (`joinLogLimits.leaveHoldMs`), then dropped when a card already
+  explains it (`removalLogged`). A new way for the bot to remove a member needs a kick or ban case, or
+  a check there. The leave log never fetches the audit log, and must not delay the listeners.
 - Anything that makes the bot delete a user's message calls `markOwnDelete` first, and any ban the
   bot sends with `deleteMessageSeconds` above 0 calls `markOwnBanPurge(guildId, userId)` first
   (`own-deletes.ts`). Both the single and the bulk delete log handlers skip marked messages.

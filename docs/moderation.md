@@ -26,6 +26,7 @@ finishing does not change any settings.
    Pick a text or announcement channel, then press **Set … to this channel**. Tincazz posts a
    permission check there and confirms the change after saving it. It will not use the join gate
    or honeypot channel for logs. Use `/settings logs clear` to remove an existing destination.
+   The page also says whether the [join and leave log](#join-and-leave-log) is on.
 2. **Message logging:** Choose **Off**, **Deleted messages, without text**, or **Edits and
    deletions, with text** to apply that mode, or skip the step. These logs only go to the mod log,
    and the [privacy checks](#message-logging-and-privacy) still apply.
@@ -59,7 +60,7 @@ one confirmation there):
 
 | Kind      | What goes there                                                                                                                                                                                                                                                        |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans, anti-nuke alerts and supported Discord-native moderation events. Optional message edit and delete logs also go here.                                                   |
+| `mod`     | Staff actions and enforcement: cases, role changes, always-roles given back, honeypot softbans, anti-nuke alerts and supported Discord-native moderation events. Optional message edit and delete logs, and the join and leave log, also go here.                      |
 | `config`  | Tincazz settings changes, automatic cleanup of deleted settings targets, and alerts about a setting the bot can't carry out (an auto-role or always-role it can't give, a blocked Hall of Fame channel, a Hall of Fame with no allowed channels), for an admin to fix. |
 | `economy` | Coin adjustments, jackpots, and economy-related member notices.                                                                                                                                                                                                        |
 
@@ -80,6 +81,7 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 | `/kick`                  | Remove a current member without banning them.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `/ban`, `/unban`         | Add or remove a ban. An explicit `user-id` works for departed users. A ban keeps the user's messages unless you pick a `delete-hours` choice: the last hour, 24 hours or 7 days. A `duration` (such as `30m`, `12h`, `7d` or `2w`, 1 minute to 365 days) makes it a [timed ban](#timed-bans) that Tincazz lifts by itself; without one the ban is permanent.                                                                                                                                         |
 | `/case`, `/history`      | Read a case by number or browse a user's history, 10 cases a page, newest first, with **Older** and **Newer** buttons. Each line shows the action, its status, the moderator, the date and the start of the reason (a note only says it has text: open it with `/case`). Use `active-warnings:true` to see only unreversed warnings. Your staff permissions are checked again on every page. Right-click a user > **Apps** > **Mod history** opens the same private history.                         |
+| `/edit-case`             | Correct the reason of a case (or the text of a note) by its number. The original stays readable; see [Correcting a reason](#correcting-a-reason).                                                                                                                                                                                                                                                                                                                                                    |
 | `/purge`                 | Check the newest `count` messages (up to 100) in one channel, optionally from one `author`, and delete eligible messages after you press **Delete messages**. Pinned messages and messages about 14 days old or older are skipped. Only the moderator who ran the command can confirm or cancel, within 2 minutes. Permissions are checked again before deletion. A bulk request reports how many messages were submitted: Discord doesn't say how many still existed when it processed the request. |
 | `/slowmode`              | Set a text channel's slowmode. `duration` takes `off` (or `0`), a number of seconds, or a duration such as `10s`, `5m` or `1h`, up to 6 hours.                                                                                                                                                                                                                                                                                                                                                       |
 | `/lock`, `/unlock`       | Deny posting and creating threads for `@everyone` in one text or announcement channel, then restore the previous permission values. Roles and members that the channel's own permissions allow to send messages or use threads, and anyone with Administrator, can still post: the reply says how many, so you can remove those allows. This is not a server lockdown.                                                                                                                               |
@@ -88,7 +90,8 @@ the routes are independent: clearing `config` doesn't send settings changes to `
 Every staff command but `/raid` also works as a `?` command (or with [your server's prefix](#command-prefix)): `?warn <user> <reason>`, `?kick <user> [reason]`,
 `?ban <user> [reason] [--duration 7d] [--delete-hours 24]`, `?unban <user-id> [reason]`,
 `?timeout <user> <duration> [reason]`, `?untimeout <user> [reason]`, `?note <user> <text>`,
-`?revoke-warning <case> [reason]`, `?case <case>`, `?history <user> [--active-warnings]`,
+`?revoke-warning <case> [reason]`, `?case <case>`, `?edit-case <case> <new reason>`,
+`?history <user> [--active-warnings]`,
 `?purge <count> [reason] [--author <user>]`, `?slowmode <duration> [reason]`, `?lock [reason]` and
 `?unlock [reason]`. Add `--channel #channel` (or put the mention right after the count or duration) to a channel command to act on another channel; a channel the bot cannot find is refused, never replaced by the current one. A reason keeps your wording, quotes and line breaks included; flags can sit before or after it, and `--delete-hours` must be 0, 1, 24 or 168. A flag the command doesn't have, or a misspelled one (`--durations`), is refused with the usage instead of ending up in the reason; put text that starts with `--` in quotes to keep it. A long dash your keyboard made from `--` works too (`—duration 7d`). Channel command reasons stop at 300 characters. A `?purge` leaves its own line and its confirmation prompt alone.
 `?case` and `?history` DM the private card to the moderator, including any staff note text, and
@@ -273,6 +276,29 @@ Discord-native moderation performed outside Tincazz can appear in the mod log bu
 Tincazz case. Delete events don't reliably say who deleted a message; they are not staff attribution.
 Case records remain in the server's database until the server's data is purged. Discord log posts
 are ordinary channel messages; decide how long to keep them and who should be able to read them.
+
+### Correcting a reason
+
+`/edit-case case:12 reason:<new reason>` fixes a typo or adds what you learned later. It changes
+what staff see in Tincazz and nothing else:
+
+- `/case` shows the new reason marked **edited**, the original, and who edited it and when.
+  `/history` shows the new reason marked _(edited)_. The mod log gets a card with both wordings (for
+  a note, only that it was edited).
+- **Discord does not change.** Its audit log and the reason in its ban list keep the original, and
+  so do cards already in the mod log. The member is not told and keeps the DM they got.
+- An [appeal](#ban-appeals) of the ban works as before. Its card shows staff the new reason, marked
+  as edited; the banned user never sees the edit.
+
+You can edit your own cases. With **Manage Server** you can also edit those of other moderators and
+the bot's automatic ones. Either way you still need the permission the case's action needs (Ban
+Members for a ban, and so on; for a channel case, in that channel, or in the server once the channel
+is gone). Someone whose only staff permission comes from a channel's own overwrites can't use the
+command, as with `/case`. You can't edit a case about yourself.
+
+A case still in progress, an imported Dyno case and an edit that changes nothing are refused. A case
+can have 10 edits; after that, add a `/note`. If two people edit at once, both edits are kept and the
+later one is shown.
 
 ## Ban appeals
 
@@ -629,6 +655,7 @@ ones it lacks. This table is what each moderation action needs, from staff and f
 | Escalate a warning                     | The escalated action's permission, and a role above the member     | The escalated action's permission, and a role above the member                         |
 | Notice a timed ban changed by hand     | None                                                               | View Audit Log                                                                         |
 | Review cases                           | A server moderation permission                                     | No additional permission                                                               |
+| Correct a case's reason                | The case's action permission; its moderator or Manage Server       | No additional permission                                                               |
 | Purge                                  | Manage Messages, View Channel, Read Message History in the channel | Manage Messages, View Channel, Read Message History in the channel                     |
 | Pause or resume invites and DMs        | Manage Server                                                      | Manage Server                                                                          |
 | Ban a list of users                    | Ban Members and Manage Server                                      | Ban Members and Manage Server                                                          |
@@ -657,8 +684,8 @@ A server moderation permission is one of **Manage Messages**, **Kick Members**, 
 or **Moderate Members**, granted at the server level.
 
 Discord hides each top-level command by default from members who lack its staff permission:
-**Manage Messages** for warnings, notes, warning revocation, cases and history; **Kick Members** for
-`/kick`; **Ban Members** for `/ban` and `/unban`; **Moderate Members** for `/timeout` and
+**Manage Messages** for warnings, notes, warning revocation, cases, case edits and history;
+**Kick Members** for `/kick`; **Ban Members** for `/ban` and `/unban`; **Moderate Members** for `/timeout` and
 `/untimeout`; **Manage Messages** for `/purge`; **Manage Channels** for `/slowmode`; **Manage
 Roles** for `/lock` and `/unlock`; and **Manage Server** for `/raid`. The **Mod history** menu uses **Manage Messages**.
 
@@ -790,6 +817,32 @@ Before each message or AutoMod card is sent, Tincazz checks that the source is s
 the intended mod log audience and that the log has not moved. It drops the card if it can't verify
 the permissions.
 In a raid or nuke, Discord's own audit log is the complete record.
+
+## Join and leave log
+
+`/settings logs joins enabled:true` (**Manage Server**, off by default) posts joins and leaves to the
+mod log:
+
+- **A join** shows the account's age (younger than 7 days is marked as new) and how many earlier
+  cases the member has here. Imported Dyno cases are not counted.
+- **A leave** shows how long they were a member, or says it is unknown when the bot had not seen
+  them since it started. It comes about 5 seconds after they left.
+- Bots are marked as bots.
+
+A kick or a ban is not reported twice. When Tincazz removed the member (a command, a warning
+escalation, the join gate or the honeypot), or the audit log says someone else did, their own card is
+the only one. Tincazz works this out from what it already knows and never asks Discord, so:
+
+- without **View Audit Log**, or when Discord sends the audit entry more than 5 seconds late, a kick
+  or ban made outside Tincazz also shows as a leave;
+- a member prune shows as leaves;
+- in a burst of kicks by someone else, a removal whose audit log card was dropped (see the cap above)
+  is not shown as a leave either.
+
+In a raid, each server gets 5 cards a minute, joins and leaves together. The rest of that minute is
+one summary: how many joined and left, the first 10 of each, and how many are bots, new accounts or
+have earlier cases. At a normal restart, held leaves and an open summary are posted first. Joins and
+leaves while the bot is offline are not logged.
 
 ## Replacing a moderation bot
 

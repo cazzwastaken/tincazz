@@ -6,7 +6,8 @@ the bot-wide DM budget (`dm-budget.ts`), the warning card and its sync (`cards.t
 (`channel.ts`, including what `@everyone` lacks to post there), the name list and name parsing
 (`names.ts`), renames and the hourly rotation job (`rename.ts`) and the `/settings honeypot`
 handlers (`settings-command.ts`, kept out of `commands/` so Sapphire does not load them).
-User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep it in step.
+User-facing behaviour is in [docs/honeypot.md](../../../docs/honeypot.md); keep it in step. The guard also
+tells the leave log that a leave was a softban (`softbannedAround`).
 
 ## Rules
 
