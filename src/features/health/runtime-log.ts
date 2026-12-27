@@ -1,6 +1,7 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
+import { stopOnShutdown } from '../../shutdown.js';
 import { type ImageJobs, imageJobs } from '../imaging/jobs.js';
 import type { Job } from '../scheduler/index.js';
 
@@ -33,18 +34,18 @@ const mb = (bytes: number) => Math.round(bytes / 1024 ** 2);
 /**
  * The hourly `runtime:` log line: how responsive the process was and what it used since the line
  * before. Numbers only, never an ID or anything a user wrote. The first tick, at startup, only
- * starts the measuring, so every line covers a full hour (the first one the startup too).
- *
- * `stop` ends the sampling at shutdown.
+ * starts the measuring, so every line covers a full hour (the first one the startup too). The
+ * sampling ends at shutdown.
  */
-export function createRuntimeLog(
+export function createRuntimeLogJob(
   sources: RuntimeSources = {
     loop: monitorEventLoopDelay({ resolution: runtimeLog.sampleMs }),
     jobs: imageJobs,
     memory: () => process.memoryUsage(),
     uptimeSeconds: () => process.uptime(),
   },
-): { job: Job; stop: () => void } {
+  onShutdown: (stop: () => void) => void = stopOnShutdown,
+): Job {
   const { loop, jobs } = sources;
   let started = false;
   let finished = 0;
@@ -73,23 +74,21 @@ export function createRuntimeLog(
   };
 
   return {
-    job: {
-      name: 'runtime-log',
-      everyMs: 0,
-      run: async (client) => {
-        if (started) {
-          const slow = loop.percentile(99) / 1e6 >= runtimeLog.warnP99Ms;
-          container.logger[slow ? 'warn' : 'info'](line(client));
-        } else {
-          loop.enable();
-          started = true;
-        }
-        loop.reset();
-        finished = jobs.finished;
-        refused = jobs.refused;
-        return true;
-      },
+    name: 'runtime-log',
+    everyMs: 0,
+    run: async (client) => {
+      if (started) {
+        const slow = loop.percentile(99) / 1e6 >= runtimeLog.warnP99Ms;
+        container.logger[slow ? 'warn' : 'info'](line(client));
+      } else {
+        loop.enable();
+        onShutdown(() => void loop.disable());
+        started = true;
+      }
+      loop.reset();
+      finished = jobs.finished;
+      refused = jobs.refused;
+      return true;
     },
-    stop: () => void loop.disable(),
   };
 }

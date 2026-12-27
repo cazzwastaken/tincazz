@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createRuntimeLog,
+  createRuntimeLogJob,
   type RuntimeSources,
   runtimeLog,
 } from '../src/features/health/runtime-log.js';
@@ -48,12 +48,13 @@ function setup() {
     memory: () => ({ rss: 210 * megabyte, heapUsed: 80 * megabyte, heapTotal: 96 * megabyte }),
     uptimeSeconds: () => uptime,
   };
-  const { job, stop } = createRuntimeLog(sources);
+  const stops: (() => void)[] = [];
+  const job = createRuntimeLogJob(sources, (stop) => stops.push(stop));
   const hour = async () => {
     uptime += 3600;
     await job.run(client, uptime * 1000);
   };
-  return { loop, jobs, job, stop, hour };
+  return { loop, jobs, job, stops, hour };
 }
 
 describe('the hourly runtime line', () => {
@@ -119,14 +120,21 @@ describe('the hourly runtime line', () => {
     expect(logger.info).toHaveBeenCalledTimes(2);
   });
 
-  it('stops sampling at shutdown', () => {
-    const { loop, stop } = setup();
-    stop();
+  it('stops sampling at shutdown', async () => {
+    const { job, loop, stops, hour } = setup();
+    await job.run(client, 0);
+    await hour();
+    expect(stops).toHaveLength(1);
+    expect(loop.disable).not.toHaveBeenCalled();
+    stops[0]?.();
     expect(loop.disable).toHaveBeenCalledTimes(1);
   });
 
   it("reads Node's own histogram in milliseconds", async () => {
-    const { job, stop } = createRuntimeLog();
+    let stop = () => {};
+    const job = createRuntimeLogJob(undefined, (given) => {
+      stop = given;
+    });
     await job.run(client, 0);
     // The histogram samples the platform's own clock, so this one wait has to be real.
     await new Promise((resolve) => setTimeout(resolve, 100));

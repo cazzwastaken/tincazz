@@ -24,7 +24,7 @@ vi.mock('../src/features/backup/index.js', () => ({
 }));
 vi.mock('../src/features/health/index.js', () => ({
   startHeartbeat: record('startHeartbeat'),
-  createRuntimeLog: record('createRuntimeLog', { job: {}, stop: () => {} }),
+  createRuntimeLogJob: record('createRuntimeLogJob', {}),
 }));
 vi.mock('../src/features/giveaways/index.js', () => ({ startGiveaways: record('startGiveaways') }));
 vi.mock('../src/features/giveaways/job.js', () => ({
