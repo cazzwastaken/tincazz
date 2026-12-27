@@ -51,7 +51,8 @@ function makeMessage(content: string, sender: string = actorId) {
     channelId: '3',
     channel: { id: '3', type: 0 },
     author: makeUser(sender),
-    member: { roles: { add: vi.fn(async () => undefined) } },
+    // As in discord.js: the cached member, null when there is none.
+    member: (cachedMembers?.get(sender) ?? world.members.get(sender) ?? null) as unknown,
     client: { user: makeUser(botId, true) },
     reply: vi.fn(async (body: { content?: string; components?: unknown[] }) => {
       replies.push(body);
@@ -343,6 +344,69 @@ describe('the prefix moderation commands', () => {
     const { text } = await prefix('timeout', `<@${targetId}> 29d`);
     expect(text).toContain('28 days');
     expect(listCases(container.db, guildId, targetId)).toEqual([]);
+  });
+});
+
+describe('a prefix command from someone without permission', () => {
+  const nobody = '100000000000000007';
+
+  it.each([
+    ['ban', `${absentId} x`],
+    ['unban', `${absentId} x`],
+    ['kick', `<@${targetId}> x`],
+    ['timeout', `<@${targetId}> 30m`],
+    ['untimeout', `<@${targetId}>`],
+    ['warn', `${absentId} x`],
+    ['note', `${absentId} x`],
+    ['revoke-warning', '1'],
+    ['history', absentId],
+    ['case', '1'],
+  ])('refuses ?%s without asking Discord anything', async (name, raw) => {
+    world.members.set(nobody, member(nobody, 1));
+    const { text, dms } = await prefix(name, raw, nobody);
+    expect(text).toContain('You need');
+    expect(dms).toEqual([]);
+    expect(world.fetch).not.toHaveBeenCalled();
+    expect(world.guild.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['purge', '5'],
+    ['slowmode', '10s'],
+    ['lock', 'raid'],
+    ['unlock', ''],
+    // Not a channel here: finding that out would take a request.
+    ['lock', '<#100000000000000009> raid'],
+  ])('refuses ?%s %s without asking Discord anything', async (name, raw) => {
+    const channel = withChannel();
+    channel.permissionsFor = () => ({ has: () => false });
+    const { text } = await prefix(name, raw);
+    expect(text).toContain('You need View Channel');
+    expect(channelFetch()).not.toHaveBeenCalled();
+    expect(world.fetch).not.toHaveBeenCalled();
+    expect(world.guild.fetch).not.toHaveBeenCalled();
+  });
+
+  it('checks an uncached sender with Discord before looking up the target', async () => {
+    world.members.set(nobody, member(nobody, 1));
+    const refused = await prefix('ban', `${absentId} x`, nobody, false);
+    expect(refused.text).toContain('You need **Ban Members**');
+    expect(world.fetch).toHaveBeenCalledExactlyOnceWith({ user: nobody, force: true });
+    expect(world.banById).not.toHaveBeenCalled();
+    // Staff are not refused for being uncached.
+    const allowed = await prefix('warn', `<@${targetId}> Spam`, actorId, false);
+    expect(allowed.text).toContain('Warned');
+  });
+
+  it('still refuses staff whose cached permissions are out of date', async () => {
+    const { message, replies } = makeMessage(`?kick <@${targetId}>`);
+    world.members.set(actorId, member(actorId, 8));
+    const command = client.stores.get('commands').get('kick') as unknown as {
+      messageRun: (m: never, a: never) => Promise<unknown>;
+    };
+    await command.messageRun(message as never, { commandContext: { commandPrefix: '?' } } as never);
+    expect(cardText(replies[0])).toContain('You need **Kick Members**');
+    expect(world.target.kick).not.toHaveBeenCalled();
   });
 });
 
