@@ -161,6 +161,27 @@ describe('the prefix parser', () => {
     });
   });
 
+  it('reads the flags after a quote that never closes, which stays in the reason', () => {
+    for (const reason of ['"spam', '“spam', '6" tall', 'a “b" c', 'said "hi" and "bye']) {
+      const ban = parsePrefixMember('ban', `${absentId} ${reason} --duration 7d`);
+      expect(ban.ok && ban.value, reason).toMatchObject({ text: reason, duration: '7d' });
+    }
+  });
+
+  it('refuses a flag that may only look quoted because another quote never closes', () => {
+    for (const reason of [
+      '"spam --duration 7d "again" ok',
+      'said "hi --duration 7d "bye" now',
+      '“spam --duration 7d “again” ok',
+      'spam "--duration 7d',
+      'spam “—duration 7d',
+      'spam "x --durations 7d" and "more',
+    ]) {
+      const ban = parsePrefixMember('ban', `${absentId} ${reason}`);
+      expect(!ban.ok && ban.error, reason).toContain('never closed');
+    }
+  });
+
   it('reads --channel for the channel commands and refuses one that is not a mention', () => {
     const lock = parsePrefixChannel('lock', 'raid --channel <#100000000000000009>');
     expect(lock.ok && lock.value).toMatchObject({

@@ -56,13 +56,23 @@ export interface PrefixToken {
   quoted: boolean;
 }
 
-/** Splits a line into tokens, keeping quoted text together and remembering where each sits. */
-export function scanPrefix(text: string): PrefixToken[] {
+/** A line's tokens, and whether a quote in it opens and never closes. */
+export interface PrefixLine {
+  tokens: PrefixToken[];
+  unclosed: boolean;
+}
+
+/**
+ * Splits a line into tokens, keeping quoted text together and remembering where each sits. A quote
+ * that never closes is a plain character (`6" tall`), so it can't hide the flags after it.
+ */
+export function scanPrefix(text: string): PrefixLine {
   const tokens: PrefixToken[] = [];
   let current = '';
   let start = -1;
   let quote: string | undefined;
   let quoted = false;
+  let unclosed = false;
   const flush = (end: number) => {
     if (start >= 0 && current) tokens.push({ text: current, start, end, quoted });
     current = '';
@@ -71,15 +81,24 @@ export function scanPrefix(text: string): PrefixToken[] {
   for (let index = 0; index < text.length; index++) {
     const char = text.charAt(index);
     if (quote) {
-      if (char === quote) quote = undefined;
-      else current += char;
+      if (char === quote) {
+        quote = undefined;
+        continue;
+      }
+      // A curly quote that opens inside another: one of the two has no end of its own.
+      if (quotePairs.get(char) === quote) unclosed = true;
+      current += char;
       continue;
     }
     if (/\s/u.test(char)) {
       flush(index);
       continue;
     }
-    const closing = quotePairs.get(char);
+    let closing = quotePairs.get(char);
+    if (closing && !text.includes(closing, index + 1)) {
+      unclosed = true;
+      closing = undefined;
+    }
     if (start < 0) {
       start = index;
       quoted = closing !== undefined;
@@ -88,12 +107,12 @@ export function scanPrefix(text: string): PrefixToken[] {
     else current += char;
   }
   flush(text.length);
-  return tokens;
+  return { tokens, unclosed };
 }
 
 /** Splits a line into tokens, keeping quoted text together. */
 export function tokenizePrefix(text: string): string[] {
-  return scanPrefix(text).map((token) => token.text);
+  return scanPrefix(text).tokens.map((token) => token.text);
 }
 
 /** The user ID a mention or a plain ID token names, or undefined when it names nobody. */
@@ -156,6 +175,16 @@ function flagName({ text, quoted }: PrefixToken): string | undefined {
   return flags.has(name.split('=', 1)[0] ?? '') ? name : undefined;
 }
 
+/** The first flag that a token's quotes, or a stray quote right before it, turn into text. */
+function quotedFlag({ text, start, end, quoted }: PrefixToken): string | undefined {
+  // Only quotes keep whitespace in a token.
+  if (!quoted && !/\s|^["“”]/u.test(text)) return undefined;
+  return text
+    .split(/\s+/u)
+    .map((word) => flagName({ text: word.replace(/^["“”]+/u, ''), start, end, quoted: false }))
+    .find((name) => name !== undefined);
+}
+
 type FlagValues = Record<string, string | boolean>;
 
 /** The span of a line that a flag (and its value) took, so a reason can skip it. */
@@ -166,12 +195,20 @@ interface Cut {
 
 /**
  * The flags of a line, and the tokens that are not flags. A flag the action does not take is refused:
- * left in the reason, a misspelled `--duration` would make a timed ban permanent.
+ * left in the reason, a misspelled `--duration` would make a timed ban permanent. So is a flag that
+ * may only look quoted because another quote was never closed (`"spam --duration 7d "again" ok`).
  */
 function readFlags(
   action: PrefixAction,
-  tokens: PrefixToken[],
+  { tokens, unclosed }: PrefixLine,
 ): PrefixParse<{ values: FlagValues; rest: PrefixToken[]; cuts: Cut[] }> {
+  const hidden = unclosed ? tokens.map(quotedFlag).find((name) => name !== undefined) : undefined;
+  if (hidden !== undefined) {
+    return {
+      ok: false,
+      error: `A quote is never closed, so I can't tell whether \`${hidden.slice(0, 40)}\` is an option or part of the reason. Close it or leave it out.`,
+    };
+  }
   const values: FlagValues = {};
   const rest: PrefixToken[] = [];
   const cuts: Cut[] = [];
