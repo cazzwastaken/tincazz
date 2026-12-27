@@ -15,8 +15,8 @@ topic needs a change to its layout first. When a page is full of characters, mov
 page it fits better instead of dropping facts: moderation holds staff actions, cases, appeals and
 logs, protection the raid tools, join gate, honeypot and anti-nuke. The tickets page reads its limits and
 permission names from `features/tickets/config.ts`; the setup page (the welcome, `/setup` step by
-step, `/settings show`, role panels, the invite's permissions) counts `botPermissions`, and owns the `setup`,
-`settings`, `invite`, `permissions`, `prefix`, `rolepanels` and `selfroles` aliases.
+step, `/settings show`, role panels, the role shop, the invite's permissions) counts `botPermissions`, and owns the `setup`,
+`settings`, `invite`, `permissions`, `prefix`, `rolepanels`, `selfroles` and `roleshop` aliases.
 
 ## Where to change things
 

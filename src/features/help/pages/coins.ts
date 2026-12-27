@@ -1,11 +1,12 @@
 import { bailout, cashback, chatReward, collect, daily } from '../../economy/config.js';
+import { streakFreeze } from '../../shop/config.js';
 import { coins } from '../../ui/index.js';
 import { type HelpPageContent, type HelpTopic, minutes, seconds } from '../page.js';
 
 export const topic: HelpTopic = {
   emoji: '🪙',
   label: 'Coins',
-  description: 'Daily, collect, bailout and where you stand',
+  description: 'Daily, collect, bailout, the shop and where you stand',
   summary: () => `Earn ${coins(daily.base)}+ a day, check your balance and the leaderboard`,
   aliases: [
     'coin',
@@ -22,6 +23,10 @@ export const topic: HelpTopic = {
     'leaderboard',
     'lb',
     'top',
+    'shop',
+    'store',
+    'streakfreeze',
+    'cosmetics',
   ],
   page,
 };
@@ -41,6 +46,13 @@ function page(prefix: string): HelpPageContent {
       [
         '### Broke?',
         `\`/bailout\`: ${coins(bailout.base)} coins plus ${coins(bailout.perStreakDay)} per daily streak day when you hold under ${coins(bailout.belowBalance)} coins, every ${minutes(bailout.cooldownMs)} minutes`,
+      ].join('\n'),
+      [
+        '### Spend',
+        `\`/shop\` (or \`${prefix}shop\`): you see the price and what you'd have left before you buy.`,
+        `**Streak freeze** (${coins(streakFreeze.price)} coins): saves your daily streak when you miss one day. You can hold one.`,
+        '**Accents, titles and badges** dress up your `/balance` and `/stats` cards in this server.',
+        "**Roles** your server's staff sell, for good or for a time. If you leave the server, a bought role is gone without a refund.",
       ].join('\n'),
       [
         '### Where you stand',
