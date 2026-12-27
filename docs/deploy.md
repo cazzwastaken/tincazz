@@ -31,10 +31,11 @@ A running server must grant **Ban Members** before anyone uses `/settings honeyp
 
 ## CI and dependency updates
 
-- `ci.yml` runs a `static` job (lint, typecheck, build, and a check that `pnpm db:generate`
-  leaves `drizzle/` unchanged) and the tests in 4 shards, gathered by the `check` job; on pull
+- `ci.yml` runs a `static` job (lint, typecheck, build, and `pnpm db:generate --check`:
+  the migrations match the schema) and the tests in 4 shards, gathered by the `check` job; on pull
   requests `docker` also builds the image. `nightly.yml` runs the tests daily with a random
-  `FUZZ_SEED`.
+  `FUZZ_SEED`; a failure opens the issue "Nightly fuzz run failed" with the seed and the replay
+  command, or comments on it while it is open. Close it once fixed.
 - `main` takes changes through a pull request with `check` and `docker` green. Keep the `check`
   job's name, and list every job that must pass in its `needs`.
 - `docker.yml` (pushes to `main` and `v*` tags) runs CI, publishes the image and, for `main`,
