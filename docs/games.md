@@ -4,13 +4,16 @@ Player-facing rules for the games. The `/help` command in Discord always shows t
 (it is built from the same config as the games), so trust it if this page ever disagrees.
 
 Everyone starts with 1,000 coins. Earn more with `/daily`, `/collect`, `/bailout` and by chatting;
-see `/help topic:coins`. `?daily`, `?collect` and `?bailout` work too (with your server's prefix).
+see `/help topic:coins`. Staff with Manage Server can change a member's balance with `/eco give` and
+`/eco take` (`user`, `amount` up to 1,000,000 and a `reason`), logged to the economy log; `take` is
+refused when the member has fewer coins. `?daily`, `?collect` and `?bailout` work too (with your server's prefix).
 The daily card has a **Collect** button and a **Remind me** button (see
 [reminders](reminders.md#daily-reminder)), which only the person who claimed can press. `/daily`
 also pays back 10% of the previous UTC day's net gambling loss, at most 0.5% of what you staked that
 day and 1,000 coins, so it softens a bad day without making big losing bets pay. Games are available
 in every channel by default. Server admins can limit them to certain channels with `/settings games
-add`; threads follow their parent channel. Removing or deleting the last allowed channel pauses
+add`; threads follow their parent channel. `/settings games remove` takes a channel off the list.
+Removing or deleting the last allowed channel pauses
 games across the server. To resume, allow another channel or use `/settings games reset` to allow
 every channel again. The bot notifies the configured config log when a game channel is deleted,
 unless that log channel was deleted too.
@@ -48,8 +51,8 @@ spins with no cooldown. `?gamba` replies with the reels and no buttons.
 
 - The pot starts at 10,000 coins and never drops below that seed.
 - Bets of 100 or less add nothing to it. Bets over 100 add 3% of the whole bet, rounded down.
-- A **cpp triple** wins the pot and the server's jackpot role (set by staff with `/settings jackpot set`; no role is
-  given until one is set), plus the 100x payout.
+- A **cpp triple** wins the pot and the server's jackpot role (set by staff with `/settings jackpot set role:@Jackpot`; no role is
+  given until one is set, and `/settings jackpot clear` stops giving it), plus the 100x payout.
 - A **python triple** also takes 8% of the pot above the seed, on top of its 25x payout. Pairs and
   yt triples take nothing from the pot.
 - Pot prizes are full-sized at bets of 500 or more and scale by `bet / 500` below that.
@@ -60,13 +63,18 @@ spins with no cooldown. `?gamba` replies with the reels and no buttons.
 
 ## Coinflip
 
-`/coinflip bot|challenge|open [bet] [side]`, or `?coinflip` (aliases `?cf`, `?flip`).
+| Command                                     | What it does                                            |
+| ------------------------------------------- | ------------------------------------------------------- |
+| `/coinflip bot [bet] [side]`                | Flips against the bot.                                  |
+| `/coinflip challenge opponent [bet] [side]` | Challenges a member, who has 60 seconds to accept.      |
+| `/coinflip open [bet] [side]`               | Posts a flip that anyone can accept within 120 seconds. |
+
+`?coinflip` (aliases `?cf`, `?flip`) does the same from a message, with the arguments in any order:
+`?cf 100 t` flips against the bot, `?cf @member 50 heads` challenges, `?cf open 100` is for anyone.
 
 - Bets run from 10 to 10,000 coins (default 10). Pick `heads` or `tails`.
-- **bot**: flip against the bot.
-- **challenge**: challenge a member. They have 60 seconds to accept. Right-clicking a member, then
-  **Apps**, then **Coinflip challenge** sends one for 10 coins on heads.
-- **open**: anyone can accept within 120 seconds.
+- Right-clicking a member, then **Apps**, then **Coinflip challenge** sends a challenge for 10 coins
+  on heads.
 - Pending challenges keep their original deadline across bot restarts. If they expire while the
   bot is offline, it updates the cards when it comes back.
 - Against a member the winner takes the pool minus a 3% rake (at least 1 coin) that goes into the
@@ -82,7 +90,6 @@ spins with no cooldown. `?gamba` replies with the reels and no buttons.
   included; cancel one or wait for it to expire to post another.
 - A finished challenge has a **Rematch** button. Either player can press it: the first press
   challenges the other for the same bet and removes the button.
-- From a message, arguments go in any order: `?cf 100 t`, `?cf @member 50 heads`, `?cf open 100`.
 
 ## Dice
 

@@ -36,7 +36,8 @@ Rules and payouts: [games](docs/games.md).
 - `/stats` and `/leaderboard`: profiles and top-10 boards (right-click a user > Apps > Balance or
   Stats for theirs). Also `?stats` / `?rank` / `?profile` and `?top` / `?lb` / `?leaderboard`
   (`?top dice`).
-- `/eco`: staff with Manage Server give or take coins (logged to the economy log).
+- `/eco give` and `/eco take`: staff with Manage Server change a member's coins (logged to the
+  economy log).
 
 ### Images
 
@@ -134,6 +135,7 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
   roles, the jackpot role, the channels games may be played in, AI chat, the Hall of Fame, the
   honeypot, the join gate and ban appeals. `/settings show` lists everything, anti-nuke and tickets
   included, with any problems first.
+- `/settings autorole add` gives new members or new bots a role when they join.
 - `/settings alwaysrole add`: give a role to current and future human members after membership
   screening and restore it when removed (Manage Server and Manage Roles); `remove` stops
   enforcement and leaves existing assignments in place.
@@ -143,7 +145,7 @@ budget, a per-user cooldown and a global rate limit keep the cost bounded. See
   there, and you run the command again to finish it. Auto-roles, always-roles, the jackpot role and bulk changes are
   limited to roles without moderator permissions: the moderation permissions, plus Manage
   Nicknames, Threads, Events and Expressions, Mute, Deafen and Move Members, and View Audit Log.
-  `/role add` and `remove` need you to hold any of those the role grants.
+  `/role add` and `remove` need you to hold any of those the role grants. See [roles](docs/roles.md).
 
 ### Support tickets
 
