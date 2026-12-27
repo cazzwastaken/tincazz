@@ -1,12 +1,14 @@
 // `pnpm db:regenerate --name <change>`: replaces this branch's migrations with one generated on top of
 // origin/main's. A migration must be the newest when it merges, so this is what to run after
 // rebasing onto a main that gained one, also while its journal still has conflict markers.
+// `--base <branch>` is for a branch stacked on another one whose migrations are not on main yet.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { parseArgs } from 'node:util';
 import { generate, isTerminal, type Outcome, report, withStage } from './db-generate.js';
 import { git } from './git.js';
 
-const base = 'origin/main';
+const main = 'origin/main';
 
 const statementsOf = (sql: string) =>
   sql
@@ -56,27 +58,35 @@ function install(root: string, own: readonly string[], stage: string): void {
 
 const refused = (reason: string): Outcome => ({ kind: 'failed', reason });
 
-export function regenerate(root: string, name: string | undefined, interactive: boolean): Outcome {
+export function regenerate(
+  root: string,
+  name: string | undefined,
+  interactive: boolean,
+  base: string = main,
+): Outcome {
   if (!name || name.startsWith('-')) {
-    return refused('Name the migration: pnpm db:regenerate --name <change>');
+    return refused('Name the migration: pnpm db:regenerate --name <change> [--base <branch>]');
   }
-  if (!git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`)) {
-    return refused(`There is no ${base} here. Run \`git fetch origin\` first.`);
+  // A stacked branch has to be on top of main too: main may have gained a migration its base lacks.
+  for (const ref of new Set([main, base])) {
+    if (!git(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`)) {
+      return refused(`There is no ${ref} here. Run \`git fetch origin\` first.`);
+    }
+    if (!git(root, 'merge-base', '--is-ancestor', ref, 'HEAD')) {
+      return refused(
+        `This branch is not on top of ${ref}, so the new migration could still be older than one there. Run \`git rebase ${ref}\` first.`,
+      );
+    }
   }
-  if (!git(root, 'merge-base', '--is-ancestor', base, 'HEAD')) {
-    return refused(
-      `This branch is not on top of ${base}, so the new migration could still be older than one there. Run \`git rebase ${base}\` first.`,
-    );
-  }
-  const onMain = new Map<string, Buffer>();
+  const onBase = new Map<string, Buffer>();
   const listed = git(root, 'ls-tree', '-r', '-z', '--name-only', base, '--', 'drizzle');
   for (const path of (listed?.toString('utf8') ?? '').split('\0').filter(Boolean)) {
     const content = git(root, 'show', `${base}:${path}`);
     if (!content) return refused(`Could not read ${path} of ${base}.`);
-    onMain.set(path, content);
+    onBase.set(path, content);
   }
   // Those have run in production, or will before this branch does: they are never ours to change.
-  const changed = [...onMain].filter(
+  const changed = [...onBase].filter(
     ([path, content]) => path.endsWith('.sql') && !working(root, path)?.equals(content),
   );
   if (changed.length > 0) {
@@ -85,14 +95,14 @@ export function regenerate(root: string, name: string | undefined, interactive: 
     );
   }
 
-  const own = migrationFiles(root).filter((path) => !onMain.has(path));
+  const own = migrationFiles(root).filter((path) => !onBase.has(path));
   const old = own
     .filter((path) => path.endsWith('.sql'))
     .map((path) => ({ path, sql: readFileSync(join(root, path), 'utf8') }));
 
   const outcome = withStage((stage) => {
-    // The journal, and a snapshot whose number both sides used, go back to what main has.
-    writeFiles(stage, onMain);
+    // The journal, and a snapshot whose number both sides used, go back to what the base has.
+    writeFiles(stage, onBase);
     const result = generate(root, ['--name', name], interactive, stage);
     if (result.kind !== 'failed') install(root, own, stage);
     return result;
@@ -120,13 +130,8 @@ export function regenerate(root: string, name: string | undefined, interactive: 
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const args = process.argv.slice(2);
-  const [flag, name] = args;
-  report(
-    regenerate(
-      process.cwd(),
-      flag === '--name' && args.length === 2 ? name : undefined,
-      isTerminal(),
-    ),
-  );
+  const { values } = parseArgs({
+    options: { name: { type: 'string' }, base: { type: 'string' } },
+  });
+  report(regenerate(process.cwd(), values.name, isTerminal(), values.base));
 }
