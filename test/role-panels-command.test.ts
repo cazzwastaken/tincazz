@@ -433,6 +433,33 @@ describe('keeping panels posted and tidy', () => {
     expect(world.panelChannel.send).toHaveBeenCalledTimes(3);
   });
 
+  it('posts at startup what went missing while the bot was off', async () => {
+    const deleted = await postedRolePanel(db, { roles: [red] });
+    forget(deleted.messageId);
+    // Cut off between saving the panel and posting it.
+    const unposted = createRolePanel(
+      db,
+      ids.guild,
+      { channelId: ids.panelChannel, title: 'B', description: '', style: 'menu', mode: 'any' },
+      1,
+    );
+    if (unposted === 'full') throw new Error('panel limit');
+    const kept = await postedRolePanel(db, { roles: [blue] });
+    client.guilds.cache.set(ids.guild, world.asGuild);
+    try {
+      await rolePanelCards.ensureAll(0);
+    } finally {
+      client.guilds.cache.delete(ids.guild);
+    }
+    const messageOf = (panelId: number) => getRolePanel(db, ids.guild, panelId)?.messageId;
+    const sent = world.panelChannel.history.map(({ id }) => id);
+    expect(messageOf(deleted.panelId)).not.toBe(deleted.messageId);
+    expect(sent).toContain(messageOf(deleted.panelId));
+    expect(sent).toContain(messageOf(unposted.id));
+    expect(messageOf(kept.panelId)).toBe(kept.messageId);
+    expect(world.panelChannel.send).toHaveBeenCalledTimes(4);
+  });
+
   it('takes a deleted role off its panel, redraws the card and says so', async () => {
     const log = configLog(client, db);
     const { panelId, messageId } = await postedRolePanel(db);
@@ -521,6 +548,16 @@ describe('the largest panels', () => {
     expect(text.length).toBeLessThan(4_000);
     // Nothing was cut: the hint after the text is still there.
     expect(text).toContain('You can have one of these.');
+  });
+
+  it.each(['buttons', 'menu'] as const)('post with labels full of emoji on %s', async (style) => {
+    const { panelId } = await postedRolePanel(db, { roles: [], style });
+    // Discord takes 80 of them in the option; a button holds 80 UTF-16 units, so half.
+    expect(await offer(panelId, red, { label: '😀'.repeat(80) })).toBe(
+      `Members can now give themselves <@&${red}> on **Colours** in <#${ids.panelChannel}>.`,
+    );
+    const shown = JSON.stringify(world.panelChannel.messages.edit.mock.calls.at(-1)?.[1]);
+    expect(shown).toContain(`"${'😀'.repeat(39)}…"`);
   });
 
   it('keep the list and one panel in full within a message', () => {

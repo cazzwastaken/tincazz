@@ -7,7 +7,7 @@ import {
   StringSelectMenuOptionBuilder,
 } from 'discord.js';
 import type { RolePanelMode } from '../../db/schema.js';
-import { staffText } from '../moderation/staff-text.js';
+import { clip, staffText } from '../moderation/staff-text.js';
 import { accents, longCard } from '../ui/index.js';
 import { rolePanelLimits } from './config.js';
 import { encodeRolePanelId } from './custom-ids.js';
@@ -37,7 +37,9 @@ export function rolePanelCard(
   if (roles.length === 0) return container;
   if (panel.style === 'menu') {
     const options = roles.map((role) => {
-      const option = new StringSelectMenuOptionBuilder().setLabel(role.label).setValue(role.roleId);
+      const option = new StringSelectMenuOptionBuilder()
+        .setLabel(clip(role.label, rolePanelLimits.labelMax))
+        .setValue(role.roleId);
       if (role.emoji) option.setEmoji(role.emoji);
       return option;
     });
@@ -54,7 +56,7 @@ export function rolePanelCard(
     const buttons = roles.slice(start, start + rolePanelLimits.buttonsPerRow).map((role) => {
       const button = new ButtonBuilder()
         .setCustomId(encodeRolePanelId({ kind: 'button', guildId, panelId, roleId: role.roleId }))
-        .setLabel(role.label)
+        .setLabel(clip(role.label, rolePanelLimits.labelMax))
         .setStyle(ButtonStyle.Secondary);
       if (role.emoji) button.setEmoji(role.emoji);
       return button;
