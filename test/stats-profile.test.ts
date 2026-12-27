@@ -34,6 +34,7 @@ describe('playerProfile', () => {
       balance: 1000,
       rank: 1,
       dailyStreak: 0,
+      streakFreeze: false,
       spins: 0,
       wins: 0,
       jackpots: 0,

@@ -42,6 +42,26 @@ export type EconomyEvent =
       potWon: number;
       roleAssigned: boolean;
     }
+  /** A role bought or renewed in the shop, once the member has it. */
+  | {
+      type: 'shop_role_bought';
+      userId: string;
+      roleId: string;
+      price: number;
+      purchaseId: number;
+      renewed: boolean;
+      /** When it is taken back; absent: never. */
+      expiresAt?: number;
+    }
+  /** A role purchase paid back because the member did not get the role. */
+  | {
+      type: 'shop_role_refunded';
+      userId: string;
+      roleId: string;
+      price: number;
+      purchaseId: number;
+      cause: 'refused' | 'absent' | 'role-deleted';
+    }
   | { type: 'member_departed'; userId: string; balance: number; purgeAt: number }
   | { type: 'member_restored'; userId: string; balance: number }
   | {
@@ -208,6 +228,7 @@ export type ConfigEvent =
         | 'autorole'
         | 'always_role'
         | 'jackpot_role'
+        | 'shop_role'
         | 'log_channel'
         | 'honeypot'
         | 'game_channel'
@@ -279,6 +300,17 @@ export type ConfigEvent =
   | { type: 'hall_cleared'; actorId: string; fromChannelId: string }
   | { type: 'hall_threshold'; actorId: string; from: number; to: number }
   | { type: 'hall_allowed_added' | 'hall_allowed_removed'; actorId: string; channelId: string }
+  | {
+      type: 'shop_role_set';
+      actorId: string;
+      roleId: string;
+      price: number;
+      durationMs: number | null;
+      previous?: { price: number; durationMs: number | null };
+    }
+  | { type: 'shop_role_removed'; actorId: string; roleId: string }
+  /** Timed shop roles that can't be taken back; once per blocked episode of the role. */
+  | { type: 'shop_role_expiry_blocked'; roleId: string; waiting: number; reason: string }
   | { type: 'alwaysrole_added' | 'alwaysrole_removed'; actorId: string; roleId: string }
   | {
       type: 'moderation_dm_changed';

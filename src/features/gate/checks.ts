@@ -19,6 +19,7 @@ import {
   type RoleFacts,
 } from '../settings/autorole.js';
 import { autoRoles, jackpotRoleId, logChannelId } from '../settings/store.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { ticketChannelTaken } from '../tickets/store.js';
 import {
   gateChannelPermissions,
@@ -113,7 +114,10 @@ export function gateRoleProblem(
   if (jackpotRoleId(db, guildId) === id) {
     return `<@&${id}> is the gamba jackpot role. Pick a role used only for verification.`;
   }
-  return rolePanelRoleTaken(db, guildId, id, verificationRole);
+  return (
+    rolePanelRoleTaken(db, guildId, id, verificationRole) ??
+    shopRoleTaken(db, guildId, id, verificationRole)
+  );
 }
 
 /** The refusal for another feature asked to hand out the verification role, or undefined. */

@@ -36,6 +36,7 @@ import {
   rolePanelCommand,
   rolePanelWorld,
 } from './support/role-panels.js';
+import { boughtRole, sellRole } from './support/shop-roles.js';
 import { answer, configLog, discordError, ids, interact, seedPanel } from './support/tickets.js';
 
 const { red, blue, green, senior } = roleIds;
@@ -201,6 +202,8 @@ describe('/rolepanels role add', () => {
       () => setGiveawaySettings(db, ids.guild, { managerRoleId: red }, 1),
       'the giveaway manager role',
     ],
+    ['the shop sells', () => sellRole(db, red), 'is sold in the role shop'],
+    ['the shop still has to take back', () => boughtRole(db, red, ids.admin), 'for a limited time'],
   ])('refuses a role %s', async (_name, arrange, why) => {
     const { panelId } = await postedRolePanel(db, { roles: [] });
     arrange();

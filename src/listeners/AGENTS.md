@@ -55,6 +55,8 @@ every exported class is a piece and names itself in its constructor. Current gro
   giveaways, whose cards recount (`giveaway-member-leave.ts`). Ready starts the giveaway runner
   and registers the `giveaway-prune` job; `role-delete.ts` clears a deleted role from the giveaway
   settings. See `src/features/giveaways/AGENTS.md`.
+- Role shop: Ready starts its timer (`startShopRoleTimer`) synchronously, before any press, and
+  `member-leave.ts` ends what the member had bought. See `src/features/shop/AGENTS.md`.
 - AI chat (`ai-chat.ts`): a thin listener that hands a direct @-mention to
   `features/ai-chat`; it returns at once when no API key is set. `ai-chat-question-delete.ts` and
   `ai-chat-question-bulk-delete.ts` delete the answer (and turn) of a deleted question, with or

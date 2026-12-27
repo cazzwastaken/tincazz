@@ -13,6 +13,7 @@ const profile: PlayerProfile = {
   balance: 12_345,
   rank: 3,
   dailyStreak: 3,
+  streakFreeze: false,
   spins: 120,
   wins: 42,
   jackpots: 1,

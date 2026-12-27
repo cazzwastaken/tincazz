@@ -15,6 +15,7 @@ import { logMod } from '../logs/index.js';
 import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { botCannotAssign } from '../settings/autorole.js';
 import { memberRoleForbiddenPermissions } from '../settings/config.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
   giveaway,
@@ -178,7 +179,8 @@ function winnerRoleProblem(interaction: Cached, db: Db, role: Role): string | un
   }
   return (
     gateRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role') ??
-    rolePanelRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role')
+    rolePanelRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role') ??
+    shopRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role')
   );
 }
 

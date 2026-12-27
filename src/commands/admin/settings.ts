@@ -85,6 +85,8 @@ import {
 import { defaultPrefix, prefixRules } from '../../features/settings/prefix.js';
 import { prefixClearCommand, prefixSetCommand } from '../../features/settings/prefix-command.js';
 import { buildSettingsView } from '../../features/settings/view.js';
+import { minPrice, shopRoles } from '../../features/shop/config.js';
+import { shopAddCommand, shopRemoveCommand } from '../../features/shop/settings-command.js';
 import { cardReply, errorReply } from '../../features/ui/index.js';
 
 /**
@@ -106,6 +108,7 @@ export const handlers: Record<string, Record<string, SettingsHandler>> = {
   alwaysrole: { add: alwaysRoleAddCommand, remove: alwaysRoleRemoveCommand },
   prefix: { set: prefixSetCommand, clear: prefixClearCommand },
   jackpot: { set: jackpotSetCommand, clear: jackpotClearCommand },
+  shop: { add: shopAddCommand, remove: shopRemoveCommand },
   games: { add: gamesAddCommand, remove: gamesRemoveCommand, reset: gamesResetCommand },
   aichat: {
     set: aiChatSetCommand,
@@ -439,6 +442,37 @@ export class SettingsCommand extends Command {
             )
             .addSubcommand((sub) =>
               sub.setName('clear').setDescription('Stop giving a role for gamba jackpots'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('shop')
+            .setDescription('Roles members buy with coins in /shop')
+            .addSubcommand((sub) =>
+              sub
+                .setName('add')
+                .setDescription('Sell a role, or change its price and duration')
+                .addRoleOption(roleOption)
+                .addIntegerOption((o) =>
+                  o
+                    .setName('price')
+                    .setDescription(`Coins it costs (at least ${minPrice})`)
+                    .setRequired(true)
+                    .setMinValue(minPrice)
+                    .setMaxValue(shopRoles.maxPrice),
+                )
+                .addStringOption((o) =>
+                  o
+                    .setName('duration')
+                    .setDescription('How long it lasts, like 30d or 2w (empty: for good)')
+                    .setMaxLength(memberLimits.durationLength),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('remove')
+                .setDescription('Stop selling a role (buyers keep their time)')
+                .addRoleOption(roleOption),
             ),
         )
         .addSubcommandGroup((group) =>

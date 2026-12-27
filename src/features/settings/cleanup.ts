@@ -10,6 +10,7 @@ import { logConfig } from '../logs/send.js';
 import { forgetChannelLock } from '../moderation/channel-locks.js';
 import { rolePanelChannelCleanup, rolePanelRoleCleanup } from '../role-panels/cleanup.js';
 import { removeAlwaysRole } from '../roles/store.js';
+import { shopRoleCleanup } from '../shop/cleanup.js';
 import {
   ticketChannelDeleted,
   ticketRoleDeleted,
@@ -231,6 +232,7 @@ export const roleCleanups: readonly RoleCleanup[] = [
   ticketRoleCleanup,
   rolePanelRoleCleanup,
   autoRoleCleanup,
+  shopRoleCleanup,
 ];
 
 /**

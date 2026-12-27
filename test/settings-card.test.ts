@@ -20,6 +20,7 @@ import {
   settingsSectionIds,
   settingsSectionText,
 } from '../src/features/settings/index.js';
+import { shopRoles } from '../src/features/shop/config.js';
 
 const id = (n: number) => String(n).padStart(20, '9');
 const ids = (count: number, from: number) => Array.from({ length: count }, (_, i) => id(from + i));
@@ -100,6 +101,12 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
       reachGaps: ['View Channel', 'Send Messages', 'Attach Files'],
     },
     jackpotRole: { roleId: id(2), problem: roleProblems[0] },
+    shopRoles: Array.from({ length: shopRoles.maxItems }, (_, i) => ({
+      roleId: id(i),
+      price: shopRoles.maxPrice,
+      durationMs: shopRoles.maxDurationMs,
+      problem: roleProblems[0],
+    })),
     prefix: { custom: '[{]^!', default: '?????' },
     antinuke: {
       settings: { enabled: true, threshold: 50, windowSeconds: 600, mode: 'quarantine' },
@@ -196,6 +203,7 @@ function emptyView(): SettingsView {
     honeypot: { kicks: 0, rotation: 'off' },
     gate: { minAgeDays: 0, ageAction: 'kick' },
     jackpotRole: {},
+    shopRoles: [],
     prefix: { default: '?' },
     antinuke: {
       settings: { enabled: false, threshold: 5, windowSeconds: 60, mode: 'quarantine' },

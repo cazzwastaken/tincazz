@@ -70,7 +70,7 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and update its guide.
 
 - Gamba or dice odds: `gamba`, `dice`; `docs/games.md`.
-- Coin faucet, or a new way to earn or spend: `economy`; `docs/games.md`, `/help coins`.
+- Coin faucet, or a new way to earn: `economy`; to spend: `shop`. `docs/games.md`, `/help coins`.
 - Giveaways: `giveaways`; `docs/giveaways.md`.
 - Image source, op, effect, template or quote: `imaging`; `docs/effects.md`, `docs/templates.md`,
   `docs/quotes.md`.
@@ -152,6 +152,7 @@ src/
     scheduler/    *
     settings/     *
     setup/        *
+    shop/         *
     social/       *
     stats/        *
     tickets/      *

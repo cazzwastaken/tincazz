@@ -13,6 +13,7 @@ import {
   playerArg,
 } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
+import { equippedLook } from '../../features/shop/index.js';
 import { leaderboardRank } from '../../features/stats/index.js';
 import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
 
@@ -85,6 +86,6 @@ export class BalanceCommand extends Command {
             rank: leaderboardRank(db, guildId, 'coins', target.id)?.rank,
           }
         : undefined;
-    return cardReply(balanceCard(target.id, summary));
+    return cardReply(balanceCard(target.id, summary, equippedLook(db, guildId, target.id)));
   }
 }

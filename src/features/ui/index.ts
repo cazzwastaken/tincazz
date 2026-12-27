@@ -69,6 +69,18 @@ export function messageErrorReply(text: string) {
   return { ...cardReply(card(accents.error, text)), allowedMentions: { parse: [] } };
 }
 
+/** What a player wears on their cards, bought in `/shop` (`equippedLook`); all from a fixed list. */
+export interface PlayerLook {
+  accent?: number;
+  title?: string;
+  badge?: string;
+}
+
+/** A player's mention with their badge and, in italics, their title. */
+export function playerName(userId: string, { badge, title }: PlayerLook): string {
+  return `<@${userId}>${badge ? ` ${badge}` : ''}${title ? ` *${title}*` : ''}`;
+}
+
 export function coins(amount: number): string {
   return amount.toLocaleString('en-US');
 }

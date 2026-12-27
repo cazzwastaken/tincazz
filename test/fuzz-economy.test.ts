@@ -1,7 +1,18 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { closeDatabase, type Db } from '../src/db/index.js';
-import { flipSides, flips, ledger, pots, rolls, spins, wallets } from '../src/db/schema.js';
+import {
+  flipSides,
+  flips,
+  ledger,
+  pots,
+  rolls,
+  shopCosmetics,
+  shopRoleItems,
+  shopRolePurchases,
+  spins,
+  wallets,
+} from '../src/db/schema.js';
 import { settleBotFlip, settleChallenge } from '../src/features/coinflip/index.js';
 import { type DiceCall, settleRoll } from '../src/features/dice/index.js';
 import {
@@ -28,11 +39,33 @@ import { InvalidBetError, settleSpin } from '../src/features/gamba/index.js';
 import { maxPotWin, potContribution } from '../src/features/gamba/pot.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import { markDeparted, markPresent, members } from '../src/features/members/index.js';
+import {
+  buyCosmetic,
+  buyStreakFreeze,
+  endPurchasesOf,
+  findCosmetic,
+  freezeOffer,
+  latestPurchase,
+  ownedCosmetics,
+  ShopError,
+  setShopRole,
+  shopRoleItemList,
+  streakFreeze,
+  wearCosmetic,
+} from '../src/features/shop/index.js';
+import {
+  activatePurchase,
+  refundPurchase,
+  renewPurchase,
+  reservePurchase,
+  roleOffer,
+} from '../src/features/shop/role-purchase.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
 import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const guilds = ['1', '2'] as const;
+const shopRole = '77';
 const users = ['3', '4', '123456789012345678'] as const;
 const who = fc.record({ guildId: fc.constantFrom(...guilds), userId: fc.constantFrom(...users) });
 
@@ -91,6 +124,39 @@ const diceCalls: DiceCall[] = [
   ...[2, 3, 4, 5, 6, 8, 9, 10, 11, 12].map((target) => ({ kind: 'exact' as const, target })),
 ];
 
+/** Every way to spend in the shop. */
+const shopOps = (buyer: typeof who) => [
+  // `stale` presses an old card: another price, or another daily claim.
+  fc.record({
+    kind: fc.constant('buyFreeze' as const),
+    who: buyer,
+    stale: fc.constantFrom('no' as const, 'no' as const, 'price' as const, 'token' as const),
+  }),
+  fc.record({
+    kind: fc.constant('buyCosmetic' as const),
+    who: buyer,
+    // Few enough that a second purchase of the same one comes up; one is not in the catalogue.
+    item: fc.constantFrom('accent-rose', 'accent-mint', 'badge-clover', 'badge-unknown'),
+    stale: fc.boolean(),
+  }),
+  fc.record({
+    kind: fc.constant('wear' as const),
+    who: buyer,
+    item: fc.constantFrom('accent-rose', 'accent-mint', 'badge-clover', 'badge-unknown'),
+    on: fc.boolean(),
+  }),
+  // The role shop: staff list or reprice, a member buys or renews, Discord answers, time runs out.
+  fc.record({
+    kind: fc.constant('listRole' as const),
+    who: buyer,
+    price: fc.constantFrom(500, 900),
+    durationMs: fc.constantFrom(3_600_000, 86_400_000, null),
+  }),
+  fc.record({ kind: fc.constant('buyRole' as const), who: buyer, stale: fc.boolean() }),
+  fc.record({ kind: fc.constant('settleRole' as const), who: buyer, given: fc.boolean() }),
+  fc.record({ kind: fc.constant('endRole' as const), who: buyer }),
+];
+
 const op = fc.oneof(
   fc.record({ kind: fc.constant('wager' as const), who, reels, bet: betText }),
   fc.record({
@@ -122,6 +188,7 @@ const op = fc.oneof(
   fc.record({ kind: fc.constant('daily' as const), who }),
   fc.record({ kind: fc.constant('bailout' as const), who }),
   fc.record({ kind: fc.constant('collect' as const), who }),
+  ...shopOps(who),
   fc.record({ kind: fc.constant('chat' as const), who }),
   fc.record({
     kind: fc.constant('admin' as const),
@@ -293,9 +360,102 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       expect(walletDelta(db, mark) + potGain, 'a challenge conserves coins').toBe(0);
       return;
     }
-    case 'daily':
-      claimDaily(db, guildId, userId, now);
+    case 'daily': {
+      const before = findWallet(db, guildId, userId);
+      const missed =
+        before?.lastDailyAt == null ? undefined : utcDay(now) - utcDay(before.lastDailyAt) - 1;
+      const claim = claimDaily(db, guildId, userId, now);
+      const saves = missed === 1 && before?.streakFreeze === true;
+      expect(claim.freezeUsed, 'a freeze is used for exactly one missed day').toBe(saves);
+      expect(claim.streak).toBe(missed === 0 || saves ? (before?.dailyStreak ?? 0) + 1 : 1);
+      expect(findWallet(db, guildId, userId)?.streakFreeze).toBe(
+        before?.streakFreeze === true && !saves,
+      );
       return;
+    }
+    case 'buyCosmetic': {
+      const buyer = { guildId, userId };
+      const before = findWallet(db, guildId, userId)?.balance ?? startingBalance;
+      const had = ownedCosmetics(db, buyer);
+      const price = findCosmetic(step.item)?.price ?? 1;
+      const shown = { price: step.stale ? price + 1 : price, token: '0' };
+      const balance = buyCosmetic(db, buyer, step.item, shown, now);
+      expect(step.stale, 'an old price never buys').toBe(false);
+      expect(had.has(step.item), 'a cosmetic is bought once').toBe(false);
+      expect(balance).toBe(before - price);
+      expect(ownedCosmetics(db, buyer).get(step.item)).toBe(true);
+      return;
+    }
+    case 'listRole': {
+      const { price, durationMs } = step;
+      setShopRole(db, { guildId, roleId: shopRole, price, durationMs }, now);
+      return;
+    }
+    case 'buyRole': {
+      const buyer = { guildId, userId };
+      const item = shopRoleItemList(db, guildId)[0];
+      if (!item) return;
+      const latest = latestPurchase(db, buyer, shopRole);
+      const renews = latest?.status === 'active';
+      const offer = roleOffer(item, latest, renews ? 'renew' : 'buy');
+      const shown = step.stale ? { ...offer, price: offer.price - 1 } : offer;
+      const before = findWallet(db, guildId, userId)?.balance ?? startingBalance;
+      const paid = (renews ? renewPurchase : reservePurchase)(db, buyer, item.id, shown, now);
+      expect(step.stale, 'an old price never buys').toBe(false);
+      expect(latest?.status, 'a purchase waiting for Discord blocks another').not.toBe('pending');
+      expect(paid.balance).toBe(before - item.price);
+      if (renews) expect(paid.purchase.id).toBe(latest.id);
+      // The same press again, from another device or a double click.
+      expect(() =>
+        (renews ? renewPurchase : reservePurchase)(db, buyer, item.id, shown, now),
+      ).toThrow(ShopError);
+      return;
+    }
+    case 'settleRole': {
+      const latest = latestPurchase(db, { guildId, userId }, shopRole);
+      if (!latest) return;
+      const pending = latest.status === 'pending';
+      const before = findWallet(db, guildId, userId)?.balance ?? 0;
+      const settled = step.given
+        ? activatePurchase(db, latest.id, now)
+        : refundPurchase(db, latest.id, now);
+      expect(settled !== undefined, 'only a waiting purchase is settled').toBe(pending);
+      expect(activatePurchase(db, latest.id, now), 'settled once').toBeUndefined();
+      expect(refundPurchase(db, latest.id, now), 'paid back once').toBeUndefined();
+      expect(findWallet(db, guildId, userId)?.balance).toBe(
+        before + (pending && !step.given ? latest.price : 0),
+      );
+      return;
+    }
+    case 'endRole': {
+      endPurchasesOf(db, { guildId, userId }, now);
+      expect(latestPurchase(db, { guildId, userId }, shopRole)?.status).not.toBe('active');
+      return;
+    }
+    case 'wear': {
+      const buyer = { guildId, userId };
+      const had = ownedCosmetics(db, buyer);
+      wearCosmetic(db, buyer, step.item, step.on);
+      expect(had.has(step.item), 'only owned cosmetics are worn').toBe(true);
+      expect(ownedCosmetics(db, buyer).get(step.item)).toBe(step.on);
+      return;
+    }
+    case 'buyFreeze': {
+      const before = findWallet(db, guildId, userId);
+      const offer = freezeOffer(
+        before ?? { dailyStreak: 0, lastDailyAt: null, streakFreeze: false },
+      );
+      const shown = {
+        price: step.stale === 'price' ? offer.price - 1 : offer.price,
+        token: step.stale === 'token' ? `${offer.token}x` : offer.token,
+      };
+      const balance = buyStreakFreeze(db, { guildId, userId }, shown, now);
+      expect(step.stale, 'an old card never buys').toBe('no');
+      expect(before?.streakFreeze ?? false, 'one freeze at a time').toBe(false);
+      expect(balance).toBe((before?.balance ?? startingBalance) - streakFreeze.price);
+      expect(findWallet(db, guildId, userId)).toMatchObject({ balance, streakFreeze: true });
+      return;
+    }
     case 'bailout':
       claimBailout(db, guildId, userId, now);
       return;
@@ -339,6 +499,7 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       const { balance: _was, ...restBefore } = walletBefore ?? {
         balance: 0,
         dailyStreak: 0,
+        streakFreeze: false,
         lastDailyAt: null,
         lastBailoutAt: null,
         lastChatRewardAt: null,
@@ -390,6 +551,9 @@ function potAmount(db: Db, guildId: string): number | undefined {
 function snapshot(db: Db) {
   return {
     wallets: db.select().from(wallets).all(),
+    shopCosmetics: db.select().from(shopCosmetics).all(),
+    shopRoleItems: db.select().from(shopRoleItems).all(),
+    shopRolePurchases: db.select().from(shopRolePurchases).all(),
     // `start` rows belong to wallet creation, which a rejected bet may leave behind (see below).
     ledger: db
       .select()
@@ -485,6 +649,38 @@ function expectInvariants(db: Db): void {
   for (const row of db.select().from(pots).all()) {
     expect(row.amount).toBeGreaterThanOrEqual(pot.seed);
   }
+  for (const row of ledgerRows.filter((entry) => entry.reason === 'shop_freeze')) {
+    expect(row.delta, 'a freeze burns its whole price').toBe(-streakFreeze.price);
+  }
+  // Every cosmetic owned was paid for once, in full, and one of a kind is worn.
+  const owned = db.select().from(shopCosmetics).all();
+  const key = (row: { guildId: string; userId: string }, item: string | null, amount: number) =>
+    `${row.guildId}/${row.userId}/${item}/${amount}`;
+  expect(owned.map((row) => key(row, row.itemId, -row.pricePaid)).sort()).toEqual(
+    ledgerRows
+      .filter((row) => row.reason === 'shop_cosmetic')
+      .map((row) => key(row, row.note, row.delta))
+      .sort(),
+  );
+  const purchases = db.select().from(shopRolePurchases).all();
+  const roleRows = ledgerRows.filter((row) => row.reason.startsWith('shop_role'));
+  for (const { id, status, price } of purchases) {
+    const mine = roleRows.filter((row) => row.ref === id);
+    const refunds = mine.filter((row) => row.reason === 'shop_role_refund');
+    const paid = mine.filter((row) => row.reason === 'shop_role');
+    expect(
+      refunds.map((row) => row.delta),
+      'a refunded purchase is paid back once, in full, and no other',
+    ).toEqual(status === 'refunded' ? [price] : []);
+    expect(paid.length, 'a purchase was paid for').toBeGreaterThanOrEqual(1);
+    if (status === 'pending' || status === 'refunded') expect(paid.length).toBe(1);
+  }
+  expect(
+    roleRows.every((row) => purchases.some(({ id }) => id === row.ref)),
+    'role coins name their purchase',
+  ).toBe(true);
+  const worn = owned.filter((row) => row.equipped).map((row) => key(row, row.kind, 0));
+  expect(new Set(worn).size, 'one of a kind is worn').toBe(worn.length);
   for (const row of ledgerRows.filter((entry) => entry.reason === 'giveaway')) {
     expect(row.delta, 'a giveaway prize only credits').toBeGreaterThan(0);
     expect(row.ref, 'a giveaway prize names its giveaway').not.toBeNull();
@@ -548,63 +744,94 @@ function expectCooldownsHeld(db: Db): void {
   }
 }
 
+/** Plays the steps on a fresh database, checking every invariant after each. */
+async function play(start: number, steps: Op[]): Promise<void> {
+  // A copy of a migrated database: migrating for each of the runs made this test slow
+  // enough to time out on a loaded machine.
+  const db = testDatabase();
+  try {
+    let now = start;
+    const removed: Removed = new Map();
+    for (const step of steps) {
+      if (step.kind === 'wait') {
+        now += step.ms;
+        continue;
+      }
+      if (step.kind === 'purge' || step.kind === 'purgeGuild') {
+        await apply(db, step, now, removed);
+        expectInvariants(db);
+        continue;
+      }
+      const before = snapshot(db);
+      const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
+      try {
+        await apply(db, step, now, removed);
+      } catch (error) {
+        if (!isExpectedFailure(step, error)) throw error;
+        const after = snapshot(db);
+        if (
+          (step.kind === 'wager' ||
+            step.kind === 'flipBot' ||
+            step.kind === 'diceRoll' ||
+            step.kind === 'collect') &&
+          !existed
+        ) {
+          // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet,
+          // claimCollect so that it starts accruing; that is all they may leave.
+          // settleChallenge is fully atomic.
+          const created = findWallet(db, step.who.guildId, step.who.userId);
+          expect(created?.balance).toBe(startingBalance);
+          after.wallets = after.wallets.filter(
+            (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
+          );
+        }
+        expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
+      }
+      expectInvariants(db);
+    }
+    expectCooldownsHeld(db);
+  } finally {
+    closeDatabase(db);
+  }
+}
+
 describe('economy fuzz', () => {
   it('keeps every wallet consistent and non-negative under random play', async () => {
     await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2_000_000_000_000 }),
         fc.array(op, { minLength: 1, maxLength: 50 }),
-        async (start, steps) => {
-          // A copy of a migrated database: migrating for each of the runs made this test slow
-          // enough to time out on a loaded machine.
-          const db = testDatabase();
-          try {
-            let now = start;
-            const removed: Removed = new Map();
-            for (const step of steps) {
-              if (step.kind === 'wait') {
-                now += step.ms;
-                continue;
-              }
-              if (step.kind === 'purge' || step.kind === 'purgeGuild') {
-                await apply(db, step, now, removed);
-                expectInvariants(db);
-                continue;
-              }
-              const before = snapshot(db);
-              const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
-              try {
-                await apply(db, step, now, removed);
-              } catch (error) {
-                if (!isExpectedFailure(step, error)) throw error;
-                const after = snapshot(db);
-                if (
-                  (step.kind === 'wager' ||
-                    step.kind === 'flipBot' ||
-                    step.kind === 'diceRoll' ||
-                    step.kind === 'collect') &&
-                  !existed
-                ) {
-                  // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet,
-                  // claimCollect so that it starts accruing; that is all they may leave.
-                  // settleChallenge is fully atomic.
-                  const created = findWallet(db, step.who.guildId, step.who.userId);
-                  expect(created?.balance).toBe(startingBalance);
-                  after.wallets = after.wallets.filter(
-                    (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
-                  );
-                }
-                expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
-              }
-              expectInvariants(db);
-            }
-            expectCooldownsHeld(db);
-          } finally {
-            closeDatabase(db);
-          }
-        },
+        play,
       ),
       { numRuns: 200 },
+    );
+  }, 30_000);
+
+  it('never charges twice, below zero or for an old card in the shop', async () => {
+    // One member with the coins to buy: the run above rarely gets past the prices.
+    const buyer = fc.record({
+      guildId: fc.constant(guilds[0]),
+      userId: fc.constant(users[0]),
+    });
+    const shopOp = fc.oneof(
+      ...shopOps(buyer),
+      fc.record({ kind: fc.constant('daily' as const), who: buyer }),
+      fc.record({
+        kind: fc.constant('admin' as const),
+        who: buyer,
+        action: fc.constant('give' as const),
+        amount: fc.integer({ min: 1, max: 6_000 }),
+        reason: fc.constant('fuzz'),
+      }),
+      fc.record({ kind: fc.constant('wait' as const), ms: fc.nat({ max: 259_200_000 }) }),
+    );
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        fc.array(shopOp, { minLength: 10, maxLength: 50 }),
+        play,
+      ),
+      { numRuns: 50 },
     );
   }, 30_000);
 

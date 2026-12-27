@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { LedgerReason } from '../../db/schema.js';
-import { accents, card, coins, discordTime } from '../ui/index.js';
+import { accents, card, coins, discordTime, type PlayerLook, playerName } from '../ui/index.js';
 import type { AdminAction } from './admin.js';
 import type { BailoutResult } from './bailout.js';
 import type { CollectResult } from './collect.js';
@@ -27,14 +27,15 @@ export const ecoNeedsReason = 'Give a reason for the adjustment.';
 export function balanceCard(
   userId: string,
   wallet: { balance: number; rank: number | undefined } | undefined,
+  look: PlayerLook = {},
 ) {
   if (!wallet) {
     return card(accents.brand, '## Balance', `<@${userId}> hasn't played yet.`);
   }
   return card(
-    accents.brand,
+    look.accent ?? accents.brand,
     '## Balance',
-    `<@${userId}> has **${coins(wallet.balance)}** coins`,
+    `${playerName(userId, look)} has **${coins(wallet.balance)}** coins`,
     wallet.rank === undefined ? '-# Not ranked by coins' : `-# Rank #${wallet.rank} by coins`,
   );
 }
@@ -58,6 +59,10 @@ const ledgerReasonLabels: Record<LedgerReason, string> = {
   admin_take: 'Moderator deduction',
   pruned: 'Wallet removed',
   giveaway: 'Giveaway prize',
+  shop_freeze: 'Shop: streak freeze',
+  shop_cosmetic: 'Shop: accent, title or badge',
+  shop_role: 'Shop: role',
+  shop_role_refund: 'Shop: role refund',
 };
 
 export function coinHistoryCard(entries: CoinHistoryEntry[]) {
@@ -84,6 +89,9 @@ export function dailyCard(result: DailyResult, userId: string) {
     accents.win,
     '## Daily claimed',
     `+${coins(result.amount)} coins · streak ${result.streak} ${unit}`,
+    ...(result.freezeUsed
+      ? ['❄️ Your streak freeze covered the day you missed. Get another in `/shop`.']
+      : []),
     ...(result.cashback > 0 ? [`+${coins(result.cashback)} cashback on yesterday's losses`] : []),
     `-# Balance: ${coins(result.balance)} · next claim ${discordTime(result.nextAt)}`,
   ).addActionRowComponents(

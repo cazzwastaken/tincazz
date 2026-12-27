@@ -5,7 +5,7 @@ import type { HelpPageContent, HelpTopic } from '../page.js';
 export const topic: HelpTopic = {
   emoji: '🧭',
   label: 'Setup',
-  description: '/setup step by step, /settings show, role panels and the bot permissions',
+  description: '/setup, /settings show, role panels, selling roles and the bot permissions',
   summary: () =>
     'What admins run first: `/setup`, `/settings show`, role panels and the bot permissions',
   aliases: [
@@ -21,6 +21,7 @@ export const topic: HelpTopic = {
     'selfroles',
     'selfrole',
     'reactionroles',
+    'roleshop',
   ],
   page,
 };
@@ -49,6 +50,10 @@ function page(prefix: string): HelpPageContent {
         '### Role panels',
         `Members press a button or pick from a menu to get a role, and again to give it back. With Manage Server and Manage Roles, \`/rolepanels panel create channel:#roles title:Colours\` posts a panel (any number of roles per member, or only one), and \`/rolepanels role add\` puts up to ${rolePanelLimits.maxRoles} roles on it.`,
         "`/rolepanels panel edit` changes or moves one, `panel list` shows what is wrong, `panel delete` asks first; `role edit` and `role remove` change its roles. A role with moderator permissions can't be on one.",
+      ].join('\n'),
+      [
+        '### Role shop',
+        '`/settings shop add role:@VIP price:5000 duration:30d` sells a role in `/shop` for coins; without `duration` it is for good. `/settings shop remove` stops selling it, and buyers keep it until their time is up. Both need Manage Server; `add` also needs Manage Roles.',
       ].join('\n'),
       [
         '### Permissions',

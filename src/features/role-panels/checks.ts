@@ -18,6 +18,7 @@ import { assignProblem } from '../roles/checks.js';
 import { alwaysRoleIds } from '../roles/store.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { autoRoles, jackpotRoleId, logChannelId } from '../settings/store.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { isTicketStaffRole, ticketSettings } from '../tickets/store.js';
 import { type RolePanel, type RolePanelRole, rolePanelRoleList } from './store.js';
 
@@ -47,7 +48,7 @@ function rolePanelRoleConflict(db: DbOrTx, guildId: string, roleId: string): str
   if (giveawaySettings(db, guildId).managerRoleId === roleId) {
     return taken('the giveaway manager role', 'members could let themselves run giveaways');
   }
-  return undefined;
+  return shopRoleTaken(db, guildId, roleId, as);
 }
 
 const roleGone = "That role isn't in this server anymore.";
@@ -69,7 +70,8 @@ export function rolePanelGiveProblem(db: DbOrTx, guild: Guild, roleId: string): 
 
 /**
  * Why a panel can't take this role off a member, or undefined when it can. A role that became
- * dangerous may be given up; one another feature gives everyone, or lets members in with, may not.
+ * dangerous may be given up; one another feature gives everyone, lets members in with or sold them
+ * may not.
  */
 export function rolePanelTakeProblem(db: DbOrTx, guild: Guild, roleId: string): string | undefined {
   const role = guild.roles.cache.get(roleId);
@@ -77,6 +79,7 @@ export function rolePanelTakeProblem(db: DbOrTx, guild: Guild, roleId: string): 
   return (
     assignProblem(roleFacts(role), botFacts(guild)) ??
     gateRoleTaken(db, guild.id, roleId, as) ??
+    shopRoleTaken(db, guild.id, roleId, as) ??
     (alwaysRoleIds(db, guild.id).includes(roleId)
       ? `<@&${roleId}> is an always-role, so it would come right back.`
       : undefined)

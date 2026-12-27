@@ -7,6 +7,7 @@ import {
   sqliteTable,
   text,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
 export const ledgerReasons = [
@@ -28,6 +29,10 @@ export const ledgerReasons = [
   'admin_take',
   'pruned',
   'giveaway', // a giveaway's coin prize, minted for each winner
+  'shop_freeze', // `/shop`: spent coins are burned
+  'shop_cosmetic',
+  'shop_role', // a role bought or renewed; `ref` is the purchase
+  'shop_role_refund', // the role was confirmed not given
 ] as const;
 // 'free' is legacy (free spins are gone); old rows keep it.
 export const spinModes = ['free', 'wager'] as const;
@@ -52,6 +57,8 @@ export const wallets = sqliteTable(
     balance: integer('balance').notNull(),
     dailyStreak: integer('daily_streak').notNull().default(0),
     lastDailyAt: integer('last_daily_at'),
+    /** Holds a streak freeze (`/shop`), used by the next daily after one missed UTC day. */
+    streakFreeze: integer('streak_freeze', { mode: 'boolean' }).notNull().default(false),
     lastBailoutAt: integer('last_bailout_at'),
     lastChatRewardAt: integer('last_chat_reward_at'),
     lastCollectAt: integer('last_collect_at'),
@@ -69,6 +76,81 @@ export const wallets = sqliteTable(
       table.userId,
     ),
     index('wallets_guild_departed_idx').on(table.guildId, table.departedAt),
+  ],
+);
+
+export const cosmeticKinds = ['accent', 'title', 'badge'] as const;
+export type CosmeticKind = (typeof cosmeticKinds)[number];
+
+/** Cosmetics members bought in `/shop`; `item_id` is a catalogue ID (`features/shop/catalogue.ts`). */
+export const shopCosmetics = sqliteTable(
+  'shop_cosmetics',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    itemId: text('item_id').notNull(),
+    kind: text('kind', { enum: cosmeticKinds }).notNull(),
+    equipped: integer('equipped', { mode: 'boolean' }).notNull().default(false),
+    pricePaid: integer('price_paid').notNull(),
+    boughtAt: integer('bought_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.userId, table.itemId] }),
+    // One worn at a time of each kind.
+    uniqueIndex('shop_cosmetics_equipped_idx')
+      .on(table.guildId, table.userId, table.kind)
+      .where(sql`${table.equipped} = 1`),
+  ],
+);
+
+/** Roles staff sell in `/shop` (`/settings shop add`). */
+export const shopRoleItems = sqliteTable(
+  'shop_role_items',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    guildId: text('guild_id').notNull(),
+    roleId: text('role_id').notNull(),
+    price: integer('price').notNull(),
+    /** How long a purchase lasts; null: for good. */
+    durationMs: integer('duration_ms'),
+    /** Goes up with every change, so a card showing the old item can't buy the new one. */
+    version: integer('version').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('shop_role_items_guild_role_idx').on(table.guildId, table.roleId)],
+);
+
+export const shopPurchaseStatuses = ['pending', 'active', 'refunded', 'ended'] as const;
+
+/** Role purchases; `features/shop/role-purchase.ts` has the states. Kept until the wallet goes. */
+export const shopRolePurchases = sqliteTable(
+  'shop_role_purchases',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    roleId: text('role_id').notNull(),
+    /** What was paid first, and what a refund gives back; renewals are only in the ledger. */
+    price: integer('price').notNull(),
+    durationMs: integer('duration_ms'),
+    status: text('status', { enum: shopPurchaseStatuses }).notNull(),
+    /** When the role is taken back; null: never. */
+    expiresAt: integer('expires_at'),
+    /** When the timer looks at it next: to settle a pending one or end a timed one. */
+    nextTryAt: integer('next_try_at'),
+    /** Set while Discord won't let the role be taken back. */
+    blockedAt: integer('blocked_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    // One purchase of a role at a time: the last word against a double press.
+    uniqueIndex('shop_role_purchases_live_idx')
+      .on(table.guildId, table.userId, table.roleId)
+      .where(sql`${table.status} in ('pending', 'active')`),
+    index('shop_role_purchases_member_idx').on(table.guildId, table.userId, table.roleId),
+    index('shop_role_purchases_next_idx').on(table.nextTryAt),
   ],
 );
 

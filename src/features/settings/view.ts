@@ -46,6 +46,8 @@ import { countTempBans } from '../moderation/temp-bans.js';
 import { brokenPanelRoles, rolePanelPostProblem } from '../role-panels/checks.js';
 import { rolePanelList, rolePanelRoleList } from '../role-panels/store.js';
 import { alwaysRoleIds, assignProblem } from '../roles/index.js';
+import { cachedShopRoleProblem } from '../shop/role-checks.js';
+import { shopRoleItemList } from '../shop/role-store.js';
 import {
   countOpenTickets,
   guildTicketCategories,
@@ -336,6 +338,12 @@ export function buildSettingsView(
           : 'role no longer exists'
         : undefined,
     },
+    shopRoles: shopRoleItemList(db, guildId).map(({ roleId, price, durationMs }) => ({
+      roleId,
+      price,
+      durationMs,
+      problem: guild ? cachedShopRoleProblem(db, guild, roleId) : undefined,
+    })),
     honeypot: {
       channelId: pot.channelId,
       kicks: pot.kicks,

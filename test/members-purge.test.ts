@@ -46,7 +46,7 @@ const notPurged: Record<string, string> = {
 
 /** Text IDs that name something other than a person. Any other `_id` or `_by` counts as a member. */
 const notAMember =
-  /(^|_)(guild|channel|role|message|creation|interaction|parent|reply|question)_id$/;
+  /(^|_)(guild|channel|role|item|message|creation|interaction|parent|reply|question)_id$/;
 
 /** The winner of a flip is always one of its two players, which is what the purge goes by. */
 const sameMember: Record<string, string> = { 'flips.winner_id': 'challenger_id' };

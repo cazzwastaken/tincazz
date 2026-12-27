@@ -26,6 +26,7 @@ import { rolePanelCards } from '../features/role-panels/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
 import { screeningJob } from '../features/settings/screening.js';
+import { startShopRoleTimer } from '../features/shop/index.js';
 import { startTickets, ticketAutoCloseJob } from '../features/tickets/index.js';
 import { stopOnShutdown } from '../shutdown.js';
 
@@ -56,6 +57,8 @@ export class ReadyListener extends Listener {
     for (const guild of client.guilds.cache.values()) seedAntinukeProtection(guild);
     // After the recovery above: an expiry cut off by a restart is then unknown, never replayed.
     stopOnShutdown(startTempBanTimer(client));
+    // Synchronous as well: a purchase still pending here was cut off by the restart.
+    stopOnShutdown(startShopRoleTimer(client));
     stopOnShutdown(startReminderTimer(client));
     stopOnShutdown(startPresence(client));
     stopOnShutdown(startHeartbeat(client));

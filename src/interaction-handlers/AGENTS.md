@@ -40,6 +40,7 @@ Scope: `server` handlers extend `ServerInteractionHandler`; `utility` ones are i
 | `role-panel-menu.ts`         | A role panel's menu                                                              | `server`  |
 | `settings-section-select.ts` | The `/settings show` section menu                                                | `server`  |
 | `setup-components.ts`        | Every `/setup` control                                                           | `server`  |
+| `shop-components.ts`         | Every `/shop` control (owner only)                                               | `server`  |
 | `ticket-open.ts`             | A ticket panel's buttons                                                         | `server`  |
 | `ticket-menu.ts`             | A ticket panel's menu                                                            | `server`  |
 | `ticket-form.ts`             | The ticket intake form                                                           | `server`  |

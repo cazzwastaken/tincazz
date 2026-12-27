@@ -128,6 +128,79 @@ Under the result, only the player who rolled can use:
 - **Change call** is a menu of the 14 calls with their odds. It only changes the `Next:` call on the
   card; nothing is rolled or charged until Roll again or Double is pressed.
 
+## Shop
+
+`/shop` (only you see it) or `?shop` (in the channel) spends your coins. Pick something to see its
+price and the balance it would leave; only the **Buy** button there charges you. Coins spent in the
+shop are gone: they do not go to the pot, and they do not count as gambling for cashback. If
+something changed since the card was shown, nothing is charged. `/coins history` lists every
+purchase. The shop works in every channel, like `/balance`.
+
+### Streak freeze
+
+A streak freeze costs 2,500 coins and saves your daily streak when you miss one day (days are UTC).
+
+- You can hold one. `/stats` shows when you do.
+- Your next `/daily` uses it by itself when exactly one day was missed: the streak continues, and
+  the card says so. The missed day itself pays nothing.
+- If you missed more than one day the streak starts over, and you keep the freeze.
+- You can still buy one the day after the missed day, before you claim.
+
+Losing a streak of 7 or more days costs 1,575 daily coins over the six days it takes to grow back
+(450, 375, 300, 225, 150 and 75). It also lowers the streak bonus of your bailouts: by up to 550
+coins in all if you take one a day, so 2,125 together, less than the price. A bailout opens every 30
+minutes while you have fewer than 10 coins, so if you take two or more a day, saving the streak can
+be worth more than the freeze costs.
+
+A freeze still never earns more than claiming every day, which is free. Missing days on purpose
+always loses: each one costs that day's claim (925 coins at 7 days) and a new freeze.
+
+### Accents, titles and badges
+
+These dress up your `/balance` and `/stats` cards in this server. An accent colours the bar on the
+left, a badge is an emoji next to your name, and a title is a few words after it. You pick from a
+fixed list; nobody can write their own.
+
+- Most cost 2,000 to 25,000 coins. A few prestige ones cost 120,000 to 1,000,000.
+- You buy each one once and keep it as long as you have a wallet here. A new one is put on at once.
+- You can wear one accent, one title and one badge. Open one you own in `/shop` to wear it or take
+  it off.
+
+### Roles
+
+When staff sell roles, `/shop` has a **Roles** page. A role is yours for good, or for the time the
+page shows.
+
+- Buying a limited role again while you have it adds the time to its current end, up to two years
+  ahead.
+- If Discord does not let the bot give you the role, you get your coins back. If Discord gives no
+  clear answer, the bot checks again shortly and either confirms the role or pays you back.
+- A role you already have can't be bought.
+- If you leave the server, you lose bought roles without a refund, and they don't come back when
+  you rejoin. The same goes for a role staff take away or delete.
+
+#### For staff: selling roles
+
+`/settings shop add role price [duration]` sells a role. The price is 500 to 10,000,000 coins. The
+duration is `1h` to `365d` (like `12h`, `30d` or `2w`); leave it out to sell the role for good. Use
+it again to change the price or duration: people who bought the role keep what they paid for.
+`/settings shop remove` stops selling a role, and buyers keep it until their time is up. Both need
+Manage Server; `add` also needs Manage Roles, and the role must be below your highest role. A server
+can sell 25 roles. `/settings show section:Games and community` lists them.
+
+The bot needs **Manage Roles** and a role above the ones it sells. It refuses, when you add a role
+and again at every purchase:
+
+- roles with moderator permissions, on the role or in a channel;
+- roles of bots and integrations, and roles at or above the bot's;
+- the verification role, the jackpot role, auto-roles, always-roles, prizes of running giveaways,
+  ticket staff roles, the giveaway manager role and roles on a [role panel](role-panels.md). Those
+  settings refuse a sold role too.
+
+Members in an anti-nuke quarantine can't buy. Purchases, renewals and refunds go to the economy log.
+When the bot can't take an expired role back, the config log says so once and the bot tries again
+every hour. An expired role is taken back even if staff also gave it by hand.
+
 ## Leaderboards
 
 `/leaderboard` (or `?top`, `?lb`, `?leaderboard`, then a board) ranks the players of one server.

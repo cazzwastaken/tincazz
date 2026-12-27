@@ -393,6 +393,13 @@
       "when": 1798371650475,
       "tag": "0055_role-panels",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1798371788581,
+      "tag": "0056_economy-shop",
+      "breakpoints": true
     }
   ]
 }

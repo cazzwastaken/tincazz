@@ -22,6 +22,7 @@ written by people is stored only where marked.
 | What                         | Contents                                                                                                                                                                      | Why                                   | Kept                                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Coins and games              | Balance, daily streak and claim times, every coin change (which staff member made it, if any, and their **note**), spins, dice rolls, coinflips, per-player totals, the pot   | The economy, history and leaderboards | While in the server, 30 days after leaving (below); history less, see "When data is deleted" |
+| Shop                         | Whether you hold a streak freeze; cosmetics and roles bought, price, when, role end                                                                                           | The shop                              | As above                                                                                     |
 | Social counts                | Who did which `/act` to whom, how often                                                                                                                                       | `/act stats`                          | As above                                                                                     |
 | Server settings              | Channels, roles, thresholds, the prefix, **staff's AI chat instructions**, warning rules, users staff blocked from giveaways or trusted in anti-nuke, the text of role panels | Configuration                         | Until changed, or the server's data is deleted                                               |
 | Moderation cases             | Target, moderator, action, **reason**, time, outcome; **corrections of the reason**, who made them and when; imported Dyno history                                            | Case history                          | Until the server's data is deleted                                                           |
@@ -140,6 +141,7 @@ reply only you can see. It works in any server and in DMs, once every 10 minutes
 - **Moderation cases** show the action, dates and number. The reason, the moderator
   and any internal notes staff keep are left out: ask that server's staff.
 - **What you did as staff**, and a server's anti-nuke records, are left out.
+- **Your shop purchases** are there: a streak freeze, cosmetics and roles.
 - **AI chat** leaves out what your question quoted from a message you replied to. An answer is given
   as the bot wrote it.
 - A large file is compressed (`.json.gz`). If it is still too large, the oldest entries of the long
