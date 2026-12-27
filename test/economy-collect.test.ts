@@ -46,9 +46,12 @@ describe('claimCollect', () => {
     expectLedgerConsistent(db);
   });
 
-  it('pays nothing for the time before the wallet existed, and writes nothing', () => {
-    expect(notReady(5 * HOUR)).toBeInstanceOf(CollectNotReadyError);
-    expect(findWallet(db, g, u)).toBeUndefined();
+  it('starts accruing at a first collect without a wallet, and pays at the time it gave', () => {
+    const error = notReady(5 * HOUR);
+    expect((error as CollectNotReadyError).availableAt).toBe(6 * HOUR);
+    expect(findWallet(db, g, u)).toMatchObject({ balance: 1_000, lastCollectAt: null });
+    expect(claimCollect(db, g, u, 6 * HOUR)).toMatchObject({ amount: 25, hours: 1 });
+    expectLedgerConsistent(db);
   });
 
   it('carries a partial hour over to the next collect', () => {

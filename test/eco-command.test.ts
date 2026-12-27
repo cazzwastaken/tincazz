@@ -83,6 +83,27 @@ describe('/eco', () => {
     expect(text).toContain('event');
   });
 
+  it('logs the coins it moved once, even when the reply fails', async () => {
+    const send = vi.fn(async () => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+    setLogChannel(container.db, '2', 'economy', '50', 1);
+    const interaction = makeChatInput(client, {
+      commandName: 'eco',
+      userId: '9',
+      subcommand: 'give',
+      options: { user: makeUser('1'), amount: 500, reason: 'event' },
+    });
+    interaction.reply.mockRejectedValue(new Error('Unknown interaction'));
+
+    client.emit(Events.InteractionCreate, interaction as never);
+
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalled());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls[0])).toContain('event');
+    expect(findWallet(container.db, '2', '1')?.balance).toBe(1_500);
+  });
+
   it('explains insufficient funds', async () => {
     adminAdjust(container.db, {
       guildId: '2',

@@ -16,6 +16,7 @@ export {
   memberNotFound,
   notYourChallenge,
   notYourFlip,
+  rematchFailed,
   rematchTaken,
 } from './cards.js';
 export {

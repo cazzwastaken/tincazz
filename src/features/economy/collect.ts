@@ -23,8 +23,9 @@ export interface CollectResult {
  * `maxHours`. A partial hour carries over; time past a full stack is lost.
  */
 export function claimCollect(db: Db, guildId: string, userId: string, now: number): CollectResult {
+  // Outside the transaction: a refusal rolls it back, and the first hour accrues from the creation.
+  const wallet = getOrCreateWallet(db, guildId, userId, now);
   return db.transaction((tx) => {
-    const wallet = getOrCreateWallet(tx, guildId, userId, now);
     const from = wallet.lastCollectAt ?? wallet.createdAt;
     const elapsed = Math.floor((now - from) / hourMs);
     if (elapsed < 1) {

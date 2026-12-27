@@ -115,6 +115,8 @@ open step compares the count. Any other change to the card or the result must al
 - A draw can be slow: claim deadlines and `drawnAt` come from the `clock` read after it
   (`syncGiveaway` and `rerollGiveaway` take one; the scan and the command pass `Date.now`), while
   expired claims are still judged at the sync's `now`.
+- A claim window runs from the announcement, which has the only Claim button: `deliver` calls
+  `renewClaimWindows` before the card, on every try, for rounds past `announcedRound`.
 - Leaving the server ends an entry. `giveaway-member-leave.ts` deletes it; when the bot was offline
   for the leave, `rejoinedSince` finds it by a newer join date, at the draw and on Enter and
   Details. Coming back after the end keeps it for rerolls, as a leave after the end does.

@@ -10,10 +10,11 @@ import {
   botsHaveNoWallets,
   findWallet,
   getOrCreateWallet,
+  playerArg,
 } from '../../features/economy/index.js';
 import { serverOnly } from '../../features/install/index.js';
 import { leaderboardRank } from '../../features/stats/index.js';
-import { cardReply, errorReply } from '../../features/ui/index.js';
+import { cardReply, errorReply, messageErrorReply } from '../../features/ui/index.js';
 
 /** The name of the user context menu command (right-click a user > Apps). */
 const balanceMenu = 'Balance';
@@ -50,8 +51,9 @@ export class BalanceCommand extends Command {
   public override async messageRun(message: Message, args: Args) {
     // Wallets are per guild, so there is nothing to show in a DM.
     if (!message.guildId) return;
-    const target = (await args.pickResult('user')).unwrapOr(message.author);
-    return message.reply(this.view(message.guildId as string, message.author, target));
+    const player = await playerArg(message, args);
+    if ('error' in player) return message.reply(messageErrorReply(player.error));
+    return message.reply(this.view(message.guildId, message.author, player.user));
   }
 
   public override async chatInputRun(interaction: ChatInputCommandInteraction) {

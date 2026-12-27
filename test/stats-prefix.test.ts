@@ -5,6 +5,7 @@ import { createClient } from '../src/client.js';
 import { openDatabase } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
 import { botsHaveNoWallets, findWallet } from '../src/features/economy/index.js';
+import { messages } from '../src/features/imaging/index.js';
 import { unknownBoard } from '../src/features/stats/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
@@ -68,6 +69,25 @@ async function run(content: string) {
   return msg.reply.mock.calls[0]?.[0] as { flags?: number };
 }
 
+describe.each(['?stats', '?balance'])('%s with a member', (command) => {
+  it.each(['somebody', '<@100000000000000009>'])(
+    'says it cannot find %s instead of showing the caller',
+    async (named) => {
+      const reply = await run(`${command} ${named}`);
+      expect(cardText(reply)).toBe(messages.userNotFound);
+      expect((reply.flags ?? 0) & MessageFlags.Ephemeral).toBe(0);
+      expect(findWallet(container.db, '2', author)).toBeUndefined();
+    },
+  );
+
+  it('refuses a bot in the channel, not privately', async () => {
+    const reply = await run(`${command} <@${botUser}>`);
+    expect(cardText(reply)).toContain(botsHaveNoWallets);
+    expect((reply.flags ?? 0) & MessageFlags.Ephemeral).toBe(0);
+    expect(findWallet(container.db, '2', author)).toBeUndefined();
+  });
+});
+
 describe('?stats, ?rank and ?profile', () => {
   it.each(['?stats', '?rank', '?profile'])('%s shows the caller profile', async (content) => {
     const reply = await run(content);
@@ -80,12 +100,15 @@ describe('?stats, ?rank and ?profile', () => {
     expect(cardText(reply)).toContain(`<@${bob}> hasn't played yet.`);
     expect(findWallet(container.db, '2', bob)).toBeUndefined();
   });
+});
 
-  it('refuses a bot in the channel, not privately', async () => {
-    const reply = await run(`?stats <@${botUser}>`);
-    expect(cardText(reply)).toContain(botsHaveNoWallets);
-    expect((reply.flags ?? 0) & MessageFlags.Ephemeral).toBe(0);
-    expect(findWallet(container.db, '2', author)).toBeUndefined();
+describe('?balance', () => {
+  it.each(['?balance', '?bal'])('%s shows the caller wallet', async (content) => {
+    expect(cardText(await run(content))).toContain(`<@${author}> has **1,000** coins`);
+  });
+
+  it('shows a mentioned player', async () => {
+    expect(cardText(await run(`?balance <@${bob}>`))).toContain(`<@${bob}> hasn't played yet.`);
   });
 });
 

@@ -74,7 +74,9 @@ export function profileCard(
         }`,
       ),
     )
-    .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl));
+    .setThumbnailAccessory(
+      new ThumbnailBuilder().setURL(avatarUrl).setDescription('Profile picture'),
+    );
   return card(
     accents.brand,
     `Spins **${coins(profile.spins)}** · win rate **${winRate}** · jackpots **${coins(profile.jackpots)}**`,

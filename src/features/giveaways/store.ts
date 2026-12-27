@@ -9,6 +9,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   min,
   ne,
@@ -731,21 +732,6 @@ export function requestGiveawayCardRefresh(db: DbOrTx, row: GiveawayKey, now: nu
   if (current) scheduleRefresh(db, current, now);
 }
 
-/** `requestGiveawayCardRefresh` for the giveaway posted as `messageId`. */
-export function requestGiveawayRefresh(
-  db: DbOrTx,
-  guildId: string,
-  messageId: string,
-  now: number,
-): void {
-  const current = db
-    .select()
-    .from(giveaways)
-    .where(and(eq(giveaways.messageId, messageId), eq(giveaways.guildId, guildId)))
-    .get();
-  if (current) scheduleRefresh(db, current, now);
-}
-
 function scheduleRefresh(db: DbOrTx, row: Giveaway, now: number): void {
   const nextSyncAt = cardRefreshAt(row, now);
   db.update(giveaways)
@@ -1057,6 +1043,33 @@ export function expiredClaims(db: DbOrTx, row: GiveawayKey, now: number): Giveaw
     .where(and(winnersOf(row), eq(winnerTable.state, 'won'), lte(winnerTable.claimDeadline, now)))
     .orderBy(...winnerOrder)
     .all();
+}
+
+/**
+ * Starts the claim windows of the rounds not announced yet again from `now`: the Claim button is on
+ * the announcement, so a late one must not cost its winners any time. Marks the card for a rewrite
+ * when a deadline moved, and returns the giveaway as it is then.
+ */
+export function renewClaimWindows(db: Db, row: Giveaway, now: number): Giveaway {
+  if (row.claimWithinMs === null || row.announcedRound >= row.round) return row;
+  const claimDeadline = now + row.claimWithinMs;
+  return db.transaction((tx) => {
+    const renewed = tx
+      .update(winnerTable)
+      .set({ claimDeadline })
+      .where(
+        and(
+          winnersOf(row),
+          eq(winnerTable.state, 'won'),
+          gt(winnerTable.round, row.announcedRound),
+          // Never matches a null deadline: a place that can't be redrawn stays without one.
+          lt(winnerTable.claimDeadline, claimDeadline),
+        ),
+      )
+      .run();
+    if (renewed.changes === 0) return row;
+    return updateGiveaway(tx, row, { cardSyncedAt: null }) ?? row;
+  });
 }
 
 /** The earliest claim deadline still running, for the runner to wake at. */

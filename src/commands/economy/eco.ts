@@ -22,7 +22,7 @@ import { cardReply, coins, errorReply } from '../../features/ui/index.js';
 
 export class EcoCommand extends Command {
   public constructor(context: Command.LoaderContext) {
-    super(context, { name: 'eco', description: 'Give or take coins (moderators)' });
+    super(context, { name: 'eco', description: 'Give or take coins (Manage Server)' });
   }
 
   public override registerApplicationCommands(registry: Command.Registry) {
@@ -95,9 +95,7 @@ export class EcoCommand extends Command {
         reason,
         now: Date.now(),
       });
-      const replied = await interaction.reply(
-        cardReply(adminCard(action, user.id, result, reason.trim()), { ephemeral: true }),
-      );
+      // Before the reply: the coins have moved, so they are logged even when the reply fails.
       void logEconomy(interaction.guildId as string, {
         type: 'admin_adjust',
         actorId: interaction.user.id,
@@ -107,7 +105,9 @@ export class EcoCommand extends Command {
         reason: reason.trim(),
         balance: result.balance,
       });
-      return replied;
+      return await interaction.reply(
+        cardReply(adminCard(action, user.id, result, reason.trim()), { ephemeral: true }),
+      );
     } catch (error) {
       if (error instanceof InsufficientFundsError) {
         return interaction.reply(

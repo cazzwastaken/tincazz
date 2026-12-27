@@ -136,4 +136,5 @@ A board lists only players above 0, and members who left are hidden. Ties go to 
 | Coinflip net (vs bot) | coinflip winnings minus bets, against the bot only (flips between players only trade coins) |
 | Dice net              | dice winnings minus bets                                                                    |
 
-`/balance` and `/stats` show the same coins rank; an empty wallet has none.
+`/balance` and `/stats` show the same coins rank; an empty wallet has none. `?balance` and `?stats`
+take a member too, and say so when they can't find the one you named.

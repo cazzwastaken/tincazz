@@ -81,6 +81,25 @@ describe('challenge timers and restarts', () => {
     expect(original).not.toHaveBeenCalled();
   });
 
+  it('tracks nothing for a challenge closed before its post was answered', async () => {
+    expect(tryClose('m')).toBe(true);
+    await closeChallengeCard('m', view(0), 'cancelled', async () => ({}));
+    trackChallengeCard('2', 'c', 'm', view(Date.now() + 60_000), async () => ({}));
+    expect(liveChallengeCount('2', '1')).toBe(0);
+    expect(container.db.select().from(pendingCoinflipChallenges).all()).toEqual([]);
+  });
+
+  it('still tracks a challenge an acceptor could not cover before its post was answered', async () => {
+    expect(tryClose('m')).toBe(true);
+    reopen('m', 60_000);
+    const edit = vi.fn(async () => ({}));
+    trackChallengeCard('2', 'c', 'm', view(Date.now() + 60_000), edit);
+    expect(liveChallengeCount('2', '1')).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(liveChallengeCount('2', '1')).toBe(0);
+  });
+
   it('finishes a cancellation whose card edit never happened, right after a restart', async () => {
     trackChallengeCard('2', 'c', 'm', view(Date.now() + 60_000), async () => ({}));
     await closeChallengeCard('m', view(0), 'cancelled', async () => {

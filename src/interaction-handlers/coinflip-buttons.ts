@@ -25,6 +25,7 @@ import {
   notYourFlip,
   otherSide,
   type RematchId,
+  rematchFailed,
   rematchTaken,
   reopen,
   reserveChallengeSlot,
@@ -153,7 +154,7 @@ export class CoinflipButtonsHandler extends ServerInteractionHandler {
             error instanceof Error ? error.message : String(error)
           }`,
         );
-        return;
+        return interaction.followUp(errorReply(rematchFailed));
       }
       trackChallengeCard(
         interaction.guildId as string,

@@ -25,6 +25,8 @@ export const memberNotFound = "I can't find that member here.";
 export const challengeLimitText = (limit: number) =>
   `You already have ${limit} open challenges here. Cancel one or wait for it to expire.`;
 export const rematchTaken = 'A rematch is already on.';
+export const rematchFailed =
+  "I couldn't post the rematch here, so no challenge was sent. Start a new one with `/coinflip`.";
 
 const sideLabel = (side: FlipSide) => (side === 'heads' ? 'Heads' : 'Tails');
 

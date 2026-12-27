@@ -45,7 +45,6 @@ import {
   removeEntrant,
   removeMemberEntries,
   requestGiveawayCardRefresh,
-  requestGiveawayRefresh,
   searchGiveaways,
   snowflakeTime,
   spawnRepeat,
@@ -1021,11 +1020,9 @@ describe('sync scheduling', () => {
     const row = open();
     updateGiveaway(db, row, { nextSyncAt: now + recount });
 
-    requestGiveawayRefresh(db, '10', '30', now);
+    requestGiveawayCardRefresh(db, row, now);
     expect(read(row)?.nextSyncAt).toBe(now + giveaway.debounceMs);
-    requestGiveawayRefresh(db, '10', '30', now + 1000);
-    expect(read(row)?.nextSyncAt).toBe(now + giveaway.debounceMs);
-    requestGiveawayRefresh(db, '11', '30', now - 1000);
+    requestGiveawayCardRefresh(db, row, now + 1000);
     expect(read(row)?.nextSyncAt).toBe(now + giveaway.debounceMs);
   });
 
@@ -1038,7 +1035,7 @@ describe('sync scheduling', () => {
 
     const young = open({}, snowflakeAt(now - 10 * minute));
     updateGiveaway(db, young, { nextSyncAt: now + recount, cardSyncedAt: now - minute });
-    requestGiveawayRefresh(db, '10', young.messageId as string, now);
+    requestGiveawayCardRefresh(db, young, now);
     expect(read(young)?.nextSyncAt).toBe(now + giveaway.debounceMs);
 
     const neverEdited = open({}, snowflakeAt(postedAt + 1));

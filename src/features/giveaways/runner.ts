@@ -54,6 +54,7 @@ import {
   recordClaimRedraw,
   recordDraw,
   refreshPendingGiveaways,
+  renewClaimWindows,
   spawnRepeat,
   startScheduled,
   updateGiveaway,
@@ -490,10 +491,12 @@ async function draw(run: Run): Promise<boolean> {
  * announcement, `markAnnounced`, its winner DMs (when the server turned them on); then the next run
  * of a repeating giveaway, and redraws for claim windows that ran out. A crash between two steps
  * loses nothing: role writes are idempotent and redone, the announcement nonce makes a repost the
- * same message, and DMs (stamped one by one) are picked up for every announced round.
+ * same message, and DMs (stamped one by one) are picked up for every announced round. Claim windows
+ * of rounds still to announce start again at each try, before the card that shows them.
  */
 async function deliver(run: Run): Promise<boolean> {
   const { db, now } = run;
+  run.row = renewClaimWindows(db, run.row, run.clock());
   let cardDueAt: number | null = null;
   if (run.row.cardSyncedAt === null) {
     const editAt = cardEditAt(run.row, now);
