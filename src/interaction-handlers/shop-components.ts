@@ -1,7 +1,7 @@
 import { type InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
-import type { ButtonInteraction } from 'discord.js';
+import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
 import { ServerInteractionHandler } from '../features/install/index.js';
-import { decodeShopId, type ShopId, shopPress } from '../features/shop/index.js';
+import { decodeShopId, isShopView, type ShopPress, shopPress } from '../features/shop/index.js';
 
 /** Every control of the shop card: its owner only. */
 export class ShopComponentsHandler extends ServerInteractionHandler {
@@ -9,15 +9,28 @@ export class ShopComponentsHandler extends ServerInteractionHandler {
     context: InteractionHandler.LoaderContext,
     options: InteractionHandler.Options,
   ) {
-    super(context, { ...options, interactionHandlerType: InteractionHandlerTypes.Button });
+    super(context, {
+      ...options,
+      interactionHandlerType: InteractionHandlerTypes.MessageComponent,
+    });
   }
 
-  public override parseServer(interaction: ButtonInteraction) {
+  public override parseServer(interaction: ButtonInteraction | StringSelectMenuInteraction) {
     const id = decodeShopId(interaction.customId);
-    return id ? this.some(id) : this.none();
+    if (!id) return this.none();
+    if (id.kind !== 'pick') {
+      return interaction.isButton() ? this.some<ShopPress>(id) : this.none();
+    }
+    const view = interaction.isStringSelectMenu() ? interaction.values[0] : undefined;
+    return view !== undefined && isShopView(view)
+      ? this.some<ShopPress>({ kind: 'open', userId: id.userId, view })
+      : this.none();
   }
 
-  public override async run(interaction: ButtonInteraction, id: ShopId) {
-    return shopPress(interaction, id, this.container.db);
+  public override async run(
+    interaction: ButtonInteraction | StringSelectMenuInteraction,
+    press: ShopPress,
+  ) {
+    return shopPress(interaction, press, this.container.db);
   }
 }

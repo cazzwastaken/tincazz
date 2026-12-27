@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7ef2ee40-2ca3-4f38-9c6a-56c2c881afa7",
+  "id": "8bd55dd7-73d2-4c40-b83e-a9b9e6cf1f08",
   "prevId": "e49a51f3-b4a3-4fe6-b37f-7cf4301544e3",
   "tables": {
     "ai_chat_budget": {
@@ -3117,6 +3117,86 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "shop_cosmetics": {
+      "name": "shop_cosmetics",
+      "columns": {
+        "guild_id": {
+          "name": "guild_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "equipped": {
+          "name": "equipped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "price_paid": {
+          "name": "price_paid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bought_at": {
+          "name": "bought_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "shop_cosmetics_equipped_idx": {
+          "name": "shop_cosmetics_equipped_idx",
+          "columns": [
+            "guild_id",
+            "user_id",
+            "kind"
+          ],
+          "isUnique": true,
+          "where": "\"shop_cosmetics\".\"equipped\" = 1"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "shop_cosmetics_guild_id_user_id_item_id_pk": {
+          "columns": [
+            "guild_id",
+            "user_id",
+            "item_id"
+          ],
+          "name": "shop_cosmetics_guild_id_user_id_item_id_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

@@ -1,16 +1,21 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { decodeShopId, encodeShopId, type ShopId, shopPages } from '../src/features/shop/index.js';
+import { decodeShopId, encodeShopId, type ShopId } from '../src/features/shop/index.js';
 
 const userId = fc.stringMatching(/^[0-9]{1,20}$/);
-const item = fc.stringMatching(/^[a-z][a-z0-9-]{0,23}$/);
+const view = fc.stringMatching(/^[a-z][a-z0-9-]{0,23}$/);
 
 const shopId: fc.Arbitrary<ShopId> = fc.oneof(
-  fc.record({ kind: fc.constant('page' as const), userId, page: fc.constantFrom(...shopPages) }),
+  fc.record({ kind: fc.constant('pick' as const), userId }),
+  fc.record({
+    kind: fc.constantFrom('open' as const, 'on' as const, 'off' as const),
+    userId,
+    view,
+  }),
   fc.record({
     kind: fc.constant('buy' as const),
     userId,
-    item,
+    view,
     price: fc.integer({ min: 1, max: 99_999_999 }),
     token: fc.stringMatching(/^[a-z0-9.]{1,36}$/),
   }),

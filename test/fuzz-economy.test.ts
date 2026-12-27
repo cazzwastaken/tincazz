@@ -1,7 +1,16 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { closeDatabase, type Db } from '../src/db/index.js';
-import { flipSides, flips, ledger, pots, rolls, spins, wallets } from '../src/db/schema.js';
+import {
+  flipSides,
+  flips,
+  ledger,
+  pots,
+  rolls,
+  shopCosmetics,
+  spins,
+  wallets,
+} from '../src/db/schema.js';
 import { settleBotFlip, settleChallenge } from '../src/features/coinflip/index.js';
 import { type DiceCall, settleRoll } from '../src/features/dice/index.js';
 import {
@@ -28,7 +37,15 @@ import { InvalidBetError, settleSpin } from '../src/features/gamba/index.js';
 import { maxPotWin, potContribution } from '../src/features/gamba/pot.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import { markDeparted, markPresent, members } from '../src/features/members/index.js';
-import { buyStreakFreeze, freezeOffer, streakFreeze } from '../src/features/shop/index.js';
+import {
+  buyCosmetic,
+  buyStreakFreeze,
+  findCosmetic,
+  freezeOffer,
+  ownedCosmetics,
+  streakFreeze,
+  wearCosmetic,
+} from '../src/features/shop/index.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
 import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
@@ -92,6 +109,29 @@ const diceCalls: DiceCall[] = [
   ...[2, 3, 4, 5, 6, 8, 9, 10, 11, 12].map((target) => ({ kind: 'exact' as const, target })),
 ];
 
+/** Every way to spend in the shop. */
+const shopOps = (buyer: typeof who) => [
+  // `stale` presses an old card: another price, or another daily claim.
+  fc.record({
+    kind: fc.constant('buyFreeze' as const),
+    who: buyer,
+    stale: fc.constantFrom('no' as const, 'no' as const, 'price' as const, 'token' as const),
+  }),
+  fc.record({
+    kind: fc.constant('buyCosmetic' as const),
+    who: buyer,
+    // Few enough that a second purchase of the same one comes up; one is not in the catalogue.
+    item: fc.constantFrom('accent-rose', 'accent-mint', 'badge-clover', 'badge-unknown'),
+    stale: fc.boolean(),
+  }),
+  fc.record({
+    kind: fc.constant('wear' as const),
+    who: buyer,
+    item: fc.constantFrom('accent-rose', 'accent-mint', 'badge-clover', 'badge-unknown'),
+    on: fc.boolean(),
+  }),
+];
+
 const op = fc.oneof(
   fc.record({ kind: fc.constant('wager' as const), who, reels, bet: betText }),
   fc.record({
@@ -123,12 +163,7 @@ const op = fc.oneof(
   fc.record({ kind: fc.constant('daily' as const), who }),
   fc.record({ kind: fc.constant('bailout' as const), who }),
   fc.record({ kind: fc.constant('collect' as const), who }),
-  // `stale` presses an old card: another price, or another daily claim.
-  fc.record({
-    kind: fc.constant('buyFreeze' as const),
-    who,
-    stale: fc.constantFrom('no' as const, 'no' as const, 'price' as const, 'token' as const),
-  }),
+  ...shopOps(who),
   fc.record({ kind: fc.constant('chat' as const), who }),
   fc.record({
     kind: fc.constant('admin' as const),
@@ -313,6 +348,27 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       );
       return;
     }
+    case 'buyCosmetic': {
+      const buyer = { guildId, userId };
+      const before = findWallet(db, guildId, userId)?.balance ?? startingBalance;
+      const had = ownedCosmetics(db, buyer);
+      const price = findCosmetic(step.item)?.price ?? 1;
+      const shown = { price: step.stale ? price + 1 : price, token: '0' };
+      const balance = buyCosmetic(db, buyer, step.item, shown, now);
+      expect(step.stale, 'an old price never buys').toBe(false);
+      expect(had.has(step.item), 'a cosmetic is bought once').toBe(false);
+      expect(balance).toBe(before - price);
+      expect(ownedCosmetics(db, buyer).get(step.item)).toBe(true);
+      return;
+    }
+    case 'wear': {
+      const buyer = { guildId, userId };
+      const had = ownedCosmetics(db, buyer);
+      wearCosmetic(db, buyer, step.item, step.on);
+      expect(had.has(step.item), 'only owned cosmetics are worn').toBe(true);
+      expect(ownedCosmetics(db, buyer).get(step.item)).toBe(step.on);
+      return;
+    }
     case 'buyFreeze': {
       const before = findWallet(db, guildId, userId);
       const offer = freezeOffer(
@@ -424,6 +480,7 @@ function potAmount(db: Db, guildId: string): number | undefined {
 function snapshot(db: Db) {
   return {
     wallets: db.select().from(wallets).all(),
+    shopCosmetics: db.select().from(shopCosmetics).all(),
     // `start` rows belong to wallet creation, which a rejected bet may leave behind (see below).
     ledger: db
       .select()
@@ -522,6 +579,18 @@ function expectInvariants(db: Db): void {
   for (const row of ledgerRows.filter((entry) => entry.reason === 'shop_freeze')) {
     expect(row.delta, 'a freeze burns its whole price').toBe(-streakFreeze.price);
   }
+  // Every cosmetic owned was paid for once, in full, and one of a kind is worn.
+  const owned = db.select().from(shopCosmetics).all();
+  const key = (row: { guildId: string; userId: string }, item: string | null, amount: number) =>
+    `${row.guildId}/${row.userId}/${item}/${amount}`;
+  expect(owned.map((row) => key(row, row.itemId, -row.pricePaid)).sort()).toEqual(
+    ledgerRows
+      .filter((row) => row.reason === 'shop_cosmetic')
+      .map((row) => key(row, row.note, row.delta))
+      .sort(),
+  );
+  const worn = owned.filter((row) => row.equipped).map((row) => key(row, row.kind, 0));
+  expect(new Set(worn).size, 'one of a kind is worn').toBe(worn.length);
   for (const row of ledgerRows.filter((entry) => entry.reason === 'giveaway')) {
     expect(row.delta, 'a giveaway prize only credits').toBeGreaterThan(0);
     expect(row.ref, 'a giveaway prize names its giveaway').not.toBeNull();
@@ -585,63 +654,94 @@ function expectCooldownsHeld(db: Db): void {
   }
 }
 
+/** Plays the steps on a fresh database, checking every invariant after each. */
+async function play(start: number, steps: Op[]): Promise<void> {
+  // A copy of a migrated database: migrating for each of the runs made this test slow
+  // enough to time out on a loaded machine.
+  const db = testDatabase();
+  try {
+    let now = start;
+    const removed: Removed = new Map();
+    for (const step of steps) {
+      if (step.kind === 'wait') {
+        now += step.ms;
+        continue;
+      }
+      if (step.kind === 'purge' || step.kind === 'purgeGuild') {
+        await apply(db, step, now, removed);
+        expectInvariants(db);
+        continue;
+      }
+      const before = snapshot(db);
+      const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
+      try {
+        await apply(db, step, now, removed);
+      } catch (error) {
+        if (!isExpectedFailure(step, error)) throw error;
+        const after = snapshot(db);
+        if (
+          (step.kind === 'wager' ||
+            step.kind === 'flipBot' ||
+            step.kind === 'diceRoll' ||
+            step.kind === 'collect') &&
+          !existed
+        ) {
+          // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet,
+          // claimCollect so that it starts accruing; that is all they may leave.
+          // settleChallenge is fully atomic.
+          const created = findWallet(db, step.who.guildId, step.who.userId);
+          expect(created?.balance).toBe(startingBalance);
+          after.wallets = after.wallets.filter(
+            (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
+          );
+        }
+        expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
+      }
+      expectInvariants(db);
+    }
+    expectCooldownsHeld(db);
+  } finally {
+    closeDatabase(db);
+  }
+}
+
 describe('economy fuzz', () => {
   it('keeps every wallet consistent and non-negative under random play', async () => {
     await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2_000_000_000_000 }),
         fc.array(op, { minLength: 1, maxLength: 50 }),
-        async (start, steps) => {
-          // A copy of a migrated database: migrating for each of the runs made this test slow
-          // enough to time out on a loaded machine.
-          const db = testDatabase();
-          try {
-            let now = start;
-            const removed: Removed = new Map();
-            for (const step of steps) {
-              if (step.kind === 'wait') {
-                now += step.ms;
-                continue;
-              }
-              if (step.kind === 'purge' || step.kind === 'purgeGuild') {
-                await apply(db, step, now, removed);
-                expectInvariants(db);
-                continue;
-              }
-              const before = snapshot(db);
-              const existed = findWallet(db, step.who.guildId, step.who.userId) !== undefined;
-              try {
-                await apply(db, step, now, removed);
-              } catch (error) {
-                if (!isExpectedFailure(step, error)) throw error;
-                const after = snapshot(db);
-                if (
-                  (step.kind === 'wager' ||
-                    step.kind === 'flipBot' ||
-                    step.kind === 'diceRoll' ||
-                    step.kind === 'collect') &&
-                  !existed
-                ) {
-                  // settleSpin, settleBotFlip and settleRoll open the wallet before reading the bet,
-                  // claimCollect so that it starts accruing; that is all they may leave.
-                  // settleChallenge is fully atomic.
-                  const created = findWallet(db, step.who.guildId, step.who.userId);
-                  expect(created?.balance).toBe(startingBalance);
-                  after.wallets = after.wallets.filter(
-                    (w) => !(w.guildId === step.who.guildId && w.userId === step.who.userId),
-                  );
-                }
-                expect(after, `a failed ${step.kind} changed nothing`).toEqual(before);
-              }
-              expectInvariants(db);
-            }
-            expectCooldownsHeld(db);
-          } finally {
-            closeDatabase(db);
-          }
-        },
+        play,
       ),
       { numRuns: 200 },
+    );
+  }, 30_000);
+
+  it('never charges twice, below zero or for an old card in the shop', async () => {
+    // One member with the coins to buy: the run above rarely gets past the prices.
+    const buyer = fc.record({
+      guildId: fc.constant(guilds[0]),
+      userId: fc.constant(users[0]),
+    });
+    const shopOp = fc.oneof(
+      ...shopOps(buyer),
+      fc.record({ kind: fc.constant('daily' as const), who: buyer }),
+      fc.record({
+        kind: fc.constant('admin' as const),
+        who: buyer,
+        action: fc.constant('give' as const),
+        amount: fc.integer({ min: 1, max: 6_000 }),
+        reason: fc.constant('fuzz'),
+      }),
+      fc.record({ kind: fc.constant('wait' as const), ms: fc.nat({ max: 259_200_000 }) }),
+    );
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        fc.array(shopOp, { minLength: 10, maxLength: 50 }),
+        play,
+      ),
+      { numRuns: 50 },
     );
   }, 30_000);
 

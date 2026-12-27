@@ -10,10 +10,17 @@ channel (`gameChannelDenied` is for games).
 - `offer.ts`: `Offer`, the price and state token a Buy button carries.
 - `freeze.ts`: the streak freeze (`wallets.streak_freeze`). The daily claim uses it up; the rule is
   `streakState` in `economy/streak.ts`, never a copy of it.
+- `catalogue.ts`: the accents, titles and badges, a fixed list. IDs are stored: never rename or
+  reuse one. An ID that is no longer listed is ignored when shown (`equippedLook`), never an error.
+- `cosmetics.ts`: buying (`shop_cosmetics`, one row per item), wearing one of each kind, and
+  `equippedLook`, which the `/balance` and `/stats` commands pass to their cards. Those features
+  take a `PlayerLook` (`ui`) and never import the shop, which imports them.
 - `cards.ts` draws every page from the database, so a redraw after any press shows the truth.
 
 ## Rules
 
+- No title or badge may look like staff, an official role or a verified mark, and none may be text
+  a user wrote.
 - Everything sold is a sink: the whole price is burned with a reason of its own
   (`shop_*` in `ledgerReasons`). Never pay part of it into the pot, and keep these reasons out of
   `gamblingReasons`, or cashback would refund purchases.

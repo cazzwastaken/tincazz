@@ -11,7 +11,7 @@ import {
 import type { DbOrTx } from '../../db/index.js';
 import type { FlipSide } from '../../db/schema.js';
 import { type DiceCall, dieFace } from '../dice/index.js';
-import { accents, card, coins, discordTime } from '../ui/index.js';
+import { accents, card, coins, discordTime, type PlayerLook, playerName } from '../ui/index.js';
 import { categoryLabels, type LeaderboardCategory, leaderboardCategories } from './config.js';
 import { encodeCategoryId, encodePageId } from './custom-ids.js';
 import { type LeaderboardPage, leaderboardPage, leaderboardRank } from './leaderboard.js';
@@ -57,6 +57,7 @@ export function profileCard(
   avatarUrl: string,
   profile: PlayerProfile | undefined,
   recent: RecentPlay[] = [],
+  look: PlayerLook = {},
 ): ContainerBuilder {
   if (!profile) {
     return card(accents.brand, '## Stats', `<@${userId}> hasn't played yet.`);
@@ -69,7 +70,7 @@ export function profileCard(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent('## Stats'),
       new TextDisplayBuilder().setContent(
-        `<@${userId}> · **${coins(profile.balance)}** coins · ${
+        `${playerName(userId, look)} · **${coins(profile.balance)}** coins · ${
           profile.rank === undefined ? 'unranked' : `rank #${profile.rank}`
         }`,
       ),
@@ -78,7 +79,7 @@ export function profileCard(
       new ThumbnailBuilder().setURL(avatarUrl).setDescription('Profile picture'),
     );
   return card(
-    accents.brand,
+    look.accent ?? accents.brand,
     `Spins **${coins(profile.spins)}** · win rate **${winRate}** · jackpots **${coins(profile.jackpots)}**`,
     `Biggest win **${coins(profile.biggestWin)}** · best odds **${bestOdds}**`,
     `Net profit **${signed(profile.won - profile.wagered)}** · wagered ${coins(profile.wagered)} · won ${coins(profile.won)}`,

@@ -4,6 +4,8 @@ import { coins } from '../ui/index.js';
 const texts = {
   owned: 'You already have this.',
   changed: 'This changed since the card was shown. Check it again below.',
+  gone: 'This is no longer for sale.',
+  notOwned: "You don't have this yet.",
 } as const;
 
 export type ShopRefusal = keyof typeof texts;
@@ -18,7 +20,7 @@ export class ShopError extends EconomyError {
   }
 }
 
-/** What a refused purchase tells the buyer, or undefined for an unexpected error. */
+/** What a refused press tells the buyer, or undefined for an unexpected error. */
 export function shopErrorText(error: unknown): string | undefined {
   if (error instanceof ShopError) return `${texts[error.refusal]} Nothing was charged.`;
   if (error instanceof InsufficientFundsError) {

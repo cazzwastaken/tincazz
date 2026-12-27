@@ -7,6 +7,7 @@ import {
   sqliteTable,
   text,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
 export const ledgerReasons = [
@@ -29,6 +30,7 @@ export const ledgerReasons = [
   'pruned',
   'giveaway', // a giveaway's coin prize, minted for each winner
   'shop_freeze', // `/shop`: spent coins are burned
+  'shop_cosmetic',
 ] as const;
 // 'free' is legacy (free spins are gone); old rows keep it.
 export const spinModes = ['free', 'wager'] as const;
@@ -72,6 +74,30 @@ export const wallets = sqliteTable(
       table.userId,
     ),
     index('wallets_guild_departed_idx').on(table.guildId, table.departedAt),
+  ],
+);
+
+export const cosmeticKinds = ['accent', 'title', 'badge'] as const;
+export type CosmeticKind = (typeof cosmeticKinds)[number];
+
+/** Cosmetics members bought in `/shop`; `item_id` is a catalogue ID (`features/shop/catalogue.ts`). */
+export const shopCosmetics = sqliteTable(
+  'shop_cosmetics',
+  {
+    guildId: text('guild_id').notNull(),
+    userId: text('user_id').notNull(),
+    itemId: text('item_id').notNull(),
+    kind: text('kind', { enum: cosmeticKinds }).notNull(),
+    equipped: integer('equipped', { mode: 'boolean' }).notNull().default(false),
+    pricePaid: integer('price_paid').notNull(),
+    boughtAt: integer('bought_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.guildId, table.userId, table.itemId] }),
+    // One worn at a time of each kind.
+    uniqueIndex('shop_cosmetics_equipped_idx')
+      .on(table.guildId, table.userId, table.kind)
+      .where(sql`${table.equipped} = 1`),
   ],
 );
 

@@ -152,6 +152,17 @@ takes one bailout on each of those days loses up to 550 more of its streak bonus
 still less than the price. Missing days on purpose always loses: each one costs that day's claim
 (925 coins at 7 days) and a new freeze.
 
+### Accents, titles and badges
+
+These dress up your `/balance` and `/stats` cards in this server. An accent colours the bar on the
+left, a badge is an emoji next to your name, and a title is a few words after it. You pick from a
+fixed list; nobody can write their own.
+
+- Most cost 2,000 to 25,000 coins. A few prestige ones cost 120,000 to 1,000,000.
+- You buy each one once and keep it as long as you have a wallet here. A new one is put on at once.
+- You can wear one accent, one title and one badge. Open one you own in `/shop` to wear it or take
+  it off.
+
 ## Leaderboards
 
 `/leaderboard` (or `?top`, `?lb`, `?leaderboard`, then a board) ranks the players of one server.

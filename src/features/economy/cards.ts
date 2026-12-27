@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { LedgerReason } from '../../db/schema.js';
-import { accents, card, coins, discordTime } from '../ui/index.js';
+import { accents, card, coins, discordTime, type PlayerLook, playerName } from '../ui/index.js';
 import type { AdminAction } from './admin.js';
 import type { BailoutResult } from './bailout.js';
 import type { CollectResult } from './collect.js';
@@ -27,14 +27,15 @@ export const ecoNeedsReason = 'Give a reason for the adjustment.';
 export function balanceCard(
   userId: string,
   wallet: { balance: number; rank: number | undefined } | undefined,
+  look: PlayerLook = {},
 ) {
   if (!wallet) {
     return card(accents.brand, '## Balance', `<@${userId}> hasn't played yet.`);
   }
   return card(
-    accents.brand,
+    look.accent ?? accents.brand,
     '## Balance',
-    `<@${userId}> has **${coins(wallet.balance)}** coins`,
+    `${playerName(userId, look)} has **${coins(wallet.balance)}** coins`,
     wallet.rank === undefined ? '-# Not ranked by coins' : `-# Rank #${wallet.rank} by coins`,
   );
 }
@@ -59,6 +60,7 @@ const ledgerReasonLabels: Record<LedgerReason, string> = {
   pruned: 'Wallet removed',
   giveaway: 'Giveaway prize',
   shop_freeze: 'Shop: streak freeze',
+  shop_cosmetic: 'Shop: accent, title or badge',
 };
 
 export function coinHistoryCard(entries: CoinHistoryEntry[]) {

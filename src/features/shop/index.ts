@@ -1,5 +1,7 @@
 export * from './cards.js';
+export * from './catalogue.js';
 export * from './config.js';
+export * from './cosmetics.js';
 export * from './custom-ids.js';
 export * from './errors.js';
 export * from './freeze.js';
