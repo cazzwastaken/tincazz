@@ -41,6 +41,8 @@ Rules and payouts: [games](docs/games.md).
 
 ### Images
 
+These take GIF, PNG, JPEG, WebP and AVIF images (AVIF still only).
+
 - `/bubble`: put a speech bubble on an image, GIF, avatar or a whole message (reply to it, paste
   its link, or right-click > Apps > Bubble message).
 - `/caption`: add a white caption bar above an image, GIF, avatar or a whole message (reply to it,

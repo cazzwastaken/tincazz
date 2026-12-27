@@ -69,7 +69,7 @@ describe('sniffImage', () => {
   it('never throws and only returns known formats', async () => {
     await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 40 }), (data) => {
-        expect([null, 'gif', 'png', 'jpeg', 'webp']).toContain(sniffImage(data));
+        expect([null, 'gif', 'png', 'jpeg', 'webp', 'avif']).toContain(sniffImage(data));
       }),
     );
   });

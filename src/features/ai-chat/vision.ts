@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { checkUrl, downloadBytes, sniffImage } from '../imaging/index.js';
+import { checkUrl, downloadBytes, requireImage } from '../imaging/index.js';
 import { aiChat } from './config.js';
 
 /** A picture ready for the model: the inline data URL, and the Discord URL it came from. */
@@ -23,7 +23,7 @@ export async function inlinePicture(url: string, fetcher: typeof fetch): Promise
     maxBytes: aiChat.vision.maxBytes,
     timeoutMs: aiChat.vision.timeoutMs,
   });
-  if (sniffImage(bytes) === null) throw new Error('not an image');
+  requireImage(bytes);
   const jpeg = await sharp(bytes, {
     limitInputPixels: aiChat.vision.maxInputPixels,
     animated: false,

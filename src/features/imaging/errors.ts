@@ -8,7 +8,8 @@ export class ImagingError extends Error {
 export const messages = {
   notAllowed: 'I can only fetch images from Discord, Tenor or Giphy links.',
   video: "That's a video. Use the Tenor or Giphy link for it instead.",
-  notImage: "That doesn't look like a GIF, PNG, JPEG or WebP image.",
+  notImage: "That doesn't look like a GIF, PNG, JPEG, WebP or AVIF image.",
+  animatedAvif: "I can't read animated AVIF files. Use a GIF or an animated WebP instead.",
   tooLarge: 'That file is too big (over 25 MB).',
   download: "I couldn't download that image.",
   downloadTimeout: 'That image took too long to download.',
