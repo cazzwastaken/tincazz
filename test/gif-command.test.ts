@@ -7,7 +7,8 @@ import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif, makePng } from './support/images.js';
-import { makeChatInput } from './support/interaction.js';
+import { makeChatInput, makeUser } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 let client: ReturnType<typeof createClient>;
 let png: Buffer;
@@ -54,13 +55,8 @@ function slash(userId: string, options: { image?: typeof attachment; url?: strin
 }
 
 function prefixMessage(content: string, userId: string, source?: 'attachment' | 'reply') {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId, toString: () => `<@${userId}>` },
-    webhookId: null,
-    system: false,
+  return makeMessage(client, content, {
+    author: makeUser(userId),
     attachments: new Collection(source === 'attachment' ? [['1', attachment]] : []),
     reference: source === 'reply' ? { messageId: 'target', channelId: '3', guildId: '2' } : null,
     fetchReference: vi.fn(async () => ({
@@ -70,24 +66,7 @@ function prefixMessage(content: string, userId: string, source?: 'attachment' | 
       embeds: [],
       stickers: new Collection(),
     })),
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
-    guild: {
-      id: '2',
-      members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) },
-    },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+  });
 }
 
 async function sentGif(options: unknown) {

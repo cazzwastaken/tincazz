@@ -28,7 +28,8 @@ import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
-import { makeButton, makeChatInput, makeMe } from './support/interaction.js';
+import { makeButton, makeChatInput, makeMe, makeUser } from './support/interaction.js';
+import { makeMessage, messageChannel } from './support/message.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
 // preconditions. Share one client across the tests in this file.
@@ -170,44 +171,20 @@ function prefixMessage(
     unfetchableReply?: boolean;
   } = {},
 ) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId, username: 'invoker', toString: () => `<@${userId}>` },
-    webhookId: null,
-    system: false,
-    attachments: new Collection<string, unknown>(),
-    stickers: new Collection<string, unknown>(),
-    embeds: [],
-    mentions: {
-      users: new Collection<string, unknown>(),
-      members: null,
-      roles: new Collection<string, unknown>(),
-      channels: new Collection<string, unknown>(),
-    },
+  return makeMessage(client, content, {
+    author: { ...makeUser(userId), username: 'invoker' },
     reference: replyTo || unfetchableReply ? { messageId, channelId, guildId, type: 0 } : null,
     fetchReference: vi.fn(async () => replyTo),
     channelId,
-    member: null,
     guild,
     guildId,
-    inGuild: () => true,
-    channel: {
+    channel: messageChannel({
       id: channelId,
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      sendTyping: vi.fn(async () => undefined),
-      // Sapphire needs View Channel and Send Messages to run a command at all.
       permissionsFor: () => ({
         has: (bit: bigint) => bit !== PermissionFlagsBits.AttachFiles || canAttach,
       }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+    }),
+  });
 }
 
 function slashInGuild(userId: string, guild: unknown, options: Record<string, unknown>) {

@@ -1,5 +1,5 @@
 import { container, Events as SapphireEvents } from '@sapphire/framework';
-import { ChannelType, Events } from 'discord.js';
+import { ChannelType, Collection, Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { remindMessages } from '../src/features/reminders/index.js';
@@ -7,6 +7,7 @@ import { setStoredPrefix } from '../src/features/settings/prefix.js';
 import { cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import { makeMessage, messageGuild } from './support/message.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
 // preconditions. Share one client across the tests in this file.
@@ -23,31 +24,7 @@ beforeEach(() => {
 });
 
 function guildMessage(content: string, guildId = '2') {
-  return {
-    id: `m-${Math.random()}`,
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: '1' },
-    webhookId: null,
-    system: false,
-    guild: {
-      id: guildId,
-      members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) },
-    },
-    guildId,
-    channelId: '3',
-    inGuild: () => true,
-    channel: {
-      id: '3',
-      type: ChannelType.GuildText,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_payload: unknown) => ({ createdTimestamp: 1042, edit: vi.fn() })),
-  };
+  return makeMessage(client, content, { guild: messageGuild(guildId), guildId });
 }
 
 function dmMessage(content: string) {
@@ -140,8 +117,22 @@ describe('what prefix commands show', () => {
 
   it('image commands read their arguments after the server prefix', async () => {
     expect(cardText(await replyTo(guildMessage('!caption')))).toContain('`!caption <text>`');
-    // With text the caption parses, so the reply is about the missing image, not the usage.
-    const withText = cardText(await replyTo(guildMessage('!caption hello')));
+    // With text the caption parses, so the command goes on to download the image and the reply is
+    // about that failing, not the usage.
+    const download = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', download);
+    const image = {
+      url: 'https://cdn.discordapp.com/attachments/1/2/cat.png',
+      contentType: 'image/png',
+    };
+    const withText = cardText(
+      await replyTo({
+        ...guildMessage('!caption hello'),
+        attachments: new Collection<string, unknown>([['1', image]]),
+      }),
+    );
+    vi.unstubAllGlobals();
+    expect(download).toHaveBeenCalled();
     expect(withText).not.toContain('Usage');
     expect(withText).not.toContain('`!caption <text>`');
   });

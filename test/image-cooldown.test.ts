@@ -17,7 +17,8 @@ import { cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
-import { makeChatInput } from './support/interaction.js';
+import { makeChatInput, makeUser } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // The image cooldown counts image jobs, not attempts: a run that started no job (a usage or
 // validation error, a refused job) gives the user's cooldown back, and one that did keeps it.
@@ -84,38 +85,10 @@ async function runSlash(interaction: ReturnType<typeof slash>) {
 }
 
 function prefixMessage(content: string, userId: string, withAttachment = false) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId, toString: () => `<@${userId}>` },
-    webhookId: null,
-    system: false,
+  return makeMessage(client, content, {
+    author: makeUser(userId),
     attachments: new Collection(withAttachment ? [['1', attachment]] : []),
-    reference: null,
-    mentions: {
-      users: new Collection(),
-      members: new Collection(),
-      roles: new Collection(),
-      channels: new Collection(),
-    },
-    member: null,
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      sendTyping: vi.fn(async () => undefined),
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+  });
 }
 
 async function runPrefix(message: ReturnType<typeof prefixMessage>) {

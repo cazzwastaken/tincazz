@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { ChannelType, Events, MessageFlags } from 'discord.js';
+import { Events, MessageFlags } from 'discord.js';
 import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
@@ -23,6 +23,7 @@ import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 import { expectLedgerConsistent } from './support/ledger.js';
+import { makeMessage } from './support/message.js';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -46,33 +47,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function message(content: string) {
-  return {
-    id: `m-${content}-${Math.random()}`,
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: '1' },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    guildId: '2',
-    channelId: '3',
-    inGuild: () => true,
-    channel: {
-      id: '3',
-      type: ChannelType.GuildText,
-      isThread: () => false,
-      isDMBased: () => false,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    member: { id: '1' },
-    client,
-    reply: vi.fn(async (_payload: unknown) => ({})),
-  };
-}
-
 async function send(content: string) {
-  const sent = message(content);
+  const sent = makeMessage(client, content, { member: { id: '1' } });
   client.emit(Events.MessageCreate, sent as never);
   await vi.waitFor(() => expect(sent.reply).toHaveBeenCalledTimes(1), { timeout: 3000 });
   return sent.reply.mock.calls[0]?.[0] as unknown;

@@ -12,6 +12,8 @@ import { makeNukeWorld, nukeIds } from './support/antinuke.js';
 import { cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import { makeUser } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 const { guildId, actorId } = nukeIds;
 const client = createClient(testEnv);
@@ -34,25 +36,7 @@ async function send(content: string) {
   const guild = Object.assign(world.guild, { client: { user: { id: nukeIds.botId } } });
   Object.assign(guild.members, { fetchMe: async () => world.bot });
   vi.spyOn(client.users, 'send').mockResolvedValue({} as never);
-  const message = {
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: actorId },
-    webhookId: null,
-    system: false,
-    guild,
-    guildId,
-    channelId: '3',
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_payload: unknown) => ({})),
-  };
+  const message = makeMessage(client, content, { author: makeUser(actorId), guild, guildId });
   client.emit(Events.MessageCreate, message as never);
   await vi.waitFor(() => expect(message.reply).toHaveBeenCalledOnce(), { timeout: 2000 });
   return { text: cardText(message.reply.mock.calls[0]?.[0] as never), world };

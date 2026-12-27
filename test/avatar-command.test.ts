@@ -7,6 +7,7 @@ import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif, makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 const other = '111111111111111111';
 const replied = '222222222222222222';
@@ -77,14 +78,8 @@ function guildStub() {
 }
 
 function prefixMessage(content: string, authorId: string, replyTo?: string | null) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
+  return makeMessage(client, content, {
     author: animated(authorId),
-    member: null,
-    webhookId: null,
-    system: false,
     attachments: new Collection([
       ['1', { url: 'https://cdn.discordapp.com/attachments/1/2/cat.png', contentType: null }],
     ]),
@@ -99,21 +94,8 @@ function prefixMessage(content: string, authorId: string, replyTo?: string | nul
         webhookId: null,
       };
     }),
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
     guild: guildStub(),
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+  });
 }
 
 async function run(message: ReturnType<typeof prefixMessage>) {

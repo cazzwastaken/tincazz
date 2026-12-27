@@ -17,6 +17,7 @@ import { setLogChannel } from '../src/features/settings/store.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 let client: ReturnType<typeof createClient>;
 
@@ -183,30 +184,8 @@ describe('game channel gating', () => {
 });
 
 describe('?bal and ?balance', () => {
-  function message(content: string) {
-    return {
-      content,
-      createdTimestamp: 1000,
-      author: { bot: false, id: '1', toString: () => '<@1>' },
-      webhookId: null,
-      system: false,
-      guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-      guildId: '2',
-      channelId: '3',
-      channel: {
-        id: '3',
-        type: 0,
-        isDMBased: () => false,
-        isThread: () => false,
-        permissionsFor: () => ({ has: () => true }),
-      },
-      client,
-      reply: vi.fn(async () => ({})),
-    };
-  }
-
   it.each(['?bal', '?balance'])('%s shows the caller balance', async (content) => {
-    const msg = message(content);
+    const msg = makeMessage(client, content);
     client.emit(Events.MessageCreate, msg as never);
     await vi.waitFor(() => expect(msg.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     expect(json(msg.reply.mock.calls[0])).toContain('<@1> has **1,000** coins');

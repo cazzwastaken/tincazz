@@ -31,6 +31,7 @@ import { ticketLimits } from '../src/features/tickets/config.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // Sapphire keeps global state, so share one client across the tests in this file.
 let client: ReturnType<typeof createClient>;
@@ -509,29 +510,8 @@ describe('parseTopic', () => {
 });
 
 describe('help command', () => {
-  function message(content: string) {
-    return {
-      content,
-      createdTimestamp: 1000,
-      author: { bot: false, id: '1' },
-      webhookId: null,
-      system: false,
-      guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-      guildId: '2',
-      channel: {
-        id: '3',
-        type: 0,
-        isDMBased: () => false,
-        isThread: () => false,
-        permissionsFor: () => ({ has: () => true }),
-      },
-      client,
-      reply: vi.fn(async () => ({})),
-    };
-  }
-
   async function prefixHelp(content: string) {
-    const msg = message(content);
+    const msg = makeMessage(client, content);
     client.emit(Events.MessageCreate, msg as never);
     await vi.waitFor(() => expect(msg.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     return msg.reply.mock.calls[0] as unknown as [{ flags: number }];
@@ -545,7 +525,7 @@ describe('help command', () => {
       };
     const args = (word?: string) => ({ pickResult: async () => ({ unwrapOr: () => word }) });
     const asked = (content: string) => ({
-      ...message(content),
+      ...makeMessage(client, content),
       channelId: '3',
       client: { user: { id: BOT } },
     });

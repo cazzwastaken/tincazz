@@ -12,6 +12,7 @@ import { cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // Sapphire loads the command with Node's native loader, so vi.mock cannot reach it. Patch the real
 // crypto.randomInt instead and re-sync the builtin ESM exports so native imports see it.
@@ -29,34 +30,18 @@ function buildClient() {
   return createClient(testEnv);
 }
 
-function makeMessage(
+function gambaMessage(
   client: ReturnType<typeof buildClient>,
   content: string,
   overrides: Record<string, unknown> = {},
 ) {
   const reply = vi.fn(async (_options: Record<string, unknown>) => ({}));
-  return {
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: '1', toString: () => '<@1>' },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    guildId: '2',
+  const message = makeMessage(client, content, {
     member: { roles: { add: vi.fn(async () => undefined) } },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
     reply: vi.fn(async (_options: Record<string, unknown>) => ({ reply })),
     spinReply: reply,
-    ...overrides,
-  };
+  });
+  return Object.assign(message, overrides);
 }
 
 describe('gamba', () => {
@@ -79,7 +64,7 @@ describe('gamba', () => {
   });
 
   async function run(content: string, overrides: Record<string, unknown> = {}) {
-    const message = makeMessage(client, content, overrides);
+    const message = gambaMessage(client, content, overrides);
     client.emit(Events.MessageCreate, message as never);
     await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     return message;
@@ -197,7 +182,7 @@ describe('gamba', () => {
 
     it('does not run in DMs, and the denial is answered', async () => {
       mockRandomInt(0);
-      const message = makeMessage(client, '?gamba', {
+      const message = gambaMessage(client, '?gamba', {
         guild: null,
         guildId: null,
         channel: { id: '3', type: 1, isDMBased: () => true, isThread: () => false },
@@ -257,7 +242,7 @@ describe('gamba', () => {
       setLogChannel(container.db, '2', 'economy', '50', 1);
       mockRandomInt(20);
       // Not `run`: the failed reply is followed by the error listener's own attempt to reply.
-      const message = makeMessage(client, '?gamba', {
+      const message = gambaMessage(client, '?gamba', {
         reply: vi.fn(async () => Promise.reject(new Error('Unknown Channel'))),
       });
       vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
@@ -290,7 +275,7 @@ describe('gamba', () => {
       const pending = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const first = makeMessage(client, '?gamba 10');
+      const first = gambaMessage(client, '?gamba 10');
       first.reply.mockImplementationOnce(async () => {
         await pending;
         return { reply: first.spinReply };
@@ -313,7 +298,7 @@ describe('gamba', () => {
       const denied = vi.fn();
       client.on(SapphireEvents.MessageCommandDenied, denied);
       try {
-        const messages = Array.from({ length: count }, () => makeMessage(client, '?gamba 10'));
+        const messages = Array.from({ length: count }, () => gambaMessage(client, '?gamba 10'));
         for (const message of messages) {
           client.emit(Events.MessageCreate, message as never);
         }
@@ -361,7 +346,7 @@ describe('gamba', () => {
       mockRandomInt(0);
       const error = vi.spyOn(container.logger, 'error').mockImplementation(() => undefined);
       const spinReply = vi.fn(async () => Promise.reject(new Error('Unknown Message')));
-      const message = makeMessage(client, '?gamba 10');
+      const message = gambaMessage(client, '?gamba 10');
       message.reply = vi.fn(async () => ({ reply: spinReply })) as never;
 
       client.emit(Events.MessageCreate, message as never);

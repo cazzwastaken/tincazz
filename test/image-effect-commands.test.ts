@@ -28,6 +28,7 @@ import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
+import { makeMessage, messageGuild } from './support/message.js';
 
 const cdn = 'https://cdn.discordapp.com';
 const attachment = { url: `${cdn}/attachments/1/2/cat.png`, contentType: 'image/png' };
@@ -81,40 +82,15 @@ function user(id: string) {
 }
 
 function prefixMessage(content: string, authorId: string, withAttachment = true) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
+  return makeMessage(client, content, {
     author: user(authorId),
-    member: null,
-    webhookId: null,
-    system: false,
     attachments: new Collection(withAttachment ? [['1', attachment]] : []),
-    reference: null,
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
-    guild: {
-      id: '2',
-      members: {
-        me: { id: '9' },
-        fetchMe: async () => ({ id: '9' }),
-        fetch: async () => {
-          throw new Error('Unknown Member');
-        },
+    guild: messageGuild('2', {
+      fetch: async () => {
+        throw new Error('Unknown Member');
       },
-    },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+    }),
+  });
 }
 
 async function replyOf(message: ReturnType<typeof prefixMessage>) {

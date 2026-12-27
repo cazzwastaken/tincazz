@@ -3,6 +3,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
+import { makeMessage } from './support/message.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
 // preconditions. Share one client across the tests in this file.
@@ -15,24 +16,9 @@ beforeAll(async () => {
 
 it('?ping replies with latency', async () => {
   const edit = vi.fn();
-  const message = {
-    content: '?ping',
-    createdTimestamp: 1000,
-    author: { bot: false, id: '1' },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    guildId: '2',
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
+  const message = makeMessage(client, '?ping', {
     reply: vi.fn(async (_payload: unknown) => ({ createdTimestamp: 1042, edit })),
-  };
+  });
   client.emit(Events.MessageCreate, message as never);
   await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1), { timeout: 2000 });
   const ping = message.reply.mock.calls[0]?.[0] as { flags?: number } | undefined;
