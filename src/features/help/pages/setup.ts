@@ -1,0 +1,39 @@
+import { botPermissions } from '../../install/permissions.js';
+import type { HelpPageContent, HelpTopic } from '../page.js';
+
+export const topic: HelpTopic = {
+  emoji: '🧭',
+  label: 'Setup',
+  description: 'The welcome card, /setup step by step, /settings show and the bot permissions',
+  summary: () => 'What admins run first: `/setup`, `/settings show` and the bot permissions',
+  aliases: ['settings', 'config', 'welcome', 'invite', 'permissions', 'perms', 'prefix'],
+  page,
+};
+
+function page(prefix: string): HelpPageContent {
+  return {
+    title: '# 🧭 Setup',
+    body: [
+      [
+        '### When Tincazz joins',
+        "It posts one welcome card in the server's system channel (or DMs the owner when it can't), with the permissions it is missing and a pointer to `/setup`. It pings nobody.",
+      ].join('\n'),
+      [
+        '### `/setup`',
+        'With Manage Server, run `/setup` for a private guided setup only you can use. Opening it and moving between pages change nothing; only its apply buttons do.',
+        "1. **Logs:** first the bot's missing permissions, by what they block, and where its role sits. Then pick the **mod**, **config** and **economy** log channels (one for all, or each its own).",
+        '2. **Message logging:** off, deleted messages, or edits and deletions with their text (mod log only).',
+        '3. **Optional pages:** each feature with its state and the command that sets it up. Turn on **ban appeals** (a private channel and an optional ping role) and create a **ticket panel** (a channel, a staff role, threads or channels) right in the card.',
+        '4. **Finish:** what is on, what needs attention, and what is not set up yet.',
+      ].join('\n'),
+      [
+        '### Settings',
+        `\`/settings show\` lists every setting by section, with problems first. \`/settings prefix set\` changes the prefix (here \`${prefix}\`); slash commands stay the same.`,
+      ].join('\n'),
+      [
+        '### Permissions',
+        `The invite link asks for exactly the ${botPermissions.length} permissions Tincazz uses; untick the ones for features you won't use. Keep the bot's role above every role it gives or removes. \`/setup\` shows what is missing and what it blocks.`,
+      ].join('\n'),
+    ],
+  };
+}

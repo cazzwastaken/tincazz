@@ -19,8 +19,8 @@ import { guardNotes } from '../src/features/halloffame/eligibility.js';
 import {
   helpPage,
   helpPages,
+  helpTopics,
   parseTopic,
-  topicInfo,
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
@@ -454,7 +454,7 @@ describe('help pages', () => {
   it('has a topic option and description for every topic page', () => {
     expect(topicPages.length).toBe(helpPages.length - 1);
     for (const value of topicPages) {
-      expect(topicInfo[value].label.length).toBeGreaterThan(0);
+      expect(helpTopics[value].label.length).toBeGreaterThan(0);
     }
   });
 });

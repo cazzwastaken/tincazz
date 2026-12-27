@@ -4,9 +4,9 @@ export { helpClaimsMention, mentionHelpRest } from './mention.js';
 export {
   type HelpPage,
   helpPages,
+  helpTopics,
   isHelpPage,
   parseTopic,
   topicAliases,
-  topicInfo,
   topicPages,
 } from './topics.js';

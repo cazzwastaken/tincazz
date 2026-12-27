@@ -31,7 +31,7 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 - A slash command: `src/commands/<category>/<name>.ts` (prefix aliases are `aliases` in its
   constructor options), `everywhere` or `serverOnly` for its install types (a utility also goes in
   `utilityCommands`: `src/features/install/AGENTS.md`), logic in `src/features/<name>/`, a test in
-  `test/`, its `/help` topic and the README feature list.
+  `test/`, its line in `src/features/help/pages/<topic>.ts` and the README feature list.
 - A game: read [docs/decisions.md](docs/decisions.md) first (more casino games are recommended
   against). Then `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, a settle as
   `src/features/animation/AGENTS.md` says), a command and a button handler behind
