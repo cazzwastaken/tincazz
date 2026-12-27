@@ -22,8 +22,9 @@ The detail is in `docs/internals/`. Read the file before changing its area:
   picking (attachment, link, reply, message link, avatar, sticker), message-link parsing.
 - Formats: GIF, PNG, JPEG, WebP and still AVIF, told by their bytes (`sniffImage`). Bytes go
   through `requireImage` before sharp sees them: for AVIF it also reads the boxes (`avif.ts`) and
-  refuses animated files (libvips has no AVIF sequences) and any part over `maxSourceSide`,
-  since a small AVIF can hold huge tiles that sharp's metadata does not show. HEIC is refused: the
+  refuses animated files (libvips has no AVIF sequences), any part over `maxSourceSide`, and parts
+  over `maxCodedPixels` together: a small AVIF can be made from many huge tiles, which sharp's
+  metadata does not show and the decoder takes seconds and most of a gigabyte for. HEIC is refused: the
   bundled libheif has no HEVC decoder. After a sharp upgrade, run `test/imaging-avif.test.ts`.
 - Rendering: decode, bubble and caption rendering with sharp, the Discord-style message screenshot
   (`message.ts`), GIF encoding with a size ladder, text sanitising, prefix argument parsing.
