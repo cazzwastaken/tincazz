@@ -314,7 +314,11 @@ describe('AVIF images', () => {
     const tile: Item = { id: 2, type: 'av01', size: [64, 64] };
     const bad = {
       'a part that is not there': avifFile([grid(1, [1, 2], [128, 64], [2, 3]), tile]),
-      'a part without a size': avifFile([grid(1, [1, 1], [64, 64], [2]), { id: 2, type: 'av01' }]),
+      'a part without a size': avifFile([
+        grid(1, [1, 2], [128, 64], [2, 3]),
+        tile,
+        { id: 3, type: 'av01' },
+      ]),
       'a picture made from itself': avifFile([overlay(1, [64, 64], [1]), tile]),
       'two made from each other': avifFile([
         overlay(1, [64, 64], [3]),

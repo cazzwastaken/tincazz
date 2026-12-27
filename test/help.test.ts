@@ -125,7 +125,7 @@ describe('help pages', () => {
     const text = page('home');
     expect(text).toContain('Games, coins and server tools need Tincazz added to the server');
     expect(text).toContain(
-      'Images, `/ship`, `/act`, `/remind`, `/help` and `/ping` also work as a user app',
+      'Images, `/ship`, `/act`, `/remind`, `/privacy`, `/help` and `/ping` also work as a user app',
     );
   });
 
