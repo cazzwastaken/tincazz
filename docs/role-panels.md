@@ -39,7 +39,8 @@ The first command posts the panel; each role you add appears on it right away.
   - `mode`: **Any number** (the default) lets a member hold every role of the panel, **Only one**
     lets them hold one at a time.
   - `style`: **Buttons** (the default) or a **Menu**.
-- `/rolepanels panel edit` changes any of these. `channel:` moves the panel: it is posted in the new
+- `/rolepanels panel edit` changes any of these, if your highest role is above every role on the
+  panel. `channel:` moves the panel: it is posted in the new
   channel first, and stays where it was if that fails. Naming the channel it is already in posts it
   again if it is missing. `clear:Description` removes the text.
 - `/rolepanels panel list` shows every panel, its roles and what is wrong with it. Add `panel:` to
@@ -109,11 +110,11 @@ stored.
 
 ## Permissions
 
-| Action                 | Staff                                                                     | Tincazz                                               |
-| ---------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Create or move a panel | Manage Server and Manage Roles, a role above the panel's roles to move it | View Channel and Send Messages in the panel's channel |
-| Add or edit a role     | Manage Server and Manage Roles, a role above that role                    | Manage Roles, and a role above that role              |
-| Remove a role or panel | Manage Server and Manage Roles                                            | None                                                  |
-| Pick a role            | None (any member who passed screening and the join gate)                  | Manage Roles, and a role above that role              |
+| Action                       | Staff                                                                             | Tincazz                                               |
+| ---------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Create, edit or move a panel | Manage Server and Manage Roles, a role above the panel's roles to edit or move it | View Channel and Send Messages in the panel's channel |
+| Add or edit a role           | Manage Server and Manage Roles, a role above that role                            | Manage Roles, and a role above that role              |
+| Remove a role or panel       | Manage Server and Manage Roles                                                    | None                                                  |
+| Pick a role                  | None (any member who passed screening and the join gate)                          | Manage Roles, and a role above that role              |
 
 Staff that anti-nuke quarantined can only use `panel list`.

@@ -301,7 +301,6 @@ function giveawayLines({ giveaways }: SettingsView, listShown: number): string[]
   ];
 }
 
-/** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
 const rolePanelRoleCount = ({ rolePanels }: SettingsView) =>
   rolePanels.reduce((sum, panel) => sum + panel.roles, 0);
 
@@ -326,6 +325,7 @@ function rolePanelLines(view: SettingsView, compact: boolean): string[] {
   ];
 }
 
+/** The sections of `/settings show`, in menu order. Each line names the command that changes it. */
 export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'logs',

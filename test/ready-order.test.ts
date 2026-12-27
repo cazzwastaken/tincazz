@@ -55,6 +55,9 @@ vi.mock('../src/features/reminders/index.js', () => ({
   createReminderPruneJob: record('createReminderPruneJob'),
 }));
 vi.mock('../src/features/presence/index.js', () => ({ startPresence: record('startPresence') }));
+vi.mock('../src/features/role-panels/index.js', () => ({
+  rolePanelCards: { ensureAll: record('rolePanelCards.ensureAll', Promise.resolve()) },
+}));
 vi.mock('../src/features/roles/index.js', () => ({ alwaysRoleJob: {} }));
 vi.mock('../src/features/scheduler/index.js', () => ({ startJobs: record('startJobs') }));
 vi.mock('../src/features/settings/screening.js', () => ({ screeningJob: {} }));
@@ -79,6 +82,7 @@ it('recovers pending moderation cases before anything else runs at startup', asy
   } as never);
   expect(order[0]).toBe('recoverPendingCases');
   expect(order).toContain('logRecoveredCases');
+  expect(order).toContain('rolePanelCards.ensureAll');
   expect(order.indexOf('startJobs')).toBeGreaterThan(0);
 });
 
