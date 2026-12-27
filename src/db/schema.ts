@@ -220,6 +220,8 @@ export const guildSettings = sqliteTable('guild_settings', {
   modLogChannelId: text('mod_log_channel_id'),
   configLogChannelId: text('config_log_channel_id'),
   messageLogsMode: text('message_logs_mode', { enum: messageLogsModes }).notNull().default('off'),
+  /** Whether joins and leaves are posted to the mod log. */
+  joinLogs: integer('join_logs', { mode: 'boolean' }).notNull().default(false),
   honeypotChannelId: text('honeypot_channel_id'),
   honeypotMessageId: text('honeypot_message_id'),
   honeypotKicks: integer('honeypot_kicks').notNull().default(0),
@@ -625,6 +627,24 @@ export const moderationCases = sqliteTable(
     unique('moderation_cases_interaction_uq').on(table.guildId, table.interactionId),
     index('moderation_cases_related_idx').on(table.guildId, table.relatedCaseId),
   ],
+);
+
+/**
+ * Corrections of a case's reason, append-only: `moderation_cases.reason` stays as Discord got it,
+ * and the highest `edit` is what staff are shown (`moderation/case-edits.ts`).
+ */
+export const moderationCaseEdits = sqliteTable(
+  'moderation_case_edits',
+  {
+    guildId: text('guild_id').notNull(),
+    caseId: integer('case_id').notNull(),
+    /** 1, 2, 3 and so on within the case. */
+    edit: integer('edit').notNull(),
+    actorId: text('actor_id').notNull(),
+    reason: text('reason').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.caseId, table.edit] })],
 );
 
 /**

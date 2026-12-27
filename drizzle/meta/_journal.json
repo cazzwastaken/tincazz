@@ -379,6 +379,13 @@
       "when": 1798142981750,
       "tag": "0053_coins-board-index",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1798371196098,
+      "tag": "0054_case-edits-join-logs",
+      "breakpoints": true
     }
   ]
 }
