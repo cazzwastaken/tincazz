@@ -28,12 +28,18 @@ export function isNativeMemberAction(action: MemberAction): action is NativeMemb
   return Object.hasOwn(nativeMemberPermissions, action);
 }
 
+/** Refuses a staff member who couldn't be read or is timed out, whatever they want to do. */
+export function timedOutModerator(actor: GuildMember | undefined): string | undefined {
+  if (!actor) return unknownModerator;
+  return (actor.communicationDisabledUntilTimestamp ?? 0) > Date.now()
+    ? "You can't use staff commands while you're timed out."
+    : undefined;
+}
+
 /** Checks a current member, either freshly fetched or as last observed by the gateway. */
 export function moderatorProblem(actor: GuildMember | undefined, action: MemberAction) {
-  if (!actor) return unknownModerator;
-  if ((actor.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
-    return "You can't use staff commands while you're timed out.";
-  }
+  const timedOut = timedOutModerator(actor);
+  if (timedOut || !actor) return timedOut;
   if (isNativeMemberAction(action)) {
     const [permission, name] = nativeMemberPermissions[action];
     if (!actor.permissions.has(permission)) return `You need **${name}** in this server.`;

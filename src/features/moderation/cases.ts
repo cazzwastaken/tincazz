@@ -347,9 +347,20 @@ export function revokeWarning(db: DbOrTx, input: RevokeInput): RevokeResult {
   });
 }
 
-/** Discord's audit reason is capped at 512 URL-encoded characters. */
-export function auditReason(entry: ModerationCase): string {
-  let reason = `${moderationAuditPrefix}${entry.id} (${entry.actorId}): `;
+/** The interaction ID of one user's case from a `/raid ban`, so a repeated press finds it. */
+export const massBanInteractionId = (token: string, userId: string) => `raid:${token}:${userId}`;
+
+/** Whether a case was reserved by `/raid ban` rather than by a `/ban`. */
+export const isMassBanCase = (entry: { interactionId: string }) =>
+  entry.interactionId.startsWith('raid:');
+
+/**
+ * Discord's audit reason is capped at 512 URL-encoded characters. A request that covers a run of
+ * cases names the last one too.
+ */
+export function auditReason(entry: ModerationCase, lastId = entry.id): string {
+  const cases = lastId === entry.id ? `${entry.id}` : `${entry.id} to #${lastId}`;
+  let reason = `${moderationAuditPrefix}${cases} (${entry.actorId}): `;
   let length = encodeURIComponent(reason).length;
   for (const raw of entry.reason) {
     const code = raw.charCodeAt(0);

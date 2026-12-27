@@ -169,6 +169,14 @@ describe('moderation durations', () => {
     expect(moderationDurationHints.ban).toContain('365 days');
   });
 
+  it('keeps a pause between 1 minute and 24 hours', () => {
+    expect(parseModerationDuration('1m', 'pause')).toBe(60_000);
+    expect(parseModerationDuration('1d', 'pause')).toBe(24 * hour);
+    expect(parseModerationDuration('59s', 'pause')).toBeNull();
+    expect(parseModerationDuration('24h1s', 'pause')).toBeNull();
+    expect(parseModerationDuration('0', 'pause')).toBeNull();
+  });
+
   it('lets slowmode be off and take seconds up to 6 hours', () => {
     expect(parseModerationDuration('0', 'slowmode')).toBe(0);
     expect(parseModerationDuration('off', 'slowmode')).toBe(0);

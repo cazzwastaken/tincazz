@@ -8,7 +8,7 @@ const needs = [
   [
     PermissionFlagsBits.BanMembers,
     'Ban Members',
-    '`/ban` and `/unban`, lifting timed bans, ban escalation, the honeypot, ban appeals',
+    '`/ban` and `/unban`, `/raid ban`, lifting timed bans, ban escalation, the honeypot, ban appeals',
     'action',
   ],
   [PermissionFlagsBits.KickMembers, 'Kick Members', '`/kick`, kick escalation', 'action'],
@@ -37,7 +37,13 @@ const needs = [
     'cards for kicks, bans and timeouts made outside Tincazz, and noticing a timed ban that staff lift or replace by hand',
     'log',
   ],
-  [PermissionFlagsBits.ManageGuild, 'Manage Server', 'AutoMod cards', 'log'],
+  // `/raid` says so when used, but AutoMod cards go missing silently, so the overview raises it.
+  [
+    PermissionFlagsBits.ManageGuild,
+    'Manage Server',
+    '`/raid pause` and `/raid ban`, and AutoMod cards in the mod log',
+    'log',
+  ],
 ] as const;
 
 export interface MissingPermission {

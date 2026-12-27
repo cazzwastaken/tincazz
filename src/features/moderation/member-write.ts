@@ -373,17 +373,26 @@ export interface WriteOptions {
 
 const reply = (text: string): WriteResult => ({ kind: 'reply', text });
 
-function protectedTargetProblem({ actor, guild, botId }: WriteContext, targetId: string) {
+/** Nobody may act on themselves, the owner or this bot, in the server or not. */
+export function protectedTargetProblem(
+  { actor, guild, botId }: Pick<WriteContext, 'actor' | 'guild' | 'botId'>,
+  targetId: string,
+) {
   if (targetId === actor.id) return "You can't target yourself.";
   if (targetId === guild.ownerId) return "You can't target the server owner.";
   if (targetId === botId) return "You can't target this bot.";
   return undefined;
 }
 
-function botProblem(bot: GuildMember, action: Mutation['action']) {
-  if ((bot.communicationDisabledUntilTimestamp ?? 0) > Date.now()) {
-    return "I'm timed out in this server, so I can't take moderation actions. No action was taken.";
-  }
+export function timedOutBot(bot: GuildMember): string | undefined {
+  return (bot.communicationDisabledUntilTimestamp ?? 0) > Date.now()
+    ? "I'm timed out in this server, so I can't take moderation actions. No action was taken."
+    : undefined;
+}
+
+export function botProblem(bot: GuildMember, action: Mutation['action']) {
+  const timedOut = timedOutBot(bot);
+  if (timedOut) return timedOut;
   if (isNativeMemberAction(action)) {
     const [permission, name] = nativeMemberPermissions[action];
     if (!bot.permissions.has(permission)) return `I need **${name}** in this server.`;
