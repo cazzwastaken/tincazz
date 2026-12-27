@@ -50,7 +50,10 @@ const notAMember =
 /** The winner of a flip is always one of its two players, which is what the purge goes by. */
 const sameMember: Record<string, string> = { 'flips.winner_id': 'challenger_id' };
 
-type Column = { name: string; type: string };
+/** Values for columns the made-up ones do not suit (a CHECK on a list, say), by `table.column`. */
+const seedValues: Record<string, (row: number) => unknown> = {};
+
+type Column = { name: string; type: string; pk: number };
 
 let db: Db;
 beforeEach(() => {
@@ -86,53 +89,77 @@ const naming = (table: string, column: string, guild: string, user: string) =>
 
 /**
  * For every member column one row per server and member that names the member there and somebody
- * else in the table's other member columns, so each column is purged on its own account.
+ * else in the table's other member columns, so each column is purged on its own account. A table
+ * with one row per server (`pots`) gets that row, naming the departed member throughout.
  */
 function seed(): void {
   let n = 0;
   for (const table of guildTables()) {
     const columns = columnsOf(table);
     const people = memberColumns(table);
-    // `pots` has one row per server, so only one member can be on it.
-    const users = table === 'pots' ? ['gone'] : ['gone', 'stays'];
+    const key = columns.filter(({ pk }) => pk).map(({ name }) => name);
+    const onePerGuild = key.length === 1 && key[0] === 'guild_id';
     const insert = db.$client.prepare(
       `insert into "${table}" (${columns.map((c) => `"${c.name}"`).join(', ')}) values (${columns.map(() => '?').join(', ')})`,
     );
+    const add = (guild: string, user: string, named: string[]) => {
+      n++;
+      const row = n;
+      try {
+        insert.run(
+          ...columns.map(({ name, type }) => {
+            if (name === 'guild_id') return guild;
+            if (named.includes(name)) return user;
+            const own = seedValues[`${table}.${name}`];
+            if (own) return own(row);
+            return type.toUpperCase().startsWith('INT') ? row : `${name}-${row}`;
+          }),
+        );
+      } catch (error) {
+        throw new Error(
+          `Could not seed ${table}: ${String(error)}. Give its columns valid values in seedValues of test/members-purge.test.ts.`,
+        );
+      }
+    };
     for (const guild of ['left', 'other']) {
-      for (const user of users) {
+      if (onePerGuild) {
+        if (people.length > 0) add(guild, 'gone', people);
+        continue;
+      }
+      for (const user of ['gone', 'stays']) {
         for (const person of people) {
-          n++;
-          const row = n;
-          try {
-            insert.run(
-              ...columns.map(({ name, type }) => {
-                if (name === 'guild_id') return guild;
-                if (name === person || name === sameMember[`${table}.${person}`]) return user;
-                return type.toUpperCase().startsWith('INT') ? row : `${name}-${row}`;
-              }),
-            );
-          } catch (error) {
-            throw new Error(`could not seed ${table}: ${String(error)}`);
-          }
+          add(guild, user, [person, sameMember[`${table}.${person}`] ?? person]);
         }
       }
     }
   }
 }
 
+const allMemberColumns = () =>
+  guildTables().flatMap((table) =>
+    memberColumns(table).map((column) => ({ table, column, name: `${table}.${column}` })),
+  );
+
+/** Purges the departed member and returns the columns that still name them. */
+function purgeAndFindKept(): string[] {
+  db.transaction((tx) => {
+    purgeWallet(tx, 'left', 'gone', 1);
+    purgeMemberActions(tx, 'left', 'gone');
+  });
+  return allMemberColumns()
+    .filter(({ table, column }) => naming(table, column, 'left', 'gone') > 0)
+    .map(({ name }) => name);
+}
+
 describe('the purge of a departed member', () => {
   it('names only member columns that exist among those it leaves', () => {
-    const existing = guildTables().flatMap((table) =>
-      memberColumns(table).map((column) => `${table}.${column}`),
-    );
+    const existing = allMemberColumns().map(({ name }) => name);
     expect(Object.keys(notPurged).filter((column) => !existing.includes(column))).toEqual([]);
   });
 
   it('deletes the member from every column, or has a stated reason not to', () => {
     seed();
-    const all = guildTables().flatMap((table) =>
-      memberColumns(table).map((column) => ({ table, column, name: `${table}.${column}` })),
-    );
+    const all = allMemberColumns();
     expect(all.length).toBeGreaterThan(30);
     for (const { table, column, name } of all) {
       expect(naming(table, column, 'left', 'gone'), `${name} was not seeded`).toBeGreaterThan(0);
@@ -147,21 +174,29 @@ describe('the purge of a departed member', () => {
       );
     const before = others();
 
-    db.transaction((tx) => {
-      purgeWallet(tx, 'left', 'gone', 1);
-      purgeMemberActions(tx, 'left', 'gone');
-    });
-
-    const kept = all.filter(({ table, column }) => naming(table, column, 'left', 'gone') > 0);
+    const kept = purgeAndFindKept();
     expect(
-      kept.map(({ name }) => name).filter((name) => !(name in notPurged)),
+      kept.filter((name) => !(name in notPurged)),
       "These columns still name a member 30 days after they left. Delete the rows in purgeWallet (features/economy/prune.ts) or purgeMemberActions (features/social/counts.ts), or say in notPurged why they stay and check docs/privacy.md. A column that holds no member's ID belongs in notAMember.",
     ).toEqual([]);
     expect(
-      Object.keys(notPurged).filter((name) => !kept.some((column) => column.name === name)),
+      Object.keys(notPurged).filter((name) => !kept.includes(name)),
       'The purge does delete these: take them out of notPurged.',
     ).toEqual([]);
 
     expect(others(), 'the purge deleted rows of somebody else').toEqual(before);
+  });
+
+  it('notices a new table nobody purges, with one row per server or many', () => {
+    db.$client.exec(`
+      CREATE TABLE notes (guild_id text PRIMARY KEY, updated_by text NOT NULL, made_by text NOT NULL);
+      CREATE TABLE badges (guild_id text, user_id text, PRIMARY KEY (guild_id, user_id));
+    `);
+    seed();
+    expect(
+      purgeAndFindKept()
+        .filter((name) => !(name in notPurged))
+        .sort(),
+    ).toEqual(['badges.user_id', 'notes.made_by', 'notes.updated_by']);
   });
 });

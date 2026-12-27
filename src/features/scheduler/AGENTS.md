@@ -37,7 +37,7 @@ work a restart cut off (a row left `pending`, `opening` or `closing`) needs its 
 
 Export a `Job` (or a `create…Job()` function) from the feature's `job.ts`, add it to the
 `startJobs` list in `src/listeners/ready.ts` (`test/scheduler-jobs.test.ts` fails when it is
-missing there), and test `run` directly with a stub client.
+missing there, and calls each `create…Job()` without arguments to read its name), and test `run` directly with a stub client.
 
 ## Shutdown
 
