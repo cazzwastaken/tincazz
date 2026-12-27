@@ -20,6 +20,7 @@ const notPurged: Record<string, string> = {
   'giveaway_winners.user_id': 'giveaway record; a reroll must not draw them again',
   'moderation_cases.actor_id': 'moderation record',
   'moderation_cases.target_id': 'moderation record; leaving must not clear it',
+  'moderation_case_edits.actor_id': 'moderation record; who corrected the reason',
   'moderation_appeals.user_id': 'moderation record; one appeal per ban',
   'moderation_appeals.decided_by': 'moderation record',
   'tickets.opener_id': 'ticket record',

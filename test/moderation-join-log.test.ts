@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { AuditLogEvent, Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
 import { finish, guardKey, resetGuard, tryBegin } from '../src/features/honeypot/guard.js';
 import { onModAuditEntry } from '../src/features/moderation/audit.js';
@@ -16,6 +16,7 @@ import {
 import { setJoinLogs, setLogChannel } from '../src/features/settings/store.js';
 import { stopTimers } from '../src/shutdown.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '100000000000000001';
@@ -38,7 +39,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now });
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   log = vi.fn(async () => ({}));
   client.channels.cache.set(logId, { id: logId, isSendable: () => true, send: log } as never);

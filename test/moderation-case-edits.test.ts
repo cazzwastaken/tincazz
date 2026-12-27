@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { PermissionFlagsBits, PermissionsBitField, SnowflakeUtil } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { moderationCaseEdits } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { appealLimits } from '../src/features/appeals/config.js';
@@ -19,6 +19,7 @@ import {
 } from '../src/features/moderation/cases.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { makeModWorld, member, moderationCommand, modIds } from './support/moderation.js';
@@ -50,7 +51,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   setLogChannel(container.db, guildId, 'mod', logId, 1);
   log = vi.fn(async () => ({}));
