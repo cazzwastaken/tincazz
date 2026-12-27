@@ -18,12 +18,26 @@ A `Job` is `{ name, everyMs, run(client, now) }`.
   (`member-reconcile` writes its own `member-reconcile:<guild>` rows in `job_runs`,
   `honeypot-rename` uses the honeypot's rename claim).
 - A job still running at the next tick is skipped for that tick, never run twice at once.
-- `name` is the key in `job_runs`: renaming a job makes it run again at once.
+- `name` is the key in `job_runs`: renaming a job makes it run again at once, and `startJobs` throws
+  when two jobs share one.
+
+## A job or startup recovery
+
+A job is for work that comes round again: pruning, reconciling, retrying what a tick left over. It
+may start up to an hour late, and on a restart soon after its last run it does not start at all. So
+work a restart cut off (a row left `pending`, `opening` or `closing`) needs its own call in
+`src/listeners/ready.ts`, once per start:
+
+- `recoverPendingCases` (`src/features/moderation/recovery.ts`): synchronous and first, before
+  anything can create a new pending row, because it treats every pending one as cut off.
+- `startTickets` (`src/features/tickets/lifecycle.ts`): not awaited, and safe next to live use. The
+  hourly `ticketAutoCloseJob` runs the same resume steps again for what could not finish then.
 
 ## Adding one
 
 Export a `Job` (or a `create…Job()` function) from the feature's `job.ts`, add it to the
-`startJobs` list in `src/listeners/ready.ts`, and test `run` directly with a stub client.
+`startJobs` list in `src/listeners/ready.ts` (`test/scheduler-jobs.test.ts` fails when it is
+missing there), and test `run` directly with a stub client.
 
 ## Shutdown
 
