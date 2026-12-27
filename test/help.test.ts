@@ -122,7 +122,9 @@ describe('help pages', () => {
   it('says on the home page what needs the bot in the server and what works as a user app', () => {
     const text = page('home');
     expect(text).toContain('Games, coins and server tools need Tincazz added to the server');
-    expect(text).toContain('Images, `/ship`, `/act`, `/help` and `/ping` also work as a user app');
+    expect(text).toContain(
+      'Images, `/ship`, `/act`, `/remind`, `/help` and `/ping` also work as a user app',
+    );
   });
 
   it('lists always-roles and the role command on the home page', () => {
