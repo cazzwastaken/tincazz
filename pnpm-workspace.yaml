@@ -7,3 +7,6 @@ overrides:
   # drizzle-kit's @esbuild-kit loader pins esbuild 0.18 (GHSA-67mh-4wv8-2f99, its dev server);
   # the loader only transforms files. Drop this once drizzle-kit no longer pulls it in.
   "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+  # linkedom's htmlparser2 10 pins domutils 3, which is slow or overflows on deeply nested pages (six
+  # advisories, GHSA fixes in 4.1.0). It only re-exports it. Drop this once linkedom takes a newer one.
+  "htmlparser2@10>domutils": "^4.1.0"

@@ -473,6 +473,7 @@ it('reuploads a spoiler image from the raw snapshot even after the original disa
   expect(fetch).toHaveBeenCalledOnce();
   expect(card()).toContain('attachment://SPOILER_50-picture.png');
   expect(card()).toContain('"spoiler":true');
+  expect(card()).toContain('"description":"Spoiler image from the logged message"');
   expect(upload()).toEqual([
     expect.objectContaining({ name: 'SPOILER_50-picture.png', attachment: png }),
   ]);

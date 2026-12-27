@@ -5,7 +5,9 @@ Spin logic, odds and payouts (tuned to a ~1% house edge), the pot, bet parsing, 
 `spin()` flow used by `/gamba` and the buttons (`?gamba` builds its own text over the same
 `settleLoggedSpin` step) (every spin is a wager, default 1, settled before the
 result is shown, with no animation). Button presses update their card in place, with no lock, so
-one card can accept overlapping spins. Button state lives in `custom-ids.ts`.
+one card can accept overlapping spins. Button state lives in `custom-ids.ts`. The card never waits
+for the jackpot role request (an interaction expires after 3 seconds); the announcement and the log
+line do.
 
 The reel roll and its odds (`spinGamba`, `isJackpot`, `threeOfAKindOdds`) are in `reels.ts`.
 `index.ts` only re-exports: files in this folder import from each other, never from `./index.js`

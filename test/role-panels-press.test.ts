@@ -171,6 +171,7 @@ describe('what a press checks again', () => {
   it.each<[string, () => void]>([
     ['sold', () => sellRole(db, red)],
     ['bought for a time', () => boughtRole(db, red, user)],
+    ['bought for good and no longer sold', () => boughtRole(db, red, user, null)],
   ])('takes no shop role off a member, %s, not even to swap it', async (_name, change) => {
     const panel = await postedRolePanel(db, { mode: 'one' });
     const picker = world.picker(user, { roles: [red] });
@@ -182,6 +183,14 @@ describe('what a press checks again', () => {
     }
     expect(picker.changes).toEqual([]);
     expect(picker.held()).toEqual([red]);
+  });
+
+  it('takes a role off a member when only someone else bought it for good', async () => {
+    const panel = await postedRolePanel(db);
+    const picker = world.picker(user, { roles: [red] });
+    boughtRole(db, red, '500000000000000051', null);
+    expect((await press(panel, red)).ok).toBe(true);
+    expect(picker.held()).toEqual([]);
   });
 
   it('still lets a member give up a role that became dangerous', async () => {

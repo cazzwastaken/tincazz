@@ -32,7 +32,7 @@ describe('prefix parser properties', () => {
   it('never throws, and every token sits inside the line', async () => {
     await fc.assert(
       fc.property(fc.string(), (line) => {
-        for (const token of scanPrefix(line)) {
+        for (const token of scanPrefix(line).tokens) {
           expect(token.start).toBeGreaterThanOrEqual(0);
           expect(token.end).toBeLessThanOrEqual(line.length);
           expect(token.start).toBeLessThan(token.end);

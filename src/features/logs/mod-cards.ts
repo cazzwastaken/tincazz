@@ -453,7 +453,12 @@ function withMessageFiles(
     result.addMediaGalleryComponents(
       new MediaGalleryBuilder().addItems(
         images.map(({ name, spoiler }) =>
-          new MediaGalleryItemBuilder().setURL(`attachment://${name}`).setSpoiler(spoiler ?? false),
+          new MediaGalleryItemBuilder()
+            .setURL(`attachment://${name}`)
+            .setSpoiler(spoiler ?? false)
+            .setDescription(
+              spoiler ? 'Spoiler image from the logged message' : 'Image from the logged message',
+            ),
         ),
       ),
     );

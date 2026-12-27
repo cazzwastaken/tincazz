@@ -174,11 +174,20 @@ export function hallUploadName(image: Pick<HallImage, 'name' | 'spoiler'>, index
 interface GalleryItem {
   url: string;
   spoiler: boolean;
-  description: string | undefined;
+  /** The alt text. It is plain text: nothing in it renders. */
+  description: string;
   /** The upload name when this item is a re-uploaded file. */
   attachment: string | undefined;
   /** The index in `body.stickers` when this item is a sticker. */
   sticker?: number;
+}
+
+const maxAltLength = 200;
+
+/** The author's own alt text when there is one. A spoiler's stays behind the spoiler. */
+function imageAlt({ alt, spoiler }: HallImage): string {
+  if (spoiler) return 'Spoiler image from the message';
+  return plainLine(alt ?? '', maxAltLength) || 'Image from the message';
 }
 
 function galleryItems(input: HallCardInput): GalleryItem[] {
@@ -190,7 +199,7 @@ function galleryItems(input: HallCardInput): GalleryItem[] {
     items.push({
       url: `attachment://${name}`,
       spoiler: image.spoiler,
-      description: undefined,
+      description: imageAlt(image),
       attachment: name,
     });
   });
@@ -211,7 +220,7 @@ function galleryItems(input: HallCardInput): GalleryItem[] {
     items.push({
       url,
       spoiler: media.spoiler,
-      description: media.gif ? 'GIF' : undefined,
+      description: `${media.spoiler ? 'Spoiler: ' : ''}${media.gif ? 'GIF' : 'Image'} from a link`,
       attachment: undefined,
     });
   }
@@ -295,7 +304,7 @@ export function hallCard(input: HallCardInput): ContainerBuilder {
     container.addSectionComponents(
       new SectionBuilder()
         .addTextDisplayComponents(text(name), text(details))
-        .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatar)),
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatar).setDescription('Avatar')),
     );
   } else {
     container.addTextDisplayComponents(text(name), text(details));
@@ -344,12 +353,12 @@ export function hallCard(input: HallCardInput): ContainerBuilder {
   if (gallery.length > 0) {
     container.addMediaGalleryComponents(
       new MediaGalleryBuilder().addItems(
-        ...gallery.map((item) => {
-          const builder = new MediaGalleryItemBuilder().setURL(item.url).setSpoiler(item.spoiler);
-          return item.description === undefined
-            ? builder
-            : builder.setDescription(item.description);
-        }),
+        ...gallery.map((item) =>
+          new MediaGalleryItemBuilder()
+            .setURL(item.url)
+            .setSpoiler(item.spoiler)
+            .setDescription(item.description),
+        ),
       ),
     );
   }

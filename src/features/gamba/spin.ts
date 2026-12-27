@@ -1,5 +1,6 @@
 import type { ContainerBuilder } from 'discord.js';
 import type { Db } from '../../db/index.js';
+import { track } from '../../shutdown.js';
 import { getOrCreateWallet } from '../economy/wallets.js';
 import { spinLogEvent } from '../logs/economy.js';
 import { logEconomy } from '../logs/send.js';
@@ -19,11 +20,12 @@ export interface SpinRequest {
 
 export interface SpinMessages {
   card: ContainerBuilder;
-  announcement?: ContainerBuilder;
+  /** The win message, sent after the card: it waits until Discord answered about the role. */
+  announcement?: () => Promise<ContainerBuilder>;
 }
 
 export interface SpinOptions {
-  /** Called only on a jackpot in a guild that has a jackpot role set. */
+  /** Called only on a jackpot in a guild that has a jackpot role set. Must not reject. */
   assignJackpotRole: (roleId: string) => Promise<boolean>;
   randomInt?: RandomInt;
 }
@@ -32,13 +34,16 @@ export interface SettledSpin {
   played: Spin;
   /** The guild's jackpot role, when one is set. */
   jackpotRoleId?: string;
-  /** Set only on a jackpot with a role set: whether the role could be assigned. */
-  roleAssigned?: boolean;
+  /**
+   * Set only on a jackpot with a role set: whether the role could be assigned. A promise, because
+   * the card must not wait for it: Discord drops an interaction not answered within 3 seconds.
+   */
+  roleAssigned?: Promise<boolean>;
 }
 
 /**
  * Settles one spin. Bet and funds errors propagate before anything is written; the jackpot role is
- * assigned only after the spin has committed. It sends no log: commands and buttons use
+ * requested only after the spin has committed. It sends no log: commands and buttons use
  * `settleLoggedSpin`.
  */
 export async function settleSpin(
@@ -62,13 +67,13 @@ export async function settleSpin(
   const roleId = jackpotRoleId(db, guildId);
   const jackpot = played.evaluation.result === 'jackpot';
   const roleAssigned =
-    jackpot && roleId !== undefined ? await options.assignJackpotRole(roleId) : undefined;
+    jackpot && roleId !== undefined ? options.assignJackpotRole(roleId) : undefined;
   return { played, jackpotRoleId: roleId, roleAssigned };
 }
 
 /**
- * Settles one spin and sends its economy log line, before any reply: every path (`/gamba`,
- * `?gamba`, the buttons) logs a jackpot even when its reply then fails.
+ * Settles one spin and sends its economy log line, whatever becomes of the reply: every path
+ * (`/gamba`, `?gamba`, the buttons) logs a jackpot, once it is known whether the role was given.
  */
 export async function settleLoggedSpin(
   db: Db,
@@ -78,8 +83,12 @@ export async function settleLoggedSpin(
 ): Promise<SettledSpin> {
   const settled = await settleSpin(db, request, now, options);
   // Fire and forget, after the commit: a slow or broken log channel never delays or fails a spin.
-  const event = spinLogEvent(request.userId, settled.played, settled.roleAssigned);
-  if (event) void logEconomy(request.guildId, event);
+  const log = (roleAssigned?: boolean) => {
+    const event = spinLogEvent(request.userId, settled.played, roleAssigned);
+    if (event) void logEconomy(request.guildId, event);
+  };
+  if (settled.roleAssigned) void track(settled.roleAssigned.then(log));
+  else log();
   return settled;
 }
 
@@ -100,6 +109,9 @@ export async function spin(
   const card = wagerCard(userId, played);
   const announced = result === 'triple' || result === 'jackpot';
   return announced
-    ? { card, announcement: announcementCard(userId, played, roleAssigned, roleId) }
+    ? {
+        card,
+        announcement: async () => announcementCard(userId, played, await roleAssigned, roleId),
+      }
     : { card };
 }

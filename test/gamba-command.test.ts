@@ -10,6 +10,7 @@ import { addGameChannel } from '../src/features/settings/game-channels.js';
 import { setJackpotRole, setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
+import { deferred } from './support/deferred.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 import { makeMessage } from './support/message.js';
@@ -359,7 +360,7 @@ describe('gamba', () => {
   });
 
   describe('/gamba', () => {
-    async function runSlash(options: Record<string, unknown> = {}) {
+    async function runSlash(options: Record<string, unknown> = {}, member?: object) {
       // The runIn precondition fetches the channel over REST, which needs a token.
       vi.spyOn(client.channels, 'fetch').mockResolvedValue({
         type: 0,
@@ -367,6 +368,7 @@ describe('gamba', () => {
         isThread: () => false,
       } as never);
       const interaction = makeChatInput(client, { commandName: 'gamba', userId: '1', options });
+      if (member) Object.assign(interaction, { member, inCachedGuild: () => true });
       client.emit(Events.InteractionCreate, interaction as never);
       await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledTimes(1), {
         timeout: 2000,
@@ -476,6 +478,31 @@ describe('gamba', () => {
 
       expect(findWallet(container.db, '2', '1')?.balance).toBe(980);
       expect(json(first.reply.mock.calls[0])).toContain('balance 990');
+    });
+
+    it('shows a jackpot at once while the role request hangs, then announces and logs it', async () => {
+      setJackpotRole(container.db, '2', '77', 1);
+      setLogChannel(container.db, '2', 'economy', '50', 1);
+      const send = vi.fn(async () => ({}));
+      client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+      mockRandomInt(20);
+      const role = deferred();
+      const add = vi.fn(() => role.promise);
+      try {
+        const interaction = await runSlash({}, { roles: { add } });
+        expect(add).toHaveBeenCalledWith('77', 'gamba jackpot');
+        expect(json(interaction.reply.mock.calls[0])).toContain('Bet 1 →');
+        expect(interaction.announce).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+
+        role.resolve();
+        await vi.waitFor(() => expect(interaction.announce).toHaveBeenCalledTimes(1));
+        expect(json(interaction.announce.mock.calls[0])).toContain('You just won <@&77>');
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+        expect(json(send.mock.calls[0])).toContain('Jackpot role assigned');
+      } finally {
+        client.channels.cache.delete('50');
+      }
     });
 
     it('announces a default-bet triple with a winner-only ping', async () => {
