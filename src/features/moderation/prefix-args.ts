@@ -56,7 +56,7 @@ export interface PrefixToken {
   quoted: boolean;
 }
 
-/** A line's tokens, and whether a quote in it opens and never closes. */
+/** A line's tokens, and whether a quote in it has no partner. */
 export interface PrefixLine {
   tokens: PrefixToken[];
   unclosed: boolean;
@@ -100,6 +100,8 @@ export function scanPrefix(text: string): PrefixLine {
       closing = undefined;
     }
     if (start < 0) {
+      // A closing quote where a word starts: nothing opened it.
+      if (char === '”') unclosed = true;
       start = index;
       quoted = closing !== undefined;
     }

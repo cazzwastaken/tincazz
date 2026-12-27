@@ -175,6 +175,8 @@ describe('the prefix parser', () => {
       '“spam --duration 7d “again” ok',
       'spam "--duration 7d',
       'spam “—duration 7d',
+      'spam ”--duration 7d',
+      'spam ”—duration 7d',
       'spam "x --durations 7d" and "more',
     ]) {
       const ban = parsePrefixMember('ban', `${absentId} ${reason}`);
