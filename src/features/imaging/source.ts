@@ -1,6 +1,6 @@
 import { messages } from './errors.js';
 import { cleanMessageText, noMentionNames } from './text.js';
-import { checkUrl, extractUrls, removeUrl, sameUrl, type UrlCheck } from './urls.js';
+import { checkUrl, extractUrls, removeUrl, type UrlCheck } from './urls.js';
 
 export interface AttachmentData {
   url: string;
@@ -91,15 +91,16 @@ function pickEmbed(e: EmbedData): Allowed | null {
 }
 
 /**
- * Whether `url` sits inside a `||spoiler||` span of `content`, also written differently there (an
- * upper-case host, `<>` around it): an embed's URL is Discord's normalised form of the link.
+ * A test of whether a url sits inside a `||spoiler||` span of `content`, also written differently
+ * there (an upper-case host, `<>` around it): an embed's URL is Discord's normalised form of the
+ * link. The spans are read once, since a message can hold hundreds of links.
  */
-function inSpoiler(content: string, url: string): boolean {
-  for (const [, inner] of content.matchAll(/\|\|([\s\S]+?)\|\|/g)) {
-    if (inner?.includes(url)) return true;
-    if (inner && extractUrls(inner).some((raw) => sameUrl(raw, url))) return true;
-  }
-  return false;
+function spoilerTest(content: string): (url: string) => boolean {
+  const spans = Array.from(content.matchAll(/\|\|([\s\S]+?)\|\|/g), ([, inner]) => inner ?? '');
+  if (spans.length === 0) return () => false;
+  const hrefs = new Set(spans.flatMap(extractUrls).map((raw) => URL.parse(raw)?.href));
+  hrefs.delete(undefined);
+  return (url) => hrefs.has(URL.parse(url)?.href) || spans.some((inner) => inner.includes(url));
 }
 
 /**
@@ -119,6 +120,7 @@ function pickReplyLink(
     link,
     spoiler,
   });
+  const inSpoiler = spoilerTest(reply.content);
   let sawVideo = false;
   for (const a of reply.attachments) {
     if (skipSpoilers && a.spoiler) continue;
@@ -133,9 +135,7 @@ function pickReplyLink(
   for (const e of reply.embeds) {
     const check = pickEmbed(e);
     if (!check) continue;
-    const spoiler =
-      (e.url !== null && inSpoiler(reply.content, e.url)) ||
-      inSpoiler(reply.content, check.url.href);
+    const spoiler = (e.url !== null && inSpoiler(e.url)) || inSpoiler(check.url.href);
     if (!skipSpoilers || !spoiler) return found(check, e.url, spoiler);
   }
 
@@ -148,7 +148,7 @@ function pickReplyLink(
   for (const raw of extractUrls(reply.content)) {
     const check = allowed(raw);
     if (!check) continue;
-    const spoiler = inSpoiler(reply.content, raw);
+    const spoiler = inSpoiler(raw);
     if (!skipSpoilers || !spoiler) return found(check, raw, spoiler);
   }
 

@@ -92,7 +92,12 @@ export async function produceShip(
   const result = await producePairImage(
     [first.avatarUrl, second.avatarUrl],
     (avatars, signal, deadline) => renderShipCard(avatars, info, { signal, deadline }),
-    { kind: 'ship', fileName: 'ship.gif', userId },
+    {
+      kind: 'ship',
+      fileName: 'ship.gif',
+      alt: 'Ship card: two profile pictures and their match percentage',
+      userId,
+    },
     deps,
   );
   return 'file' in result ? { ...result, content: shipText(first, second) } : result;
@@ -229,7 +234,12 @@ export async function produceAction(
         deadline,
         names: [cardName(cleanDisplayName(left.name)), cardName(cleanDisplayName(right.name))],
       }),
-    { kind: action, fileName: `${action}.gif`, userId },
+    {
+      kind: action,
+      fileName: `${action}.gif`,
+      alt: `Animation of one profile picture that ${actionInfo[action].verb} another`,
+      userId,
+    },
     deps,
   );
   if (!('file' in result)) return result;

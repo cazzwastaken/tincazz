@@ -220,10 +220,34 @@ describe('decode geometry', () => {
     }
   });
 
-  it('sizes decode chunks to the strip budget, at least one page', () => {
-    expect(decodeChunkPages(32, 2048)).toBe(25);
-    expect(decodeChunkPages(512, 2048) * 512 * 2048).toBeLessThanOrEqual(limits.maxStripPixels);
+  it('sizes decode chunks by their bytes, at least one page', () => {
+    // small pages in few calls (each one replays the animation from its start), large ones in more
+    expect(decodeChunkPages(320, 240)).toBeGreaterThanOrEqual(100);
+    expect(decodeChunkPages(512, 2048)).toBeLessThan(25);
     expect(decodeChunkPages(4096, 4096 * 2)).toBe(1);
+  });
+
+  it('decodes a source longer than one chunk to the same bytes as in one pass', async () => {
+    const gif = await makeGif({ width: 512, height: 512, frames: 60, delay: 40, loop: 0 });
+    expect(decodeChunkPages(512, 512)).toBeLessThan(60);
+    const frames = await decodeFrames(gif, { maxWidth: 512 });
+    const whole = await sharp(gif, { animated: true }).ensureAlpha().raw().toBuffer();
+    expect(frames.pages).toBe(60);
+    expect(frames.data.equals(whole)).toBe(true);
+  });
+
+  it('stops between chunks when the job is aborted', async () => {
+    const gif = await makeGif({ width: 512, height: 512, frames: 60, delay: 40, loop: 0 });
+    const controller = new AbortController();
+    const reason = new Error('stopped');
+    // aborted right after the frame count is asked, the last wait before the first chunk
+    const maxFrames = () => {
+      setImmediate(() => controller.abort(reason));
+      return 100;
+    };
+    await expect(
+      decodeFrames(gif, { maxWidth: 512, maxFrames, signal: controller.signal }),
+    ).rejects.toBe(reason);
   });
 
   it('keeps every geometry and chunk inside the limits', async () => {

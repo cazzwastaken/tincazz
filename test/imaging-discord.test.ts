@@ -343,14 +343,17 @@ describe('produceImage', () => {
     const png = await makePng({ width: 40, height: 30 });
     const fetcher = vi.fn<Fetcher>(async () => new Response(Buffer.from(png)));
     const result = await produceImage({ url }, op, 'u1', { fetch: fetcher, jobs: new ImageJobs() });
-    expect('file' in result && result.file.name).toBe('bubble.gif');
+    expect('file' in result && result.file).toMatchObject({
+      name: 'bubble.gif',
+      description: 'Image with a speech bubble',
+    });
     expect(fetcher).toHaveBeenCalled();
   });
 
   it('names a caption caption.gif', async () => {
     const png = await makePng({ width: 40, height: 30 });
     const fetcher = vi.fn<Fetcher>(async () => new Response(Buffer.from(png)));
-    const result = await produceImage({ url }, { kind: 'caption', text: 'hi' }, 'u1', {
+    const result = await produceImage({ url }, { kind: 'caption', text: 'my secret' }, 'u1', {
       fetch: fetcher,
       jobs: new ImageJobs(),
     });

@@ -270,8 +270,8 @@ function opSampling(op: ImageOperation): EffectSampling | undefined {
  * blank strip of the decoded size (unless every page fits even four times bigger; a frame-wise
  * pipe keeps to the smallest cap of its steps, `pipeFrameCap`); an effect keeps its pages' size
  * (or makes them smaller) and may take more or fewer than it outputs (its `sampling`, a pipe's
- * from `pipeSampling`); a template caps its own frames at decode. Every op keeps at most
- * `budget.frames`.
+ * from `pipeSampling`); petpet draws a square but decodes the whole page, so its decoded pages keep
+ * to the budget; a template caps its own frames at decode. Every op keeps at most `budget.frames`.
  */
 function decodeCap(
   op: ImageOperation,
@@ -322,6 +322,9 @@ function decodeCap(
       const fit = budgetFrames(page, budget);
       return frames ? frames(fit) : fit;
     };
+  }
+  if (op.kind === 'petpet') {
+    return (width, pageHeight) => budgetFrames(width * pageHeight, budget);
   }
   return () => budget.frames;
 }

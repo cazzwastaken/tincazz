@@ -75,6 +75,24 @@ describe('extractUrls properties', () => {
     );
   });
 
+  it('trims exactly what counting every bracket again after each step would', async () => {
+    const reference = (url: string): string => {
+      const last = url.at(-1) ?? '';
+      const opener = ({ ')': '(', ']': '[' } as Record<string, string>)[last];
+      const drop = opener ? count(url, opener) < count(url, last) : /[.,;:!?]/.test(last);
+      return drop ? reference(url.slice(0, -1)) : url;
+    };
+    const brackets = fc
+      .array(fc.constantFrom(...'()[].,;:!?a/'), { maxLength: 40 })
+      .map((c) => c.join(''));
+    await fc.assert(
+      fc.property(brackets, chars('.,;:!?)]'), (middle, end) => {
+        const url = `https://a.b/${middle}${end}`;
+        expect(extractUrls(`see ${url} there`)).toEqual([reference(url)]);
+      }),
+    );
+  });
+
   it('keeps a web url followed by a space intact up to its trailing punctuation', async () => {
     // an opening bracket in the url would make a closing one in the tail balanced, and kept
     const plainUrl = fc.webUrl().filter((u) => !/[([]/.test(u));

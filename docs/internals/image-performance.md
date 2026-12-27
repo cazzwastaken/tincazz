@@ -53,6 +53,20 @@ core, and grows with the pixels encoded.
   (`test/imaging-render.test.ts`: on a 100-frame 512 x 280 GIF greentext used to draw 100 frames
   and encode 81, rotate 45 draw 55 and encode 30). `renderImage` still samples anything over the
   budget before encoding, as a backstop.
+- Petpet draws a 256 px square but decodes the whole page, so `decodeCap` holds its decoded pages
+  to the budget: square and landscape GIFs keep 100 frames, pages taller than about 312 px at 256
+  wide keep fewer (a 32 x 256 GIF, decoded at 256 x 2048, keeps 15).
+- Decode chunks (`decodeChunkPages`): sharp keeps no decoder open between calls, so each chunk
+  replays the animation from its start and a long source costs the square of its chunk count. A
+  chunk is therefore sized by its decoded bytes (`maxChunkBytes`, 48 MB: 163 pages of 320 x 240,
+  48 of 512 x 512, 12 of 512 x 2048), never by a fixed page count. Pinned to one core, decoding a
+  1,000-page 320 x 240 WebP takes 3.8 s (14 s in chunks of 25 pages) and peaks at 351 MB for one
+  job and 487 MB for two (303 and 364 MB); 64 MB saves another 0.8 s for up to 95 MB more. An abort
+  is seen between chunks: at most 0.8 s later there, 1.1 s on 240 pages of 1000 x 1000, and about
+  twice that with two jobs on the core. When it resizes, sharp blends the edge rows of neighbouring
+  pages in one call, so moving a chunk boundary changes a few rows at the top or bottom of the
+  pages beside it (about ten when upscaled 8 times); without a resize the bytes are the same for
+  any chunk size.
 - The size ladder (`renderImage`): 512, 512 squeezed, 384, 256, then 256 with every other frame
   merged. Each rung that encodes caps the frame count of the ones after it: they keep at most as
   many (`budget.frames`), so a narrower rung never encodes more frames or pixels than the one
