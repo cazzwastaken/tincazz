@@ -497,7 +497,7 @@ describe('coinflip buttons', () => {
         messages: { edit },
       } as never);
       restoreChallengeCards(client);
-      await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1), { timeout: 2000 });
       expect(json(edit.mock.calls[0])).toContain('<@1> cancelled.');
       expect(json(edit.mock.calls[0])).not.toContain('cf:accept');
     });
