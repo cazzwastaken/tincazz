@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createClient } from '../src/client.js';
 import type { Db } from '../src/db/index.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
+import { clip } from '../src/features/moderation/staff-text.js';
+import { ticketFormModal, ticketPanelCard } from '../src/features/tickets/cards.js';
 import {
   encodeTicketId,
   startTickets,
@@ -272,5 +274,46 @@ describe('moving a panel with /tickets panel edit', () => {
     client.emit(Events.MessageDelete, deletion(posted.messageId) as never);
     await vi.waitFor(() => expect(world.panelChannel.send).toHaveBeenCalledTimes(2));
     expect(desk.send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('texts full of emoji', () => {
+  // discord.js throws for a text over its limit in UTF-16 units, which stops the whole panel.
+  const emoji = (count: number) => '😀'.repeat(count);
+
+  it.each(['buttons', 'menu'] as const)('still draw a panel with %s', (style) => {
+    const { panel, category } = seedPanel(db);
+    const card = ticketPanelCard({ ...panel, style }, [
+      { ...category, label: emoji(80), description: emoji(100) },
+    ]);
+    expect(JSON.stringify(card.toJSON())).toContain(`"${emoji(39)}…"`);
+  });
+
+  it('still open the form', () => {
+    const { category } = seedPanel(db);
+    const form = ticketFormModal('x', { ...category, label: emoji(80) }, [
+      {
+        guildId: ids.guild,
+        categoryId: category.id,
+        position: 0,
+        label: emoji(45),
+        placeholder: emoji(100),
+        style: 'short',
+        required: true,
+      },
+    ]);
+    expect(form.toJSON().title).toBe(`${emoji(22)}…`);
+  });
+
+  it('are cut within the limit, between emoji, and only when they are too long', () => {
+    for (const text of [emoji(10), `a${emoji(10)}`, 'abcdefghijkl']) {
+      for (let max = 2; max <= 24; max++) {
+        const cut = clip(text, max);
+        expect(cut.length).toBeLessThanOrEqual(max);
+        // Half an emoji can't be encoded: it would come back as a replacement character.
+        expect(Buffer.from(cut).toString()).toBe(cut);
+        if (text.length <= max) expect(cut).toBe(text);
+      }
+    }
   });
 });

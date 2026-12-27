@@ -1,6 +1,6 @@
 import type { Guild } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
-import { clip } from './cards.js';
+import { clip } from '../moderation/staff-text.js';
 import { guildTicketCategories, ticketPanelList } from './store.js';
 
 /** An autocomplete choice: Discord shows at most 25, each name at most 100 characters. */

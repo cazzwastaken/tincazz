@@ -1,6 +1,6 @@
 import type { Guild } from 'discord.js';
 import type { DbOrTx } from '../../db/index.js';
-import { clip } from '../tickets/cards.js';
+import { clip } from '../moderation/staff-text.js';
 import { guildRolePanelRoles, rolePanelList } from './store.js';
 
 /** Discord shows at most 25 choices, each name at most 100 characters. */
