@@ -79,6 +79,7 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
 - Moderation: `moderation` and `src/commands/admin/AGENTS.md`. Join gate `gate`, ban appeals
   `appeals`, anti-nuke `antinuke`, `/raid` `raid`; all in `docs/moderation.md`.
 - AI chat (prompt, model, prices, budget): `ai-chat`; `docs/ai-chat.md`.
+- Role panels (`/rolepanels`): `role-panels`; `docs/role-panels.md`.
 - Tickets: `tickets`; `docs/tickets.md`. Reminders: `reminders`; `docs/reminders.md`.
 - Leaderboards and `/stats`: `stats`. Log event or route: `logs`. `/settings` or a new per-server
   setting: `settings`. `/setup`: `setup`. `/role`, auto-roles and always-roles: `roles` (auto-roles
@@ -146,6 +147,7 @@ src/
     privacy/      *
     raid/         *
     reminders/    *
+    role-panels/  *
     roles/        *
     scheduler/    *
     settings/     *

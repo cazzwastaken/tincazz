@@ -10,6 +10,7 @@ import type { Db } from '../../db/index.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { gateRoleTaken } from '../gate/checks.js';
 import { logConfig, logMod } from '../logs/send.js';
+import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { logChannelId } from '../settings/store.js';
@@ -257,7 +258,8 @@ export async function alwaysRoleAddCommand(
   if (!caller) return;
   const problem =
     problemWith(db, guild, role.id, caller, 'always') ??
-    gateRoleTaken(db, guild.id, role.id, 'an always-role');
+    gateRoleTaken(db, guild.id, role.id, 'an always-role') ??
+    rolePanelRoleTaken(db, guild.id, role.id, 'an always-role');
   if (problem) return refuse(interaction, problem);
 
   const now = Date.now();

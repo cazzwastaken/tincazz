@@ -7,7 +7,7 @@ log channels (`/settings logs` in `logs-command.ts`, over the writes `/setup` sh
 unrestricted by default; once restricted, an empty list pauses games until an admin allows a
 channel or resets the restriction; `gameChannelDenied` gates game commands and buttons), their cards and role assignment, and
 `/settings show`: `view.ts` builds the view, `cards.ts` holds the section registry (overview with
-problems first, then Logs, Moderation, Protection, Members and roles, Games and community (giveaway
+problems first, then Logs, Moderation, Protection, Members and roles (role panels included), Games and community (giveaway
 settings included, from `features/giveaways/settings.ts`) and Tickets, each line naming its command) and
 `st:section` is the menu's ID.
 

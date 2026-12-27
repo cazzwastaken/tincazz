@@ -7,6 +7,7 @@ import {
 import type { Db } from '../../db/index.js';
 import { quarantineRefusal } from '../antinuke/store.js';
 import { logConfig } from '../logs/send.js';
+import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { callerOf, type Requirement } from '../roles/commands.js';
 import type { EnsureResult } from '../ui/card-sync.js';
 import { accents, card, cardReply, graphemes } from '../ui/index.js';
@@ -91,6 +92,7 @@ export function parseTicketEmoji(raw: string, known: (id: string) => boolean): s
 
 /** Why a role can't staff tickets, or undefined. */
 export function ticketStaffRoleProblem(
+  db: Db,
   guild: Guild,
   role: Pick<Role, 'id' | 'managed'> | undefined,
 ) {
@@ -99,5 +101,5 @@ export function ticketStaffRoleProblem(
     return '`@everyone` can’t be a staff role: everyone could handle every ticket.';
   if (role.managed)
     return 'That role belongs to a bot or an integration: pick a role your staff have.';
-  return undefined;
+  return rolePanelRoleTaken(db, guild.id, role.id, 'a ticket staff role');
 }

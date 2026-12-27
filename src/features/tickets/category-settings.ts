@@ -108,7 +108,7 @@ export async function categoryAddCommand(
   const label = plainText(interaction.options.getString('label', true), ticketLimits.labelMax);
   if (!label) return refuse(interaction, 'Give the ticket type a label.');
   const roleId = interaction.options.getRole('staff-role', true).id;
-  const roleProblem = ticketStaffRoleProblem(guild, guild.roles.cache.get(roleId));
+  const roleProblem = ticketStaffRoleProblem(db, guild, guild.roles.cache.get(roleId));
   if (roleProblem) return refuse(interaction, roleProblem);
   const rawEmoji = interaction.options.getString('emoji');
   const emoji =
@@ -300,7 +300,7 @@ export async function categoryRoleAddCommand(
   const panel = category && getTicketPanel(db, guild.id, category.panelId);
   if (!category || !panel) return refuse(interaction, noCategory);
   const roleId = interaction.options.getRole('role', true).id;
-  const roleProblem = ticketStaffRoleProblem(guild, guild.roles.cache.get(roleId));
+  const roleProblem = ticketStaffRoleProblem(db, guild, guild.roles.cache.get(roleId));
   if (roleProblem) return refuse(interaction, roleProblem);
   const added = addTicketStaffRole(db, guild.id, category.id, roleId);
   if (added === 'exists') {

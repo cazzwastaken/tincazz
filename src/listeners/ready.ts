@@ -22,6 +22,7 @@ import {
 } from '../features/moderation/index.js';
 import { startPresence } from '../features/presence/index.js';
 import { createReminderPruneJob, startReminderTimer } from '../features/reminders/index.js';
+import { rolePanelCards } from '../features/role-panels/index.js';
 import { alwaysRoleJob } from '../features/roles/index.js';
 import { startJobs } from '../features/scheduler/index.js';
 import { screeningJob } from '../features/settings/screening.js';
@@ -78,6 +79,7 @@ export class ReadyListener extends Listener {
     stopOnShutdown(startHallOfFame(client));
     void ensureAllCards();
     void gatePanel.ensureAll();
+    void rolePanelCards.ensureAll();
     void startTickets(this.container.db);
     void logRecoveredCases(recovered);
     void loadGambaEmojis(async () => (await client.application.emojis.fetch()).values());

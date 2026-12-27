@@ -2,6 +2,7 @@ import { container } from '@sapphire/framework';
 import type { ChatInputCommandInteraction, Guild } from 'discord.js';
 import { gateChannelTaken, isGateChannel } from '../gate/store.js';
 import { logConfig } from '../logs/send.js';
+import { rolePanelChannelTaken } from '../role-panels/store.js';
 import { fetchCaller, manageServer } from '../roles/commands.js';
 import type { SettingsDeps } from '../settings/deps.js';
 import { accents, card, cardReply } from '../ui/index.js';
@@ -57,6 +58,8 @@ export async function applyAppealsChannel(
   if (isGateChannel(db, guild.id, channelId)) {
     return { ok: false, reason: gateChannelTaken(channelId, 'the appeals channel') };
   }
+  const panel = rolePanelChannelTaken(db, guild.id, channelId, 'the appeals channel');
+  if (panel) return { ok: false, reason: panel };
   // The cached channel, with its current overwrites.
   const channel = guild.channels.cache.get(channelId) as unknown as AppealsChannelLike | undefined;
   if (!channel) return { ok: false, reason: `I can't see <#${channelId}>.` };

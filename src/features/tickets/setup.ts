@@ -68,7 +68,7 @@ export async function quickStartTickets(
       options.mode === 'thread',
     ) ??
     (options.mode === 'channel' ? ticketParentProblem(undefined, me) : undefined) ??
-    ticketStaffRoleProblem(guild, guild.roles.cache.get(options.staffRoleId));
+    ticketStaffRoleProblem(db, guild, guild.roles.cache.get(options.staffRoleId));
   if (problem) return { ok: false, reason: problem };
   if (isTicketPanelChannel(db, guild.id, channel.id)) {
     return {

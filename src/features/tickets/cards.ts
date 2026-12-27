@@ -11,17 +11,11 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
-import { literalText, staffText } from '../moderation/staff-text.js';
+import { clip, literalText, staffText } from '../moderation/staff-text.js';
 import { accents, card, discordTime, longCard, serverName } from '../ui/index.js';
 import { ticketLimits } from './config.js';
 import { encodeTicketId, ticketAnswerInputId, ticketReasonInputId } from './custom-ids.js';
 import type { Ticket, TicketAnswer, TicketCategory, TicketPanel, TicketQuestion } from './store.js';
-
-/** Cuts `text` to `max` code points, with an ellipsis when it was longer. */
-export function clip(text: string, max: number): string {
-  const points = Array.from(text);
-  return points.length > max ? `${points.slice(0, max - 1).join('')}…` : text;
-}
 
 /** A member's answer shown as typed: no heading, list, masked link or mention renders. */
 const answerText = (text: string) =>
@@ -238,8 +232,8 @@ export function ticketFormModal(
               ? ticketLimits.shortAnswerMax
               : ticketLimits.paragraphAnswerMax,
           );
-        if (question.placeholder) input.setPlaceholder(question.placeholder);
-        return new LabelBuilder().setLabel(question.label).setTextInputComponent(input);
+        if (question.placeholder) input.setPlaceholder(clip(question.placeholder, 100));
+        return new LabelBuilder().setLabel(clip(question.label, 45)).setTextInputComponent(input);
       }),
     );
 }

@@ -12,6 +12,7 @@ import { giveaways } from '../../db/schema.js';
 import { quarantineRefusal } from '../antinuke/store.js';
 import { gateRoleTaken } from '../gate/checks.js';
 import { logMod } from '../logs/index.js';
+import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { botCannotAssign } from '../settings/autorole.js';
 import { memberRoleForbiddenPermissions } from '../settings/config.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
@@ -175,7 +176,10 @@ function winnerRoleProblem(interaction: Cached, db: Db, role: Role): string | un
   if ((role.permissions.bitfield & memberRoleForbiddenPermissions) !== 0n) {
     return `<@&${role.id}> has moderator permissions, so it can't be a giveaway prize.`;
   }
-  return gateRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role');
+  return (
+    gateRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role') ??
+    rolePanelRoleTaken(db, interaction.guildId, role.id, 'a giveaway winner role')
+  );
 }
 
 /** Where the giveaway goes: the channel and the host's and the bot's permissions in it. */

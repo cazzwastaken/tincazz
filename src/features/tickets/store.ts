@@ -418,6 +418,17 @@ export function ticketStaffRoleIds(db: DbOrTx, guildId: string, categoryId: numb
     .map(({ roleId }) => roleId);
 }
 
+/** Whether a role is staff of any of the server's ticket types. */
+export function isTicketStaffRole(db: DbOrTx, guildId: string, roleId: string): boolean {
+  return (
+    db
+      .select({ roleId: ticketStaffRoles.roleId })
+      .from(ticketStaffRoles)
+      .where(and(eq(ticketStaffRoles.guildId, guildId), eq(ticketStaffRoles.roleId, roleId)))
+      .get() !== undefined
+  );
+}
+
 export function addTicketStaffRole(
   db: DbOrTx,
   guildId: string,

@@ -13,6 +13,7 @@ import type { CaseEdit } from '../moderation/case-edits.js';
 import type { ModerationCase } from '../moderation/cases.js';
 import type { EscalationRule, EscalationSkip } from '../moderation/escalation-rules.js';
 import type { MessageLogFile } from '../moderation/message-attachments.js';
+import type { RolePanelChange } from '../role-panels/log-text.js';
 import type { RoleTarget } from '../roles/config.js';
 import type { MessageLogsMode, ModerationDmDefaults } from '../settings/store.js';
 import type { TicketConfigChange } from '../tickets/log-text.js';
@@ -144,6 +145,7 @@ export type GiveawayModEvent = GiveawayLogFacts &
 
 export type ConfigEvent =
   | { type: 'tickets_changed'; actorId: string; change: TicketConfigChange }
+  | { type: 'role_panels_changed'; actorId: string; change: RolePanelChange }
   | { type: 'giveaway_settings_changed'; actorId: string; change: GiveawaySettingsChange }
   | {
       type: 'antinuke_enabled';
@@ -213,6 +215,8 @@ export type ConfigEvent =
         | 'ticket_transcripts'
         | 'ticket_parent'
         | 'ticket_staff_role'
+        | 'role_panel'
+        | 'role_panel_role'
         | 'ai_chat_channel'
         | 'ai_chat_bypass_role'
         | 'hall_of_fame'

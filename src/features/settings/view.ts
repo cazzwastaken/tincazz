@@ -43,6 +43,8 @@ import { escalationRules } from '../moderation/escalation-rules.js';
 import { messageLogCoverage } from '../moderation/message-audience.js';
 import { missingModerationPermissions } from '../moderation/permissions.js';
 import { countTempBans } from '../moderation/temp-bans.js';
+import { brokenPanelRoles, rolePanelPostProblem } from '../role-panels/checks.js';
+import { rolePanelList, rolePanelRoleList } from '../role-panels/store.js';
 import { alwaysRoleIds, assignProblem } from '../roles/index.js';
 import {
   countOpenTickets,
@@ -131,6 +133,25 @@ function giveawaysView(
     blockedUsers: giveawayBlockedIds(db, guildId, 'user').length,
     blockedRoleIds: giveawayBlockedIds(db, guildId, 'role'),
   };
+}
+
+/** Every role panel, with what stops its card or some of its roles from working. */
+function rolePanelsView(db: Db, guild: Guild | null, guildId: string): SettingsView['rolePanels'] {
+  return rolePanelList(db, guildId).map((panel) => {
+    const broken = guild ? brokenPanelRoles(db, guild, panel).length : 0;
+    const problem =
+      (guild ? rolePanelPostProblem(guild, panel) : undefined) ??
+      (broken > 0
+        ? `${broken} of its roles can't be given: see \`/rolepanels panel list\``
+        : undefined);
+    return {
+      title: panel.title,
+      channelId: panel.channelId,
+      mode: panel.mode,
+      roles: rolePanelRoleList(db, guildId, panel.id).length,
+      ...(problem ? { problem } : {}),
+    };
+  });
 }
 
 /** Every panel with its ticket types, the ticket settings and what stops tickets working. */
@@ -329,6 +350,7 @@ export function buildSettingsView(
     messageLogsMode: mode,
     joinLogs: joinLogs(db, guildId),
     alwaysRoles: alwaysRoleView,
+    rolePanels: rolePanelsView(db, guild, guildId),
     gameChannels: areGameChannelsRestricted(db, guildId) ? gameChannels(db, guildId) : undefined,
     aiChat: {
       enabled: aiChatEnabled(db, guildId),

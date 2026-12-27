@@ -19,6 +19,7 @@ import { giveawayCreateCommand } from '../src/features/giveaways/create.js';
 import { setGiveawaySettings } from '../src/features/giveaways/settings.js';
 import { giveawayRules, type NewGiveaway, queueGiveaway } from '../src/features/giveaways/store.js';
 import { logMod } from '../src/features/logs/send.js';
+import { addRolePanelRole } from '../src/features/role-panels/store.js';
 import { testDatabase } from './support/db.js';
 import {
   answerOf,
@@ -382,6 +383,22 @@ describe('/giveaway create', () => {
       options: { 'winner-role': role(ids.prize, { position: 2 }) },
     });
     expect(answerOf(input).text).toContain("join gate's verification role");
+    expect(rows()).toEqual([]);
+  });
+
+  it('refuses a role members give themselves on a role panel as the winner role', async () => {
+    addRolePanelRole(db, {
+      guildId: ids.guild,
+      panelId: 1,
+      roleId: ids.prize,
+      label: 'Prize',
+      emoji: null,
+    });
+    const input = await create({
+      guildPermissions: staffBits | PermissionFlagsBits.ManageRoles,
+      options: { 'winner-role': role(ids.prize, { position: 2 }) },
+    });
+    expect(answerOf(input).text).toContain("so it can't be a giveaway winner role");
     expect(rows()).toEqual([]);
   });
 

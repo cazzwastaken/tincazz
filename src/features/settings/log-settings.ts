@@ -12,6 +12,7 @@ import {
   sendLog,
 } from '../logs/index.js';
 import { type MessageLogCoverage, messageLogCoverage } from '../moderation/message-audience.js';
+import { rolePanelChannelTaken } from '../role-panels/store.js';
 import { isTicketPanelChannel, ticketPanelTaken } from '../tickets/store.js';
 import { deleteSyncedCard } from '../ui/card-sync.js';
 import { accents, card, cardReply } from '../ui/index.js';
@@ -100,7 +101,7 @@ export async function updateLogDestination(
         ? gateChannelTaken(id, 'a log channel')
         : isTicketPanelChannel(db, guildId, id)
           ? ticketPanelTaken(id, 'a log channel')
-          : undefined;
+          : rolePanelChannelTaken(db, guildId, id, 'a log channel');
   const blocked = conflict();
   if (blocked) return refused(blocked);
 

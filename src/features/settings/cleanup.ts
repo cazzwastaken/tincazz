@@ -8,6 +8,7 @@ import { honeypotChannelCleanup } from '../honeypot/cleanup.js';
 import type { ConfigEvent, LogKind } from '../logs/index.js';
 import { logConfig } from '../logs/send.js';
 import { forgetChannelLock } from '../moderation/channel-locks.js';
+import { rolePanelChannelCleanup, rolePanelRoleCleanup } from '../role-panels/cleanup.js';
 import { removeAlwaysRole } from '../roles/store.js';
 import {
   ticketChannelDeleted,
@@ -133,6 +134,7 @@ export const channelCleanups: readonly ChannelCleanup[] = [
   gateChannelCleanup,
   appealsChannelCleanup,
   hallAllowedCleanup,
+  rolePanelChannelCleanup,
 ];
 
 /** After the transaction and its notices, in this order. Tickets log their own notices. */
@@ -227,6 +229,7 @@ export const roleCleanups: readonly RoleCleanup[] = [
   gateRoleCleanup,
   giveawayRoleCleanup,
   ticketRoleCleanup,
+  rolePanelRoleCleanup,
   autoRoleCleanup,
 ];
 

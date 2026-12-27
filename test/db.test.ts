@@ -86,6 +86,8 @@ describe('database', () => {
       'player_stats',
       'pots',
       'reminders',
+      'role_panel_roles',
+      'role_panels',
       'rolls',
       'social_actions',
       'spins',

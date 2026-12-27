@@ -13,6 +13,7 @@ import { hallSettings } from '../halloffame/store.js';
 import { honeypot } from '../honeypot/store.js';
 import { logKinds } from '../logs/config.js';
 import { staffText } from '../moderation/staff-text.js';
+import { rolePanelChannelTaken } from '../role-panels/store.js';
 import { logChannelId } from '../settings/store.js';
 import {
   manageChannels,
@@ -156,7 +157,7 @@ export function ticketTranscriptConflict(
   if (isTicketPanelChannel(db, guildId, channelId)) {
     return `<#${channelId}> holds a ticket panel, so it can't take ticket transcripts.`;
   }
-  return undefined;
+  return rolePanelChannelTaken(db, guildId, channelId, 'the ticket transcript channel');
 }
 
 /**

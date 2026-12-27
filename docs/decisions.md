@@ -51,5 +51,9 @@ decision by the owner. The other rows are settled.
   messages for AI chat is a separate opt-in.
 - **AI chat has one built-in content rule**; persona, tone and topics belong to each server's own
   instructions ([AI chat](ai-chat.md)).
+- **A role is on one [role panel](role-panels.md) only**, so a second panel can't get around an
+  "only one" panel. What members pick there is not logged.
+- **A second press on a role panel is refused, not queued**, while the first still runs. The lock
+  shared with `/ban` and `/role` would make those refuse a member who is only picking a colour.
 - **One SQLite file, forward-only migrations**, with snapshots instead of down migrations
   ([deploy](deploy.md#backups)).

@@ -3,6 +3,7 @@ import { antinukeSettingsText } from '../antinuke/report.js';
 import { gateAgeText } from '../gate/cards.js';
 import { giveawaySettingsChangeText } from '../giveaways/settings.js';
 import { escalationActionText, escalationRuleText } from '../moderation/escalation-rules.js';
+import { rolePanelChangeText } from '../role-panels/log-text.js';
 import { ticketChangeText } from '../tickets/log-text.js';
 import { accents } from '../ui/index.js';
 import { build, channelText, mention, plural, short, who } from './card-kit.js';
@@ -19,6 +20,8 @@ const clearedSettingLabels = {
   ticket_transcripts: (id: string) => `Ticket transcript channel <#${id}>`,
   ticket_parent: (id: string) => `Ticket channel category <#${id}>`,
   ticket_staff_role: (id: string) => `Ticket staff role <@&${id}>`,
+  role_panel: (id: string) => `Role panel channel <#${id}>`,
+  role_panel_role: (id: string) => `Role panel role <@&${id}>`,
   ai_chat_channel: (id: string) => `AI chat channel <#${id}>`,
   ai_chat_bypass_role: (id: string) => `AI chat bypass role <@&${id}>`,
   hall_of_fame: (id: string) => `Hall of Fame channel <#${id}>`,
@@ -38,6 +41,10 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
   switch (event.type) {
     case 'tickets_changed': {
       const { title, lines } = ticketChangeText(event.change, mention(event.actorId));
+      return build(accents.brand, title, lines, now);
+    }
+    case 'role_panels_changed': {
+      const { title, lines } = rolePanelChangeText(event.change, mention(event.actorId));
       return build(accents.brand, title, lines, now);
     }
     case 'giveaway_settings_changed': {

@@ -50,8 +50,8 @@ export const botPermissions: readonly BotPermission[] = [
   },
   // Replying to a message, `/purge`, message logs, the Hall of Fame and giveaways.
   { bit: PermissionFlagsBits.ReadMessageHistory, name: 'Read Message History', areas: ['core'] },
-  // `/lock`, `/role`, the join gate, anti-nuke's quarantine, auto- and always-roles, the jackpot,
-  // giveaway winner roles.
+  // `/lock`, `/role`, the join gate, role panels, anti-nuke's quarantine, auto- and always-roles,
+  // the jackpot, giveaway winner roles.
   {
     bit: PermissionFlagsBits.ManageRoles,
     name: 'Manage Roles',

@@ -118,6 +118,8 @@ Stub servers for one feature, each with the spies its tests assert on:
   `hall-permissions.ts` (`realGuild`, `realChannel`: discord.js' own permission maths),
   `hall-runner-stub.ts` (`stubHallRunner`, `installNativeHallRunner`).
 - `roles.ts` (`resetRoleWorld`, `roleGuild`), `role-command.ts` (`commandGuild`).
+- `role-panels.ts` (over `tickets.ts`, with roles that behave): `rolePanelWorld`,
+  `postedRolePanel`, `pressButton`, `pressMenu`, `rolePanelCommand`.
 - `social.ts`: `socialMessage`, `socialInteraction`, `freshUser`, `stubAvatarFetch`.
 - `tickets.ts`: `ticketWorld`, `seedPanel`, `ticketButton`, `ticketModal`, `ticketCommand`.
 

@@ -2,7 +2,8 @@
 
 Tincazz can give roles by itself (auto-roles and always-roles) and change them for staff (`/role`).
 The role that members get by pressing a **Verify** button is part of the
-[join gate](moderation.md#join-gate), and the gamba jackpot role is in [games](games.md#the-pot).
+[join gate](moderation.md#join-gate), roles that members pick themselves are in
+[role panels](role-panels.md), and the gamba jackpot role is in [games](games.md#the-pot).
 
 | You want to                                                      | Use                             |
 | ---------------------------------------------------------------- | ------------------------------- |
@@ -10,6 +11,7 @@ The role that members get by pressing a **Verify** button is part of the
 | Make sure every member has a role, and give it back when it goes | `/settings alwaysrole add`      |
 | Change one member's roles                                        | `/role add` or `remove`         |
 | Give everyone a role, or take it from everyone, one time         | `/role add-all` or `remove-all` |
+| Let members pick a role themselves                               | [`/rolepanels`](role-panels.md) |
 
 ## What a role needs
 
@@ -23,6 +25,8 @@ The role that members get by pressing a **Verify** button is part of the
   Mention Everyone and View Audit Log. If a role gains one later, Tincazz stops giving it.
 - The join gate's verification role can't be an auto-role, an always-role or the jackpot role:
   members would get it without verifying.
+- A role on a [role panel](role-panels.md) can't be an auto-role, an always-role or the jackpot role
+  either: members give it to themselves.
 
 ## Auto-roles
 

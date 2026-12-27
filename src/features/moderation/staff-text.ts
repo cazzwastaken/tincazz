@@ -79,3 +79,16 @@ export function plainText(raw: string, max: number): string {
   const points = Array.from(text);
   return points.length > max ? points.slice(0, max).join('').trimEnd() : text;
 }
+
+/**
+ * Cuts `text` to `max` UTF-16 units, with an ellipsis when it was longer and never half an emoji.
+ * discord.js measures button, menu and form texts this way and throws for a longer one, which stops
+ * the whole message; `plainText` counts code points, so a label full of emoji passes it at twice
+ * the length. Every stored text put into such a field goes through this.
+ */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 2);
+  const end = last >= 0xd800 && last <= 0xdbff ? max - 2 : max - 1;
+  return `${text.slice(0, end)}…`;
+}

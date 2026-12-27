@@ -165,6 +165,13 @@ function worstCase(problemFor: (index: number) => string): SettingsView {
         durationMs: 365 * 86_400_000,
       })),
     },
+    rolePanels: Array.from({ length: 10 }, (_, i) => ({
+      title: '*'.repeat(80),
+      channelId: id(960 + i),
+      mode: 'any' as const,
+      roles: 25,
+      problem: `25 of its roles can't be given: see \`/rolepanels panel list\``,
+    })),
     tickets: ticketsWorstCase(),
   };
 }
@@ -174,6 +181,7 @@ function emptyView(): SettingsView {
   return {
     autoRoles: { member: [], bot: [] },
     alwaysRoles: [],
+    rolePanels: [],
     logs: { economy: unset, mod: unset, config: unset },
     messageLogsMode: 'off',
     joinLogs: false,
@@ -315,7 +323,9 @@ describe('settings overview', () => {
     const features = text.slice(text.indexOf('### Features')).split('\n').slice(1, -1);
     expect(features.length).toBeGreaterThanOrEqual(9);
     for (const line of features)
-      expect(line).toMatch(/^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke|tickets) /u);
+      expect(line).toMatch(
+        /^(🟢|⚪) \*\*[^*]+:\*\* .+ · `\/(settings|antinuke|tickets|rolepanels) /u,
+      );
   });
 
   it('sums up what the Hall of Fame skips in one line that links its guide', () => {

@@ -10,6 +10,7 @@ import { isAppealsChannel } from '../appeals/store.js';
 import { hallSettings } from '../halloffame/store.js';
 import { honeypot } from '../honeypot/store.js';
 import { logKinds } from '../logs/config.js';
+import { rolePanelChannelTaken, rolePanelRoleTaken } from '../role-panels/store.js';
 import { alwaysRoleIds } from '../roles/store.js';
 import {
   type BotFacts,
@@ -26,15 +27,23 @@ import {
 } from './config.js';
 import { joinGate } from './store.js';
 
-export const gateRoleModerator =
-  "That role has moderator permissions, so it can't be the verification role.";
+const verificationRole = 'the verification role';
 
-/** Why the bot can't give this role at the Verify button, or undefined when it can. */
-export function gateRoleAssignProblem(role: RoleFacts, bot: BotFacts): string | undefined {
-  if (role.id === role.guildId) return "`@everyone` can't be the verification role.";
+/**
+ * Why the bot can't give this role to anyone who presses a public button, or undefined when it can.
+ * `as` is what the role would be: the Verify button's role, or one on a role panel.
+ */
+export function gateRoleAssignProblem(
+  role: RoleFacts,
+  bot: BotFacts,
+  as = verificationRole,
+): string | undefined {
+  if (role.id === role.guildId) return `\`@everyone\` can't be ${as}.`;
   const problem = botCannotAssign(role, bot);
   if (problem) return problem;
-  if ((role.permissions & gateRoleForbiddenPermissions) !== 0n) return gateRoleModerator;
+  if ((role.permissions & gateRoleForbiddenPermissions) !== 0n) {
+    return `That role has moderator permissions, so it can't be ${as}.`;
+  }
   return undefined;
 }
 
@@ -67,6 +76,7 @@ export function roleOverwrites(
 export function gateOverwriteProblem(
   roleId: string,
   overwrites: readonly RoleOverwriteFacts[],
+  as = verificationRole,
 ): string | undefined {
   const risky = overwrites.filter(({ allow }) => (allow & gateRoleForbiddenPermissions) !== 0n);
   if (risky.length === 0) return undefined;
@@ -78,7 +88,7 @@ export function gateOverwriteProblem(
     .map((name) => name.replace(/([a-z])([A-Z])/g, '$1 $2'));
   const shown = risky.slice(0, gateOverwriteNames).map(({ channelId }) => `<#${channelId}>`);
   const more = risky.length - shown.length;
-  return `Channel overwrites give <@&${roleId}> moderator permissions (${names.join(', ')}) in ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}, so it can't be the verification role. Remove those permissions from the overwrites first.`;
+  return `Channel overwrites give <@&${roleId}> moderator permissions (${names.join(', ')}) in ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}, so it can't be ${as}. Remove those permissions from the overwrites first.`;
 }
 
 /** Why an admin can't make this role the verification role, or undefined when they can. */
@@ -103,7 +113,7 @@ export function gateRoleProblem(
   if (jackpotRoleId(db, guildId) === id) {
     return `<@&${id}> is the gamba jackpot role. Pick a role used only for verification.`;
   }
-  return undefined;
+  return rolePanelRoleTaken(db, guildId, id, verificationRole);
 }
 
 /** The refusal for another feature asked to hand out the verification role, or undefined. */
@@ -150,5 +160,8 @@ export function gateChannelConflict(
   if (isAppealsChannel(db, guildId, channelId)) {
     return `<#${channelId}> is used for ban appeals, so it can't hold the verification panel.`;
   }
-  return ticketChannelTaken(db, guildId, channelId, 'the verification channel');
+  return (
+    ticketChannelTaken(db, guildId, channelId, 'the verification channel') ??
+    rolePanelChannelTaken(db, guildId, channelId, 'the verification channel')
+  );
 }
