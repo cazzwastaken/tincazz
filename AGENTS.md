@@ -17,13 +17,19 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 ## Commands
 
 - `pnpm check`: lint, typecheck, test, build. `pnpm lint` / `pnpm lint:fix` (Biome: TS, JSON and
-  Markdown format), `pnpm typecheck` (`src/` and `test/`), `pnpm build` (to `dist/`).
+  Markdown format), `pnpm typecheck` (`src/`, `scripts/` and `test/`), `pnpm build` (to `dist/`).
 - `pnpm test test/<name>.test.ts`: one file, 2 to 5 seconds (image rendering files up to a minute),
   so run the files you touch as you go. One test of it: add `-t "<test name>"`, always with the
   file: `-t` alone loads every test file (30 s). `pnpm test` is the whole suite, minutes long (CI
-  splits it into 4 shards); `pnpm test:changed` runs the tests affected since `origin/main`.
+  splits it into 4 shards).
+- `pnpm test:changed`: the tests for what differs from `origin/main`, uncommitted files included,
+  plus the repo-wide guards. It fails when no test covers a changed source file. `--list` only
+  prints them: look first after changing `src/db/schema.ts`, a shared feature or `package.json`,
+  which select nearly the whole suite.
 - `FUZZ_SEED=<integer> pnpm test ...` replays a failed property test (see `test/AGENTS.md`).
-- `pnpm db:generate --name <change>`: a migration from `src/db/schema.ts`.
+- `pnpm db:generate --name <change>`: a migration from `src/db/schema.ts`. After rebasing onto a
+  `main` with a newer one, `pnpm db:regenerate --name <change>`. A rename needs a terminal
+  (`src/db/AGENTS.md`).
 - `pnpm dev` (tsx watch, loads `.env`) and `pnpm start` (compiled bot) need a real
   `DISCORD_TOKEN`: there is no offline mode, so verify a change with tests, not by running the bot.
 
@@ -46,7 +52,7 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 - A destructive staff command: a Confirm prompt through `src/features/ui/confirm.ts` (a kind in
   `confirmKinds`, its action in `src/interaction-handlers/confirm-buttons.ts`).
 - A scheduled job: a `Job` added to `startJobs` in `src/listeners/ready.ts`
-  (`src/features/scheduler/AGENTS.md`).
+  (`src/features/scheduler/AGENTS.md`, also for work a restart cut off, which is not a job).
 - A table: its name in the list in `test/db.test.ts`, whose failure message says what else a new
   table needs (see "Database"). One with a row per member: `src/features/members/AGENTS.md`
   (departed members are purged).
@@ -83,8 +89,8 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
 
 ## Before you finish
 
-1. `pnpm check` passes. CI runs the same steps, plus a check that `pnpm db:generate` leaves
-   `drizzle/` unchanged.
+1. `pnpm check` passes. CI runs the same steps, plus `pnpm db:generate --check`, which fails when the
+   schema has changes no migration in `drizzle/` covers.
 2. New behavior and bug fixes have tests (`test/AGENTS.md` says which kinds).
 3. Docs match the change: the layout below, the README feature list, the `/help` topic, the
    feature's guide in `docs/` (`games.md` for rule changes) and its AGENTS.md, `docs/privacy.md`
@@ -149,6 +155,8 @@ src/
   listeners/      * Discord and Sapphire event listeners
 assets/           `fonts/` (OFL), `petpet/` hand sprites, `effects/` CC0 overlay sheets
 drizzle/          generated SQL migrations, committed and shipped in the image
+scripts/          what `pnpm test:changed`, `db:generate` and `db:regenerate` run, and the nightly
+                  fuzz report; run by tsx, never shipped
 test/             * Vitest tests (`test/support/` has shared helpers)
 docs/             player, staff and operator guides (`deploy.md`), `privacy.md`, `terms.md`,
                   `decisions.md`, `moderation-live-test.md` (before a moderation rollout),
@@ -169,7 +177,8 @@ export a class extending `Command`, `Listener`, etc. Button state lives in the c
 - Migrations from `drizzle/` are applied on startup and only move forward, and a push to `main`
   deploys them with no rollback, so keep each one safe to run once. `openDatabase` snapshots an
   existing database into `backups/` before applying pending ones and throws (the bot does not
-  start) when it cannot. `test/db-backup.test.ts` upgrades a database from an old release. More in
+  start) when it cannot. `test/db-migration-upgrade.test.ts` runs each new migration on tables that
+  hold rows, as production's do: a new NOT NULL column needs a default. More in
   `src/db/AGENTS.md`.
 - Coin amounts and timestamps (epoch milliseconds, UTC) are integers.
 - Every table with a `guild_id` column is deleted with a departed server's data:

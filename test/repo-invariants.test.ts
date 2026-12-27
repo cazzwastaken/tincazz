@@ -166,7 +166,7 @@ describe('repo invariants', () => {
     // docs/internals must be a word somewhere in the code, the tests or a config file: a guide
     // that names a renamed or removed function sends its reader looking for nothing.
     const code = [
-      ...[...srcFiles, ...testFiles].filter((file) => !file.endsWith('.md')),
+      ...[...srcFiles, ...testFiles, ...walk('scripts')].filter((file) => !file.endsWith('.md')),
       'biome.json',
       'tsconfig.json',
       'pnpm-workspace.yaml',
