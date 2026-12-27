@@ -54,13 +54,17 @@ export const readBy: readonly { files: RegExp; tests: readonly string[] }[] = [
   { files: /^drizzle\/|^src\/db\/schema\.ts$/, tests: migrationTests },
   { files: /^drizzle\.config\.ts$/, tests: ['test/db-scripts.test.ts'] },
   { files: /^\.env\.example$/, tests: ['test/env.test.ts'] },
-  { files: /^src\/commands\//, tests: ['test/command-size.test.ts', 'test/help.test.ts'] },
+  {
+    files: /^src\/commands\//,
+    tests: ['test/command-size.test.ts', 'test/docs-commands.test.ts', 'test/help.test.ts'],
+  },
+  { files: /^(docs\/.*|README)\.md$/, tests: ['test/docs-commands.test.ts'] },
   { files: /^assets\/effects\//, tests: ['test/imaging-overlay-effects.test.ts'] },
   {
     files: /^assets\/fonts\//,
     tests: ['test/imaging-fonts.test.ts', 'test/imaging-template-glyphs.test.ts'],
   },
-  { files: /^assets\/petpet\//, tests: ['test/imaging-render.test.ts'] },
+  { files: /^assets\/petpet\//, tests: ['test/imaging-render-frame-wise.test.ts'] },
 ];
 
 const pieceFile = /^src\/(commands|interaction-handlers|listeners|preconditions)\/.*\.ts$/;
