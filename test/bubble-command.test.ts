@@ -6,7 +6,8 @@ import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
 import { testEnv } from './support/env.js';
 import { makeGif } from './support/images.js';
-import { makeChatInput, makeMe } from './support/interaction.js';
+import { makeChatInput, makeMe, makeUser } from './support/interaction.js';
+import { makeMessage, messageChannel } from './support/message.js';
 
 // Sapphire keeps global state, so a second client in the same process loses its built-in
 // preconditions. Share one client across the tests in this file.
@@ -89,41 +90,20 @@ function prefixMessage(
       contentType: 'image/gif',
     });
   }
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId, toString: () => `<@${userId}>` },
-    webhookId: null,
-    system: false,
+  return makeMessage(client, content, {
+    author: makeUser(userId),
     attachments,
     reference:
       replyTo || unfetchableReply
         ? { messageId: 'target', channelId: '3', guildId: '2', type: 0 }
         : null,
     fetchReference: vi.fn(async () => replyTo),
-    channelId: '3',
-    guild: {
-      id: '2',
-      members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) },
-    },
-    guildId: '2',
-    inGuild: () => true,
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      sendTyping: vi.fn(async () => undefined),
-      // Sapphire needs View Channel and Send Messages to run a command at all.
+    channel: messageChannel({
       permissionsFor: () => ({
         has: (bit: bigint) => bit !== PermissionFlagsBits.AttachFiles || canAttach,
       }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+    }),
+  });
 }
 
 const runPrefix = async (message: ReturnType<typeof prefixMessage>) => {

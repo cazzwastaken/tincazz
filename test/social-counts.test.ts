@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { socialActions, wallets } from '../src/db/schema.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import {
@@ -16,10 +16,11 @@ import {
   socialLimits,
   staleActionUsers,
 } from '../src/features/social/index.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const hug = (now: number, fromUserId = 'a', toUserId = 'b', guildId = 'g') =>
@@ -49,7 +50,7 @@ describe('recordAction', () => {
       fc.property(
         fc.array(fc.integer({ min: 0, max: 10 * 60_000 }), { maxLength: 60 }),
         (times) => {
-          const fresh = openDatabase(':memory:');
+          const fresh = testDatabase();
           const sorted = [...times].sort((x, y) => x - y);
           let last = Number.NEGATIVE_INFINITY;
           let expected = 0;

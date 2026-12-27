@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { moderationDurationHints, moderationDurations } from '../src/features/duration/index.js';
 import {
   escalationLimits,
@@ -11,13 +11,14 @@ import {
   removeEscalationRule,
   setEscalationRule,
 } from '../src/features/moderation/escalation-rules.js';
+import { testDatabase } from './support/db.js';
 
 const day = 86_400_000;
 const guildId = '100000000000000001';
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('parseEscalationRule', () => {

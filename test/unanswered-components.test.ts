@@ -1,9 +1,9 @@
 import { container, Events } from '@sapphire/framework';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { unansweredAfterMs } from '../src/listeners/unanswered-components.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 // Sapphire keeps global state: share one client across the tests in this file.
@@ -15,7 +15,7 @@ beforeAll(async () => {
   await client.stores.load();
 });
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: logged } as never;
   logged.mockClear();
   vi.useFakeTimers();

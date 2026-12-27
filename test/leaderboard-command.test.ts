@@ -2,9 +2,9 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { wallets } from '../src/db/schema.js';
 import { findWallet } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 async function run(userId: string, options: Record<string, unknown> = {}) {

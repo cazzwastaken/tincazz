@@ -1,7 +1,6 @@
 import { container } from '@sapphire/framework';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { reminders } from '../src/db/schema.js';
 import { purgeGuild } from '../src/features/guilds/index.js';
 import {
@@ -20,6 +19,7 @@ import {
   reminderLimits,
   retryReminder,
 } from '../src/features/reminders/index.js';
+import { testDatabase } from './support/db.js';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -49,7 +49,7 @@ function create(input: NewReminder, at = now): Reminder {
 const row = (id: number) => container.db.select().from(reminders).where(eq(reminders.id, id)).get();
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
   container.reminderTimer = undefined;
 });

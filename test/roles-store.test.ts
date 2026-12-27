@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   addAlwaysRole,
   alwaysRoleGuildIds,
   alwaysRoleIds,
   removeAlwaysRole,
 } from '../src/features/roles/index.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('always-role store', () => {

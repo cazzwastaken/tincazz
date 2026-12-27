@@ -18,8 +18,9 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 
 - `pnpm check`: lint, typecheck, test, build. `pnpm lint` / `pnpm lint:fix` (Biome: TS, JSON and
   Markdown format), `pnpm typecheck` (`src/` and `test/`), `pnpm build` (to `dist/`).
-- `pnpm test test/<name>.test.ts` or `pnpm test -t "<name>"`: one file takes a few seconds, so
-  run the files you touch as you go. `pnpm test` is the whole suite, about 4 minutes locally (CI
+- `pnpm test test/<name>.test.ts`: one file, 2 to 5 seconds (image rendering files up to a minute),
+  so run the files you touch as you go. One test of it: add `-t "<test name>"`, always with the
+  file: `-t` alone loads every test file (30 s). `pnpm test` is the whole suite, minutes long (CI
   splits it into 4 shards); `pnpm test:changed` runs the tests affected since `origin/main`.
 - `FUZZ_SEED=<integer> pnpm test ...` replays a failed property test (see `test/AGENTS.md`).
 - `pnpm db:generate --name <change>`: a migration from `src/db/schema.ts`.
@@ -31,7 +32,8 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
 - A slash command: `src/commands/<category>/<name>.ts` (prefix aliases are `aliases` in its
   constructor options), `everywhere` or `serverOnly` for its install types (a utility also goes in
   `utilityCommands`: `src/features/install/AGENTS.md`), logic in `src/features/<name>/`, a test in
-  `test/`, its `/help` topic and the README feature list.
+  `test/`, its line in `src/features/help/pages/<topic>.ts`, the README feature list and the full
+  command with every subcommand in a guide in `docs/` (`test/docs-commands.test.ts`).
 - A game: read [docs/decisions.md](docs/decisions.md) first (more casino games are recommended
   against). Then `src/features/<game>/` (`config.ts`, rules, `custom-ids.ts`, cards, a settle as
   `src/features/animation/AGENTS.md` says), a command and a button handler behind
@@ -45,7 +47,9 @@ Before proposing a removed or rejected feature, read [docs/decisions.md](docs/de
   `confirmKinds`, its action in `src/interaction-handlers/confirm-buttons.ts`).
 - A scheduled job: a `Job` added to `startJobs` in `src/listeners/ready.ts`
   (`src/features/scheduler/AGENTS.md`).
-- A table with a row per member: `src/features/members/AGENTS.md` (departed members are purged).
+- A table: its name in the list in `test/db.test.ts`, whose failure message says what else a new
+  table needs (see "Database"). One with a row per member: `src/features/members/AGENTS.md`
+  (departed members are purged).
 - An env variable: the zod schema in `src/config/env.ts`, `.env.example` (same commit) and
   `test/env.test.ts`. Read configuration only through `parseEnv`, never `process.env` elsewhere.
 - Showing or parsing the command prefix: `serverPrefix(guildId)`
@@ -71,7 +75,8 @@ Feature areas: read `src/features/<name>/AGENTS.md` for the folder named, and up
 - AI chat (prompt, model, prices, budget): `ai-chat`; `docs/ai-chat.md`.
 - Tickets: `tickets`; `docs/tickets.md`. Reminders: `reminders`; `docs/reminders.md`.
 - Leaderboards and `/stats`: `stats`. Log event or route: `logs`. `/settings` or a new per-server
-  setting: `settings`. `/setup`: `setup`. `/role` and always-roles: `roles`. Commands usable as a
+  setting: `settings`. `/setup`: `setup`. `/role`, auto-roles and always-roles: `roles` (auto-roles
+  live in `settings`); `docs/roles.md`. Commands usable as a
   user app: `install`.
 - Shared: game playback `animation`, cards, names and Confirm prompts `ui`, duration parsing
   `duration`, periodic jobs `scheduler`, data of departed servers `guilds` and members `members`.
@@ -257,8 +262,7 @@ Faucets are sized so players can keep playing at small bets. A rule change also 
 How to write them, the helpers, property tests and snapshots: `test/AGENTS.md`.
 `test/repo-invariants.test.ts` guards this file's promises (env reads, `.env.example`, the Layout,
 AGENTS.md/CLAUDE.md pairs and sizes, doc links, named identifiers, migration journal order,
-loadable pieces). When it
-fails, fix the code or doc it names; do not loosen the test.
+loadable pieces, the test database). When it fails, fix the code or doc it names; do not loosen the test.
 
 ## CI/CD and deploys
 

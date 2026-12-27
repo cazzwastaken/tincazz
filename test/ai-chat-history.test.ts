@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   aiChat,
@@ -11,12 +11,13 @@ import {
   recordTurn,
   type TurnScope,
 } from '../src/features/ai-chat/index.js';
+import { testDatabase } from './support/db.js';
 
 const now = 1_700_000_000_000;
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const exchange = (replyId: string, parentId: string | null = null, over: Partial<Exchange> = {}) =>

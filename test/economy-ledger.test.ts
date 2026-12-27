@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger, wallets } from '../src/db/schema.js';
 import {
   credit,
@@ -8,13 +8,14 @@ import {
   getOrCreateWallet,
   InsufficientFundsError,
 } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const guildId = 'g';
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('getOrCreateWallet', () => {

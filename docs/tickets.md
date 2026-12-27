@@ -137,7 +137,8 @@ Each ticket is named `ticket-<number>-<username>`; tickets are numbered per serv
 ## Staff roles and pings
 
 A ticket's staff are members with one of its type's staff roles, or anyone with **Manage Server**.
-Each type has up to 5 staff roles: `/tickets category role-add` and `role-remove`. `@everyone`, bot
+Each type has up to 5 staff roles: `/tickets category role-add category role`
+gives it another, `/tickets category role-remove category role` takes one away. `@everyone`, bot
 and integration roles can't be staff roles. A new staff role applies to new tickets: let it into
 an open one with `/ticket add`. A type with no staff role left is handled by Manage Server members
 only (`/settings show` says so).

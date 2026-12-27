@@ -31,6 +31,7 @@ a still holds the clean picture, and an optional black `revealAt` and `flash`.
 To add one: the sheet and its README row, a scene in `overlay-effects.ts`, an entry in the
 `overlay` family with `sampling: { frames: (fit) => overlaySourceFrames(scene, fit) }`, tests like
 `test/imaging-overlay-effects.test.ts` (timeline, budget, transparency, animation) and the
-not-frame-wise and ladder lists in `test/imaging-render.test.ts`, and a row in `docs/effects.md`.
+not-frame-wise list in `test/imaging-render-frame-wise.test.ts`, the ladder list in
+`test/imaging-render-ladder-effects.test.ts`, and a row in `docs/effects.md`.
 Render it on a photo, a sticker, a wide and a 512 x 2048 image, a GIF and a slideshow and look at
 the frames.

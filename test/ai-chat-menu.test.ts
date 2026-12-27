@@ -2,7 +2,7 @@ import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.
 import { eq } from 'drizzle-orm';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatDeps,
@@ -19,6 +19,7 @@ import {
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
 import { setHoneypot } from '../src/features/honeypot/index.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/features/logs/send.js')>()),
@@ -34,7 +35,7 @@ const completion = (content: string) =>
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
 
-let db: ReturnType<typeof openDatabase>;
+let db: Db;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function deps(overrides: Partial<AiChatDeps['runtime']> = {}): AiChatDeps {
@@ -94,7 +95,7 @@ const sentBody = () =>
 const run = (i: ReturnType<typeof interaction>, d = deps()) => explainMessage(i as never, d, 't1');
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   fetchMock = vi.fn(async () => completion('It means "hello world" in Spanish.'));
   setAiChatEnabled(db, '2', true, 1);
 });

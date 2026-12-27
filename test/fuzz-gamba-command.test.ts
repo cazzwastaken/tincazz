@@ -3,32 +3,17 @@ import { Events } from 'discord.js';
 import * as fc from 'fast-check';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { findWallet } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import { makeMessage } from './support/message.js';
 
-function makeMessage(client: ReturnType<typeof createClient>, content: string) {
+function gambaMessage(client: ReturnType<typeof createClient>, content: string) {
   const followUp = vi.fn(async (_options: Record<string, unknown>) => ({}));
-  return {
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: '1', toString: () => '<@1>' },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    guildId: '2',
+  return makeMessage(client, content, {
     member: { roles: { add: vi.fn(async () => undefined) } },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
     reply: vi.fn(async (_options: string | Record<string, unknown>) => ({ reply: followUp })),
-  };
+  });
 }
 
 const betArgument = fc.oneof(
@@ -50,8 +35,8 @@ describe('?gamba fuzz', () => {
     try {
       await fc.assert(
         fc.property(betArgument, async (argument) => {
-          container.db = openDatabase(':memory:');
-          const message = makeMessage(client, `?gamba ${argument}`);
+          container.db = testDatabase();
+          const message = gambaMessage(client, `?gamba ${argument}`);
           client.emit(Events.MessageCreate, message as never);
           await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1), {
             timeout: 2000,

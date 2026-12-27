@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backupDir } from '../src/db/backup.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { createDatabaseBackupJob } from '../src/features/backup/index.js';
+import { testDatabase } from './support/db.js';
 
 let dir: string;
 let path: string;
@@ -50,7 +51,7 @@ describe('database backup job', () => {
 
   it('is a no-op for an in-memory database', async () => {
     closeDatabase(container.db);
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     expect(await createDatabaseBackupJob().run({} as Client<true>, 0)).toBe(true);
   });
 });

@@ -2,7 +2,6 @@ import { type Command, container } from '@sapphire/framework';
 import { Collection, Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   forgetImageRefunds,
   gifUsage,
@@ -15,9 +14,11 @@ import {
 } from '../src/features/imaging/index.js';
 import { errorReply } from '../src/features/ui/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
-import { makeChatInput } from './support/interaction.js';
+import { makeChatInput, makeUser } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // The image cooldown counts image jobs, not attempts: a run that started no job (a usage or
 // validation error, a refused job) gives the user's cooldown back, and one that did keeps it.
@@ -84,38 +85,10 @@ async function runSlash(interaction: ReturnType<typeof slash>) {
 }
 
 function prefixMessage(content: string, userId: string, withAttachment = false) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId, toString: () => `<@${userId}>` },
-    webhookId: null,
-    system: false,
+  return makeMessage(client, content, {
+    author: makeUser(userId),
     attachments: new Collection(withAttachment ? [['1', attachment]] : []),
-    reference: null,
-    mentions: {
-      users: new Collection(),
-      members: new Collection(),
-      roles: new Collection(),
-      channels: new Collection(),
-    },
-    member: null,
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      sendTyping: vi.fn(async () => undefined),
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+  });
 }
 
 async function runPrefix(message: ReturnType<typeof prefixMessage>) {
@@ -174,7 +147,7 @@ describe('image cooldown: prefix commands', () => {
   });
 
   it('keeps the cooldown of `?act stats`, which makes no image', async () => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     const stats = () => {
       const message = prefixMessage('?act stats <@400000000000000001>', 'c6');
       Object.assign(message, {

@@ -2,11 +2,11 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { modLogCard } from '../src/features/logs/index.js';
 import { pendingReminders } from '../src/features/reminders/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput } from './support/interaction.js';
 
@@ -25,7 +25,7 @@ beforeAll(async () => {
 
 let clock = Date.UTC(2026, 11, 13);
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   setLogChannel(container.db, '2', 'mod', '50', 1);
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);

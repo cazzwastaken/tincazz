@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { DiscordAPIError, Events, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   claimHoneypotRename,
   honeypotConfig,
@@ -15,6 +14,7 @@ import {
 } from '../src/features/honeypot/index.js';
 import { ModerationDispatchRefused } from '../src/features/moderation/rest.js';
 import { setLogChannel } from '../src/features/settings/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeMe } from './support/interaction.js';
 
@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   setHoneypot(container.db, '2', '70', 'card-1', 1);
   setLogChannel(container.db, '2', 'config', '60', 1);
@@ -165,7 +165,7 @@ describe('/settings honeypot rename', () => {
       `try again <t:${Math.floor((now - 1_000 + honeypotConfig.renameCooldownMs) / 1000)}:R>`,
     );
     expect(channel.setName).not.toHaveBeenCalled();
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     expect((await run('rename', {}, guild)).text).toContain("The honeypot isn't set.");
   });
 

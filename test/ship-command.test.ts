@@ -2,12 +2,12 @@ import { container } from '@sapphire/framework';
 import { ApplicationCommandType, Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import { messages } from '../src/features/imaging/index.js';
 import { shipText, shipUsage } from '../src/features/social/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import {
   cdn,
@@ -163,7 +163,7 @@ describe('mentions', () => {
     const fetchMock = await stubAvatarFetch();
     const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
     client.id = botId;
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.aiChat = {} as never;
     setAiChatEnabled(container.db, '2', true, 1);
     try {

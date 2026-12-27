@@ -33,7 +33,7 @@ To add an effect:
 4. If every output frame comes from its own source frame alone, at one size whatever the frame
    count (no motion, retiming or reading one frame for all), set `frameWise: true`, so frames
    over the encode budget are dropped before it runs; the frame-wise test in
-   `test/imaging-render.test.ts` then checks its bytes. A frame-wise effect never needs an
+   `test/imaging-render-frame-wise.test.ts` then checks its bytes. A frame-wise effect never needs an
    animation, several frames or a `sampling` of its own (`test/imaging-effects.test.ts`).
 5. Tests: `test/imaging-effects.test.ts` or `test/imaging-more-effects.test.ts` (output; the
    registry and render checks run over every effect already) and, for a new value kind,

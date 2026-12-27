@@ -1,7 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { jobRuns, ledger, socialActions, wallets } from '../src/db/schema.js';
 import { members } from '../src/features/members/config.js';
 import { markPresent } from '../src/features/members/departures.js';
@@ -9,13 +8,14 @@ import { createMemberReconcileJob } from '../src/features/members/job.js';
 import { reconcileGuild } from '../src/features/members/reconcile.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { recordAction, socialLimits } from '../src/features/social/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const now = 100 * members.graceMs;
 let send: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   send = vi.fn(async () => ({}));
   container.logger = { warn: vi.fn(), info: vi.fn() } as unknown as typeof container.logger;
   container.client = {

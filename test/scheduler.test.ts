@@ -2,9 +2,9 @@ import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { jobRuns } from '../src/db/schema.js';
 import { type Job, startJobs } from '../src/features/scheduler/index.js';
+import { testDatabase } from './support/db.js';
 
 const client = {} as Client<true>;
 const day = 86_400_000;
@@ -19,7 +19,7 @@ describe('scheduler', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     warn = vi.fn();
     container.logger = { warn } as unknown as typeof container.logger;
   });

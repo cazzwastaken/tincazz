@@ -19,6 +19,7 @@ import {
 } from '../src/features/moderation/cases.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const input = {
@@ -33,7 +34,7 @@ const input = {
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 afterEach(() => closeDatabase(db));
 

@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { ComponentType, Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { aiChat } from '../src/features/ai-chat/config.js';
 import {
   addAiChatChannel,
@@ -19,8 +18,9 @@ import { guardNotes } from '../src/features/halloffame/eligibility.js';
 import {
   helpPage,
   helpPages,
+  helpTopics,
   parseTopic,
-  topicInfo,
+  topicAliases,
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
@@ -28,8 +28,10 @@ import { botPermissions } from '../src/features/install/permissions.js';
 import { prefixRules } from '../src/features/settings/prefix.js';
 import { actionNames } from '../src/features/social/actions.js';
 import { ticketLimits } from '../src/features/tickets/config.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeSelect } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // Sapphire keeps global state, so share one client across the tests in this file.
 let client: ReturnType<typeof createClient>;
@@ -444,17 +446,29 @@ describe('help pages', () => {
 
   it('lists every command, so a new one cannot skip help', () => {
     const text = allPages();
-    for (const command of client.stores.get('commands').values()) {
+    const missing = [...client.stores.get('commands').values()]
       // A context menu alone has no slash form: the AI chat page names its menu instead.
-      if (typeof command.chatInputRun !== 'function') continue;
-      expect(text, `/${command.name} is missing from /help`).toContain(`/${command.name}`);
-    }
+      .filter((command) => typeof command.chatInputRun === 'function')
+      .map((command) => `/${command.name}`)
+      .filter((name) => !text.includes(name));
+    expect(
+      missing,
+      'These commands are not on any /help page. Add a line to the page they belong to in src/features/help/pages/.',
+    ).toEqual([]);
+  });
+
+  it('opens one page per alias', () => {
+    const twice = topicAliases.filter((word, index) => topicAliases.indexOf(word) !== index);
+    expect(
+      twice,
+      'These words are an alias twice, so one page hides the other. Each file in src/features/help/pages/ lists its own `aliases`; the page key, every effect and every action name are aliases already.',
+    ).toEqual([]);
   });
 
   it('has a topic option and description for every topic page', () => {
     expect(topicPages.length).toBe(helpPages.length - 1);
     for (const value of topicPages) {
-      expect(topicInfo[value].label.length).toBeGreaterThan(0);
+      expect(helpTopics[value].label.length).toBeGreaterThan(0);
     }
   });
 });
@@ -496,29 +510,8 @@ describe('parseTopic', () => {
 });
 
 describe('help command', () => {
-  function message(content: string) {
-    return {
-      content,
-      createdTimestamp: 1000,
-      author: { bot: false, id: '1' },
-      webhookId: null,
-      system: false,
-      guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-      guildId: '2',
-      channel: {
-        id: '3',
-        type: 0,
-        isDMBased: () => false,
-        isThread: () => false,
-        permissionsFor: () => ({ has: () => true }),
-      },
-      client,
-      reply: vi.fn(async () => ({})),
-    };
-  }
-
   async function prefixHelp(content: string) {
-    const msg = message(content);
+    const msg = makeMessage(client, content);
     client.emit(Events.MessageCreate, msg as never);
     await vi.waitFor(() => expect(msg.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     return msg.reply.mock.calls[0] as unknown as [{ flags: number }];
@@ -532,13 +525,13 @@ describe('help command', () => {
       };
     const args = (word?: string) => ({ pickResult: async () => ({ unwrapOr: () => word }) });
     const asked = (content: string) => ({
-      ...message(content),
+      ...makeMessage(client, content),
       channelId: '3',
       client: { user: { id: BOT } },
     });
 
     function aiChatOn(on: boolean) {
-      container.db = openDatabase(':memory:');
+      container.db = testDatabase();
       setAiChatEnabled(container.db, '2', true, 1);
       container.aiChat = on
         ? ({ apiKey: 'k', model: 'm', capPico: 1, fetch, limits: {} } as never)

@@ -1,7 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
 import { pendingCoinflipChallenges } from '../src/db/schema.js';
 import {
   clearChallenges,
@@ -13,6 +12,7 @@ import {
   trackChallengeCard,
   tryClose,
 } from '../src/features/coinflip/index.js';
+import { testDatabase } from './support/db.js';
 
 const json = (value: unknown) => JSON.stringify(value);
 const view = (expiresAt: number) => ({
@@ -37,7 +37,7 @@ function stubClient() {
 describe('challenge timers and restarts', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.logger = { warn: vi.fn(), error: vi.fn() } as unknown as typeof container.logger;
     clearChallenges();
   });

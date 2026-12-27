@@ -1,8 +1,9 @@
 import { ActivityType } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { spins } from '../src/db/schema.js';
 import { buildStatuses, readSpinsToday, spinsTodayReader } from '../src/features/presence/index.js';
+import { testDatabase } from './support/db.js';
 
 const now = Date.UTC(2026, 9, 24, 15, 0, 0);
 const hints = [
@@ -33,7 +34,7 @@ describe('buildStatuses', () => {
 
 describe('readSpinsToday', () => {
   it('counts spins from every guild since 00:00 UTC', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(readSpinsToday(db, now)).toBe(0);
     const spin = { userId: '7', mode: 'wager', reels: 'a', result: 'none', bet: 1 } as const;
     const startOfDay = Date.UTC(2026, 9, 24);
@@ -50,14 +51,14 @@ describe('readSpinsToday', () => {
 
 describe('spinsTodayReader', () => {
   const spin = { guildId: '1', userId: '7', mode: 'wager', reels: 'a', result: 'none', bet: 1 };
-  const add = (db: ReturnType<typeof openDatabase>, createdAt: number) =>
+  const add = (db: Db, createdAt: number) =>
     db
       .insert(spins)
       .values({ ...spin, createdAt } as typeof spins.$inferInsert)
       .run();
 
   it('counts again only after the refresh time', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     const read = spinsTodayReader(300_000);
     add(db, now);
     expect(read(db, now)).toBe(1);
@@ -67,7 +68,7 @@ describe('spinsTodayReader', () => {
   });
 
   it('counts again when the UTC day changes', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     const read = spinsTodayReader(300_000);
     const beforeMidnight = Date.UTC(2026, 9, 24, 23, 59, 0);
     add(db, beforeMidnight);
@@ -76,11 +77,11 @@ describe('spinsTodayReader', () => {
   });
 
   it('counts again for another database, or when the clock went back', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     const read = spinsTodayReader(300_000);
     add(db, now);
     expect(read(db, now)).toBe(1);
-    expect(read(openDatabase(':memory:'), now + 1)).toBe(0);
+    expect(read(testDatabase(), now + 1)).toBe(0);
     expect(read(db, now + 2)).toBe(1);
     add(db, now - 5);
     expect(read(db, now + 1)).toBe(2);

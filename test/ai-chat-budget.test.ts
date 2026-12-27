@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   claimBudgetNotice,
   release,
@@ -8,13 +8,14 @@ import {
   spentToday,
   utcDay,
 } from '../src/features/ai-chat/index.js';
+import { testDatabase } from './support/db.js';
 
 const noon = Date.UTC(2026, 0, 5, 12);
 const nextDay = Date.UTC(2026, 0, 6, 0, 0, 1);
-let db: ReturnType<typeof openDatabase>;
+let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('utcDay', () => {

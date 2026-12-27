@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   addAiChatChannel,
   aiChat,
@@ -21,10 +21,11 @@ import {
   setAiChatEnabled,
   setAiChatPrompt,
 } from '../src/features/ai-chat/index.js';
+import { testDatabase } from './support/db.js';
 
-let db: ReturnType<typeof openDatabase>;
+let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('ai chat settings store', () => {

@@ -30,7 +30,7 @@ effect is a step with no change here.
   one strip less is alive between steps (peak external memory down about 20 MB on 22 frames of
   512 x 512; RSS the same within noise).
 - The op derives what the ladder asks of an effect: it is `frameWise` only when every step is
-  (then the frame-wise byte test in `test/imaging-render.test.ts` covers it), `upscales` when any
+  (then the frame-wise byte test in `test/imaging-render-frame-wise.test.ts` covers it), `upscales` when any
   step does, and samples (`pipeSampling`) for its first step that is not frame-wise (`boomerang`
   after `deepfry` takes about half the frames), as an animation that stops when any step stops.
   `decodeCap` runs the frame-wise steps before that one on the blank strip (`pipeFrameCap`) and

@@ -84,8 +84,8 @@ person sees it at most once every 5 minutes (one at a time in a channel). A chan
 With Manage Server:
 
 - `/settings aichat set enabled:true` turns it on in every channel (`enabled:false` turns it off).
-- `/settings aichat add channel:#ask` limits it to chosen channels (up to 25); `remove` takes one
-  off. With none listed it answers in every channel. A thread counts as its parent channel.
+- `/settings aichat add channel:#ask` limits it to chosen channels (up to 25);
+  `/settings aichat remove channel:#ask` takes one off. With none listed it answers in every channel. A thread counts as its parent channel.
 - `/settings aichat prompt` opens a form for the server's own instructions: who the bot is here,
   how it talks, what it covers (up to 4000 characters). Submit it empty to clear. They go to the
   model after the fixed rules and are followed by a reminder that those rules still apply, so they

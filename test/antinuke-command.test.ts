@@ -9,7 +9,7 @@ import {
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import {
   antinukeAccessDenied,
   antinukeCommand,
@@ -41,6 +41,7 @@ import {
   signal,
   stubNukeClient,
 } from './support/antinuke.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 vi.mock('../src/features/logs/send.js', () => ({
@@ -56,7 +57,7 @@ const thresholdBurst = { counts: { ban: 5 }, total: 5, firstAt: 0, lastAt: 0 };
 let world: NukeWorld;
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
   stubNukeClient();
   world = makeNukeWorld();

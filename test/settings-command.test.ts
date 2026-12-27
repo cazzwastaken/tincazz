@@ -9,7 +9,6 @@ import {
 } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   aiChatAllowed,
   aiChatBypassRole,
@@ -56,6 +55,7 @@ import {
   moderationDmDefaults,
   setLogChannel,
 } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeMe, makeSelect } from './support/interaction.js';
 import { commandGuild } from './support/role-command.js';
@@ -68,7 +68,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
 });
 

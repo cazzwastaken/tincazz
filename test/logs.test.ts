@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { ButtonStyle, ComponentType, MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   type ConfigEvent,
   configLogCard,
@@ -16,6 +15,7 @@ import {
 } from '../src/features/logs/index.js';
 import type { ModerationCase } from '../src/features/moderation/cases.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 // Sapphire keeps global state; share one client across the tests in this file.
@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   send = vi.fn(async () => ({}));
   warn = vi.fn();
   container.logger = { warn } as unknown as typeof container.logger;

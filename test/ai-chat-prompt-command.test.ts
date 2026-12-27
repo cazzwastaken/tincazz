@@ -1,6 +1,6 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import {
   aiChat,
   aiChatPrompt,
@@ -11,15 +11,16 @@ import {
   setAiChatPrompt,
 } from '../src/features/ai-chat/index.js';
 import { settingsNeedsManageServer } from '../src/features/settings/cards.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/features/logs/send.js')>()),
   logConfig: vi.fn(async () => true),
 }));
 
-let db: ReturnType<typeof openDatabase>;
+let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const submit = (text: string, permissions: bigint = PermissionFlagsBits.ManageGuild) => {

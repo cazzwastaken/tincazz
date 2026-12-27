@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger, playerStats, pots, rolls } from '../src/db/schema.js';
 import { settleRoll } from '../src/features/dice/index.js';
 import {
@@ -11,12 +11,13 @@ import {
 } from '../src/features/economy/index.js';
 import { InvalidBetError } from '../src/features/gamba/bet.js';
 import { pot } from '../src/features/gamba/config.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 /** A `randomInt` that returns the given draws in order (draw d rolls a d + 1). */

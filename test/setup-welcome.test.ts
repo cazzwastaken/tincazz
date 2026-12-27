@@ -2,11 +2,12 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { markGuildDeparted } from '../src/features/guilds/index.js';
 import { botPermissionBits, inviteUrl, permissionAreas } from '../src/features/install/index.js';
 import { welcomeDelayMs, welcomeGuild } from '../src/features/setup/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const appId = '1234';
@@ -69,7 +70,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
 });
 

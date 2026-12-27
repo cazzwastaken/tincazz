@@ -9,7 +9,6 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   deleteCard,
   ensureAllCards,
@@ -27,6 +26,7 @@ import {
 } from '../src/features/honeypot/index.js';
 import { isOwnDelete } from '../src/features/moderation/own-deletes.js';
 import { serverName } from '../src/features/ui/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { liveMarkup } from './support/markdown.js';
 
@@ -132,7 +132,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   resetCardSync();
   channel = putChannel('70');

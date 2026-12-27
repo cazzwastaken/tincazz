@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   createdCard,
   createReminder,
@@ -13,8 +12,10 @@ import {
   remindMessages,
 } from '../src/features/reminders/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
-import { makeChatInput } from './support/interaction.js';
+import { makeChatInput, makeUser } from './support/interaction.js';
+import { makeMessage, messageGuild } from './support/message.js';
 
 let client: ReturnType<typeof createClient>;
 
@@ -26,7 +27,7 @@ beforeAll(async () => {
 // The command has a 3 s cooldown per user: each call moves the clock past it.
 let clock = Date.UTC(2026, 11, 13);
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 
@@ -60,24 +61,13 @@ function memberStub(id: string, timedOut = false) {
 
 /** A `?remind` message in a server with the bot. */
 function prefix(content: string, userId: string) {
-  const channel = channelStub();
   const me = memberStub('9');
-  const message = {
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: userId },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me, fetchMe: async () => me } },
-    guildId: '2',
-    channelId: '3',
-    channel,
+  return makeMessage(client, content, {
+    author: makeUser(userId),
+    guild: messageGuild('2', { me, fetchMe: async () => me }),
+    channel: channelStub(),
     member: memberStub(userId),
-    inGuild: () => true,
-    client,
-    reply: vi.fn(async (_payload: unknown) => ({})),
-  };
-  return message;
+  });
 }
 
 async function send(content: string, userId: string) {

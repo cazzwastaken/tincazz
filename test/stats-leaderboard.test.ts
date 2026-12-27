@@ -1,6 +1,6 @@
 import { eq, gt } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
 import {
   isLeaderboardCategory,
@@ -8,6 +8,7 @@ import {
   leaderboardRank,
 } from '../src/features/stats/index.js';
 import { leaderboardTotalTtlMs } from '../src/features/stats/leaderboard.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 
@@ -30,7 +31,7 @@ const addStats = (
 };
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('leaderboardPage', () => {
@@ -168,7 +169,7 @@ describe('leaderboardPage', () => {
       expect(leaderboardPage(db, '3', 'coins', 0, 1000).pageCount).toBe(1);
       expect(leaderboardPage(db, '2', 'spins', 0, 1000).pageCount).toBe(2);
 
-      db = openDatabase(':memory:');
+      db = testDatabase();
       expect(leaderboardPage(db, '2', 'coins', 0, 1000)).toEqual({
         rows: [],
         page: 0,

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { addHallAllowed, hallOfFame, removeHallAllowed } from '../src/features/halloffame/index.js';
 import { configLogCard } from '../src/features/logs/config-cards.js';
+import { testDatabase } from './support/db.js';
 import {
   channelInfo,
   guildId,
@@ -15,7 +16,7 @@ import {
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   vi.useFakeTimers({ now: t0 });
 });
 afterEach(() => {

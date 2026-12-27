@@ -5,9 +5,12 @@ real token: `testEnv` is enough to build the client. New behavior and bug fixes 
 
 ## Running
 
-- `pnpm test test/<name>.test.ts` or `pnpm test -t "<name>"`: one file takes a few seconds
-  (most of it loading the client), so run the files you touched, then `pnpm check` at the end. The
-  whole suite is slow and CI splits it into 4 shards.
+- `pnpm test test/<name>.test.ts`: one file takes 2 to 5 seconds, so run the files you touched, then
+  `pnpm check` at the end. The whole suite takes minutes and CI splits it into 4 shards.
+- One test: `pnpm test test/<name>.test.ts -t "<test name>"`. Always name the file: `-t` alone loads
+  every test file before it skips them (30 s).
+- The slowest files render images (`imaging-render*.test.ts`, up to a minute each). A file runs its
+  tests one after another in one worker, so split a file that takes longer than that.
 - `vitest.config.ts`: 20 s per test, logs kept for failing tests only, two setup files
   (`support/resolve-ts.ts`, `support/fast-check.ts`), `.claude/**` never collected.
 
@@ -25,7 +28,7 @@ beforeAll(async () => {
   await client.stores.load();
 });
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
 it('/balance shows the wallet', async () => {
@@ -36,16 +39,25 @@ it('/balance shows the wallet', async () => {
 });
 ```
 
-A prefix command is `client.emit(Events.MessageCreate, message as never)` with a message stub
-whose `content` is `?ping`, a non-bot `author`, a `guild`, a `channel` (`permissionsFor`,
-`isDMBased`, `isThread`) and a `reply` spy: copy the one in `test/ping.test.ts`. Wait with
-`vi.waitFor` on the spy, not with a fixed sleep.
+A prefix command is a message, from `makeMessage` in `support/message.ts`:
+
+```ts
+const message = makeMessage(client, '?balance');
+client.emit(Events.MessageCreate, message as never);
+await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1));
+```
+
+User `1` sends it in channel `3` of server `2`. A third argument replaces whole fields: `{ author:
+makeUser('7') }`, `{ attachments }`, `{ guild: messageGuild('2', { fetch }) }`, `{ channel:
+messageChannel({ permissionsFor }) }`. Do not write another message stub. Wait with `vi.waitFor` on
+the spy, not with a fixed sleep.
 
 ## Rules
 
-- **Database**: `openDatabase(':memory:')` assigned to `container.db`. A test that opens many
-  databases (a property test, a loop) uses `testDatabase()` instead, a copy of one database
-  migrated once per file: migrating each time is what timed tests out on a loaded machine.
+- **Database**: `testDatabase()` assigned to `container.db`: a copy of one database migrated once
+  per file (about 2 ms), the same as `openDatabase` gives. `openDatabase(':memory:')` migrates each
+  time (about 30 ms), and `test/repo-invariants.test.ts` allows it only in the tests of migrating
+  itself. `openDatabase(path)` is for a test that needs a database file.
 - **Property tests**: anything that parses user input (bet strings, custom IDs, option strings,
   prefix arguments) also gets fast-check tests in a `test/fuzz-*.test.ts`. Code that moves coins is
   covered by the model-based run in `test/fuzz-economy.test.ts`: extend it for a new way to earn or
@@ -64,7 +76,7 @@ whose `content` is `?ping`, a non-bot `author`, a `guild`, a `channel` (`permiss
   (or a helper such as `installNativeHallRunner`), not through a module imported by the test.
 - **`test/repo-invariants.test.ts`** guards the promises of the AGENTS.md files (env reads,
   `.env.example`, the Layout, AGENTS.md/CLAUDE.md pairs and sizes, doc links, migration journal
-  order, loadable pieces). When it fails, fix the code or doc it names; do not loosen the test.
+  order, loadable pieces, the test database). When it fails, fix the code or doc it names; do not loosen the test.
 - Keep logic that needs no Discord in plain functions and test those directly; stub Discord with
   plain objects and `vi.fn`, passed with `as never`.
 
@@ -74,9 +86,11 @@ whose `content` is `?ping`, a non-bot `author`, a `guild`, a `channel` (`permiss
 | ------------------- | --------------------------------------------------------- | ------------------------------------------------ |
 | `env.ts`            | `testEnv`                                                 | the `Env` for `createClient`                     |
 | `interaction.ts`    | `makeChatInput`, `makeButton`, `makeSelect`, `makeUser`   | slash command, button and string select stubs    |
+| `message.ts`        | `makeMessage`, `messageGuild`, `messageChannel`           | a message, for prefix commands                   |
 | `card.ts`           | `cardText`, `cardButtons`                                 | a payload's text and its enabled button IDs      |
 | `db.ts`             | `testDatabase`                                            | a migrated in-memory database, without migrating |
 | `images.ts`         | `makeGif`, `makePng`, `makeJpeg`, `frameColor`, `pixelAt` | image fixtures with a known colour per frame     |
+| `render.ts`         | `pipe`, `rungs`, `tallGif`, `expectNeverRises`            | the `imaging-render*` files and the size ladder  |
 | `warp.ts`           | `pattern`, `mapOf`, `turnsDuring`                         | warp effects: distinct pixels, event-loop turns  |
 | `discord-errors.ts` | `apiError`                                                | a `DiscordAPIError` with a code and a status     |
 | `deferred.ts`       | `deferred`                                                | releasing an awaited path without sleeping       |

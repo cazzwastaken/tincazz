@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { pots } from '../src/db/schema.js';
 import { pot } from '../src/features/gamba/config.js';
 import {
@@ -11,8 +11,9 @@ import {
   rareWinShare,
   settlePot,
 } from '../src/features/gamba/pot.js';
+import { testDatabase } from './support/db.js';
 
-function rowOf(db: ReturnType<typeof openDatabase>, guildId: string) {
+function rowOf(db: Db, guildId: string) {
   return db.select().from(pots).where(eq(pots.guildId, guildId)).get();
 }
 
@@ -88,24 +89,24 @@ describe('rareWinShare', () => {
 
 describe('settlePot', () => {
   it('seeds and grows the pot without a jackpot', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(settlePot(db, 'g', 200, 'none', 'u', 1)).toEqual({ potWon: 0, pot: 10_006 });
     expect(rowOf(db, 'g')).toMatchObject({ amount: 10_006, lastWinnerId: null });
   });
 
   it('pays the whole pot on a full-share jackpot and resets to the seed', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(settlePot(db, 'g', 500, 'cppTriple', 'u', 42)).toEqual({ potWon: 10_015, pot: 10_000 });
     expect(rowOf(db, 'g')).toMatchObject({ lastWinnerId: 'u', lastWonAt: 42 });
   });
 
   it('tops the remainder up to the seed', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(settlePot(db, 'g', 100, 'cppTriple', 'u', 1)).toEqual({ potWon: 2_000, pot: 10_000 });
   });
 
   it('caps a jackpot at 96x its bet and keeps the rest in the pot', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     settlePot(db, 'g', 100, 'none', 'u', 1);
     db.update(pots).set({ amount: 100_000 }).where(eq(pots.guildId, 'g')).run();
     // Its share would be 2,000, but a 10-coin bet takes at most 960.
@@ -113,7 +114,7 @@ describe('settlePot', () => {
   });
 
   it('pays a full-share jackpot at most 96x its bet from a big pot and credits the winner', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     settlePot(db, 'g', 100, 'none', 'u', 1);
     db.update(pots).set({ amount: 1_000_000 }).where(eq(pots.guildId, 'g')).run();
     expect(settlePot(db, 'g', 500, 'cppTriple', 'u', 2)).toEqual({ potWon: 48_000, pot: 952_015 });
@@ -121,7 +122,7 @@ describe('settlePot', () => {
   });
 
   it('pays a rare win from the excess without touching the last winner', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     settlePot(db, 'g', 500, 'cppTriple', 'w', 1);
     db.update(pots).set({ amount: 300_000 }).where(eq(pots.guildId, 'g')).run();
     // 300,015 after the contribution: 8% of the 290,015 excess is 23,201, capped at twice the bet.
@@ -133,7 +134,7 @@ describe('settlePot', () => {
   });
 
   it('drains a big pot only slowly toward the seed under repeated rare wins', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     settlePot(db, 'g', 500, 'none', 'u', 1);
     db.update(pots).set({ amount: 300_000 }).where(eq(pots.guildId, 'g')).run();
     for (let i = 0; i < 100; i++) {
@@ -143,7 +144,7 @@ describe('settlePot', () => {
   });
 
   it('keeps guilds separate', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     settlePot(db, 'a', 200, 'none', 'u', 1);
     expect(settlePot(db, 'b', 200, 'none', 'u', 1).pot).toBe(10_006);
     expect(rowOf(db, 'a')?.amount).toBe(10_006);
@@ -152,7 +153,7 @@ describe('settlePot', () => {
 
 describe('addToPot', () => {
   it('seeds a missing pot and adds', () => {
-    const db = openDatabase(':memory:');
+    const db = testDatabase();
     expect(addToPot(db, 'g', 6)).toBe(pot.seed + 6);
     expect(addToPot(db, 'g', 1)).toBe(pot.seed + 7);
   });

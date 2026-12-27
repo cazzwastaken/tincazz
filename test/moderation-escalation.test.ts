@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { userText } from '../src/features/moderation/case-views.js';
 import { countActiveWarnings, getCase, listCases } from '../src/features/moderation/cases.js';
 import {
@@ -15,6 +15,7 @@ import { logRecoveredCases, recoverPendingCases } from '../src/features/moderati
 import { getTempBan } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import { apiError, makeModWorld, member, moderationCommand, modIds } from './support/moderation.js';
@@ -36,7 +37,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   world = makeModWorld();
   logSend = vi.fn(async (_message: unknown) => undefined);
   client.channels.cache.set(logChannelId, { isSendable: () => true, send: logSend } as never);

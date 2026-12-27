@@ -1,7 +1,7 @@
 # giveaways: button giveaways, drops, rewards and the runner
 
 Player and staff guide: `docs/giveaways.md` (keep it in step with every behavior change, with the
-`/help` giveaways page in `features/help/cards.ts`).
+`/help` giveaways page in `features/help/pages/giveaways.ts`).
 
 ## Files
 

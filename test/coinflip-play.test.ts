@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { flips, ledger, playerStats, pots, wallets } from '../src/db/schema.js';
 import {
   type ChallengeRequest,
@@ -17,12 +17,13 @@ import {
   startingBalance,
 } from '../src/features/economy/index.js';
 import { pot } from '../src/features/gamba/config.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 const reasonsFor = (userId: string) =>

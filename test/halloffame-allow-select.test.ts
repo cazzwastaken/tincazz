@@ -9,7 +9,6 @@ import {
 import * as fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import {
   addHallAllowed,
   decodeAllowSelectId,
@@ -21,6 +20,7 @@ import {
 import { setHoneypot } from '../src/features/honeypot/index.js';
 import { settingsNeedsManageServer } from '../src/features/settings/cards.js';
 import { setLogChannel } from '../src/features/settings/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { installNativeHallRunner, stubHallRunner } from './support/hall-runner-stub.js';
 import { makeChatInput, makeSelect } from './support/interaction.js';
@@ -34,7 +34,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   uninstall = installNativeHallRunner(stubHallRunner());
 });

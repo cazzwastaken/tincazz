@@ -63,7 +63,7 @@ export interface EffectSpec<P extends EffectParam | undefined> {
    * and loop kept (no motion, retiming, reordering or reading one frame for all), so dropping
    * frames before it gives the same bytes as after: the decode keeps only the frames the budget
    * allows (`decodeCap` in `render.ts`) and it only works on those. Default false; the
-   * frame-wise test in `test/imaging-render.test.ts` checks every effect that sets it.
+   * frame-wise test in `test/imaging-render-frame-wise.test.ts` checks every effect that sets it.
    */
   frameWise?: boolean;
   /**

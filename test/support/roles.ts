@@ -2,15 +2,15 @@ import { container } from '@sapphire/framework';
 import { Collection } from 'discord.js';
 import { vi } from 'vitest';
 import type { createClient } from '../../src/client.js';
-import { openDatabase } from '../../src/db/index.js';
 import { setLogChannel } from '../../src/features/settings/store.js';
+import { testDatabase } from './db.js';
 
 /**
  * A fresh database with the mod and config logs of `guildId` in one channel (role changes go to
  * mod, alerts to config); returns that channel's `send`.
  */
 export function resetRoleWorld(client: ReturnType<typeof createClient>, guildId: string) {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   const send = vi.fn(async (_message: unknown) => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);

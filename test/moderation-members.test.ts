@@ -16,7 +16,7 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { serverOnly } from '../src/features/install/index.js';
 import { userText } from '../src/features/moderation/case-views.js';
@@ -42,6 +42,7 @@ import {
 } from '../src/features/moderation/temp-bans.js';
 import { setLogChannel, setModerationDmDefaults } from '../src/features/settings/store.js';
 import { cardButtons, cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 import {
@@ -76,7 +77,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   world = makeWorld();
 });
 

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { settleBotFlip, settleChallenge } from '../src/features/coinflip/index.js';
 import { settleRoll } from '../src/features/dice/index.js';
 import { recentPlays } from '../src/features/stats/index.js';
+import { testDatabase } from './support/db.js';
 
 let db: Db;
 
@@ -35,7 +36,7 @@ const challenge = (messageId: string, now: number, draw = heads) =>
   );
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('recentPlays', () => {

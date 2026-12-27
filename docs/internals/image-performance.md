@@ -73,7 +73,7 @@ core, and grows with the pixels encoded.
   before (a pipe's early steps can fit more frames on a narrower page: `bounce > circle > bounce`
   on a 512 x 2048 still made 18, 11, then 16) and the byte prediction by width squared holds
   (`predictRungBytes`; a rung is skipped when 0.9 of its prediction is still over).
-  `test/imaging-render.test.ts` and `test/imaging-templates.test.ts` check pages x width x height
+  `test/imaging-render-ladder-*.test.ts` and `test/imaging-templates.test.ts` check pages x width x height
   never rises down the ladder for the moving effects, warps, frame-wise ops, boomerang, reverse,
   jumble, pipes and every template.
 - Only noisy sources miss the byte limit at the budget: pure noise encodes to 1.37 bytes a pixel

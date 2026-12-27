@@ -2,13 +2,15 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { playerStats, wallets } from '../src/db/schema.js';
 import { botsHaveNoWallets, findWallet } from '../src/features/economy/index.js';
 import { messages } from '../src/features/imaging/index.js';
 import { unknownBoard } from '../src/features/stats/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import { makeUser } from './support/interaction.js';
+import { makeMessage } from './support/message.js';
 
 // Snowflake-length IDs, so the user argument reads mentions of them.
 const author = '100000000000000001';
@@ -32,38 +34,16 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
 });
 
-function message(content: string) {
-  return {
-    content,
-    createdTimestamp: 1000,
+async function run(content: string) {
+  const msg = makeMessage(client, content, {
     author: {
-      bot: false,
-      id: author,
-      toString: () => `<@${author}>`,
+      ...makeUser(author),
       displayAvatarURL: () => 'https://cdn.discordapp.com/a.png',
     },
-    webhookId: null,
-    system: false,
-    guild: { id: '2', members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }) } },
-    guildId: '2',
-    channelId: '3',
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_payload: unknown) => ({})),
-  };
-}
-
-async function run(content: string) {
-  const msg = message(content);
+  });
   client.emit(Events.MessageCreate, msg as never);
   await vi.waitFor(() => expect(msg.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
   return msg.reply.mock.calls[0]?.[0] as { flags?: number };

@@ -10,7 +10,6 @@ import {
 import sharp from 'sharp';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { createAiChatDeps } from '../src/features/ai-chat/deps.js';
 import { setAiChatEnabled } from '../src/features/ai-chat/index.js';
 import {
@@ -25,9 +24,11 @@ import {
   pipeUsage,
 } from '../src/features/imaging/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput } from './support/interaction.js';
+import { makeMessage, messageGuild } from './support/message.js';
 
 const cdn = 'https://cdn.discordapp.com';
 const attachment = { url: `${cdn}/attachments/1/2/cat.png`, contentType: 'image/png' };
@@ -81,40 +82,15 @@ function user(id: string) {
 }
 
 function prefixMessage(content: string, authorId: string, withAttachment = true) {
-  return {
-    id: 'm1',
-    content,
-    createdTimestamp: 1000,
+  return makeMessage(client, content, {
     author: user(authorId),
-    member: null,
-    webhookId: null,
-    system: false,
     attachments: new Collection(withAttachment ? [['1', attachment]] : []),
-    reference: null,
-    channelId: '3',
-    guildId: '2',
-    inGuild: () => true,
-    guild: {
-      id: '2',
-      members: {
-        me: { id: '9' },
-        fetchMe: async () => ({ id: '9' }),
-        fetch: async () => {
-          throw new Error('Unknown Member');
-        },
+    guild: messageGuild('2', {
+      fetch: async () => {
+        throw new Error('Unknown Member');
       },
-    },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
-    reply: vi.fn(async (_options: unknown) => ({})),
-  };
+    }),
+  });
 }
 
 async function replyOf(message: ReturnType<typeof prefixMessage>) {
@@ -498,7 +474,7 @@ describe('mentions are left to AI chat when it answers them', () => {
     const fetchMock = stubFetch();
     const previous = { id: client.id, aiChat: container.aiChat, db: container.db };
     client.id = botId;
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     container.aiChat = aiChatOn ? ({} as never) : undefined;
     if (aiChatOn) setAiChatEnabled(container.db, '2', true, 1);
     try {

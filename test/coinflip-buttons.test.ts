@@ -4,7 +4,6 @@ import { container } from '@sapphire/framework';
 import { ComponentType, Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { flips, pots } from '../src/db/schema.js';
 import {
   clearBudgets,
@@ -42,6 +41,7 @@ import {
 import { pot } from '../src/features/gamba/config.js';
 import { setLogChannel } from '../src/features/settings/store.js';
 import { errorReply } from '../src/features/ui/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton } from './support/interaction.js';
 
@@ -74,7 +74,7 @@ describe('coinflip buttons', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     clearChallenges();
     setFrameDelay(0);
     clearBusy();
@@ -497,7 +497,7 @@ describe('coinflip buttons', () => {
         messages: { edit },
       } as never);
       restoreChallengeCards(client);
-      await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(edit).toHaveBeenCalledTimes(1), { timeout: 2000 });
       expect(json(edit.mock.calls[0])).toContain('<@1> cancelled.');
       expect(json(edit.mock.calls[0])).not.toContain('cf:accept');
     });

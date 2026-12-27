@@ -2,10 +2,11 @@ import { container } from '@sapphire/framework';
 import { AuditLogEvent, type ClientUser, Events, SnowflakeUtil } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { reserveCase } from '../src/features/moderation/cases.js';
 import { startTempBanTimer } from '../src/features/moderation/temp-ban-timer.js';
 import { getTempBan, setTempBan } from '../src/features/moderation/temp-bans.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 const guildId = '100000000000000001';
@@ -24,7 +25,7 @@ describe('timed bans and bans made outside Tincazz', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     client.user = { id: botId } as ClientUser;
     timedBan(t0 - 2 * hour);
   });

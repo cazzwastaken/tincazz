@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { getHallEntry, hallOfFame } from '../src/features/halloffame/index.js';
 import { Debouncer, JobQueue, KeyedLock, TtlLru } from '../src/features/halloffame/queue.js';
+import { testDatabase } from './support/db.js';
 import { guildId, harness, people, t0 } from './support/hall-discord.js';
 
 beforeEach(() => {
@@ -182,7 +183,7 @@ describe('JobQueue', () => {
 describe('hall of fame queue', () => {
   let db: Db;
   beforeEach(() => {
-    db = openDatabase(':memory:');
+    db = testDatabase();
   });
   afterEach(() => {
     closeDatabase(db);

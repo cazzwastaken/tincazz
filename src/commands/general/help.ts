@@ -6,10 +6,10 @@ import {
   type HelpPage,
   helpClaimsMention,
   helpPage,
+  helpTopics,
   isHelpPage,
   mentionHelpRest,
   parseTopic,
-  topicInfo,
   topicPages,
 } from '../../features/help/index.js';
 import { everywhere } from '../../features/install/index.js';
@@ -32,7 +32,7 @@ export class HelpCommand extends Command {
           option
             .setName('topic')
             .setDescription('Open a topic directly')
-            .addChoices(...topicPages.map((value) => ({ name: topicInfo[value].label, value }))),
+            .addChoices(...topicPages.map((value) => ({ name: helpTopics[value].label, value }))),
         ),
     );
   }

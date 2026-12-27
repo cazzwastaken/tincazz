@@ -23,6 +23,7 @@ import {
 } from '../src/features/coinflip/index.js';
 import { adminAdjust, findWallet, startingBalance } from '../src/features/economy/index.js';
 import { setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
 
@@ -46,7 +47,7 @@ describe('/coinflip', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     clearChallenges();
     setFrameDelay(0);
     clearBudgets();

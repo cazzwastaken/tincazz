@@ -2,7 +2,7 @@ import { container } from '@sapphire/framework';
 import { Events } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { installNativeHallRunner, stubHallRunner } from './support/hall-runner-stub.js';
 
@@ -22,7 +22,7 @@ describe('hall of fame events', () => {
   beforeEach(async () => {
     mocked = stubHallRunner();
     uninstall = installNativeHallRunner(mocked);
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     error = vi.fn();
     container.logger = { error, warn: vi.fn(), info: vi.fn(), debug: vi.fn() } as never;
   });

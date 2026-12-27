@@ -4,7 +4,6 @@ import { container } from '@sapphire/framework';
 import { Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { flips, ledger } from '../src/db/schema.js';
 import { clearBudgets, setFrameDelay } from '../src/features/animation/index.js';
 import {
@@ -17,7 +16,10 @@ import {
 } from '../src/features/coinflip/index.js';
 import { findWallet, startingBalance } from '../src/features/economy/index.js';
 import { cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
+import { makeUser } from './support/interaction.js';
+import { makeMessage, messageGuild } from './support/message.js';
 
 // See gamba-command.test.ts: patch the real crypto.randomInt for natively loaded pieces.
 function mockRandomInt(...values: number[]) {
@@ -46,38 +48,21 @@ type ReplyOptions =
   | string
   | { allowedMentions?: { users?: string[] }; components?: unknown; failIfNotExists?: boolean };
 
-function makeMessage(client: ReturnType<typeof createClient>, content: string) {
+function flipMessage(client: ReturnType<typeof createClient>, content: string) {
   const sent = { id: 'sent-1', edit: vi.fn(async (_options: unknown) => ({})) };
   const fetch = vi.fn(async (id: string) => {
     const member = members[id];
     if (!member) throw new Error('Unknown Member');
     return member;
   });
-  return {
-    content,
-    createdTimestamp: 1000,
-    author: { bot: false, id: author, toString: () => `<@${author}>` },
-    webhookId: null,
-    system: false,
-    guild: {
-      id: '2',
-      members: { me: { id: '9' }, fetchMe: async () => ({ id: '9' }), fetch },
-    },
-    guildId: '2',
+  return makeMessage(client, content, {
+    author: makeUser(author),
+    guild: messageGuild('2', { fetch }),
     member: { roles: { add: vi.fn(async () => undefined) } },
-    channel: {
-      id: '3',
-      type: 0,
-      isDMBased: () => false,
-      isThread: () => false,
-      isSendable: () => true,
-      permissionsFor: () => ({ has: () => true }),
-    },
-    client,
     reply: vi.fn(async (_options: ReplyOptions) => sent),
     sent,
     fetch,
-  };
+  });
 }
 
 describe('?coinflip', () => {
@@ -91,7 +76,7 @@ describe('?coinflip', () => {
   });
 
   beforeEach(() => {
-    container.db = openDatabase(':memory:');
+    container.db = testDatabase();
     clearChallenges();
     setFrameDelay(0);
     clearBudgets();
@@ -106,13 +91,13 @@ describe('?coinflip', () => {
   });
 
   async function run(content: string) {
-    const message = makeMessage(client, content);
+    const message = flipMessage(client, content);
     client.emit(Events.MessageCreate, message as never);
     await vi.waitFor(() => expect(message.reply).toHaveBeenCalledTimes(1), { timeout: 2000 });
     return message;
   }
 
-  const firstReply = (message: ReturnType<typeof makeMessage>) =>
+  const firstReply = (message: ReturnType<typeof flipMessage>) =>
     message.reply.mock.calls[0]?.[0] as ReplyOptions;
   const flipRows = () => container.db.select().from(flips).all();
   const ledgerReasons = () =>

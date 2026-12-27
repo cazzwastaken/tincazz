@@ -15,7 +15,7 @@ import {
 } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { closeDatabase, openDatabase } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { guildSettings } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import { setGateAge, setJoinGate } from '../src/features/gate/store.js';
@@ -28,6 +28,7 @@ import {
   setLogChannel,
 } from '../src/features/settings/store.js';
 import { decodeSetupId, type SetupAction } from '../src/features/setup/index.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeMe } from './support/interaction.js';
 
@@ -92,7 +93,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
 });
 

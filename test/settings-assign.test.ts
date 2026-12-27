@@ -2,12 +2,12 @@ import { container } from '@sapphire/framework';
 import { PermissionFlagsBits, REST, Routes } from 'discord.js';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { beginQuarantine, setQuarantineRoleStatus } from '../src/features/antinuke/store.js';
 import { setGateAge, setJoinGate } from '../src/features/gate/store.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
 import { assignAutoRoles } from '../src/features/settings/assign.js';
 import { addAutoRole, removeAutoRole, setLogChannel } from '../src/features/settings/store.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
 let client: ReturnType<typeof createClient>;
@@ -18,7 +18,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   container.logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() } as never;
   send = vi.fn(async () => ({}));
   client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);

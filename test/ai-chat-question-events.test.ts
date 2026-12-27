@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { aiChatTurns } from '../src/db/schema.js';
 import {
   type AiChatDeps,
@@ -14,6 +14,7 @@ import {
   recordTurn,
   setAiChatEnabled,
 } from '../src/features/ai-chat/index.js';
+import { testDatabase } from './support/db.js';
 
 vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/features/logs/send.js')>()),
@@ -31,7 +32,7 @@ const completion = (content: string) =>
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
 
-let db: ReturnType<typeof openDatabase>;
+let db: Db;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const deps = (): AiChatDeps => ({
@@ -75,7 +76,7 @@ const row = (replyId: string) =>
   db.select().from(aiChatTurns).where(eq(aiChatTurns.replyId, replyId)).get();
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   fetchMock = vi.fn(async () => completion('A fresh answer.'));
   setAiChatEnabled(db, '2', true, 1);
   seed();

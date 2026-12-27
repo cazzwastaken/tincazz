@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Db, openDatabase } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
 import { ledger } from '../src/db/schema.js';
 import {
   AlreadyClaimedError,
@@ -12,6 +12,7 @@ import {
   getOrCreateWallet,
   NotEligibleError,
 } from '../src/features/economy/index.js';
+import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const DAY = 86_400_000;
@@ -21,7 +22,7 @@ const u = '1';
 let db: Db;
 
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
 });
 
 describe('claimDaily', () => {

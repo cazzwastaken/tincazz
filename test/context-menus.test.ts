@@ -2,7 +2,6 @@ import { container } from '@sapphire/framework';
 import { ApplicationCommandType, Collection, Events, MessageFlags } from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
-import { openDatabase } from '../src/db/index.js';
 import { pendingCoinflipChallenges } from '../src/db/schema.js';
 import {
   cannotChallengeBot,
@@ -13,6 +12,7 @@ import {
 import { botsHaveNoWallets, findWallet } from '../src/features/economy/index.js';
 import { messages } from '../src/features/imaging/index.js';
 import { addGameChannel } from '../src/features/settings/game-channels.js';
+import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makePng } from './support/images.js';
 import { makeChatInput, makeUser } from './support/interaction.js';
@@ -35,7 +35,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  container.db = openDatabase(':memory:');
+  container.db = testDatabase();
   clearChallenges();
   vi.spyOn(client.channels, 'fetch').mockResolvedValue({
     type: 0,

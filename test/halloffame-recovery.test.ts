@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { getHallEntry, hallCard, hallOfFame } from '../src/features/halloffame/index.js';
+import { testDatabase } from './support/db.js';
 import {
   botId,
   guildId,
@@ -14,7 +15,7 @@ import {
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   vi.useFakeTimers({ now: t0 });
 });
 afterEach(() => {

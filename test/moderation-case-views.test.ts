@@ -1,13 +1,14 @@
 import { container } from '@sapphire/framework';
 import { ComponentType, MessageFlags, PermissionsBitField } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, type Db, openDatabase } from '../src/db/index.js';
+import { closeDatabase, type Db } from '../src/db/index.js';
 import { withAppealButton } from '../src/features/appeals/cards.js';
 import { caseNotice, showCase, showHistory } from '../src/features/moderation/case-views.js';
 import { finishCase, reserveCase } from '../src/features/moderation/cases.js';
 import { noticeMessage } from '../src/features/moderation/member-notify.js';
 import { accents } from '../src/features/ui/index.js';
 import { cardButtons, cardText } from './support/card.js';
+import { testDatabase } from './support/db.js';
 
 const guildId = 'guild-a';
 const actorId = 'staff-a';
@@ -25,7 +26,7 @@ const input = {
 
 let db: Db;
 beforeEach(() => {
-  db = openDatabase(':memory:');
+  db = testDatabase();
   container.db = db;
 });
 afterEach(() => closeDatabase(db));

@@ -79,7 +79,8 @@ The SQLite database is created under `./data/` on first start.
 12. Keep the docs in step: the README feature list and the `/help` cards for user-visible behavior,
     the feature's guide in [docs/](docs/) ([games](docs/games.md) for rule or payout changes,
     [effects](docs/effects.md), [templates](docs/templates.md), [quotes](docs/quotes.md),
-    [social](docs/social.md), [honeypot](docs/honeypot.md), [moderation](docs/moderation.md)...),
+    [social](docs/social.md), [honeypot](docs/honeypot.md), [moderation](docs/moderation.md),
+    [roles](docs/roles.md)...; a test wants every command and subcommand in one of them),
     and AGENTS.md (layout, conventions) plus this file when a convention changes.
 
 Moderation, the join gate, appeals and anti-nuke have their own safety rules (staff authority
@@ -107,8 +108,9 @@ CI runs a `static` job (lint, typecheck, build, and a check that `drizzle/` matc
 the tests in 4 shards, both gathered by the `check` job, and builds the Docker image in the
 `docker` job. `main` requires a pull request with `check` and `docker` green.
 
-A single test file runs in a few seconds (`pnpm test test/<name>.test.ts`); the whole suite
-takes about 4 minutes. Property tests use a pinned seed: replay a failure with
+A single test file runs in a few seconds (`pnpm test test/<name>.test.ts`, and one test of it with
+`-t "<test name>"`; `-t` without a file loads every test file and takes half a minute). The whole
+suite takes minutes. Property tests use a pinned seed: replay a failure with
 `FUZZ_SEED=<integer>` (the seed it printed).
 
 ## Tests
