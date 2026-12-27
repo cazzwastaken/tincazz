@@ -74,8 +74,8 @@ Anyone who sees the panel can use it, so the rules are the strict ones of the
 - not be `@everyone` or managed by an integration;
 - have no moderator permissions, on the server or through a channel overwrite;
 - not be the verification role, an always-role, an auto-role, the gamba jackpot role, a ticket staff
-  role or the giveaway manager role. Those settings refuse a panel's role in turn, and so does the
-  winner role of a new giveaway.
+  role, the giveaway manager role or a role sold in the [role shop](games.md#roles). Those settings
+  refuse a panel's role in turn, and so does the winner role of a new giveaway.
 
 A role that lets its holders into a private channel is your choice to offer: Tincazz checks for
 moderator permissions, not for what a channel holds.

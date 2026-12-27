@@ -23,6 +23,7 @@ import { setJoinGate } from '../src/features/gate/store.js';
 import { setGiveawaySettings } from '../src/features/giveaways/settings.js';
 import { logConfig, logEconomy } from '../src/features/logs/send.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
+import { addRolePanelRole } from '../src/features/role-panels/store.js';
 import { addAlwaysRole } from '../src/features/roles/store.js';
 import { roleFacts } from '../src/features/settings/autorole.js';
 import { roleCleanups } from '../src/features/settings/cleanup.js';
@@ -599,6 +600,15 @@ describe('the end of a timed role', () => {
     expect(held.get(userId)).not.toContain(roleId);
   });
 
+  it('offers nothing after it until the timer ended the purchase, also without the role', async () => {
+    await buy();
+    held.get(userId)?.delete(roleId);
+    expect(offered()).toBeDefined();
+    vi.setSystemTime(t0 + 30 * day);
+    expect(cardText({ components: [view()] })).toContain('Your time is up');
+    expect(() => offered()).toThrow('Nothing to buy');
+  });
+
   it('is not renewed once the time is up', async () => {
     await buy();
     const offer = offered();
@@ -697,6 +707,10 @@ describe('roles other features use', () => {
     [
       'the giveaway manager role',
       () => setGiveawaySettings(db, guildId, { managerRoleId: roleId }, t0),
+    ],
+    [
+      'a role on a role panel',
+      () => addRolePanelRole(db, { guildId, panelId: 1, roleId, label: 'Pick me', emoji: null }),
     ],
   ];
 

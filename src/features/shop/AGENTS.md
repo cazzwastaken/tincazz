@@ -47,8 +47,8 @@ Rules:
 - A role anti-nuke holds back counts as given, and its expiry waits.
 - Leaving ends purchases without a refund (`member-leave` listener). Finished rows stay until the
   wallet is purged: the offer token names the last one.
-- `role-store.ts` must not import a feature: `gate`, `settings`, `roles`, `gamba`, `giveaways` and
-  `tickets` import it. A new feature that hands out roles asks `shopRoleTaken`, and
+- `role-store.ts` must not import a feature: `gate`, `settings`, `roles`, `gamba`, `giveaways`,
+  `role-panels` and `tickets` import it. A new feature that hands out roles asks `shopRoleTaken`, and
   `shopRoleConflict` in `role-checks.ts` asks it back.
 
 ## Rules

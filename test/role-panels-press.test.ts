@@ -26,6 +26,7 @@ import {
   roleIds,
   rolePanelWorld,
 } from './support/role-panels.js';
+import { boughtRole, sellRole } from './support/shop-roles.js';
 import { ids, interact } from './support/tickets.js';
 
 const { red, blue, green } = roleIds;
@@ -149,6 +150,12 @@ describe('what a press checks again', () => {
       () => addAlwaysRole(db, ids.guild, red, 1),
       'an always-role',
     ],
+    ['the shop sells by now', () => sellRole(db, red), 'is sold in the role shop'],
+    [
+      'the shop still has to take back',
+      () => boughtRole(db, red, '500000000000000051'),
+      'for a limited time',
+    ],
     ['was deleted', () => world.roles.delete(red), "isn't in this server anymore"],
   ])('refuses to give a role that %s', async (_name, change, why) => {
     const panel = await postedRolePanel(db);
@@ -159,6 +166,22 @@ describe('what a press checks again', () => {
     expect(result.text).toContain(why);
     expect(result.text).toContain("tell the server's staff");
     expect(picker.changes).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['sold', () => sellRole(db, red)],
+    ['bought for a time', () => boughtRole(db, red, user)],
+  ])('takes no shop role off a member, %s, not even to swap it', async (_name, change) => {
+    const panel = await postedRolePanel(db, { mode: 'one' });
+    const picker = world.picker(user, { roles: [red] });
+    change();
+    for (const picked of [red, blue]) {
+      const result = await press(panel, picked);
+      expect(result.ok).toBe(false);
+      expect(result.text).toContain('the role shop');
+    }
+    expect(picker.changes).toEqual([]);
+    expect(picker.held()).toEqual([red]);
   });
 
   it('still lets a member give up a role that became dangerous', async () => {

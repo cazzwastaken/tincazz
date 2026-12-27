@@ -235,7 +235,9 @@ function rolePage({ db, visitor, wallet, now, page }: PageContext, item: ShopRol
   const back = openButton(userId, 'roles', 'Back');
   const latest = latestPurchase(db, wallet, roleId);
   const holds = visitor.roleIds?.has(roleId);
-  // An active purchase whose role was taken away by hand is over: the role can be bought again.
+  const due = latest?.status === 'active' && latest.expiresAt !== null && latest.expiresAt <= now;
+  // An active purchase whose role was taken away by hand is over: the role can be bought again. Once
+  // its time is up only the timer ends it, so nothing is for sale until then.
   const live = holds === false && latest?.status === 'active' ? undefined : livePurchase(latest);
   const lines = [`## <@&${roleId}>`, `Yours ${shopDurationText(durationMs)} once bought.`];
   const plain = (text: string, ...buttons: ButtonBuilder[]) =>
@@ -248,7 +250,7 @@ function rolePage({ db, visitor, wallet, now, page }: PageContext, item: ShopRol
     );
   }
   if (live?.expiresAt === null) return plain('**You have this role** for good.');
-  if (live && live.expiresAt !== null && live.expiresAt <= now) {
+  if (due) {
     return plain(
       'Your time is up: the role is being taken back, and then you can buy it again.',
       openButton(userId, view, 'Check again'),

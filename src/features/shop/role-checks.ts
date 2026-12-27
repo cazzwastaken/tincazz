@@ -4,6 +4,7 @@ import { gateOverwriteProblem, gateRoleTaken, roleOverwrites } from '../gate/che
 import { gateRoleForbiddenPermissions } from '../gate/config.js';
 import { giveawaySettings } from '../giveaways/settings.js';
 import { isLiveWinnerRole } from '../giveaways/store.js';
+import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { alwaysRoleIds } from '../roles/store.js';
 import { type BotFacts, botCannotAssign, botFacts, roleFacts } from '../settings/autorole.js';
 import { autoRoles, jackpotRoleId } from '../settings/store.js';
@@ -37,7 +38,7 @@ function shopRoleConflict(db: DbOrTx, guildId: string, roleId: string): string |
   if (giveawaySettings(db, guildId).managerRoleId === roleId) {
     return `${role} manages giveaways, so it can't be ${as}: anyone could buy into your staff.`;
   }
-  return undefined;
+  return rolePanelRoleTaken(db, guildId, roleId, as);
 }
 
 /**

@@ -33,8 +33,8 @@ or choose from a menu, and the bot gives, takes or swaps the role. Staff guide:
 - **A role is on one panel per server** (the primary key). Otherwise a second panel would get around
   an "only one" panel.
 - **Each side refuses the other.** The verification role, always-roles, auto-roles, the jackpot
-  role, ticket staff roles and the giveaway manager role can't be on a panel, and those settings
-  refuse a panel's role (`rolePanelRoleTaken`). A giveaway's winner role refuses one too. A new
+  role, ticket staff roles, the giveaway manager role and shop roles can't be on a panel, and those
+  settings refuse a panel's role (`rolePanelRoleTaken`). A giveaway's winner role refuses one too. A new
   feature that gives a role a meaning adds itself to `checks.ts` and calls `rolePanelRoleTaken`. The
   same goes for channels (`rolePanelChannelTaken`); only a ticket panel may share one.
 - **Who may change panels**: Manage Server and Manage Roles, read from a fetched member, never while

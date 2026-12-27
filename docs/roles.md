@@ -27,6 +27,9 @@ The role that members get by pressing a **Verify** button is part of the
   members would get it without verifying.
 - A role on a [role panel](role-panels.md) can't be an auto-role, an always-role or the jackpot role
   either: members give it to themselves.
+- A role sold in the [role shop](games.md#roles) can't be any of these, nor be on a role panel, and
+  the shop refuses their roles in turn. This lasts until the last member who bought the role for a
+  limited time has lost it. A role panel never gives or takes such a role, even if it ends up on one.
 
 ## Auto-roles
 

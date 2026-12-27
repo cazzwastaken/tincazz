@@ -194,7 +194,8 @@ and again at every purchase:
 - roles with moderator permissions, on the role or in a channel;
 - roles of bots and integrations, and roles at or above the bot's;
 - the verification role, the jackpot role, auto-roles, always-roles, prizes of running giveaways,
-  ticket staff roles and the giveaway manager role. Those settings refuse a sold role too.
+  ticket staff roles, the giveaway manager role and roles on a [role panel](role-panels.md). Those
+  settings refuse a sold role too.
 
 Members in an anti-nuke quarantine can't buy. Purchases, renewals and refunds go to the economy log.
 When the bot can't take an expired role back, the config log says so once and the bot tries again
