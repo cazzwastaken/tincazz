@@ -114,7 +114,7 @@ async function run(
   const guild = interaction.guild as { members: object; channels: { cache: Map<string, unknown> } };
   const selectedChannel = options.channel as ReturnType<typeof fakeChannel> | undefined;
   const freshGuild =
-    group === 'logs' && (sub === 'set' || sub === 'messages')
+    group === 'logs' && sub !== 'clear'
       ? {
           ...guild,
           available: true,
@@ -349,6 +349,26 @@ describe('/settings logs', () => {
     expect(JSON.stringify(config.send.mock.calls[1])).toContain('from **metadata** to **content**');
     expect(JSON.stringify(config.send.mock.calls[2])).toContain('from **content** to **off**');
     expect(mod.send).not.toHaveBeenCalled();
+  });
+
+  it('turns the join and leave log on and off, warning when there is no mod log', async () => {
+    const config = logAt('config', '50');
+    const denied = await run('logs', 'joins', { enabled: true }, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    expect((await run('logs', 'joins', { enabled: false })).text).toContain('already **off**');
+    expect(config.send).not.toHaveBeenCalled();
+
+    const on = await run('logs', 'joins', { enabled: true });
+    expect(on.text).toContain('is now **on**');
+    expect(on.text).toContain('Set a mod log with `/settings logs set`');
+    expect((await run(undefined, 'show', { section: 'moderation' })).text).toMatch(
+      /\*\*Join and leave log:\*\* on.*⚠️ No mod log is set, so no join/u,
+    );
+    logAt('mod', '60');
+    expect((await run('logs', 'joins', { enabled: false })).text).toContain('is now **off**');
+    expect((await run('logs', 'joins', { enabled: true })).text).not.toContain('Set a mod log');
+    expect(config.send).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(config.send.mock.calls[0])).toContain('Join and leave log turned on');
   });
 
   it('reports how many channels pass the privacy check when logging turns on', async () => {
@@ -1526,6 +1546,7 @@ describe('/settings show names only real commands', () => {
       alwaysRoles: [{ roleId: '3', problem: 'x' }],
       logs: { mod: { channelId: '4', problem: 'x' }, config: { channelId: '4' }, economy: {} },
       messageLogsMode: 'content',
+      joinLogs: true,
       gameChannels: [],
       aiChat: {
         enabled: true,

@@ -174,6 +174,7 @@ export type ConfigEvent =
       from: MessageLogsMode;
       to: MessageLogsMode;
     }
+  | { type: 'join_logs_toggled'; actorId: string; enabled: boolean }
   | { type: 'jackpot_role_set'; actorId: string; roleId: string; previousRoleId?: string }
   | { type: 'jackpot_role_cleared'; actorId: string; roleId: string }
   /** The server's prefix for prefix commands; `previous` is absent when it was the default. */
@@ -408,6 +409,37 @@ export type ModEvent =
     }
   /** Staff corrected a case's reason. The card never shows a note's text, old or new. */
   | { type: 'case_edited'; entry: ModerationCase; edit: CaseEdit; previous: string }
+  /** The join and leave log (`moderation/join-log.ts`). */
+  | {
+      type: 'member_joined';
+      userId: string;
+      bot: boolean;
+      accountCreatedAt: number;
+      /** Whether the account is young enough to point out. */
+      isNew: boolean;
+      /** Cases about them from before this join. */
+      cases: number;
+    }
+  | {
+      type: 'member_left';
+      userId: string;
+      bot: boolean;
+      /** null: not known, since the bot had not seen this member. */
+      joinedAt: number | null;
+      leftAt: number;
+    }
+  /** Joins and leaves past the per-window cards, summarised at the end of the burst. */
+  | {
+      type: 'member_burst';
+      /** The first few of each, to name on the card. */
+      joined: string[];
+      joinedCount: number;
+      left: string[];
+      leftCount: number;
+      bots: number;
+      newAccounts: number;
+      withCases: number;
+    }
   | { type: 'cases_unconfirmed'; ids: number[]; count: number }
   /** Join gate kicks past the per-window case cards, summarised at the end of the burst. */
   | {

@@ -138,6 +138,15 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         ],
         now,
       );
+    case 'join_logs_toggled':
+      return build(
+        accents.brand,
+        event.enabled ? 'Join and leave log turned on' : 'Join and leave log turned off',
+        [
+          `${mention(event.actorId)} turned logging joins and leaves in the mod log ${event.enabled ? 'on' : 'off'}`,
+        ],
+        now,
+      );
     case 'jackpot_role_set':
       return build(
         accents.brand,

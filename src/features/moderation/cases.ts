@@ -1,12 +1,15 @@
 import {
   and,
   asc,
+  between,
   count,
   desc,
   eq,
   inArray,
   isNotNull,
   isNull,
+  lt,
+  ne,
   notExists,
   or,
   type SQL,
@@ -281,6 +284,49 @@ export function countActiveWarnings(db: DbOrTx, guildId: string, targetId: strin
     .where(historyFilter(db, guildId, targetId, true))
     .get();
   return row?.n ?? 0;
+}
+
+/** How many cases a user has from before `before`, without imported ones (their channel may be private). */
+export function countCases(db: DbOrTx, guildId: string, targetId: string, before: number): number {
+  const row = db
+    .select({ n: count() })
+    .from(moderationCases)
+    .where(
+      and(
+        eq(moderationCases.guildId, guildId),
+        eq(moderationCases.targetId, targetId),
+        isNull(moderationCases.importChannelId),
+        lt(moderationCases.createdAt, before),
+      ),
+    )
+    .get();
+  return row?.n ?? 0;
+}
+
+/** Whether a kick or ban of this user that may have worked was reserved in this time span. */
+export function hasRemovalCase(
+  db: DbOrTx,
+  guildId: string,
+  targetId: string,
+  from: number,
+  to: number,
+): boolean {
+  const row = db
+    .select({ id: moderationCases.id })
+    .from(moderationCases)
+    .where(
+      and(
+        eq(moderationCases.guildId, guildId),
+        eq(moderationCases.targetId, targetId),
+        isNull(moderationCases.importChannelId),
+        inArray(moderationCases.action, ['kick', 'ban']),
+        ne(moderationCases.status, 'failed'),
+        between(moderationCases.createdAt, from, to),
+      ),
+    )
+    .limit(1)
+    .get();
+  return row !== undefined;
 }
 
 type RevokeInput = Omit<

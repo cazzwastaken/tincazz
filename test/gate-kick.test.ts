@@ -30,6 +30,7 @@ import {
   listCases,
   reserveCase,
 } from '../src/features/moderation/cases.js';
+import { resetJoinLog } from '../src/features/moderation/join-log.js';
 import { lockMember, unlockMember } from '../src/features/moderation/member-locks.js';
 import { recoverPendingCases } from '../src/features/moderation/recovery.js';
 import { moderationRequest } from '../src/features/moderation/rest.js';
@@ -37,7 +38,7 @@ import { addAlwaysRole, enforceAlwaysRoles } from '../src/features/roles/index.j
 import { assignAutoRoles } from '../src/features/settings/assign.js';
 import { screeningJob } from '../src/features/settings/screening.js';
 import { rememberScreening } from '../src/features/settings/screening-store.js';
-import { addAutoRole } from '../src/features/settings/store.js';
+import { addAutoRole, setJoinLogs, setLogChannel } from '../src/features/settings/store.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
@@ -660,7 +661,7 @@ describe('the join listener', () => {
     },
   );
 
-  it('gives a kicked account no auto-role, and an old one its auto-roles', async () => {
+  it('gives a kicked account no auto-role and no join card, and an old one both', async () => {
     // Real timers for the listener, with the clock still at `now`.
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -670,6 +671,11 @@ describe('the join listener', () => {
       PermissionFlagsBits.KickMembers | PermissionFlagsBits.ManageRoles,
     );
     addAutoRole(container.db, guildId, '10', 'member', 1);
+    // The listener has its own copy of the log sender, so its cards reach this channel.
+    const send = vi.fn(async (_body: unknown) => ({}));
+    client.channels.cache.set('50', { id: '50', isSendable: () => true, send } as never);
+    setLogChannel(container.db, guildId, 'mod', '50', 1);
+    setJoinLogs(container.db, guildId, true, 1);
     const young = joined(1);
     client.emit(Events.GuildMemberAdd, young as never);
     await vi.waitFor(() => expect(young.kick).toHaveBeenCalled());
@@ -679,6 +685,11 @@ describe('the join listener', () => {
     client.emit(Events.GuildMemberAdd, old as never);
     await vi.waitFor(() => expect(old.roles.add).toHaveBeenCalledWith('10', 'auto-role'));
     expect(old.kick).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(send.mock.calls[0])).toContain('Case #1');
+    expect(JSON.stringify(send.mock.calls[0])).not.toContain('Member joined');
+    expect(JSON.stringify(send.mock.calls[1])).toContain('Member joined');
+    resetJoinLog();
   });
 
   it.each([true, false])(
