@@ -1,12 +1,4 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { container } from '@sapphire/framework';
@@ -30,6 +22,7 @@ import {
 } from '../src/db/schema.js';
 import { logChannelId, messageLogsMode, setLogChannel } from '../src/features/settings/store.js';
 import { testDatabase } from './support/db.js';
+import { copyMigrations } from './support/migrations.js';
 
 describe('database', () => {
   let dir: string;
@@ -265,24 +258,8 @@ describe('database', () => {
     closeDatabase(second);
   });
 
-  function copyMigrationsBefore(nextMigration: string) {
-    const source = new URL('../drizzle/', import.meta.url);
-    const legacy = join(dir, 'legacy');
-    mkdirSync(join(legacy, 'meta'), { recursive: true });
-    const journal = JSON.parse(readFileSync(new URL('meta/_journal.json', source), 'utf8')) as {
-      entries: { tag: string }[];
-    };
-    const entries = journal.entries.slice(
-      0,
-      journal.entries.findIndex(({ tag }) => tag === nextMigration),
-    );
-    writeFileSync(join(legacy, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
-    for (const { tag } of entries) {
-      copyFileSync(new URL(`${tag}.sql`, source), join(legacy, `${tag}.sql`));
-    }
-
-    return legacy;
-  }
+  const copyMigrationsBefore = (nextMigration: string) =>
+    copyMigrations(join(dir, 'legacy'), nextMigration);
 
   it('keeps existing game-channel allowlists restricted on upgrade', () => {
     const legacy = copyMigrationsBefore('0008_game_channels_restricted');
