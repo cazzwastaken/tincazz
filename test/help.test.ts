@@ -21,6 +21,7 @@ import {
   helpPages,
   helpTopics,
   parseTopic,
+  topicAliases,
   topicPages,
 } from '../src/features/help/index.js';
 import { effectFamilies, effectNames, effectRegistry } from '../src/features/imaging/index.js';
@@ -444,11 +445,23 @@ describe('help pages', () => {
 
   it('lists every command, so a new one cannot skip help', () => {
     const text = allPages();
-    for (const command of client.stores.get('commands').values()) {
+    const missing = [...client.stores.get('commands').values()]
       // A context menu alone has no slash form: the AI chat page names its menu instead.
-      if (typeof command.chatInputRun !== 'function') continue;
-      expect(text, `/${command.name} is missing from /help`).toContain(`/${command.name}`);
-    }
+      .filter((command) => typeof command.chatInputRun === 'function')
+      .map((command) => `/${command.name}`)
+      .filter((name) => !text.includes(name));
+    expect(
+      missing,
+      'These commands are not on any /help page. Add a line to the page they belong to in src/features/help/pages/.',
+    ).toEqual([]);
+  });
+
+  it('opens one page per alias', () => {
+    const twice = topicAliases.filter((word, index) => topicAliases.indexOf(word) !== index);
+    expect(
+      twice,
+      'These words are an alias twice, so one page hides the other. Each file in src/features/help/pages/ lists its own `aliases`; the page key, every effect and every action name are aliases already.',
+    ).toEqual([]);
   });
 
   it('has a topic option and description for every topic page', () => {
