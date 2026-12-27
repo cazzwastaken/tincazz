@@ -6,13 +6,13 @@ import { createHallDiscord } from './discord.js';
 import { type ChannelFacts, channelEligibility } from './eligibility.js';
 import { induct } from './induct.js';
 import { Debouncer, JobQueue } from './queue.js';
-import { dropAbandonedClaim, recover } from './recover.js';
+import { deleteHallCard, dropHallEntry, recover } from './recover.js';
 import { createHallState, type HallJob, type HallRunnerDeps, keyOf } from './runner-state.js';
 import { countdown } from './score.js';
 import {
+  beginHallDeletesBySourceChannel,
   deleteHallEntriesByHallChannel,
-  deleteHallEntriesBySourceChannel,
-  deleteHallEntry,
+  finishHallDeletes,
   getHallEntry,
   type HallEntry,
   hallAllowedChannels,
@@ -47,7 +47,10 @@ export interface HallRunner {
   onHallMessagesDeleted(guildId: string, hallMessageIds: readonly string[]): HallEntry[];
   /** Deletes the entries that lived in a deleted hall channel and returns them. */
   onHallChannelDeleted(channelId: string): HallEntry[];
-  /** Adopts or releases claims left `publishing`. With `all` even a fresh claim counts. */
+  /**
+   * Adopts or releases claims left `publishing` (with `all` even a fresh one), then tries the card
+   * deletes that failed again.
+   */
   recover(options?: { all?: boolean }): Promise<void>;
   /**
    * Forgets that channels were unreadable, such as after staff fixed permissions, and the
@@ -119,7 +122,6 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     isKnownBot,
     forget,
     noticeNoAllowedChannels,
-    discardHallMessage,
   } = state;
 
   async function processJob(job: HallJob): Promise<void> {
@@ -132,7 +134,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
         if (job.reaction) await induct(state, job);
         return;
       }
-      // `publishing` belongs to whoever claimed it; `removed` is a tombstone.
+      // `publishing` belongs to whoever claimed it; `removed` is a tombstone; `deleting` is over.
       if (entry.status === 'posted') await sync(state, entry, job);
     });
   }
@@ -243,15 +245,7 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
       forget(key);
       // Always through the lock, even with no row yet: an induction of this message may be between
       // its fetch and its claim, and the post it is about to make must be deleted right after.
-      await lock.run(key, async () => {
-        // Row first, then the hall message, so the hall message's own delete event is a no-op.
-        if (getHallEntry(db, guildId, messageId)?.status === 'publishing') {
-          await dropAbandonedClaim(state, guildId, messageId);
-          return;
-        }
-        const removed = deleteHallEntry(db, guildId, messageId);
-        if (removed?.status === 'posted') await discardHallMessage(removed);
-      });
+      await lock.run(key, () => dropHallEntry(state, guildId, messageId));
     }
   }
 
@@ -263,22 +257,21 @@ export function createHallRunner(deps: HallRunnerDeps): HallRunner {
     // A claim still `publishing` may have a card that nothing records: its row stays until the
     // card has been looked for.
     const claims = publishingHallEntriesBySourceChannel(db, channelId);
-    const rows = deleteHallEntriesBySourceChannel(db, channelId, { keepPublishing: true });
-    for (const row of rows) {
-      forget(keyOf(row.guildId, row.messageId));
-      if (row.status === 'posted') await discardHallMessage(row);
-    }
+    const rows = beginHallDeletesBySourceChannel(db, channelId, now());
+    for (const row of rows) forget(keyOf(row.guildId, row.messageId));
+    for (const row of rows) await deleteHallCard(state, row);
     for (const claim of claims) {
       const key = keyOf(claim.guildId, claim.messageId);
       forget(key);
       // Through the lock: an induction may still be sending (and then discards its own card).
-      await lock.run(key, () => dropAbandonedClaim(state, claim.guildId, claim.messageId));
+      await lock.run(key, () => dropHallEntry(state, claim.guildId, claim.messageId));
       if (getHallEntry(db, claim.guildId, claim.messageId) === undefined) rows.push(claim);
     }
     return rows;
   }
 
   function onHallMessagesDeleted(guildId: string, hallMessageIds: readonly string[]) {
+    finishHallDeletes(db, [...hallMessageIds]);
     const rows = markHallMessagesRemoved(db, [...hallMessageIds], now());
     for (const row of rows) forget(keyOf(row.guildId, row.messageId));
     return rows.filter((row) => row.guildId === guildId);
@@ -326,7 +319,8 @@ let current: HallRunner | undefined;
 
 /**
  * Starts the Hall of Fame runner (call from the ready listener). Claims left `publishing` by a
- * previous run are adopted or released at once, and again every hour. Returns a stop function.
+ * previous run are adopted or released and failed card deletes tried again at once, and again every
+ * hour. Returns a stop function.
  */
 export function startHallOfFame(client: Client<true>): () => void {
   const { db, logger } = container;

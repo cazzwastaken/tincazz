@@ -23,13 +23,22 @@ select.
   failure memory, the blocked notices, the per-message lock, `forget`, `channelInfo` and
   `discardHallMessage`. Also `HallJob`, `HallRunnerDeps` and `keyOf`.
 - `induct.ts`, `sync.ts`, `recover.ts`: `induct(state, job)`, `sync(state, entry, job)`, and
-  `findPostedCard`, `dropAbandonedClaim` and `recover`. `runner-cards.ts` has what induct and sync
-  share (`tallyReactors`, `cardInput`, image downloads).
+  `findPostedCard`, `dropHallEntry`, `deleteHallCard` and `recover`. `runner-cards.ts` has what
+  induct and sync share (`tallyReactors`, `cardInput`, image downloads).
 - All of them work on the one `HallState` of their runner. Its caches may be destructured, but
   `stopped` is a flag `stop()` sets later: read it as `state.stopped` every time, never through a
-  copy. `induct`, `sync` and `dropAbandonedClaim` expect the caller to hold the message's lock.
+  copy. `induct`, `sync` and `dropHallEntry` expect the caller to hold the message's lock.
 - Imports go one way: `runner-state` and `runner-cards`, then `recover`, then `induct` and `sync`,
   then `runner`.
+
+## Deleted originals
+
+- The entry goes to `deleting` first (`beginHallDelete`), then the card is deleted, then the row
+  (`deleteHallCard`): only once Discord deleted the card or says Unknown Message or Unknown
+  Channel. So our own delete event makes no tombstone and a failed delete is not forgotten.
+- `deleting` is neither synced, counted nor claimable: everything else acts on `posted` only.
+- `recover` tries again at startup and hourly. Only a refusal (`forbidden`, `rejected`) is given up,
+  `deleteRetryMs` after the original went.
 
 ## Allowed channels
 

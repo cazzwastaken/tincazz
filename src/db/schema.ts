@@ -39,12 +39,10 @@ export const diceCallKinds = ['high', 'low', 'seven', 'doubles', 'exact'] as con
 export const messageLogsModes = ['off', 'metadata', 'content'] as const;
 
 export type LedgerReason = (typeof ledgerReasons)[number];
-export type SpinMode = (typeof spinModes)[number];
 export type FlipMode = (typeof flipModes)[number];
 export type FlipSide = (typeof flipSides)[number];
 export type AutoRoleTarget = (typeof autoRoleTargets)[number];
 export type SpinResult = (typeof spinResults)[number];
-export type DiceCallKind = (typeof diceCallKinds)[number];
 
 export const wallets = sqliteTable(
   'wallets',
@@ -350,8 +348,11 @@ export const guildHallAllowedChannels = sqliteTable(
   (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
 );
 
-/** `publishing` is a claim made before sending; `removed` is a tombstone for a deleted hall post. */
-export const hallStatuses = ['publishing', 'posted', 'removed'] as const;
+/**
+ * `publishing` is a claim made before sending; `removed` is a tombstone for a deleted hall post;
+ * `deleting` is a hall post whose original is gone, until Discord confirms its delete.
+ */
+export const hallStatuses = ['publishing', 'posted', 'removed', 'deleting'] as const;
 export type HallStatus = (typeof hallStatuses)[number];
 
 /** One row per inducted message: the claim that keeps it to a single hall post. */
@@ -884,7 +885,6 @@ export const ticketQuestions = sqliteTable(
 );
 
 export const ticketStatuses = ['opening', 'open', 'closing', 'closed'] as const;
-export type TicketStatus = (typeof ticketStatuses)[number];
 
 /**
  * One ticket. The row is the claim, inserted (`opening`) before its thread or channel is created,

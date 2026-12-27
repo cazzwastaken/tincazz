@@ -11,7 +11,7 @@ import {
   type HallSourceMessage,
   hallErrorKind,
 } from './port.js';
-import { findPostedCard } from './recover.js';
+import { deleteHallCard, findPostedCard } from './recover.js';
 import {
   attachImages,
   cardInput,
@@ -23,6 +23,7 @@ import {
 import { type HallJob, type HallState, keyOf } from './runner-state.js';
 import { mightQualify, normalReactionTotal, reactionsNeeded } from './score.js';
 import {
+  beginHallDelete,
   claimHallEntry,
   type HallEntry,
   hallAllowedChannels,
@@ -270,8 +271,8 @@ export async function induct(state: HallState, job: HallJob): Promise<void> {
   }
 
   if (sourceDeleted(channelId, source.facts.parentId)) {
-    await discardHallMessage({ hallChannelId, hallMessageId });
-    releaseHallClaim(db, guildId, messageId);
+    const deleting = beginHallDelete(db, guildId, messageId, now(), hallMessageId);
+    if (deleting) await deleteHallCard(state, deleting);
     return;
   }
 

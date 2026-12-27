@@ -83,6 +83,7 @@ export class FakeHall implements HallDiscord {
     fetchMessage?: Fault;
     send?: Fault;
     edit?: Fault;
+    deleteHall?: Fault;
     fetchRecent?: Fault;
     fetchReactors?: Fault;
   } = {};
@@ -165,6 +166,7 @@ export class FakeHall implements HallDiscord {
   public async deleteHall(channelId: string, id: string) {
     this.beforeDelete?.(channelId, id);
     this.log.deleted.push({ channelId, messageId: id });
+    if (this.faults.deleteHall) throw new HallDiscordError(this.faults.deleteHall);
     if (!this.posted.delete(id)) throw new HallDiscordError('unknown-message');
   }
 
