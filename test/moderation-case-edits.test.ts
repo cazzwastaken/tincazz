@@ -5,6 +5,8 @@ import { createClient } from '../src/client.js';
 import { closeDatabase, openDatabase } from '../src/db/index.js';
 import { moderationCaseEdits } from '../src/db/schema.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
+import { appealLimits } from '../src/features/appeals/config.js';
+import { claimAppeal, decideAppeal } from '../src/features/appeals/store.js';
 import { caseEditLimits, recordCaseEdit } from '../src/features/moderation/case-edits.js';
 import { showCase } from '../src/features/moderation/case-views.js';
 import {
@@ -209,6 +211,28 @@ describe('editing the reason of a case', () => {
     expect(text.length).toBeLessThanOrEqual(4000);
     expect(text).toContain('**Edit 10:**');
     expect(text).toContain(`**Original reason:** ${'\\_'.repeat(500)}`);
+
+    // A denied appeal adds a reason of its own: only the end of the original is cut.
+    const now = 1_800_000_000_000;
+    claimAppeal(container.db, {
+      guildId,
+      caseId: 1,
+      userId: targetId,
+      channelId,
+      text: 'Sorry',
+      now,
+    });
+    decideAppeal(container.db, guildId, 1, {
+      status: 'denied',
+      actorId,
+      reason: '_'.repeat(appealLimits.denyReasonMax),
+      now,
+    });
+    const denied = shown(1);
+    expect(denied.length).toBeLessThanOrEqual(4000);
+    expect(denied).toContain('**Denial reason:**');
+    expect(denied).toContain(`**Original reason:** ${'\\_'.repeat(200)}`);
+    expect(denied).toContain('**Edit 10:**');
   });
 });
 
