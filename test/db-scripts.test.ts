@@ -162,6 +162,27 @@ describe('pnpm db:regenerate', () => {
     expect(printed.split('Written:')[1]).not.toContain('CREATE TABLE');
   }, 60_000);
 
+  it('keeps the migration of a branch this one is stacked on, given as the base', () => {
+    schema({ a: ['id', 'old'], below: ['id'] });
+    generate(root, ['--name', 'below'], false);
+    commit();
+    git('branch', 'below');
+    schema({ a: ['id', 'old'], below: ['id'], ours: ['id'] });
+    generate(root, ['--name', 'ours'], false);
+    commit();
+    const below = migrations()['drizzle/0001_below.sql'];
+    expect(regenerate(root, 'renamed', false, 'below')).toEqual({
+      kind: 'written',
+      files: ['0002_renamed.sql'],
+    });
+    expect(sql()).toEqual([
+      'drizzle/0000_init.sql',
+      'drizzle/0001_below.sql',
+      'drizzle/0002_renamed.sql',
+    ]);
+    expect(migrations()['drizzle/0001_below.sql']).toBe(below);
+  }, 60_000);
+
   it('leaves everything as it was when nothing could be generated', () => {
     rebasedBranch();
     schema({ a: ['id', 'fresh'], theirs: ['id'] });
@@ -231,6 +252,12 @@ describe('pnpm db:regenerate', () => {
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     git('reset', '-q', '--hard', 'HEAD~1');
     expect(regenerate(root, 'x', false)).toEqual({
+      kind: 'failed',
+      reason: expect.stringContaining('git rebase origin/main'),
+    });
+
+    // A base that main has moved past is no better.
+    expect(regenerate(root, 'x', false, 'HEAD')).toEqual({
       kind: 'failed',
       reason: expect.stringContaining('git rebase origin/main'),
     });

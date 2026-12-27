@@ -26,6 +26,8 @@ order). When `main` gained a migration since yours, rebase and run
 `pnpm db:regenerate --name <change>`, also to solve a conflict in the journal during the rebase. It
 deletes the migrations that are not on `origin/main`, generates one again on top, never touches
 those on `origin/main`, and prints statements you had written by hand (a backfill) to add back.
+On a branch stacked on another that has a migration of its own, add `--base <that branch>`, or its
+migration is deleted too.
 
 `test/db-migration-upgrade.test.ts` fills every table with rows and runs each new migration on them:
 a new NOT NULL column without a default, or a unique index over values that repeat, fails there, as
