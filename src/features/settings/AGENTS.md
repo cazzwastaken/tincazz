@@ -70,6 +70,7 @@ handlers in its `handlers` table:
   names each file after its group, `<group>-command.ts` (`escalation-command.ts`, and here
   `prefix-command.ts`, `logs-command.ts`, `autorole-command.ts`, `games-command.ts`;
   `gamba/jackpot-command.ts`). `/settings alwaysrole` is in `roles/commands.ts` with `/role`.
+- A setting that makes the bot hand out a role also asks `gateRoleTaken` and `shopRoleTaken`.
 - A subcommand that only reads is added to the quarantine exemption in `chatInputRun`.
 - `test/settings-registration.test.ts` snapshots the registered command: update it with
   `pnpm test test/settings-registration.test.ts -u` in the commit that changes an option.

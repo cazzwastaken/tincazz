@@ -274,6 +274,24 @@ export function liveGiveawayCount(db: DbOrTx, guildId: string): number {
 
 // --- Reading --------------------------------------------------------------------------------
 
+/** Whether a giveaway that has not ended yet gives this role to its winners. */
+export function isLiveWinnerRole(db: DbOrTx, guildId: string, roleId: string): boolean {
+  return (
+    db
+      .select({ id: giveaways.id })
+      .from(giveaways)
+      .where(
+        and(
+          eq(giveaways.guildId, guildId),
+          eq(giveaways.winnerRoleId, roleId),
+          inArray(giveaways.status, liveStatuses),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 export function getGiveaway(db: DbOrTx, guildId: string, id: number): Giveaway | undefined {
   return db.select().from(giveaways).where(identity({ guildId, id })).get();
 }

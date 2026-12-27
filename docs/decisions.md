@@ -15,6 +15,8 @@ changed.
 | `/privacy export` as one compressed file for everyone       | A phone cannot open a `.gz`. Only an export too large to send as it is gets compressed.                                                                                                  |
 | Moderation reasons and moderators in `/privacy export`      | It would name staff members and hand out what they wrote for each other. The file gives the case and says to ask the server's staff.                                                     |
 | Animated AVIF and HEIC pictures                             | The image library cannot decode them. The bot says so instead of drawing one frame or failing halfway.                                                                                   |
+| Refunding bought roles when a member leaves                 | They used the role, and a refund would let people cash out before leaving. The price is burned, and the role page says so before buying.                                                 |
+| Paying back a role purchase when Discord times out          | The role may have been given: that would be a free role. The bot reads the member again and only then keeps the purchase or pays back.                                                   |
 | Coin transfers between members (review recommendation)      | Transfers invite farming faucets on spare accounts and trading coins outside the game.                                                                                                   |
 
 "Review recommendation" means a suggestion from the December 2026 review of the project, not yet a

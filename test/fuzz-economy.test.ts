@@ -8,6 +8,8 @@ import {
   pots,
   rolls,
   shopCosmetics,
+  shopRoleItems,
+  shopRolePurchases,
   spins,
   wallets,
 } from '../src/db/schema.js';
@@ -40,17 +42,30 @@ import { markDeparted, markPresent, members } from '../src/features/members/inde
 import {
   buyCosmetic,
   buyStreakFreeze,
+  endPurchasesOf,
   findCosmetic,
   freezeOffer,
+  latestPurchase,
   ownedCosmetics,
+  ShopError,
+  setShopRole,
+  shopRoleItemList,
   streakFreeze,
   wearCosmetic,
 } from '../src/features/shop/index.js';
+import {
+  activatePurchase,
+  refundPurchase,
+  renewPurchase,
+  reservePurchase,
+  roleOffer,
+} from '../src/features/shop/role-purchase.js';
 import { leaderboardPage, leaderboardRank } from '../src/features/stats/index.js';
 import { testDatabase } from './support/db.js';
 import { expectLedgerConsistent } from './support/ledger.js';
 
 const guilds = ['1', '2'] as const;
+const shopRole = '77';
 const users = ['3', '4', '123456789012345678'] as const;
 const who = fc.record({ guildId: fc.constantFrom(...guilds), userId: fc.constantFrom(...users) });
 
@@ -130,6 +145,16 @@ const shopOps = (buyer: typeof who) => [
     item: fc.constantFrom('accent-rose', 'accent-mint', 'badge-clover', 'badge-unknown'),
     on: fc.boolean(),
   }),
+  // The role shop: staff list or reprice, a member buys or renews, Discord answers, time runs out.
+  fc.record({
+    kind: fc.constant('listRole' as const),
+    who: buyer,
+    price: fc.constantFrom(500, 900),
+    durationMs: fc.constantFrom(3_600_000, 86_400_000, null),
+  }),
+  fc.record({ kind: fc.constant('buyRole' as const), who: buyer, stale: fc.boolean() }),
+  fc.record({ kind: fc.constant('settleRole' as const), who: buyer, given: fc.boolean() }),
+  fc.record({ kind: fc.constant('endRole' as const), who: buyer }),
 ];
 
 const op = fc.oneof(
@@ -361,6 +386,52 @@ async function apply(db: Db, step: Op, now: number, removed: Removed): Promise<v
       expect(ownedCosmetics(db, buyer).get(step.item)).toBe(true);
       return;
     }
+    case 'listRole': {
+      const { price, durationMs } = step;
+      setShopRole(db, { guildId, roleId: shopRole, price, durationMs }, now);
+      return;
+    }
+    case 'buyRole': {
+      const buyer = { guildId, userId };
+      const item = shopRoleItemList(db, guildId)[0];
+      if (!item) return;
+      const latest = latestPurchase(db, buyer, shopRole);
+      const renews = latest?.status === 'active';
+      const offer = roleOffer(item, latest, renews ? 'renew' : 'buy');
+      const shown = step.stale ? { ...offer, price: offer.price - 1 } : offer;
+      const before = findWallet(db, guildId, userId)?.balance ?? startingBalance;
+      const paid = (renews ? renewPurchase : reservePurchase)(db, buyer, item.id, shown, now);
+      expect(step.stale, 'an old price never buys').toBe(false);
+      expect(latest?.status, 'a purchase waiting for Discord blocks another').not.toBe('pending');
+      expect(paid.balance).toBe(before - item.price);
+      if (renews) expect(paid.purchase.id).toBe(latest.id);
+      // The same press again, from another device or a double click.
+      expect(() =>
+        (renews ? renewPurchase : reservePurchase)(db, buyer, item.id, shown, now),
+      ).toThrow(ShopError);
+      return;
+    }
+    case 'settleRole': {
+      const latest = latestPurchase(db, { guildId, userId }, shopRole);
+      if (!latest) return;
+      const pending = latest.status === 'pending';
+      const before = findWallet(db, guildId, userId)?.balance ?? 0;
+      const settled = step.given
+        ? activatePurchase(db, latest.id, now)
+        : refundPurchase(db, latest.id, now);
+      expect(settled !== undefined, 'only a waiting purchase is settled').toBe(pending);
+      expect(activatePurchase(db, latest.id, now), 'settled once').toBeUndefined();
+      expect(refundPurchase(db, latest.id, now), 'paid back once').toBeUndefined();
+      expect(findWallet(db, guildId, userId)?.balance).toBe(
+        before + (pending && !step.given ? latest.price : 0),
+      );
+      return;
+    }
+    case 'endRole': {
+      endPurchasesOf(db, { guildId, userId }, now);
+      expect(latestPurchase(db, { guildId, userId }, shopRole)?.status).not.toBe('active');
+      return;
+    }
     case 'wear': {
       const buyer = { guildId, userId };
       const had = ownedCosmetics(db, buyer);
@@ -481,6 +552,8 @@ function snapshot(db: Db) {
   return {
     wallets: db.select().from(wallets).all(),
     shopCosmetics: db.select().from(shopCosmetics).all(),
+    shopRoleItems: db.select().from(shopRoleItems).all(),
+    shopRolePurchases: db.select().from(shopRolePurchases).all(),
     // `start` rows belong to wallet creation, which a rejected bet may leave behind (see below).
     ledger: db
       .select()
@@ -589,6 +662,23 @@ function expectInvariants(db: Db): void {
       .map((row) => key(row, row.note, row.delta))
       .sort(),
   );
+  const purchases = db.select().from(shopRolePurchases).all();
+  const roleRows = ledgerRows.filter((row) => row.reason.startsWith('shop_role'));
+  for (const { id, status, price } of purchases) {
+    const mine = roleRows.filter((row) => row.ref === id);
+    const refunds = mine.filter((row) => row.reason === 'shop_role_refund');
+    const paid = mine.filter((row) => row.reason === 'shop_role');
+    expect(
+      refunds.map((row) => row.delta),
+      'a refunded purchase is paid back once, in full, and no other',
+    ).toEqual(status === 'refunded' ? [price] : []);
+    expect(paid.length, 'a purchase was paid for').toBeGreaterThanOrEqual(1);
+    if (status === 'pending' || status === 'refunded') expect(paid.length).toBe(1);
+  }
+  expect(
+    roleRows.every((row) => purchases.some(({ id }) => id === row.ref)),
+    'role coins name their purchase',
+  ).toBe(true);
   const worn = owned.filter((row) => row.equipped).map((row) => key(row, row.kind, 0));
   expect(new Set(worn).size, 'one of a kind is worn').toBe(worn.length);
   for (const row of ledgerRows.filter((entry) => entry.reason === 'giveaway')) {

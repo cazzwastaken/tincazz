@@ -7,3 +7,5 @@ export * from './errors.js';
 export * from './freeze.js';
 export * from './interactions.js';
 export * from './offer.js';
+export * from './role-store.js';
+export { startShopRoleTimer } from './role-timer.js';

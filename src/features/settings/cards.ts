@@ -19,6 +19,7 @@ import type { LogKind } from '../logs/config.js';
 import { type EscalationRule, escalationRuleText } from '../moderation/escalation-rules.js';
 import { staffText } from '../moderation/staff-text.js';
 import { rolePanelModeText } from '../role-panels/cards.js';
+import { shopDurationText } from '../shop/role-text.js';
 import { ticketModeText } from '../tickets/log-text.js';
 import { accents, card, discordTime } from '../ui/index.js';
 import { encodeSettingsSectionId, type SettingsSection } from './custom-ids.js';
@@ -87,6 +88,8 @@ export interface SettingsView {
     quarantined: number;
   };
   jackpotRole: { roleId?: string; problem?: string };
+  /** Roles sold in `/shop`, cheapest first, with why one can't be sold now. */
+  shopRoles: { roleId: string; price: number; durationMs: number | null; problem?: string }[];
   /** The server's own prefix for prefix commands (none: the default) and the bot's default. */
   prefix: { custom?: string; default: string };
   hallOfFame: { channelId?: string; threshold: number; allowed: string[]; problem?: string };
@@ -322,6 +325,27 @@ function rolePanelLines(view: SettingsView, compact: boolean): string[] {
         `**Role panel ${staffText(panel.title)}:** <#${panel.channelId}> · ${count(panel.roles, 'role')} · ${rolePanelModeText[panel.mode]}${warn(panel.problem)}`,
     ),
     guide,
+  ];
+}
+
+/** Every sold role with its price; the ones that can't be sold first, so a cut list keeps them. */
+function shopRoleLines({ shopRoles }: SettingsView, listShown: number): string[] {
+  if (shopRoles.length === 0) {
+    return [`**Role shop:** no roles for sale${cmd('/settings shop add')}`];
+  }
+  const sorted = [
+    ...shopRoles.filter(({ problem }) => problem),
+    ...shopRoles.filter(({ problem }) => !problem),
+  ];
+  const shown = sorted.slice(0, listShown);
+  const more = sorted.length - shown.length;
+  return [
+    `**Role shop:** ${count(shopRoles.length, 'role')}${cmd('/settings shop add` or `remove')}`,
+    ...shown.map(
+      ({ roleId, price, durationMs, problem }) =>
+        `- <@&${roleId}>: ${price.toLocaleString('en-US')} coins, ${shopDurationText(durationMs)}${warn(problem)}`,
+    ),
+    ...(more > 0 && shown.length > 0 ? [`-# And ${count(more, 'more role')}.`] : []),
   ];
 }
 
@@ -722,7 +746,7 @@ export const settingsSections: readonly SectionSpec[] = [
   {
     id: 'community',
     label: 'Games and community',
-    description: 'The prefix, jackpot role, game channels, AI chat, Hall of Fame and giveaways',
+    description: 'The prefix, jackpot and shop roles, games, AI chat, Hall of Fame and giveaways',
     features: (view) => [
       {
         on: view.prefix.custom !== undefined,
@@ -735,6 +759,12 @@ export const settingsSections: readonly SectionSpec[] = [
         name: 'Jackpot role',
         state: view.jackpotRole.roleId ? `<@&${view.jackpotRole.roleId}>` : 'off',
         command: '/settings jackpot set',
+      },
+      {
+        on: view.shopRoles.length > 0,
+        name: 'Role shop',
+        state: view.shopRoles.length > 0 ? count(view.shopRoles.length, 'role') : 'off',
+        command: '/settings shop add',
       },
       {
         on: view.gameChannels?.length !== 0,
@@ -777,6 +807,15 @@ export const settingsSections: readonly SectionSpec[] = [
       if (view.jackpotRole.roleId && view.jackpotRole.problem) {
         problems.push(
           `Jackpot role <@&${view.jackpotRole.roleId}>: ${view.jackpotRole.problem}${cmd('/settings jackpot set')}`,
+        );
+      }
+      const unsellable = view.shopRoles.filter(({ problem }) => problem);
+      const [first] = unsellable;
+      if (first) {
+        problems.push(
+          unsellable.length === 1
+            ? `Shop role <@&${first.roleId}> can't be sold: ${first.problem}${cmd('/settings shop add')}`
+            : `${unsellable.length} shop roles can't be sold: open **Games and community**`,
         );
       }
       if (view.gameChannels?.length === 0) {
@@ -827,6 +866,7 @@ export const settingsSections: readonly SectionSpec[] = [
       return [
         `**Command prefix:** ${view.prefix.custom ? `\`${view.prefix.custom}\` (default \`${view.prefix.default}\`)` : `\`${view.prefix.default}\` (the default)`}${cmd('/settings prefix set')}`,
         `**Jackpot role:** ${jackpot ? `<@&${jackpot}>${warn(jackpotProblem)}` : 'not set (jackpots give no role)'}${cmd('/settings jackpot set')}`,
+        ...shopRoleLines(view, listShown),
         `**Game channels:** ${gamesState(view, listShown)}`,
         '-# `/settings games add` or `remove` limits them; `/settings games reset` allows every channel.',
         `**AI chat:** ${view.aiChat.enabled ? `on in ${view.aiChat.channels.length === 0 ? 'every channel' : mentionList(view.aiChat.channels, listShown, 'channel')}` : 'off'}${warn(view.aiChat.enabled && !view.aiChat.available ? 'no API key is set' : undefined)}${cmd('/settings aichat set')}`,

@@ -5,6 +5,7 @@ import { members } from '../features/members/config.js';
 import { markDeparted } from '../features/members/departures.js';
 import { logMemberLeave } from '../features/moderation/join-log.js';
 import { forgetScreening } from '../features/settings/screening-store.js';
+import { endPurchasesOf } from '../features/shop/index.js';
 import { ticketOpenerLeft } from '../features/tickets/index.js';
 
 export class MemberLeaveListener extends Listener {
@@ -19,6 +20,8 @@ export class MemberLeaveListener extends Listener {
       if (member.user.bot) return;
       void ticketOpenerLeft(this.container.db, member.guild, member.user.id);
       const now = Date.now();
+      // Leaving took their roles: bought ones end without a refund, and don't come back.
+      endPurchasesOf(this.container.db, { guildId: member.guild.id, userId: member.user.id }, now);
       const wallet = markDeparted(this.container.db, member.guild.id, member.user.id, now);
       if (wallet) {
         void logEconomy(member.guild.id, {

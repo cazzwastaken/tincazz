@@ -90,6 +90,8 @@ describe('database', () => {
       'role_panels',
       'rolls',
       'shop_cosmetics',
+      'shop_role_items',
+      'shop_role_purchases',
       'social_actions',
       'spins',
       'ticket_categories',

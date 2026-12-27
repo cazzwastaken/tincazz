@@ -4,8 +4,9 @@ import { gateAgeText } from '../gate/cards.js';
 import { giveawaySettingsChangeText } from '../giveaways/settings.js';
 import { escalationActionText, escalationRuleText } from '../moderation/escalation-rules.js';
 import { rolePanelChangeText } from '../role-panels/log-text.js';
+import { shopDurationText } from '../shop/role-text.js';
 import { ticketChangeText } from '../tickets/log-text.js';
-import { accents } from '../ui/index.js';
+import { accents, coins } from '../ui/index.js';
 import { build, channelText, mention, plural, short, who } from './card-kit.js';
 import type { ConfigEvent } from './events.js';
 
@@ -13,6 +14,7 @@ const clearedSettingLabels = {
   autorole: (id: string) => `Auto-role <@&${id}>`,
   always_role: (id: string) => `Always-role <@&${id}>`,
   jackpot_role: (id: string) => `Jackpot role <@&${id}>`,
+  shop_role: (id: string) => `Shop role <@&${id}>`,
   log_channel: (id: string) => `Log channel <#${id}>`,
   honeypot: (id: string) => `Honeypot channel <#${id}>`,
   game_channel: (id: string) => `Game channel <#${id}>`,
@@ -440,6 +442,37 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         [
           `People are reacting to messages, but nothing can be posted to <#${event.hallChannelId}> because no channel is allowed.`,
           'Use `/settings halloffame allow` to choose the channels and categories messages are posted from.',
+        ],
+        now,
+      );
+    case 'shop_role_set':
+      return build(
+        accents.brand,
+        event.previous ? 'Shop role changed' : 'Shop role added',
+        [
+          `${mention(event.actorId)} ${event.previous ? 'changed' : 'listed'} <@&${event.roleId}>: ${coins(event.price)} coins, ${shopDurationText(event.durationMs)}`,
+          ...(event.previous
+            ? [
+                `Previously ${coins(event.previous.price)} coins, ${shopDurationText(event.previous.durationMs)}`,
+              ]
+            : []),
+        ],
+        now,
+      );
+    case 'shop_role_removed':
+      return build(
+        accents.brand,
+        'Shop role removed',
+        [`${mention(event.actorId)} stopped selling <@&${event.roleId}>`],
+        now,
+      );
+    case 'shop_role_expiry_blocked':
+      return build(
+        accents.error,
+        "Shop role can't be taken back",
+        [
+          `Time is up for <@&${event.roleId}>, but I can't remove it: ${event.reason}`,
+          `${plural(event.waiting, 'member')} on a timer for it. I try again every hour`,
         ],
         now,
       );

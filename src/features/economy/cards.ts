@@ -61,6 +61,8 @@ const ledgerReasonLabels: Record<LedgerReason, string> = {
   giveaway: 'Giveaway prize',
   shop_freeze: 'Shop: streak freeze',
   shop_cosmetic: 'Shop: accent, title or badge',
+  shop_role: 'Shop: role',
+  shop_role_refund: 'Shop: role refund',
 };
 
 export function coinHistoryCard(entries: CoinHistoryEntry[]) {

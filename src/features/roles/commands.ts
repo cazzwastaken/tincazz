@@ -14,6 +14,7 @@ import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { botFacts, roleFacts } from '../settings/autorole.js';
 import { settingsNeedsManageServer } from '../settings/cards.js';
 import { logChannelId } from '../settings/store.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { type ConfirmAction, confirmPrompt, holdConfirm } from '../ui/confirm.js';
 import { accents, card, cardReply } from '../ui/index.js';
 import { isRunActive, queueRetroRun, startRoleRun } from './bulk.js';
@@ -259,7 +260,8 @@ export async function alwaysRoleAddCommand(
   const problem =
     problemWith(db, guild, role.id, caller, 'always') ??
     gateRoleTaken(db, guild.id, role.id, 'an always-role') ??
-    rolePanelRoleTaken(db, guild.id, role.id, 'an always-role');
+    rolePanelRoleTaken(db, guild.id, role.id, 'an always-role') ??
+    shopRoleTaken(db, guild.id, role.id, 'an always-role');
   if (problem) return refuse(interaction, problem);
 
   const now = Date.now();

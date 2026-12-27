@@ -330,6 +330,15 @@ export function groupDetails(view: SettingsView, group: SetupGroup): Record<stri
             roles ? '**Manage Roles** is needed to award the role' : view.jackpotRole.problem,
           ],
         },
+        '/settings shop add': {
+          description: 'Sell roles for coins in `/shop`, for good or for a limited time.',
+          command: '`/settings shop add` or `/settings shop remove`',
+          warnings: [
+            roles
+              ? '**Manage Roles** is needed to give the roles and take them back'
+              : view.shopRoles.find(({ problem }) => problem)?.problem,
+          ],
+        },
         '/settings games add': {
           description: 'Restrict which channels can play the bot’s games.',
           command: '`/settings games add` or `/settings games reset`',

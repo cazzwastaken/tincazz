@@ -13,7 +13,8 @@ import { gateReplies } from './cards.js';
 import { gateOverwriteProblem, gateRoleAssignProblem, roleOverwrites } from './checks.js';
 import { type JoinGate, joinGate } from './store.js';
 
-function freshBotFacts(bot: GuildMember, roles: ReadonlyMap<string, Role>): BotFacts {
+/** The bot's role position and permissions, from fetched roles rather than the cache. */
+export function freshBotFacts(bot: GuildMember, roles: ReadonlyMap<string, Role>): BotFacts {
   let highest = -1;
   let permissions = 0n;
   for (const id of bot.roles.cache.keys()) {

@@ -5,6 +5,7 @@ const texts = {
   owned: 'You already have this.',
   changed: 'This changed since the card was shown. Check it again below.',
   gone: 'This is no longer for sale.',
+  tooFar: 'You have this role for a long time already. Renew it later.',
   notOwned: "You don't have this yet.",
 } as const;
 

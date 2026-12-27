@@ -98,7 +98,7 @@ export function makeChatInput(
     inCachedGuild: () => true,
     // The guild-level permissions; the same as `memberPermissions` unless a test overrides one.
     member: {
-      roles: { add: vi.fn(async () => undefined) },
+      roles: { cache: new Map(), add: vi.fn(async () => undefined) },
       permissions: new PermissionsBitField(permissions),
     },
     id: '42',
@@ -144,7 +144,7 @@ export function makeButton(
     replied: false,
     deferred: false,
     inCachedGuild: () => true,
-    member: { roles: { add: vi.fn(async () => undefined) } },
+    member: { roles: { cache: new Map(), add: vi.fn(async () => undefined) } },
     message: { id: messageId, reply: announce, edit: vi.fn(async (_options: unknown) => ({})) },
     reply: vi.fn(async (_options: unknown) => ({ resource: { message: { reply: announce } } })),
     update: vi.fn(async (_options: unknown) => undefined),

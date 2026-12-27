@@ -5,6 +5,7 @@ import { rolePanelRoleTaken } from '../role-panels/store.js';
 import { botFacts, roleFacts, validateAutoRole } from '../settings/autorole.js';
 import type { SettingsDeps } from '../settings/deps.js';
 import { jackpotRoleId, setJackpotRole } from '../settings/store.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 
 /** The `/settings jackpot` subcommands: the role `assignJackpotRole` (`jackpot.ts`) hands out. */
@@ -23,7 +24,8 @@ export async function jackpotSetCommand(
       isOwner: guild.ownerId === interaction.user.id,
     }) ??
     gateRoleTaken(db, guildId, role.id, 'the jackpot role') ??
-    rolePanelRoleTaken(db, guildId, role.id, 'the jackpot role');
+    rolePanelRoleTaken(db, guildId, role.id, 'the jackpot role') ??
+    shopRoleTaken(db, guildId, role.id, 'the jackpot role');
   if (problem) return interaction.reply(errorReply(problem));
   const previousRoleId = jackpotRoleId(db, guildId);
   if (previousRoleId === role.id) {

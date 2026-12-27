@@ -1,8 +1,11 @@
 import {
   ActionRowBuilder,
+  type APIInteractionGuildMember,
   ButtonBuilder,
   ButtonStyle,
   type ContainerBuilder,
+  type Guild,
+  type GuildMember,
   StringSelectMenuBuilder,
 } from 'discord.js';
 import type { Db } from '../../db/index.js';
@@ -15,6 +18,10 @@ import { cosmeticOffer, ownedCosmetics } from './cosmetics.js';
 import { encodeShopId } from './custom-ids.js';
 import { freezeOffer } from './freeze.js';
 import type { Buyer, Offer } from './offer.js';
+import { cachedShopRoleProblem } from './role-checks.js';
+import { livePurchase, renewedUntil, roleOffer } from './role-purchase.js';
+import { latestPurchase, type ShopRoleItem, shopRoleItem, shopRoleItemList } from './role-store.js';
+import { shopDurationText, untilText } from './role-text.js';
 
 export const notYourShop = "This isn't your shop card. Use `/shop` to get your own.";
 
@@ -22,6 +29,38 @@ export const notYourShop = "This isn't your shop card. Use `/shop` to get your o
 export interface ShopNotice {
   text: string;
   ok: boolean;
+}
+
+/** Whose card it is, and what Discord told us about them for the role pages. */
+export interface Visitor extends Buyer {
+  /** Null when the server isn't cached: the role pages then show the roles by ID only. */
+  guild?: Guild | null;
+  /** The roles the member had when they pressed or ran the command. */
+  roleIds?: ReadonlySet<string>;
+}
+
+/** The visitor behind a command or press; Discord sends the member's roles with each. */
+export function visitorOf(source: {
+  guild: Guild | null;
+  guildId: string | null;
+  member: GuildMember | APIInteractionGuildMember | null;
+  userId: string;
+}): Visitor {
+  const { guild, guildId, member, userId } = source;
+  const roles = member?.roles;
+  return {
+    guild,
+    guildId: guildId as string,
+    userId,
+    ...(roles ? { roleIds: new Set(Array.isArray(roles) ? roles : roles.cache.keys()) } : {}),
+  };
+}
+
+/** The view of a listed role, and the item it names; anything else is undefined. */
+const roleView = (itemId: number) => `role-${itemId}`;
+export function roleItemId(view: string): number | undefined {
+  const match = /^role-([1-9]\d{0,14})$/.exec(view);
+  return match ? Number(match[1]) : undefined;
 }
 
 const kindNames: Record<CosmeticKind, { page: string; one: string }> = {
@@ -55,19 +94,24 @@ const row = (...buttons: ButtonBuilder[]) =>
 
 interface PageContext {
   db: Db;
+  visitor: Visitor;
   wallet: Wallet;
   now: number;
   /** A card in the notice's colour, or `accent`, with the notice on top. */
   page(lines: string[], accent?: number): ContainerBuilder;
 }
 
-function homePage({ wallet, page }: PageContext) {
-  const { userId } = wallet;
+function homePage({ db, wallet, page }: PageContext) {
+  const { userId, guildId } = wallet;
+  const roles = shopRoleItemList(db, guildId).length;
   return page([
     '## Shop',
     `<@${userId}> has **${coins(wallet.balance)}** coins`,
     `**❄️ Streak freeze** · ${coins(streakFreeze.price)}${wallet.streakFreeze ? ' · you have one' : ''}\nKeeps your daily streak when you miss a day.`,
     '**🎨 Accent colours, 🏷️ titles and ✨ badges**\nShown on your `/balance` and `/stats` in this server.',
+    ...(roles > 0
+      ? [`**🎭 Roles** · ${roles} for sale\nServer roles picked by the staff here.`]
+      : []),
     '-# Coins spent here are gone. Pick something to see its price and what you would have left.',
   ]).addActionRowComponents(
     row(
@@ -75,6 +119,7 @@ function homePage({ wallet, page }: PageContext) {
       openButton(userId, 'accent', 'Accents'),
       openButton(userId, 'title', 'Titles'),
       openButton(userId, 'badge', 'Badges'),
+      ...(roles > 0 ? [openButton(userId, 'roles', 'Roles')] : []),
     ),
   );
 }
@@ -154,16 +199,89 @@ function cosmeticPage({ db, wallet, page }: PageContext, item: Cosmetic) {
   return page(lines, item.color).addActionRowComponents(row(wear, back));
 }
 
+function rolesPage({ db, visitor, wallet, page }: PageContext) {
+  const { userId, guildId } = wallet;
+  const items = shopRoleItemList(db, guildId);
+  const back = row(openButton(userId, 'home', 'Back'));
+  if (items.length === 0) {
+    return page(['## 🎭 Roles', 'No roles are for sale here now.']).addActionRowComponents(back);
+  }
+  const terms = (item: ShopRoleItem) =>
+    `${coins(item.price)} coins ${shopDurationText(item.durationMs)}`;
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(encodeShopId({ kind: 'pick', userId }))
+    .setPlaceholder('Pick one to see it')
+    .addOptions(
+      items.map((item) => ({
+        // Plain text: a menu shows no Markdown or mentions.
+        label: visitor.guild?.roles.cache.get(item.roleId)?.name ?? `Role ${item.roleId}`,
+        value: roleView(item.id),
+        description: terms(item),
+      })),
+    );
+  return page([
+    '## 🎭 Roles',
+    items.map((item) => `<@&${item.roleId}> · ${terms(item)}`).join('\n'),
+    `-# You have ${coins(wallet.balance)} coins.`,
+  ])
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select))
+    .addActionRowComponents(back);
+}
+
+function rolePage({ db, visitor, wallet, now, page }: PageContext, item: ShopRoleItem) {
+  const { userId, balance } = wallet;
+  const { roleId, durationMs } = item;
+  const view = roleView(item.id);
+  const back = openButton(userId, 'roles', 'Back');
+  const latest = latestPurchase(db, wallet, roleId);
+  const holds = visitor.roleIds?.has(roleId);
+  // An active purchase whose role was taken away by hand is over: the role can be bought again.
+  const live = holds === false && latest?.status === 'active' ? undefined : livePurchase(latest);
+  const lines = [`## <@&${roleId}>`, `Yours ${shopDurationText(durationMs)} once bought.`];
+  const plain = (text: string, ...buttons: ButtonBuilder[]) =>
+    page([...lines, text]).addActionRowComponents(row(...buttons, back));
+
+  if (live?.status === 'pending') {
+    return plain(
+      'Your purchase is being checked: you get the role or your coins back.',
+      openButton(userId, view, 'Check again'),
+    );
+  }
+  if (live?.expiresAt === null) return plain('**You have this role** for good.');
+  if (live && live.expiresAt !== null && live.expiresAt <= now) {
+    return plain(
+      'Your time is up: the role is being taken back, and then you can buy it again.',
+      openButton(userId, view, 'Check again'),
+    );
+  }
+  if (!live && holds) return plain('**You already have this role.**');
+  if (visitor.guild && cachedShopRoleProblem(db, visitor.guild, roleId)) {
+    return plain("I can't sell this role right now. Staff see why in `/settings show`.");
+  }
+  if (live && live.expiresAt !== null) {
+    const until = renewedUntil(item, live.expiresAt, now);
+    lines.push(`**You have this role** ${untilText(live.expiresAt)}.`);
+    if (until === undefined) return plain('That is as far ahead as it goes. Renew it later.');
+    lines.push(`Renewing makes it yours ${untilText(until)}.`);
+  } else {
+    lines.push('-# If you leave the server, you lose it without a refund.');
+  }
+  const offer = roleOffer(item, latest, live ? 'renew' : 'buy');
+  return plain(afterLine(balance, offer.price), buyButton(userId, view, offer, balance));
+}
+
 /** A view of the shop as things stand now; opens the buyer's wallet if they have none. */
 export function shopCard(
   db: Db,
-  { guildId, userId }: Buyer,
+  visitor: Visitor,
   view: string,
   now: number,
   notice?: ShopNotice,
 ): ContainerBuilder {
+  const { guildId, userId } = visitor;
   const context: PageContext = {
     db,
+    visitor,
     now,
     wallet: getOrCreateWallet(db, guildId, userId, now),
     page: (lines, accent = accents.brand) =>
@@ -176,6 +294,12 @@ export function shopCard(
   if (view === 'freeze') return freezePage(context);
   const kind = cosmeticKinds.find((value) => value === view);
   if (kind) return cosmeticsPage(context, kind);
+  const roleId = roleItemId(view);
+  if (view === 'roles' || roleId !== undefined) {
+    // A role no longer sold falls back to what is.
+    const listed = roleId === undefined ? undefined : shopRoleItem(db, guildId, roleId);
+    return listed ? rolePage(context, listed) : rolesPage(context);
+  }
   const item = findCosmetic(view);
   return item ? cosmeticPage(context, item) : homePage(context);
 }

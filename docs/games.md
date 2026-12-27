@@ -163,6 +163,40 @@ fixed list; nobody can write their own.
 - You can wear one accent, one title and one badge. Open one you own in `/shop` to wear it or take
   it off.
 
+### Roles
+
+When staff sell roles, `/shop` has a **Roles** page. A role is yours for good, or for the time the
+page shows.
+
+- Buying a limited role again while you have it adds the time to its current end, up to two years
+  ahead.
+- If Discord does not let the bot give you the role, you get your coins back. If Discord gives no
+  clear answer, the bot checks again shortly and either confirms the role or pays you back.
+- A role you already have can't be bought.
+- If you leave the server, you lose bought roles without a refund, and they don't come back when
+  you rejoin. The same goes for a role staff take away or delete.
+
+#### For staff: selling roles
+
+`/settings shop add role price [duration]` sells a role. The price is 500 to 10,000,000 coins. The
+duration is `1h` to `365d` (like `12h`, `30d` or `2w`); leave it out to sell the role for good. Use
+it again to change the price or duration: people who bought the role keep what they paid for.
+`/settings shop remove` stops selling a role, and buyers keep it until their time is up. Both need
+Manage Server; `add` also needs Manage Roles, and the role must be below your highest role. A server
+can sell 25 roles. `/settings show section:Games and community` lists them.
+
+The bot needs **Manage Roles** and a role above the ones it sells. It refuses, when you add a role
+and again at every purchase:
+
+- roles with moderator permissions, on the role or in a channel;
+- roles of bots and integrations, and roles at or above the bot's;
+- the verification role, the jackpot role, auto-roles, always-roles, prizes of running giveaways,
+  ticket staff roles and the giveaway manager role. Those settings refuse a sold role too.
+
+Members in an anti-nuke quarantine can't buy. Purchases, renewals and refunds go to the economy log.
+When the bot can't take an expired role back, the config log says so once and the bot tries again
+every hour. An expired role is taken back even if staff also gave it by hand.
+
 ## Leaderboards
 
 `/leaderboard` (or `?top`, `?lb`, `?leaderboard`, then a board) ranks the players of one server.

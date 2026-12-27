@@ -15,7 +15,37 @@ channel (`gameChannelDenied` is for games).
 - `cosmetics.ts`: buying (`shop_cosmetics`, one row per item), wearing one of each kind, and
   `equippedLook`, which the `/balance` and `/stats` commands pass to their cards. Those features
   take a `PlayerLook` (`ui`) and never import the shop, which imports them.
+- Role shop: `role-store.ts` (rows, `shopRoleTaken`), `role-purchase.ts` (the coin transactions),
+  `role-checks.ts` (which roles can be sold), `role-buy.ts` (the press), `role-timer.ts` (unclear
+  purchases and expiry), `role-outcome.ts` (settling and its logs), `settings-command.ts`
+  (`/settings shop`), `cleanup.ts` (deleted roles).
 - `cards.ts` draws every page from the database, so a redraw after any press shows the truth.
+
+## Role purchases
+
+`pending` (paid) becomes `active` (the member has the role) or `refunded`; `active` becomes `ended`.
+`buyRole` reads the member and roles fresh, commits the debit with a `pending` row, asks Discord
+once, then settles. What each stop leaves:
+
+- After the debit, before or during the request: a `pending` row. `startShopRoleTimer` reads the
+  member at startup: role there, `active`; absent, refunded.
+- A definite refusal: refunded at once. Any other error: the timer reads the member after
+  `settleAfterMs`. Never guess, and never send the role again.
+- Role given, row not saved: the same read finds the role.
+
+Rules:
+
+- A refund only happens through `refundPurchase`, which moves `pending` on in the same transaction.
+- `next_try_at` is when the timer looks at a row; null means never. The dispatch guard moves it on
+  as the request starts, so the timer never reads before that request can land.
+- Taking a role back is repeated until it works (it is harmless twice). Without Manage Roles it
+  waits an hour, and staff are told once per role (`blocked_at`).
+- A role anti-nuke holds back counts as given, and its expiry waits.
+- Leaving ends purchases without a refund (`member-leave` listener). Finished rows stay until the
+  wallet is purged: the offer token names the last one.
+- `role-store.ts` must not import a feature: `gate`, `settings`, `roles`, `gamba`, `giveaways` and
+  `tickets` import it. A new feature that hands out roles asks `shopRoleTaken`, and
+  `shopRoleConflict` in `role-checks.ts` asks it back.
 
 ## Rules
 

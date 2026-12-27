@@ -1,7 +1,9 @@
 import { type ChatInputCommandInteraction, PermissionFlagsBits } from 'discord.js';
+import type { DbOrTx } from '../../db/index.js';
 import { logConfig } from '../logs/index.js';
 import { rolePanelRoleTaken } from '../role-panels/store.js';
 import type { SettingsDeps } from '../settings/deps.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import {
   blockFromGiveaways,
@@ -45,12 +47,12 @@ const target = (kind: GiveawayBlockKind, id: string) =>
   kind === 'user' ? `<@${id}>` : `<@&${id}>`;
 
 /** Why a role can't be the giveaway manager role, or undefined when it can. */
-function managerRoleProblem(guildId: string, role: RoleLike): string | undefined {
+function managerRoleProblem(db: DbOrTx, guildId: string, role: RoleLike): string | undefined {
   if (role.id === guildId) {
     return 'Pick a staff role, not @everyone: everyone could then host and end giveaways.';
   }
   if (role.managed) return `<@&${role.id}> belongs to a bot or integration. Pick a staff role.`;
-  return undefined;
+  return shopRoleTaken(db, guildId, role.id, 'the giveaway manager role');
 }
 
 /** Why a role can't be the default giveaway ping, or undefined when it can. */
@@ -84,7 +86,7 @@ export async function giveawaysSetCommand(
   }
   const problem =
     (manager
-      ? (managerRoleProblem(guildId, manager) ??
+      ? (managerRoleProblem(db, guildId, manager) ??
         rolePanelRoleTaken(db, guildId, manager.id, 'the giveaway manager role'))
       : undefined) ?? (ping ? pingRoleProblem(interaction, ping) : undefined);
   if (problem) return interaction.reply(errorReply(problem));

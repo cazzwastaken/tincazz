@@ -3,6 +3,7 @@ import type { AutoRoleTarget } from '../../db/schema.js';
 import { gateRoleTaken } from '../gate/index.js';
 import { logConfig } from '../logs/index.js';
 import { rolePanelRoleTaken } from '../role-panels/store.js';
+import { shopRoleTaken } from '../shop/role-store.js';
 import { accents, card, cardReply, errorReply } from '../ui/index.js';
 import { botFacts, roleFacts, validateAutoRole } from './autorole.js';
 import type { SettingsDeps } from './deps.js';
@@ -31,7 +32,8 @@ export async function autoroleAddCommand(
       isOwner: guild.ownerId === interaction.user.id,
     }) ??
     gateRoleTaken(db, guildId, role.id, 'an auto-role') ??
-    rolePanelRoleTaken(db, guildId, role.id, 'an auto-role');
+    rolePanelRoleTaken(db, guildId, role.id, 'an auto-role') ??
+    shopRoleTaken(db, guildId, role.id, 'an auto-role');
   if (problem) return interaction.reply(errorReply(problem));
 
   const now = Date.now();

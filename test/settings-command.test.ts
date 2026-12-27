@@ -1566,6 +1566,7 @@ describe('/settings show names only real commands', () => {
         kickProblem: 'x',
       },
       jackpotRole: { roleId: '6', problem: 'x' },
+      shopRoles: [],
       prefix: { custom: '!', default: '?' },
       antinuke: {
         settings: { enabled: true, threshold: 5, windowSeconds: 60, mode: 'quarantine' },
