@@ -382,7 +382,8 @@ and needs **Manage Server**. Tincazz never starts any of it by itself: you decid
 1. **Stop new joins:** `/raid pause duration:2h`. It pauses invites and DMs between members.
 2. **Quiet the channels:** `/lock` or `/slowmode` where they post.
 3. **Collect the accounts.** Copy their user IDs (**User Settings > Advanced > Developer Mode**, then
-   right-click > **Copy User ID**), from the channel, the member list or your join log.
+   right-click > **Copy User ID**), from the channel, the member list or the
+   [join and leave log](#join-and-leave-log).
 4. **Ban them:** `/raid ban users:<IDs> reason:Raid delete-hours:Last 24 hours`. Read the prompt,
    then press the red button. If anti-nuke leaves you too few bans, ask the server owner or a
    [trusted](#anti-nuke) member to run it.
