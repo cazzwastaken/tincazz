@@ -131,8 +131,8 @@ src/
     guilds/       *
     halloffame/   *
     health/       the heartbeat file the healthcheck reads (removed at startup, touched every
-                  30 s while the gateway is ready) and the gateway watchdog (`gatewayReady`,
-                  restart after a long outage)
+                  30 s while the gateway is ready), the gateway watchdog (`gatewayReady`,
+                  restart after a long outage) and the hourly `runtime:` log line
     help/         *
     honeypot/     *
     imaging/      *
