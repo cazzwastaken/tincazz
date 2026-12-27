@@ -27,7 +27,9 @@ then all their rows in that server are deleted. The mark is `wallets.departed_at
 - **Purging goes through two functions**: `purgeWallet` (`economy/prune.ts`: wallet, stats,
   ledger, spins, rolls, flips, the pot's last winner) and `purgeMemberActions`
   (`social/counts.ts`). A new table with a row per member of a server must be deleted in one of
-  them, or a departed member's ID outlives the 30 days `docs/privacy.md` promises.
+  them, or a departed member's ID outlives the 30 days `docs/privacy.md` promises. A column that
+  names a member and is kept on purpose is listed with its reason in `notPurged` in
+  `test/members-purge.test.ts`, which checks every table both ways.
 - Social action counts of users who never had a wallet have no departure mark: their newest count
   stands in, capped per run by `socialLimits` (purges, lookups, failed lookups).
 - Anything that ranks or lists players filters on `departed_at` being null

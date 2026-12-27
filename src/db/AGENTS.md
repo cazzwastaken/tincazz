@@ -21,6 +21,27 @@ the cached settings row (`src/features/settings/AGENTS.md`) and the chat reward 
 
 A migration generated on a branch must stay the newest one in `drizzle/meta/_journal.json` when it
 merges: the migrator applies only entries whose `when` is newer than the last one it ran, so an
-older one merged after a newer one is silently skipped. When `main` gained a migration since yours,
-delete yours and run `pnpm db:generate` again after rebasing. `test/repo-invariants.test.ts`
-checks the order.
+older one merged after a newer one is silently skipped (`test/repo-invariants.test.ts` checks the
+order). When `main` gained a migration since yours, rebase and run
+`pnpm db:regenerate --name <change>`, also to solve a conflict in the journal during the rebase. It
+deletes the migrations that are not on `origin/main`, generates one again on top, never touches
+those on `origin/main`, and prints statements you had written by hand (a backfill) to add back.
+
+`test/db-migration-upgrade.test.ts` fills every table with rows and runs each new migration on them:
+a new NOT NULL column without a default, or a unique index over values that repeat, fails there, as
+it would at the deploy.
+
+## Generating a rename
+
+For a renamed column or table drizzle-kit asks whether it is new or renamed, and it can only ask in
+a terminal. Without one, `pnpm db:generate` fails and writes nothing. In a shell without a terminal,
+`script` (util-linux) lends it one. The first choice is "create", so press Down, then Enter:
+
+```sh
+(sleep 5; printf '\033[B'; sleep 1; printf '\r'; sleep 3) |
+  script -qec 'pnpm db:generate --name rename-note' /dev/null
+```
+
+Then read the new file in `drizzle/`: it must say `RENAME COLUMN` or `RENAME TO`. A `DROP` beside an
+`ADD` loses the data: run `git restore drizzle`, delete the new files there and try again. Each
+further rename in the same change asks again (another Down and Enter), so generate one at a time.

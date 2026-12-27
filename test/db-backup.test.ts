@@ -1,5 +1,4 @@
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -24,8 +23,8 @@ import {
 } from '../src/db/backup.js';
 import { closeDatabase, compactDatabase, compactFreeShare, openDatabase } from '../src/db/index.js';
 import { testDatabase } from './support/db.js';
+import { copyMigrations, readJournal, realMigrations } from './support/migrations.js';
 
-const realMigrations = join(import.meta.dirname, '..', 'drizzle');
 let dir: string;
 
 beforeEach(() => {
@@ -35,21 +34,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function readJournal(): { entries: { tag: string }[] } {
-  return JSON.parse(readFileSync(join(realMigrations, 'meta', '_journal.json'), 'utf8'));
-}
-
 /** A migrations folder holding only the first `count` migrations: an older release's schema. */
-function oldMigrations(count: number): string {
-  const folder = join(dir, 'old-migrations');
-  mkdirSync(join(folder, 'meta'), { recursive: true });
-  const journal = readJournal();
-  const entries = journal.entries.slice(0, count);
-  writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
-  for (const { tag } of entries)
-    cpSync(join(realMigrations, `${tag}.sql`), join(folder, `${tag}.sql`));
-  return folder;
-}
+const oldMigrations = (count: number) => copyMigrations(join(dir, 'old-migrations'), count);
 
 describe('pendingMigrations', () => {
   it('counts every migration for a database that has none applied', () => {

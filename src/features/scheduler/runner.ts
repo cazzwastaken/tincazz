@@ -19,7 +19,15 @@ export interface Job {
 const earlyTickSlackMs = 60_000;
 const dueAfterMs = (job: Pick<Job, 'everyMs'>) => job.everyMs - earlyTickSlackMs;
 
+/** Throws when two jobs share a name: they would share a `job_runs` row, so one would never run. */
 export function startJobs(client: Client<true>, jobs: readonly Job[]): () => void {
+  const names = new Set<string>();
+  for (const { name } of jobs) {
+    if (names.has(name)) {
+      throw new Error(`Two scheduled jobs are called "${name}": give each its own name`);
+    }
+    names.add(name);
+  }
   const running = new Set<string>();
 
   const runJob = async (job: Job, now: number): Promise<void> => {

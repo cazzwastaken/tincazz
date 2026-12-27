@@ -1,7 +1,8 @@
 name: Nightly fuzz
 
 # Pull requests run the property tests with a pinned seed (test/support/fast-check.ts); this run
-# explores new ones. To reproduce a failure, run that test file with FUZZ_SEED=<the printed seed>.
+# explores new ones. A failure opens an issue with the seed and the command to replay it, or adds a
+# comment to the one that is still open.
 
 on:
   schedule:
@@ -14,6 +15,8 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
+    outputs:
+      report: ${{ steps.report.outputs.report }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -22,6 +25,45 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm test --reporter=default --reporter=json --outputFile.json=fuzz.json
+        # On the step, so a hang fails: a job that times out counts as cancelled, not failed.
+        timeout-minutes: 45
         env:
           FUZZ_SEED: random
+      - name: Describe the failure
+        id: report
+        if: failure()
+        run: |
+          report=$(pnpm --silent exec tsx scripts/fuzz-report.ts fuzz.json)
+          {
+            echo 'report<<END_OF_FUZZ_REPORT'
+            echo "$report"
+            echo 'END_OF_FUZZ_REPORT'
+          } >> "$GITHUB_OUTPUT"
+
+  # A job of its own, so the tests never run with a token that can write.
+  report:
+    needs: fuzz
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Nightly fuzz run failed
+          REPORT: ${{ needs.fuzz.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          body=$(printf 'The nightly fuzz run failed on %s: %s\n\n%s\n' \
+            "$COMMIT" "$RUN_URL" "${REPORT:-It stopped before the tests ran. The log says why.}")
+          open=$(gh issue list --state open --app github-actions --limit 100 \
+            --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [[ -n "$open" ]]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

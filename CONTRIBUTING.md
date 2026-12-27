@@ -54,7 +54,9 @@ The SQLite database is created under `./data/` on first start.
    in AGENTS.md "Conventions".
 5. Add or update tests in `test/` (see "Tests" below).
 6. If you change `src/db/schema.ts`, run `pnpm db:generate --name <change>` and commit the generated
-   migration in `drizzle/` with it.
+   migration in `drizzle/` with it. A new NOT NULL column needs a default, because production has
+   rows. When `main` gained a migration meanwhile, rebase and run
+   `pnpm db:regenerate --name <change>`. More in `src/db/AGENTS.md`.
 7. If you add an environment variable, add it to the zod schema in `src/config/env.ts` **and** to
    `.env.example` in the same commit. Read config only through `parseEnv`.
 8. Games run through the shared animation flow and settle in one transaction; do not hand-roll
@@ -101,10 +103,12 @@ pnpm check
 ```
 
 `pnpm check` is shorthand for `pnpm lint && pnpm typecheck && pnpm test && pnpm build`. While
-working, `pnpm test:changed` runs only the tests affected by your changes since `origin/main`.
+working, `pnpm test:changed` runs the tests for your changes since `origin/main` (uncommitted ones
+too) and the repo-wide guards, and fails when no test covers a changed source file; `--list` only
+prints them.
 `pnpm lint:fix` applies Biome's formatting and safe fixes (Markdown formatting included).
 
-CI runs a `static` job (lint, typecheck, build, and a check that `drizzle/` matches the schema) and
+CI runs a `static` job (lint, typecheck, build, and `pnpm db:generate --check`: `drizzle/` matches the schema) and
 the tests in 4 shards, both gathered by the `check` job, and builds the Docker image in the
 `docker` job. `main` requires a pull request with `check` and `docker` green.
 

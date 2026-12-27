@@ -149,6 +149,19 @@ describe('scheduler', () => {
     stop();
   });
 
+  it('refuses two jobs with one name before running either', async () => {
+    const run = vi.fn(async () => true);
+    expect(() =>
+      startJobs(client, [
+        { name: 'a', everyMs: day, run },
+        { name: 'b', everyMs: day, run },
+        { name: 'a', everyMs: hour, run },
+      ]),
+    ).toThrow('Two scheduled jobs are called "a"');
+    await vi.advanceTimersByTimeAsync(2 * hour);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('stop clears the timer', async () => {
     const run = vi.fn(async () => false);
     const stop = startJobs(client, [{ name: 'a', everyMs: day, run }]);
