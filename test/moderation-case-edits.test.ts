@@ -27,8 +27,15 @@ const { guildId, actorId, targetId, botId } = modIds;
 const otherId = '100000000000000007';
 const channelId = '100000000000000009';
 const logId = '100000000000000010';
-const { BanMembers, KickMembers, ManageChannels, ManageGuild, ManageMessages, ManageRoles } =
-  PermissionFlagsBits;
+const {
+  BanMembers,
+  KickMembers,
+  ManageChannels,
+  ManageGuild,
+  ManageMessages,
+  ManageRoles,
+  ViewChannel,
+} = PermissionFlagsBits;
 
 let client: ReturnType<typeof createClient>;
 let world: ReturnType<typeof makeModWorld>;
@@ -291,8 +298,16 @@ describe('who may edit a case', () => {
   it('checks a channel case in its channel, and in the server once the channel is gone', async () => {
     addCase('slowmode', { targetId: channelId });
     allow(actorId, ManageChannels);
-    channels.set(channelId, { permissionsFor: () => new PermissionsBitField(ManageRoles) });
-    await refused(1, 'You need **Manage Channels** in');
+    const inChannel = (...bits: bigint[]) =>
+      channels.set(channelId, { permissionsFor: () => new PermissionsBitField(bits) });
+    const needs = 'You need **View Channel** and **Manage Channels** in';
+    inChannel(ViewChannel, ManageRoles);
+    await refused(1, needs);
+    // discord.js keeps the other bits when View Channel is denied.
+    inChannel(ManageChannels);
+    await refused(1, needs);
+    inChannel(ViewChannel, ManageChannels);
+    expect(await edit(1, 'Spam wave')).toContain('Edited');
     channels.clear();
     expect(await edit(1, 'Raid')).toContain('Edited');
   });

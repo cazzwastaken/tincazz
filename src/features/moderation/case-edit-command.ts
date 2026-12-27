@@ -25,7 +25,7 @@ const refusals: Record<Exclude<CaseEditResult['kind'], 'edited'>, string> = {
 /**
  * Why this member may not edit the case (undefined: they may). They must be its moderator or have
  * Manage Server, and still hold the permission its action needs: in the channel for a channel
- * action, in the server when that channel is gone.
+ * action (and still see it), in the server when that channel is gone.
  */
 function caseEditProblem(
   guild: Guild,
@@ -36,9 +36,12 @@ function caseEditProblem(
   if (isChannelCase(action)) {
     const [permission, name] = channelAuthority[action];
     const channel = guild.channels.cache.get(targetId);
-    const permissions = channel ? channel.permissionsFor(actor) : actor.permissions;
-    if (!permissions.has(permission)) {
-      return `You need **${name}** ${channel ? `in <#${targetId}>` : 'in this server'} to edit this case.`;
+    if (channel) {
+      if (!channel.permissionsFor(actor).has(PermissionFlagsBits.ViewChannel | permission)) {
+        return `You need **View Channel** and **${name}** in <#${targetId}> to edit this case.`;
+      }
+    } else if (!actor.permissions.has(permission)) {
+      return `You need **${name}** in this server to edit this case.`;
     }
   } else {
     const problem = moderatorProblem(actor, action);

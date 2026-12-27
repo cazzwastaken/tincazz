@@ -292,9 +292,9 @@ what staff see in Tincazz and nothing else:
 
 You can edit your own cases. With **Manage Server** you can also edit those of other moderators and
 the bot's automatic ones. Either way you still need the permission the case's action needs (Ban
-Members for a ban, and so on; for a channel case, in that channel, or in the server once the channel
-is gone). Someone whose only staff permission comes from a channel's own overwrites can't use the
-command, as with `/case`. You can't edit a case about yourself.
+Members for a ban, and so on; for a channel case, in that channel, which you must also be able to
+see, or in the server once the channel is gone). Someone whose only staff permission comes from a
+channel's own overwrites can't use the command, as with `/case`. You can't edit a case about yourself.
 
 A case still in progress, an imported Dyno case and an edit that changes nothing are refused. A case
 can have 10 edits; after that, add a `/note`. If two people edit at once, both edits are kept and the
