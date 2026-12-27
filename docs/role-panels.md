@@ -2,7 +2,7 @@
 
 A role panel is a message members pick their own roles from: colours, pronouns, pings, teams. Staff
 post it in a channel, and a member presses a button (or picks from a menu) to get a role, and again
-to give it back.
+to give it back. Roles that Tincazz or staff give are in [Roles](roles.md).
 
 - [For members](#for-members)
 - [Quick start](#quick-start)
@@ -92,7 +92,7 @@ A member can't use a panel while they:
 - haven't finished Discord's rules screening;
 - haven't verified, when the server has a [join gate](moderation.md#join-gate) panel. If you turn
   the gate on later, members who were already there need the verification role too;
-- are held by [anti-nuke](moderation.md). It gives their own roles back when they are restored.
+- are held by [anti-nuke](moderation.md#anti-nuke). It gives their own roles back when they are restored.
 
 A swap takes the old role off before it gives the new one. If Discord refuses the second step, the
 member is told which role is gone, and picking again finishes the swap.
