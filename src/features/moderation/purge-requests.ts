@@ -8,6 +8,8 @@ export interface PendingPurge {
   originId: string;
   targetId: string;
   count: number;
+  /** Only messages newer than this one are checked. */
+  untilId?: string;
   authorId?: string;
   /** Messages of the command itself (a prefix line and its prompt) that a purge leaves alone. */
   skipIds?: string[];

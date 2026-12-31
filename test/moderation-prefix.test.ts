@@ -229,6 +229,30 @@ describe('the prefix parser', () => {
     const bad = parsePrefixChannel('purge', 'many');
     expect(bad.ok).toBe(false);
   });
+
+  it('reads the message a purge stops at, then the channel, reason and author', () => {
+    const id = '100000000000000005';
+    const purge = parsePrefixChannel(
+      'purge',
+      `until ${id} <#100000000000000009> raid spam --author <@100000000000000006>`,
+    );
+    expect(purge.ok && purge.value).toMatchObject({
+      count: undefined,
+      until: id,
+      channelId: '100000000000000009',
+      reason: 'raid spam',
+      authorId: '100000000000000006',
+    });
+    expect(parsePrefixChannel('purge', 'until').ok).toBe(false);
+  });
+
+  it('refuses a purge count with a message to stop at, but not a reason starting with until', () => {
+    const id = '100000000000000005';
+    expect(parsePrefixChannel('purge', `100 until ${id}`).ok).toBe(false);
+    expect(parsePrefixChannel('purge', `100 <#100000000000000009> Until ${id}`).ok).toBe(false);
+    const reason = parsePrefixChannel('purge', '5 until further notice');
+    expect(reason.ok && reason.value).toMatchObject({ count: 5, reason: 'until further notice' });
+  });
 });
 
 /** A text channel the world can check permissions on, for the channel commands. */
@@ -448,6 +472,18 @@ describe('the prefix channel commands', () => {
     const { text } = await prefix('lock', '<#100000000000000009> raid');
     expect(text).toContain('can’t find that channel');
     expect(listCases(container.db, guildId, channel.id)).toEqual([]);
+  });
+
+  it('runs ?purge until, refusing a message of another channel', async () => {
+    const channel = withChannel();
+    const id = '100000000000000005';
+    const fetch = vi.fn(async () => ({ id }));
+    Object.assign(channel, { messages: { fetch } });
+    const asked = await prefix('purge', `until ${id} raid`);
+    expect(JSON.stringify(asked)).toContain(`newer than https://discord.com/channels/`);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith({ message: id, cache: false });
+    const refused = await prefix('purge', `until 100000000000000009-${id}`);
+    expect(refused.text).toContain('is in <#100000000000000009>');
   });
 
   it('refuses a purge without a count', async () => {

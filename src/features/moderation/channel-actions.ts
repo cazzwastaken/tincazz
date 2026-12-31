@@ -41,7 +41,14 @@ export const channelLimits = { maxPurge: 100, maxDurationLength: 20, maxReason: 
 
 export type ModerationChannel = TextChannel | NewsChannel;
 export type ChannelAction =
-  | { type: 'purge'; count: number; authorId?: string; skipIds?: readonly string[] }
+  | {
+      type: 'purge';
+      count: number;
+      /** Only messages newer than this one are checked; it stays. */
+      untilId?: string;
+      authorId?: string;
+      skipIds?: readonly string[];
+    }
   | { type: 'slowmode'; seconds: number }
   | { type: 'lock' | 'unlock' };
 
@@ -72,28 +79,52 @@ function eligibleForPurge(message: Message<true>, now: number, authorId?: string
 
 async function purgeCandidates(
   channel: ModerationChannel,
-  { count, authorId, skipIds = [] }: Purge,
+  { count, untilId, authorId, skipIds = [] }: Purge,
 ) {
   // Messages that are part of the command itself (a prefix line, its prompt) are neither
   // counted nor deleted, so the prompt's own buttons survive the purge.
-  const recent = await channel.messages.fetch({
-    limit: Math.min(channelLimits.maxPurge, count + skipIds.length),
-    cache: false,
-  });
+  const limit = Math.min(channelLimits.maxPurge, count + skipIds.length);
+  const recent = await channel.messages.fetch({ limit, cache: false });
   const now = Date.now();
+  const until = untilId === undefined ? undefined : BigInt(untilId);
   const ids: string[] = [];
   let checked = 0;
+  // A short page is the whole channel, so nothing newer than the `until` message is left out.
+  let complete = until === undefined || recent.size < limit;
   for (const message of recent.values()) {
+    // By position, not by ID: the message may have been deleted since the prompt.
+    if (until !== undefined && BigInt(message.id) <= until) {
+      complete = true;
+      break;
+    }
     if (checked === count) break;
     if (skipIds.includes(message.id)) continue;
     checked++;
     if (eligibleForPurge(message, now, authorId)) ids.push(message.id);
   }
-  return { checked, ids };
+  return { checked, ids, complete };
 }
 
 function alreadyGone(error: unknown): boolean {
   return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage;
+}
+
+/**
+ * Why a purge can't stop at this message. An ID that is no message here (a user's, or from another
+ * channel) still has a position, so it would silently purge up to the limit.
+ */
+export async function untilProblem(
+  channel: ModerationChannel,
+  messageId: string,
+): Promise<string | undefined> {
+  try {
+    await channel.messages.fetch({ message: messageId, cache: false });
+    return undefined;
+  } catch (error) {
+    return alreadyGone(error)
+      ? `I can't find that message in <#${channel.id}>.`
+      : 'I could not read that message. Try again in a moment.';
+  }
 }
 
 function rejected(error: unknown): boolean {
@@ -141,6 +172,10 @@ async function deleteCandidates(
 }
 
 const messages = (n: number) => `${n} ${n === 1 ? 'message' : 'messages'}`;
+
+/** Added when a purge hit its limit before the `until` message. */
+const incompleteText =
+  " That's the most I check at once, so older messages, back to the one you named, may be left.";
 
 function reportPurge(
   channel: ModerationChannel,
@@ -287,8 +322,9 @@ export async function applyChannelAction(
     const scan = await purgeCandidates(channel, action).catch(() => null);
     if (!scan) return 'I could not read the recent messages. Nothing was deleted.';
     const { checked, ids } = scan;
+    const more = scan.complete ? '' : incompleteText;
     if (!ids.length) {
-      return `Checked ${messages(checked)}, deleted 0: none were eligible (pinned, 14 days old or more${action.authorId ? ', or from someone else' : ''}).`;
+      return `Checked ${messages(checked)}, deleted 0: none were eligible (pinned, 14 days old or more${action.authorId ? ', or from someone else' : ''}).${more}`;
     }
     const current = await authorize();
     if (typeof current === 'string') return noAction(current);
@@ -302,7 +338,9 @@ export async function applyChannelAction(
       () => deleteCandidates(current.channel, ids, auditReason(entry)),
       current,
     );
-    return complete(entry, reportPurge(channel, checked, result, action.authorId, dispatchProblem));
+    const outcome = reportPurge(channel, checked, result, action.authorId, dispatchProblem);
+    if (outcome.status === 'applied') outcome.summary += more;
+    return complete(entry, outcome);
   }
 
   if (action.type === 'slowmode') {

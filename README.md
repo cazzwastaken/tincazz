@@ -186,7 +186,7 @@ Staff tools, logs and protection; see [moderation](docs/moderation.md).
   warnings that time out, kick or ban at a given count (`/settings escalation add`),
   `/revoke-warning`, internal notes with `/note`, private case history with `/case` and `/history`
   (also right-click a user > Apps > Mod history), `/edit-case` to correct a case's reason, and
-  `/purge`, `/slowmode`, `/lock` and `/unlock` for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
+  `/purge` (the newest messages, or `until` a given one), `/slowmode`, `/lock` and `/unlock` for channels. Every one also works as a `?` command (`?warn`, `?purge`, and so on).
 - [Raid tools](docs/moderation.md#during-a-raid): `/raid pause` stops invites, DMs between members or
   both for up to 24 hours, `/raid resume` ends that early and `/raid status` shows it. `/raid ban`
   bans up to 200 pasted user IDs at once after you confirm, with a case for each, within your
