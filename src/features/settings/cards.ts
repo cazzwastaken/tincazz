@@ -53,6 +53,7 @@ export interface SettingsView {
     enabled: boolean;
     channels: string[];
     channelContext: boolean;
+    serverInfo: boolean;
     promptLength: number;
     available: boolean;
     /** The role answered in every channel, and why it can't work. */
@@ -874,6 +875,7 @@ export const settingsSections: readonly SectionSpec[] = [
         `**AI chat instructions:** ${view.aiChat.promptLength > 0 ? `set (${view.aiChat.promptLength} characters)` : 'not set (the bot answers with its defaults only)'}${cmd('/settings aichat prompt')}`,
         `**AI chat bypass role:** ${view.aiChat.bypassRole ? `<@&${view.aiChat.bypassRole.roleId}> (answered in every channel)${warn(view.aiChat.bypassRole.problem)}` : 'not set'}${cmd('/settings aichat bypass')}`,
         `**AI chat reads recent messages:** ${view.aiChat.channelContext ? 'on (only for questions about the conversation)' : 'off'}${cmd('/settings aichat context')}`,
+        `**AI chat looks up the server:** ${view.aiChat.serverInfo ? 'on' : 'off'}${cmd('/settings aichat serverinfo')}`,
         `**Hall of Fame:** ${hall.channelId ? `<#${hall.channelId}> · ${hallPeople(hall.threshold)}${warn(hall.problem)}` : `not set (threshold ${hallPeople(hall.threshold)})`}${cmd('/settings halloffame set')}`,
         `**Hall of Fame allowed channels:** ${allowed}${cmd('/settings halloffame allow')}`,
         hallGuide,

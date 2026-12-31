@@ -125,9 +125,9 @@ third-party AI provider. Reply to an answer to follow up (within 6 hours), use `
 message, and use the Regenerate and Shorter buttons. It looks at attached pictures and reads
 attached text and code files, and can search the web first when a search key is set. Each
 server's staff shape it with `/settings aichat` (instructions, channels, a bypass role, reading
-recent messages). It is off until `REFUSELESS_API_KEY` is set and a server turns it on; a daily USD
-budget, a per-user cooldown and a global rate limit keep the cost bounded. See
-[AI chat](docs/ai-chat.md).
+recent messages, looking up the server's members, roles, channels and coin stats). It is off until
+`REFUSELESS_API_KEY` is set and a server turns it on; a daily USD budget, a per-user cooldown and a
+global rate limit keep the cost bounded. See [AI chat](docs/ai-chat.md).
 
 ### Server setup
 

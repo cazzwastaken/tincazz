@@ -119,6 +119,34 @@ root `AGENTS.md` before touching it.
   the bot. Never bound Readability shape by shape; keep the bot's own work linear. The child has no
   relative runtime imports (Node runs the `.ts` in tests).
 
+## Server lookups
+
+- The prompt offers `lookupTools` (OpenAI function calling) when the server opted in, the question
+  is a person's own (`gate` is not empty, not `noLookups`, which Shorter sets) and the provider has
+  not refused them before (`runtime.lookupsOff`). What they return and what they never return is in
+  [AI chat](../ai-chat.md#server-lookups).
+- `askModel` returns `kind: 'tools'` while calls are still allowed. `respond.ts` `askWithLookups`
+  runs them (`runLookups`, up to `maxCalls` at once), adds the round to `toolRounds` and asks again.
+  After `maxRounds`, or `deadlineMs` into the question, `toolsDone` sends `tool_choice: none` and
+  any further call is ignored. The rounds stay in the prompt for a web search that follows.
+- A 400, 404 or 422 to a request with functions is asked once more without them, telling the model
+  it cannot look anything up. Only when that works, and no round had worked before it, are lookups
+  turned off until restart, so a refusal for another reason does not disable them.
+- Text the model streams before its calls is already posted. When the budget is gone before the next
+  call, that reply is finished with the out-of-budget line.
+- `server-roster.ts` pages the member list over REST (`memberPages`): `guild.members.cache` is
+  incomplete after a restart and must not be filled. A read in progress is shared, a failed one is
+  not kept, and the copy is dropped after `rosterTtlMs`.
+- `mayNameChannel` compares the channel with the one asked in: the asker, every role that opens
+  that channel and every member an overwrite adds must be able to view it. A role or member denied
+  View Channel there (Muted, Unverified) hides it unless the channel asked in shuts them out too.
+  Unknown counts as no.
+- A problem the model can fix (no match, several matches, bad arguments) is returned to it as
+  `{ error }`; anything else is logged by error name only.
+- A new lookup: a `tool(...)` entry, its zod arguments (tolerant of `null` and strings), a case in
+  `lookup`, `lookupInstruction` when it covers a new kind of data, and `docs/ai-chat.md` and
+  `docs/privacy.md`.
+
 ## Pictures and attached files
 
 - `images.ts`: `messagePictures` picks a message's pictures (png/jpeg/webp/gif attachments, then

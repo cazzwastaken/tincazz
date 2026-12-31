@@ -400,6 +400,13 @@
       "when": 1798371788581,
       "tag": "0056_economy-shop",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1798731447804,
+      "tag": "0057_ai-chat-server-info",
+      "breakpoints": true
     }
   ]
 }

@@ -1,12 +1,18 @@
 import { z } from 'zod';
 import { aiChat } from './config.js';
 import { type ParsedResponse, readUsage, usageSchema } from './request.js';
+import { readToolCalls, toolCallSchema } from './tools.js';
 
 const chunkSchema = z.object({
   choices: z
     .array(
       z.object({
-        delta: z.object({ content: z.string().nullish() }).nullish(),
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            tool_calls: z.array(toolCallSchema).nullish(),
+          })
+          .nullish(),
         finish_reason: z.string().nullish(),
       }),
     )
@@ -34,6 +40,8 @@ export async function readStream(
   let bytes = 0;
   let content = '';
   let finishReason: string | undefined;
+  /** Calls by index: the first piece names the function, the rest extend its arguments. */
+  const calls = new Map<number, { id: string; function: { name: string; arguments: string } }>();
   let usage: ParsedResponse['usage'];
   let chunks = 0;
   let failed = false;
@@ -64,6 +72,14 @@ export async function readStream(
     if (parsed.data.usage) usage = readUsage(parsed.data.usage);
     const choice = parsed.data.choices?.[0];
     if (choice?.finish_reason) finishReason = choice.finish_reason;
+    for (const piece of choice?.delta?.tool_calls ?? []) {
+      const index = piece.index ?? 0;
+      const call = calls.get(index) ?? { id: '', function: { name: '', arguments: '' } };
+      calls.set(index, call);
+      call.id ||= piece.id ?? '';
+      call.function.name ||= piece.function?.name ?? '';
+      call.function.arguments += piece.function?.arguments ?? '';
+    }
     const delta = choice?.delta?.content;
     if (delta) {
       content += delta;
@@ -98,8 +114,10 @@ export async function readStream(
   }
   // A stream cut off before it said it was finished is not an answer: half of one would be posted.
   if (failed || chunks === 0 || (!done && finishReason === undefined)) return undefined;
+  const toolCalls = readToolCalls(calls.values());
   return {
     content,
+    ...(toolCalls.length > 0 ? { toolCalls } : {}),
     truncated: finishReason === 'length',
     ...(finishReason ? { finishReason } : {}),
     usage,

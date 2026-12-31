@@ -1,0 +1,1 @@
+ALTER TABLE `guild_settings` ADD `ai_chat_server_info` integer DEFAULT false NOT NULL;

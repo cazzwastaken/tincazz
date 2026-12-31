@@ -220,6 +220,15 @@ export function configLogCard(event: ConfigEvent, now: number): ContainerBuilder
         ],
         now,
       );
+    case 'ai_chat_server_info_toggled':
+      return build(
+        accents.brand,
+        event.enabled ? 'AI chat server lookups turned on' : 'AI chat server lookups turned off',
+        [
+          `${mention(event.actorId)} turned looking up the server for AI chat ${event.enabled ? 'on' : 'off'}`,
+        ],
+        now,
+      );
     case 'ai_chat_prompt_changed':
       return build(
         accents.brand,

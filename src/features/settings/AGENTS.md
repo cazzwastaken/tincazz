@@ -40,7 +40,8 @@ feature that is already set up:
 
 - `halloffame allow`/`disallow` (`halloffame add` would read like `set`) and `halloffame threshold`
 - `games reset`, `logs messages`, `moderation dm`, `gate age` and `import dyno`
-- `aichat set enabled:`, `aichat context enabled:` and `logs joins enabled:` (on/off switches)
+- `aichat set enabled:`, `aichat context enabled:`, `aichat serverinfo enabled:` and
+  `logs joins enabled:` (on/off switches)
 - `aichat prompt` (a form; submitting it empty clears)
 - `aichat bypass role:` (no role clears, since `aichat set` is the on/off switch)
 - `honeypot rename` (an action on the channel, not a stored value) and `honeypot rotate every:`

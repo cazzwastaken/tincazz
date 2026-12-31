@@ -12,6 +12,7 @@ import {
   aiChatContextCommand,
   aiChatPromptCommand,
   aiChatRemoveCommand,
+  aiChatServerInfoCommand,
   aiChatSetCommand,
 } from '../../features/ai-chat/settings-command.js';
 import { quarantineRefusal } from '../../features/antinuke/store.js';
@@ -115,6 +116,7 @@ export const handlers: Record<string, Record<string, SettingsHandler>> = {
     add: aiChatAddCommand,
     remove: aiChatRemoveCommand,
     context: aiChatContextCommand,
+    serverinfo: aiChatServerInfoCommand,
     prompt: aiChatPromptCommand,
     bypass: aiChatBypassCommand,
   },
@@ -523,6 +525,14 @@ export class SettingsCommand extends Command {
               sub
                 .setName('context')
                 .setDescription('Let questions about the conversation read the last few messages')
+                .addBooleanOption((o) =>
+                  o.setName('enabled').setDescription('On or off').setRequired(true),
+                ),
+            )
+            .addSubcommand((sub) =>
+              sub
+                .setName('serverinfo')
+                .setDescription('Let questions look up members, roles, channels and coin stats')
                 .addBooleanOption((o) =>
                   o.setName('enabled').setDescription('On or off').setRequired(true),
                 ),

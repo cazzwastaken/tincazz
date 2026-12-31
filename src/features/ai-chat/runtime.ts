@@ -27,6 +27,8 @@ export interface AiChatRuntime {
    * plain request, which reports what it cost.
    */
   streamOff?: boolean;
+  /** Set once the provider refused the lookup functions: answers come without them until restart. */
+  lookupsOff?: boolean;
 }
 
 declare module '@sapphire/pieces' {

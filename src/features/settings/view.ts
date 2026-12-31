@@ -8,6 +8,7 @@ import {
   aiChatChannels,
   aiChatEnabled,
   aiChatPrompt,
+  aiChatServerInfo,
 } from '../ai-chat/store.js';
 import { antinukeHealth, antinukeProblems } from '../antinuke/health.js';
 import { antinukeSettings, quarantinedUsers, trustedIds } from '../antinuke/store.js';
@@ -364,6 +365,7 @@ export function buildSettingsView(
       enabled: aiChatEnabled(db, guildId),
       channels: aiChatChannels(db, guildId),
       channelContext: aiChatChannelContext(db, guildId),
+      serverInfo: aiChatServerInfo(db, guildId),
       promptLength: Array.from(aiChatPrompt(db, guildId) ?? '').length,
       available: container.aiChat !== undefined,
       ...(bypassRole

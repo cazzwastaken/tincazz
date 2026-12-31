@@ -863,6 +863,23 @@ exports[`registers the same /settings command 1`] = `
           "type": 1,
         },
         {
+          "description": "Let questions look up members, roles, channels and coin stats",
+          "description_localizations": undefined,
+          "name": "serverinfo",
+          "name_localizations": undefined,
+          "options": [
+            {
+              "description": "On or off",
+              "description_localizations": undefined,
+              "name": "enabled",
+              "name_localizations": undefined,
+              "required": true,
+              "type": 5,
+            },
+          ],
+          "type": 1,
+        },
+        {
           "description": "Write the instructions that shape how the bot answers here",
           "description_localizations": undefined,
           "name": "prompt",

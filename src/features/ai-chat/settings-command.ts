@@ -26,6 +26,7 @@ import {
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
+  setAiChatServerInfo,
 } from './store.js';
 
 const channelList = (ids: string[]) =>
@@ -268,6 +269,38 @@ export async function aiChatContextCommand(
         enabled
           ? `When a question is about the conversation ("summarize the last hour", "what are they arguing about"), I now read the last ${aiChat.channelContext.fetchLimit} messages of that channel. They are sent to the AI provider with the question and are not stored.`
           : 'I no longer read recent channel messages.',
+      ),
+      { ephemeral: true },
+    ),
+  );
+}
+
+/** `/settings aichat serverinfo enabled:<bool>` */
+export async function aiChatServerInfoCommand(
+  interaction: ChatInputCommandInteraction,
+  { db }: SettingsDeps,
+) {
+  const guildId = interaction.guildId as string;
+  const enabled = interaction.options.getBoolean('enabled', true);
+  const now = Date.now();
+  const previous = setAiChatServerInfo(db, guildId, enabled, now);
+  if (previous === enabled) {
+    return interaction.reply(
+      errorReply(`Looking up the server is already ${enabled ? 'on' : 'off'}.`),
+    );
+  }
+  void logConfig(
+    guildId,
+    { type: 'ai_chat_server_info_toggled', actorId: interaction.user.id, enabled },
+    now,
+  );
+  return interaction.reply(
+    cardReply(
+      card(
+        accents.brand,
+        enabled
+          ? "Questions may now look up this server's members, roles, channels and coin stats. What is looked up is sent to the AI provider and is not stored, except for what ends up in the answer. Warnings, timeouts and bans are never read."
+          : 'Questions no longer look up anything in this server.',
       ),
       { ephemeral: true },
     ),

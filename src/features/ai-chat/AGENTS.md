@@ -23,6 +23,9 @@ before changing `format.ts`, `reply-options.ts`, `edit.ts`, `progress.ts`, `stre
   also through `defang`).
 - A pasted code block or a long message never reaches a search engine (`searchableText`).
 - Channel context sends other members' text to the provider: keep it opt-in and gated.
+- Server lookups only read, are opt-in, and never return moderation data (warnings, timeouts, bans,
+  notes) or a channel the readers of the answer cannot see (`mayNameChannel`): the answer is
+  public. Their results go in `tool` messages as JSON, never in the system message.
 - What is reserved is what is sent: anything added to the prompt is added to `promptBytes`.
 
 ## Files
@@ -115,6 +118,12 @@ before changing `format.ts`, `reply-options.ts`, `edit.ts`, `progress.ts`, `stre
   `guild_settings.ai_chat_channel_context`). Only a question `wantsChannelContext` matches fetches
   the 25 messages before it, as a data block (other bots, webhooks, system messages left out),
   never stored, and only for an asker who can read the history themselves (`askerCanRead`).
+- `server-lookups.ts` (`lookupTools`, `runLookups`), `server-roster.ts` (the member list, paged
+  over REST and kept for `aiChat.lookups.rosterTtlMs`), `tools.ts` (the call shapes): what the
+  model may look up in the server, a per-server opt-in (`/settings aichat serverinfo`,
+  `guild_settings.ai_chat_server_info`). `respond.ts` `askWithLookups` runs the calls and asks
+  again, at most `maxRounds` times, each call reserved and settled on its own. Details:
+  "Server lookups" in the internals guide.
 - The keyword gates (`gate` in `preflight.ts`: search, verification, channel context) read the
   person's own words: a bot-written `options.question` (the menu, Shorter) triggers none of them
   unless `gateQuestion` is given (`ownWords` strips the stored `[replying to ...]` excerpt).
@@ -174,8 +183,8 @@ before changing `format.ts`, `reply-options.ts`, `edit.ts`, `progress.ts`, `stre
 ## Logs
 
 - Config log: `ai_chat_toggled`, `ai_chat_channel_added/removed`,
-  `ai_chat_bypass_role_set/cleared`, `ai_chat_context_toggled` and `ai_chat_prompt_changed` (its
-  length only, never the text).
+  `ai_chat_bypass_role_set/cleared`, `ai_chat_context_toggled`, `ai_chat_server_info_toggled` and
+  `ai_chat_prompt_changed` (its length only, never the text).
 - Mod log (`logMod`): `ai_chat_failed` (provider error, network, timeout, empty or unreadable
   answer, reply not posted, budget spent). Failures are throttled per server and reason by
   `limits.alert` (`aiChat.alertCooldownMs`, one minute) and carry `AiChatDetail` (attempts,

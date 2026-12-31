@@ -1,3 +1,4 @@
+import type { Guild } from 'discord.js';
 import type { Db } from '../../db/index.js';
 import { isHoneypotChannel } from '../honeypot/index.js';
 import { mentionPrefixed } from '../imaging/index.js';
@@ -37,8 +38,16 @@ import {
   searchWeb,
   wantsVerification,
 } from './search.js';
-import { type AskerRoles, aiChatAllowed, aiChatChannelContext, aiChatPrompt } from './store.js';
+import { type LookupScope, lookupTools, runLookups } from './server-lookups.js';
+import {
+  type AskerRoles,
+  aiChatAllowed,
+  aiChatChannelContext,
+  aiChatPrompt,
+  aiChatServerInfo,
+} from './store.js';
 import { type AnsweringQuestion, startAnswering } from './taken-back.js';
+import type { ToolRound } from './tools.js';
 import { inlinePictures } from './vision.js';
 
 export type {
@@ -110,6 +119,15 @@ function rejectedPictures(result: AskResult, sent: PromptInput): boolean {
   );
 }
 
+/** A refusal of the request itself while it offered lookups: probably the functions. */
+function rejectedLookups(result: AskResult, sent: PromptInput): boolean {
+  return (
+    result.kind === 'http' &&
+    (result.status === 400 || result.status === 404 || result.status === 422) &&
+    sent.tools !== undefined
+  );
+}
+
 /** The line telling the model how many attached pictures it was not given. */
 const droppedPicturesNote = (count: number) => `[pictures you cannot see: ${count} attached]`;
 
@@ -117,7 +135,7 @@ const droppedPicturesNote = (count: number) => `[pictures you cannot see: ${coun
 function failureOf(result: AskResult): AiChatFailure {
   return result.kind === 'http'
     ? { kind: 'http', status: result.status }
-    : { kind: result.kind === 'answer' ? 'invalid' : result.kind };
+    : { kind: result.kind === 'answer' || result.kind === 'tools' ? 'invalid' : result.kind };
 }
 
 /** What the channel sees when there is no answer: the honest reason, never provider details. */
@@ -279,6 +297,30 @@ async function handleMention(
       },
       now: message.createdTimestamp ?? now(),
     });
+    // Only a person's own question looks the server up, and only where staff turned that on.
+    const lookups: LookupScope | undefined =
+      message.guild &&
+      gate !== '' &&
+      !options.noLookups &&
+      runtime.lookupsOff !== true &&
+      aiChatServerInfo(db, guildId)
+        ? {
+            db,
+            // The real server behind the few fields the rest of the path reads.
+            guild: message.guild as unknown as Guild,
+            channelId:
+              message.channel.isThread() && message.channel.parentId
+                ? message.channel.parentId
+                : message.channelId,
+            askerId: message.author.id,
+            now: at,
+          }
+        : undefined;
+    const lookupsUntil = now() + aiChat.lookups.deadlineMs;
+    /** What was looked up for this question so far; a later call keeps it. */
+    const toolRounds: ToolRound[] = [];
+    /** The provider refused the functions: this question goes on without them. */
+    let lookupsRefused = false;
     /**
      * One question's model call: reserved, settled, and retried once when that is likely to help.
      * Undefined when the budget cannot cover the first call (the notice is sent here); otherwise
@@ -297,6 +339,14 @@ async function handleMention(
           ...(images.length > 0 ? { images } : {}),
           ...(filesBlock ? { files: filesBlock } : {}),
           ...(note ? { note } : {}),
+          ...(lookups && !lookupsRefused
+            ? {
+                tools: lookupTools,
+                toolRounds,
+                toolsDone: toolRounds.length >= aiChat.lookups.maxRounds || now() >= lookupsUntil,
+              }
+            : {}),
+          ...(lookupsRefused ? { lookupsFailed: true } : {}),
         };
       };
       const prompt = buildPrompt();
@@ -304,7 +354,8 @@ async function handleMention(
       let diag: AskDiagnostics = {};
       let attempts = 0;
       let sent = prompt;
-      for (let attempt = 1; attempt <= aiChat.maxAttempts; attempt++) {
+      let maxAttempts: number = aiChat.maxAttempts;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         const held = reserve(
           db,
           now(),
@@ -312,8 +363,17 @@ async function handleMention(
           runtime.capPico,
         );
         if (!held) {
-          // Say it once a day, then stay quiet until the next UTC day.
           if (result !== undefined) break;
+          // Text streamed before a lookup is already posted: it must not stay there half-written.
+          const shown = await progress?.finish(replyOptions(replies.outOfBudget));
+          if (shown?.posted) {
+            if (claimBudgetNotice(db, now())) alert({ kind: 'out_of_budget' });
+            if (tracked?.gone && shown.id !== undefined) {
+              await message.channel.messages?.delete?.(shown.id).catch(() => undefined);
+            }
+            return undefined;
+          }
+          // Say it once a day, then stay quiet until the next UTC day.
           if (!options.keepOnFailure && claimBudgetNotice(db, now())) {
             alert({ kind: 'out_of_budget' });
             await send(message, replies.outOfBudget, logger, undefined, state);
@@ -343,16 +403,32 @@ async function handleMention(
         if (result.kind === 'http' || result.kind === 'network') {
           // A refusal, or no connection at all, is not billed: an outage must not drain the day.
           release(db, held);
-        } else if (result.kind === 'answer' || result.kind === 'empty') {
+        } else if ('usage' in result) {
           // Without a usage block the worst case stays held.
           if (result.usage) settle(db, held, costPico(result.usage));
         }
         // A timeout may still have been billed, so its reservation stays.
 
-        if (result.kind === 'answer') return result;
+        if (result.kind === 'answer' || result.kind === 'tools') {
+          if (lookupsRefused && toolRounds.length === 0 && runtime.lookupsOff !== true) {
+            // The same request went through without the functions, so they were the problem. After
+            // a round that worked it was something else (its size, say): only this question suffers.
+            runtime.lookupsOff = true;
+            logger.warn('AI chat: server lookups turned off (refused)');
+          }
+          return result;
+        }
         logger.warn(`AI chat: attempt ${attempt} failed (${describeFailure(result, diag)})`);
-        if (attempt === aiChat.maxAttempts) break;
-        if (rejectedPictures(result, sent)) {
+        const picturesRejected = rejectedPictures(result, sent) && attempt < maxAttempts;
+        if (!picturesRejected && rejectedLookups(result, sent)) {
+          // Not one of the usual attempts: dropping the pictures may have used those up.
+          maxAttempts = attempt + 1;
+          lookupsRefused = true;
+          sent = buildPrompt();
+          continue;
+        }
+        if (attempt === maxAttempts) break;
+        if (picturesRejected) {
           // The model cannot take pictures: ask again with a note instead, and do not send them again.
           dropped = images.length;
           images = [];
@@ -384,11 +460,20 @@ async function handleMention(
       return result;
     };
 
+    /** `ask`, with every lookup the model asks for run in between. The last round must answer. */
+    const askWithLookups = async (given: PromptInput) => {
+      for (;;) {
+        const reply = await ask(given);
+        if (reply?.kind !== 'tools' || !lookups) return reply;
+        toolRounds.push(await runLookups(lookups, reply.calls, logger));
+      }
+    };
+
     // When the keyword gate found nothing to search, the model may still ask for a search itself
     // (`SEARCH: <query>`) because it does not know. That is one more call, so it is offered only
     // while a search backend exists and this turn has no results yet.
     const offerSearch = runtime.searxngUrl !== undefined && search === undefined;
-    let result = await ask({
+    let result = await askWithLookups({
       scene,
       search,
       history,
@@ -420,13 +505,25 @@ async function handleMention(
           logger,
         );
         const context = pages === undefined ? found.text : `${found.text}\n\n${pages}`;
-        result = await ask({ scene, search: context, history, quoted, channel: channelBlock });
+        result = await askWithLookups({
+          scene,
+          search: context,
+          history,
+          quoted,
+          channel: channelBlock,
+        });
         if (result === undefined) return 'budget';
       } else {
         if (found) logger.warn(`AI chat: the web search failed (${found.reason})`);
         // Nothing found is no reason to give up: answer from what the model knows, with the doubt
         // stated, so "estimate it" still gets an estimate.
-        result = await ask({ scene, history, quoted, channel: channelBlock, searchFailed: true });
+        result = await askWithLookups({
+          scene,
+          history,
+          quoted,
+          channel: channelBlock,
+          searchFailed: true,
+        });
         if (result === undefined) return 'budget';
       }
     }

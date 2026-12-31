@@ -35,7 +35,8 @@ read text and code files attached to a question (see "Attachments").
 - The model is told where it is answering: the server, the channel (or that it is a thread), who
   asked (the nickname you have in the server) and when, and it knows the bot's own slash commands
   (names and descriptions, built from the command list), so "how do I claim my daily?" gets a real
-  answer. It cannot run commands or moderate from a chat answer.
+  answer. When staff turned on server lookups it can also look up more about the server (see
+  "Server lookups" below). It cannot run commands or moderate from a chat answer.
 - **`/explain message:<link or ID>`** asks the model about a message in the current channel (Copy
   Message Link, or its ID), in the channel, through the same limits, budget and memory as a mention (replying to its
   answer continues the conversation). It translates a message that is not in English and
@@ -48,6 +49,11 @@ read text and code files attached to a question (see "Attachments").
 - **Questions about the conversation** ("summarize the last hour", "what are they arguing about",
   "who said that", "catch me up") can read the last 25 messages of the channel, but only when staff
   turned that on with `/settings aichat context`. See "Channel context" below.
+- **Questions about the server** ("who owns this server", "who joined last", "which channel is for
+  help", "who has the most coins") can look up its members, roles, channels and coin stats, but only
+  when staff turned that on with `/settings aichat serverinfo`. Never warnings, timeouts or bans.
+  What is looked up, other members' names and IDs included, goes to the AI provider. See "Server
+  lookups" below.
 - When a question goes unanswered (the provider fails or times out, the reply cannot be posted,
   the daily budget runs out) the server's mod log gets a card, at most one per reason every
   minute. It carries the diagnostics and never any text: the number of calls (a rate limit, server
@@ -98,6 +104,8 @@ With Manage Server:
   role clears it; deleting the role clears it too. `@everyone` is refused.
 - `/settings aichat context enabled:true` lets a question about the conversation read the last 25
   messages of the channel (off by default).
+- `/settings aichat serverinfo enabled:true` lets the model look up the server's members, roles,
+  channels and coin stats to answer a question (off by default). See "Server lookups" below.
 - `/settings show` (Games and community) lists the state and warns when no API key is set.
 
 The bot needs View Channel, Send Messages (Send Messages in Threads in a thread) and Read Message
@@ -182,7 +190,8 @@ When: Thu, 10 Dec 2026 11:52:00 GMT.
 
 The time is the question's send time, not the call's, so a retry or a slow provider cannot shift
 it. Names are collapsed to one line and cut at 80 characters, so a channel name cannot rewrite the
-prompt. A channel or server the bot cannot see is left out of the block.
+prompt. A channel or server the bot cannot see is left out of the block. With server
+lookups on, the model can also ask for more about the server (see "Server lookups" below).
 
 ### Memory
 
@@ -239,8 +248,43 @@ fetches the 25 messages before it in the same channel. They are sent as data ahe
 (oldest first, one line each, 300 characters per message, 4000 in all, newest kept) and are not
 stored. Messages of other bots, webhooks and system messages are left out; this bot's own answers
 stay in. **This sends other members' messages to the third-party AI provider**, which is why it is
-opt-in per server and only for questions that need it: a plain question reads nothing. The honeypot
+opt-in per server and only for questions that need it: a plain question reads no messages. The honeypot
 channel is never read, the bot only reads the channel the question was asked in, and only when the asker could read that history themselves (Read Message History). Text inside the block cannot close it: triple quotes are replaced.
+
+### Server lookups
+
+With `/settings aichat serverinfo` on (off by default), the model can look things up in the server
+the question was asked in. It decides itself when to, and only for a person's own question: a
+mention, a follow-up or Regenerate, never `/explain` or Shorter.
+
+It can read:
+
+- the server: owner, creation date, member count, boosts, description;
+- members: finding them by name, role, join date, account age, boosting, and bot or not; and one
+  member's nickname, username, ID, roles, join date and account date;
+- roles, with their member counts;
+- channels, with their topics;
+- the coin and game stats that `/stats` and `/leaderboard` show.
+
+It cannot read warnings, timeouts, bans, notes or any other moderation history, messages, online
+status or activity, or who is in voice. It cannot change anything.
+
+A channel is listed only when the asker can view it and everyone who can read the channel the
+question was asked in can view it too, because the answer is public there. The honeypot channel is
+never listed.
+
+A question gets up to 4 rounds of lookups, with up to 6 lookups in each. Every round is one more
+model call, reserved and settled against the daily budget like any other.
+
+The member list is read from Discord in pages, up to 10,000 members (in a larger server the answers
+say the list is incomplete), and kept in memory for 5 minutes. It is not written to the database.
+
+**What a lookup returned is sent to the third-party AI provider (Refuseless)**, including names,
+IDs, roles and join dates of other members, which is why it is opt-in per server. The lookup results
+are not stored; the answer is, for 6 hours, like any answer.
+
+If the provider refuses tool calls, the bot logs `AI chat: server lookups turned off (refused)` and
+answers without them until it restarts.
 
 ### Web search
 
