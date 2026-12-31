@@ -6,7 +6,8 @@ entry per action, `member-write.ts` for the case and its outcome, `member-notify
 default, with the reason; notes never DM), `case-views.ts` for `case` and `history`, `settings-command.ts`
 for `/settings moderation dm`), channel lock state, the purge prompt (`purge-requests.ts`: held in
 memory for 2 minutes, confirmed by the same moderator, permissions checked again, one bulk delete
-keyed on the command's interaction ID), `custom-ids.ts` (`mp:*` purge buttons, `mh:*` history
+keyed on the command's interaction ID; `until` only bounds that one page of 100, and its message
+must exist in the channel before the prompt), `custom-ids.ts` (`mp:*` purge buttons, `mh:*` history
 pages, stateless and re-authorized on each press), the no-retry REST wrapper for case writes
 (`rest.ts`), the shared Discord error classifier (`discord-errors.ts`), startup recovery of cases
 left pending by a restart (`recovery.ts`, run first in `ready.ts`).

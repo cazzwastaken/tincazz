@@ -39,6 +39,7 @@ describe('prefix parser properties', () => {
         }
         parsePrefixMember('warn', line);
         parsePrefixChannel('purge', line);
+        parsePrefixChannel('purge', `until ${line}`);
       }),
     );
   });

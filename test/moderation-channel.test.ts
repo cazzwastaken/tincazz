@@ -20,8 +20,10 @@ import { moderationCases, moderationChannelLocks } from '../src/db/schema.js';
 import { beginQuarantine, endQuarantine, quarantinedText } from '../src/features/antinuke/store.js';
 import { logMod } from '../src/features/logs/index.js';
 import { modLogCard } from '../src/features/logs/mod-cards.js';
+import type { ChannelAction } from '../src/features/moderation/channel-actions.js';
 import {
   modChannelCommand,
+  purgeAction,
   purgeButton,
   runChannelAction,
 } from '../src/features/moderation/channel-command.js';
@@ -121,7 +123,9 @@ function makeChannel(id: string) {
     if (!messageId || !messages.delete(messageId)) throw unknownMessage();
   });
   const fetch = vi.fn(async (options: { limit: number } | { message: string }) => {
-    if ('limit' in options) return new Map(recent.map((entry) => [entry.id, entry]));
+    if ('limit' in options) {
+      return new Map(recent.slice(0, options.limit).map((entry) => [entry.id, entry]));
+    }
     const entry = messages.get(options.message);
     if (!entry) throw unknownMessage();
     return entry;
@@ -414,6 +418,85 @@ describe('channel moderation purge', () => {
     const pressed = await h.press('33', 'confirm');
     expect(pressed.text).toContain('Checked 2 messages');
     expect([...h.origin.messages.keys()].sort()).toEqual(['33', '34']);
+  });
+
+  describe('until a message', () => {
+    /** Real snowflake sizes, where a number would lose the last digits. */
+    const at = (n: number) => String(100_000_000_000_000_000n + BigInt(n));
+
+    it.each([
+      ['an ID', at(2)],
+      ['a link', `https://discord.com/channels/${'2'.repeat(18)}/${'3'.repeat(18)}/${at(2)}`],
+    ])('names the message in the prompt from %s, and deletes nothing yet', async (_name, until) => {
+      const h = setup();
+      // Links need full-size IDs, so give this server and channel some.
+      const channelId = '3'.repeat(18);
+      h.guild.id = '2'.repeat(18);
+      const target = makeChannel(channelId);
+      h.guild.channels.cache.set(channelId, target.channel);
+      target.show(message(at(4)), message(at(3)), message(at(2)), message(at(1)));
+      const result = await runChannelAction({
+        db,
+        guild: h.guild as never,
+        originId: channelId,
+        targetId: channelId,
+        actorId,
+        action: purgeAction(h.guild.id, channelId, { until }) as ChannelAction,
+        options: { getString: () => null } as never,
+        commandId: '90',
+      });
+      expect(JSON.stringify(result)).toContain(
+        `newer than https://discord.com/channels/${h.guild.id}/${channelId}/${at(2)}`,
+      );
+      expect(target.post).not.toHaveBeenCalled();
+    });
+
+    it('stops at the message, even one deleted before the moderator confirms', async () => {
+      const h = setup();
+      const shown = [4, 3, 2, 1].map((n) => message(at(n)));
+      h.origin.show(...shown);
+      const kept = await h.purge({ until: at(2) });
+      expect(kept.text).toContain('Checked 2 messages, submitted 2 messages');
+      expect(kept.text).not.toContain('most I check');
+      expect(h.origin.post.mock.calls[0]?.[1].body.messages).toEqual([at(4), at(3)]);
+
+      const prompt = await h.run('purge', { until: at(2) });
+      h.origin.channel.messages.fetch.mockResolvedValueOnce(
+        new Map([4, 3, 1].map((n) => [at(n), message(at(n))])),
+      );
+      await h.press(prompt.id, 'confirm');
+      expect(h.origin.post.mock.calls[1]?.[1].body.messages).toEqual([at(4), at(3)]);
+    });
+
+    it('stops at 100 messages and says there may be more', async () => {
+      const h = setup();
+      h.origin.show(...Array.from({ length: 103 }, (_, i) => message(at(103 - i))));
+      const { text } = await h.purge({ until: at(1) });
+      expect(text).toContain('Checked 100 messages, submitted 100 messages');
+      expect(text).toContain("That's the most I check at once");
+      expect(h.origin.post.mock.calls[0]?.[1].body.messages.at(-1)).toBe(at(4));
+    });
+
+    it('does not prompt for a message that is not in the channel', async () => {
+      const h = setup();
+      h.origin.show(message(at(4)), message(at(3)));
+      const { text, components } = await h.run('purge', { until: at(9) });
+      expect(text).toContain("can't find that message in <#23>");
+      expect(components).toEqual([]);
+      expect(container.moderationPurges?.size ?? 0).toBe(0);
+    });
+
+    it.each([
+      [{}, 'Choose a count'],
+      [{ count: 5, until: at(1) }, 'not both'],
+      [{ until: 'soon' }, 'Give a message link'],
+      [{ until: `https://discord.com/channels/${at(7)}/${at(8)}/${at(1)}` }, 'another server'],
+      [{ until: `${at(8)}-${at(1)}` }, `is in <#${at(8)}>`],
+    ])('refuses %o without asking Discord', async (options, reason) => {
+      const h = setup();
+      expect((await h.run('purge', options)).text).toContain(reason);
+      expect(h.origin.channel.messages.fetch).not.toHaveBeenCalled();
+    });
   });
 
   it('lets only the invoking moderator confirm, and Cancel deletes nothing', async () => {

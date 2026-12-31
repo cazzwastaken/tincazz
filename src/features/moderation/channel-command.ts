@@ -16,6 +16,7 @@ import {
 import type { Db } from '../../db/index.js';
 import { isQuarantined, quarantinedStaffText } from '../antinuke/store.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
+import { messageLinkUrl, parseMessageLink } from '../imaging/links.js';
 import { addBotText } from '../install/index.js';
 import { caseByInteraction } from './cases.js';
 import {
@@ -25,6 +26,7 @@ import {
   type ChannelAction,
   channelLimits,
   type ModerationChannel,
+  untilProblem,
 } from './channel-actions.js';
 import type { ChannelCommandAction } from './command-specs.js';
 import { encodePurgeId, type PurgeButtonId } from './custom-ids.js';
@@ -56,23 +58,48 @@ export const channelAuthority = {
   unlock: [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
 } as const;
 
+/** The purge staff asked for, by `count` or back to the `until` message, or why it is refused. */
+export function purgeAction(
+  guildId: string,
+  targetId: string,
+  { count, until, authorId }: { count?: number; until?: string; authorId?: string },
+): ChannelAction | string {
+  if (until !== undefined) {
+    if (count !== undefined) return 'Choose either a count or a message to stop at, not both.';
+    const link = parseMessageLink(until);
+    if (!link) return 'Give a message link (Copy Message Link) or ID to stop at.';
+    if (link.guildId !== null && link.guildId !== guildId) {
+      return 'That message is in another server.';
+    }
+    if (link.channelId !== null && link.channelId !== targetId) {
+      return `That message is in <#${link.channelId}>, not in <#${targetId}>. Name its channel to purge there.`;
+    }
+    return { type: 'purge', count: channelLimits.maxPurge, untilId: link.messageId, authorId };
+  }
+  if (
+    count === undefined ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > channelLimits.maxPurge
+  ) {
+    return `Choose a count between 1 and ${channelLimits.maxPurge}, or a message to stop at.`;
+  }
+  return { type: 'purge', count, authorId };
+}
+
 function parseAction(
   options: ModerationOptions,
   type: ChannelCommandAction,
+  guildId: string,
+  targetId: string,
 ): ChannelAction | string {
   switch (type) {
-    case 'purge': {
-      const count = options.getInteger('count');
-      if (
-        count === null ||
-        !Number.isInteger(count) ||
-        count < 1 ||
-        count > channelLimits.maxPurge
-      ) {
-        return `Choose a count between 1 and ${channelLimits.maxPurge}.`;
-      }
-      return { type, count, authorId: options.getUser('author')?.id };
-    }
+    case 'purge':
+      return purgeAction(guildId, targetId, {
+        count: options.getInteger('count') ?? undefined,
+        until: options.getString('until') ?? undefined,
+        authorId: options.getUser('author')?.id,
+      });
     case 'slowmode': {
       const duration = options.getString('duration');
       const ms = duration === null ? null : parseModerationDuration(duration, 'slowmode');
@@ -225,9 +252,12 @@ export interface ChannelActionPrompt {
 
 function purgePrompt(token: string, request: PendingPurge): ChannelActionPrompt {
   const from = request.authorId ? ` from <@${request.authorId}>` : '';
+  const scope = request.untilId
+    ? `the messages${from} newer than ${messageLinkUrl(request.guildId, request.targetId, request.untilId)} (the newest ${request.count} at most; that message stays)`
+    : `the newest ${request.count} ${request.count === 1 ? 'message' : 'messages'}${from}`;
   const content = [
     `**Purge <#${request.targetId}>?**`,
-    `I'll check the newest ${request.count} ${request.count === 1 ? 'message' : 'messages'}${from} and delete the ones that are not pinned and are under 14 days old, in one request.`,
+    `I'll check ${scope} and delete the ones that are not pinned and are under 14 days old, in one request.`,
     `Confirm <t:${Math.ceil(request.expiresAt / 1000)}:R> or nothing is deleted.`,
   ].join('\n');
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -278,12 +308,16 @@ export async function runChannelAction(
     // Nothing is deleted yet: check now so the prompt is not offered in vain, and again at Confirm.
     const target = await authorizeChannelAction(db, guild, actorId, originId, targetId, 'purge');
     if (typeof target === 'string') return { content: target };
+    const { untilId } = action;
+    const problem = untilId && (await untilProblem(target.channel, untilId));
+    if (problem) return { content: problem };
     const pending = {
       guildId: guild.id,
       actorId,
       originId,
       targetId,
       count: action.count,
+      untilId,
       authorId: action.authorId,
       skipIds,
       reason: reasonOf(options),
@@ -321,13 +355,12 @@ export async function modChannelCommand(
       flags: MessageFlags.Ephemeral,
     });
   }
-  const action = parseAction(interaction.options, type);
+  const { channelId: originId, guild } = interaction;
+  const targetId = interaction.options.getChannel('channel')?.id ?? originId;
+  const action = parseAction(interaction.options, type, guild.id, targetId);
   if (typeof action === 'string') {
     return interaction.reply({ content: action, flags: MessageFlags.Ephemeral });
   }
-
-  const { channelId: originId, guild } = interaction;
-  const targetId = interaction.options.getChannel('channel')?.id ?? originId;
   const actorId = interaction.user.id;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -387,6 +420,7 @@ export async function purgeButton(interaction: ButtonInteraction, db: Db, id: Pu
     const action = {
       type: 'purge',
       count: request.count,
+      untilId: request.untilId,
       authorId: request.authorId,
       skipIds: request.skipIds,
     } as const;

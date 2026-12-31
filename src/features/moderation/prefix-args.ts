@@ -1,4 +1,5 @@
 import type { Guild } from 'discord.js';
+import { parseMessageLink } from '../imaging/links.js';
 import { channelLimits } from './channel-actions.js';
 import type { ChannelCommandAction } from './command-specs.js';
 import type { MemberAction } from './member-authority.js';
@@ -31,6 +32,8 @@ export interface PrefixMemberArgs {
 export interface PrefixChannelArgs {
   /** How many of the newest messages a purge checks. */
   count: number | undefined;
+  /** The message a purge stops at (a link or an ID, as typed), instead of a count. */
+  until: string | undefined;
   /** The duration of a slowmode. */
   duration: string | undefined;
   /** The reason, as the staff wrote it. */
@@ -333,6 +336,7 @@ export function parsePrefixChannel(
   const { values, rest, cuts } = flags.value;
   const args: PrefixChannelArgs = {
     count: undefined,
+    until: undefined,
     duration: typeof values.duration === 'string' ? values.duration : undefined,
     reason: undefined,
     authorId: undefined,
@@ -340,10 +344,20 @@ export function parsePrefixChannel(
   };
   // Where the reason starts: after the count or duration, and after a channel mention if given.
   let skip = 0;
-  if (action === 'purge') {
+  if (action === 'purge' && rest[0]?.text.toLowerCase() === 'until') {
+    args.until = rest[1]?.text;
+    if (!args.until) {
+      return { ok: false, error: 'Give the link or ID of the message to stop at after `until`.' };
+    }
+    skip = 2;
+  } else if (action === 'purge') {
     const count = Number(rest[0]?.text);
     if (!rest[0] || !Number.isInteger(count) || count < 1 || count > 100) {
-      return { ok: false, error: 'Give how many messages to check: a number from 1 to 100.' };
+      return {
+        ok: false,
+        error:
+          'Give how many messages to check, from 1 to 100, or `until` and the message to stop at.',
+      };
     }
     args.count = count;
     skip = 1;
@@ -358,6 +372,17 @@ export function parsePrefixChannel(
   const named = prefixChannelId(rest[skip]?.text);
   if (named) skip++;
   args.channelId = named;
+  const [word, stop] = rest.slice(skip);
+  // `?purge 100 until <message>`: as a reason, the message staff want to stop at would be deleted.
+  if (
+    args.count !== undefined &&
+    word?.text.toLowerCase() === 'until' &&
+    !word.quoted &&
+    stop &&
+    parseMessageLink(stop.text)
+  ) {
+    return { ok: false, error: 'Give either a count or `until` and a message, not both.' };
+  }
   if (typeof values.channel === 'string') {
     const channel = prefixChannelId(values.channel);
     if (!channel) return { ok: false, error: 'Give a channel mention after `--channel`.' };

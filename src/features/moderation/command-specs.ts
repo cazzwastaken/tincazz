@@ -283,7 +283,7 @@ export const channelCommandSpecs = {
     name: 'purge',
     description: 'Check recent messages and delete them after you confirm (Manage Messages)',
     permissions: PermissionFlagsBits.ManageMessages,
-    usage: 'purge <count> [reason] [--author <user>]',
+    usage: 'purge <count | until <message>> [reason] [--author <user>]',
     kind: 'channel',
     action: 'purge',
     options: (builder) => {
@@ -295,8 +295,14 @@ export const channelCommandSpecs = {
               'How many of the newest messages to check (1-100); pinned and 14+ day old ones stay',
             )
             .setMinValue(1)
-            .setMaxValue(channelLimits.maxPurge)
-            .setRequired(true),
+            .setMaxValue(channelLimits.maxPurge),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('until')
+            .setDescription(
+              'Instead of count: a message link or ID; checks what is newer (100 at most) and keeps it',
+            ),
         )
         .addChannelOption(postingChannel)
         .addStringOption(channelReason)

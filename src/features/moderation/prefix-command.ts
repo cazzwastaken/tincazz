@@ -9,7 +9,7 @@ import type { Db } from '../../db/index.js';
 import { moderationDurationHints, parseModerationDuration } from '../duration/index.js';
 import { accents, card, cardReply, withoutActionRows } from '../ui/index.js';
 import type { ChannelAction } from './channel-actions.js';
-import { cachedChannelProblem, runChannelAction } from './channel-command.js';
+import { cachedChannelProblem, purgeAction, runChannelAction } from './channel-command.js';
 import type { ChannelCommandAction } from './command-specs.js';
 import { authorizeModerator, type MemberAction, moderatorProblem } from './member-authority.js';
 import { runMemberAction } from './member-command.js';
@@ -127,7 +127,7 @@ export async function runChannelPrefix(
 ) {
   const guild = message.guild;
   if (!guild) return message.reply(channelCard(accents.error, 'Run this command in a server.'));
-  const parsed = channelActionOf(action, args);
+  const parsed = channelActionOf(action, args, guild.id, args.channelId ?? message.channelId);
   if (typeof parsed === 'string') {
     return message.reply(channelCard(accents.error, parsed));
   }
@@ -168,12 +168,12 @@ export async function runChannelPrefix(
 function channelActionOf(
   action: ChannelCommandAction,
   args: PrefixChannelArgs,
+  guildId: string,
+  targetId: string,
 ): ChannelAction | string {
   switch (action) {
     case 'purge':
-      return args.count === undefined
-        ? 'Give how many messages to check: a number from 1 to 100.'
-        : { type: 'purge', count: args.count, authorId: args.authorId };
+      return purgeAction(guildId, targetId, args);
     case 'slowmode': {
       const ms =
         args.duration === undefined ? null : parseModerationDuration(args.duration, 'slowmode');
