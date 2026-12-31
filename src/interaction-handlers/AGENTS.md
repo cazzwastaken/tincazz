@@ -46,5 +46,6 @@ Scope: `server` handlers extend `ServerInteractionHandler`; `utility` ones are i
 | `ticket-form.ts`             | The ticket intake form                                                           | `server`  |
 | `ticket-controls.ts`         | Claim, Unclaim and Close in a ticket                                             | `server`  |
 | `ticket-close-form.ts`       | The close reason form                                                            | `server`  |
+| `welcome-components.ts`      | The setup welcome's menu and buttons, which open a private setup card            | `server`  |
 
 `quote-restyle.ts` is a server handler although quotes work elsewhere: it fetches the message again.

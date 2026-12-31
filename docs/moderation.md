@@ -8,16 +8,37 @@ members pick themselves: [Role panels](role-panels.md).
 
 ## Guided server setup
 
-When Tincazz joins a server, it welcomes it once with a short card in the server's system channel
-(where Discord announces new members), or by DM to the server owner when it can't post there or
-there is none. The card points to `/setup` and `/help` and lists the permissions the bot is
-missing, by the features they block. It pings nobody, comes a few seconds after the join (Discord
-gives the bot its role just after), and is not sent when the bot is added back within the 30 days
-a server's data is kept, nor for a server that added the bot while it was offline.
+When Tincazz joins a server, it welcomes it once with a card in the server's system channel (where
+Discord announces new members). Pick what the server is for, or press **Quick setup** or **More
+options**: each opens a private setup card for whoever pressed it, and needs **Manage Server**. The
+card pings only the person who added the bot (when it has View Audit Log) and lists any permissions
+it is missing, by the features they block.
+
+When it can't post there or there is no system channel, the server owner gets a DM pointing to
+`/setup` instead. The welcome comes a few seconds after the join (Discord gives the bot its role just
+after), and is not sent when the bot is added back within the 30 days a server's data is kept, nor
+for a server that added the bot while it was offline.
 
 Run `/setup` in the server with **Manage Server**. The card is private and only the person who
 opened it can use its controls. Opening it, picking a destination, pressing **Next**, or
 finishing does not change any settings.
+
+The card opens on **Quick setup**. Tick what you want and press **Turn on**:
+
+- **AI chat**, in every channel or one you choose. Questions go to an AI provider
+  ([AI chat](ai-chat.md)). It is listed only when the bot has an API key.
+- **AI server lookups**, which let AI chat send members, roles, channels and stats to its provider.
+  Never ticked for you.
+- **Staff logs**: every log without a channel yet goes to the one you choose, or beside the logs
+  already set. With neither, Tincazz creates a private `#tincazz-logs` that you, administrators and
+  roles with Manage Server can see (it needs Manage Channels).
+- **Join and leave log** and **Deleted message log** (without the text), both in the mod log.
+
+Choosing what the server is for ticks a suggested set, and on a server with nothing set up a
+recommended set starts ticked. The page only turns things on: what is on already is not listed, and
+`/settings` turns it off.
+
+**More options** opens the rest, page by page:
 
 1. **Logs:** The page starts with the bot's own standing: the server-level permissions it is
    missing, grouped by the features they block (with its invite link, which grants them again),
@@ -653,8 +674,9 @@ staff permissions minimal and `/antinuke status` free of warnings.
 ## Permissions
 
 Every permission the bot uses, with its invite link and what each one is for, is in the README's
-[Add it to your server](../README.md#add-it-to-your-server); the first page of `/setup` shows which
-ones it lacks. This table is what each moderation action needs, from staff and from the bot.
+[Add it to your server](../README.md#add-it-to-your-server); **More options** in
+`/setup` shows which ones it lacks. This table is what each moderation action needs, from staff and
+from the bot.
 
 | Action                                 | Staff permission                                                   | Bot permission                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |

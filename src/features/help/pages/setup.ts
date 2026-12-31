@@ -32,11 +32,12 @@ function page(prefix: string): HelpPageContent {
     body: [
       [
         '### When Tincazz joins',
-        "It posts one welcome card in the server's system channel (or DMs the owner when it can't), with the permissions it is missing and a pointer to `/setup`. It pings nobody.",
+        "It posts one welcome card in the server's system channel, with a menu and buttons that open a private setup for staff with Manage Server. It pings only who added it. When it can't post there, it DMs the owner.",
       ].join('\n'),
       [
         '### `/setup`',
         'With Manage Server, run `/setup` for a private guided setup only you can use. Opening it and moving between pages change nothing; only its apply buttons do.',
+        '**Quick setup** comes first: tick AI chat, staff logs, the join log and the deleted message log, then press **Turn on**. It can create a private log channel for you. **More options** opens the rest:',
         "1. **Logs:** first the bot's missing permissions, by what they block, and where its role sits. Then pick the **mod**, **config** and **economy** log channels (one for all, or each its own).",
         '2. **Message logging:** off, deleted messages, or edits and deletions with their text (mod log only).',
         '3. **Optional pages:** each feature with its state and the command that sets it up. Turn on **ban appeals** (a private channel and an optional ping role) and create a **ticket panel** (a channel, a staff role, threads or channels) right in the card.',
