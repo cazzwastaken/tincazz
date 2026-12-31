@@ -123,7 +123,12 @@ const builders: Record<string, (server: string) => string> = {
     shown(singleAlertCard(tamperFacts(server), { available: true, text: 'gone' })),
   'log tamper bulk alert': (server) => shown(bulkAlertCard(tamperFacts(server), 1, [])),
   'setup welcome to the owner': (server) =>
-    shown(welcomeCard({ permissions: { has: () => false }, roleAtBottom: true }, '1', server)),
+    shown(
+      welcomeCard({ permissions: { has: () => false }, roleAtBottom: true }, '1', {
+        server,
+        image: true,
+      }),
+    ),
   'ticket closed': (server) =>
     shown(ticketClosedDm(server, { id: 3, closeReason: 'Solved.' }, 'Support', 'ticket-3.txt')),
   'giveaway winner': (server) => cardText(winnerDm(giveawayView, giveawayWinner, server)),

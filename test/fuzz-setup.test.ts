@@ -4,6 +4,8 @@ import { ticketModes } from '../src/db/schema.js';
 import {
   decodeSetupId,
   encodeSetupId,
+  quickFeatures,
+  quickPresets,
   type SetupAction,
   setupControls,
   setupPages,
@@ -21,6 +23,24 @@ const action: fc.Arbitrary<SetupAction> = fc.oneof(
   fc.record({
     kind: fc.constantFrom('tkPanel' as const, 'tkStaff' as const, 'tkMode' as const),
     draft: fc.record({ mode, channelId: snowflake, roleId: snowflake }, { requiredKeys: ['mode'] }),
+  }),
+  fc.record({
+    kind: fc.constantFrom(
+      'qkUse' as const,
+      'qkPick' as const,
+      'qkLog' as const,
+      'qkAi' as const,
+      'qkGo' as const,
+    ),
+    draft: fc.record(
+      {
+        preset: fc.constantFrom(...quickPresets),
+        features: fc.subarray([...quickFeatures]),
+        logChannelId: snowflake,
+        aiChannelId: snowflake,
+      },
+      { requiredKeys: ['features'] },
+    ),
   }),
   fc.record({
     kind: fc.constant('tkCreate' as const),
@@ -65,7 +85,20 @@ describe('setup component IDs', () => {
 
   it('decodes only IDs it would encode itself, into a known control', async () => {
     const kinds = Object.keys(setupControls);
-    const token = fc.constantFrom('', '7', '42', 'x', 't', 'c', 'all', 'mod', 'tickets', 'thread');
+    const token = fc.constantFrom(
+      '',
+      '7',
+      '42',
+      'x',
+      't',
+      'c',
+      'all',
+      'mod',
+      'tickets',
+      'thread',
+      'f',
+      'v',
+    );
     await fc.assert(
       fc.property(
         fc.constantFrom(...kinds, 'unknown'),
@@ -97,6 +130,13 @@ describe('setup component IDs', () => {
     'su:1:1:2:apApply::5',
     'su:1:1:2:apPing:abc:',
     'su:1:1:2:apChannel:4',
+    // A quick draft needs a known server kind (or none), a feature digit and both channel fields.
+    'su:1:1:2:qkGo:x:1::',
+    'su:1:1:2:qkGo:f:w::',
+    'su:1:1:2:qkGo:f:::',
+    'su:1:1:2:qkGo:f:01::',
+    'su:1:1:2:qkGo:f:1:',
+    'su:1:1:2:qkLog:f:1:abc:',
   ])('rejects %s', (id) => {
     expect(decodeSetupId(id)).toBeUndefined();
   });

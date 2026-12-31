@@ -24,6 +24,10 @@ export function botStanding(
   return { permissions: me.permissions, roleAtBottom: givable };
 }
 
+/** Whether anything about the bot's own role keeps features from working. */
+export const standingHasProblem = ({ permissions, roleAtBottom }: BotStanding) =>
+  !permissions || roleAtBottom || missingBotPermissions(permissions).length > 0;
+
 /**
  * What the bot lacks, grouped by the features it blocks, and where its role must sit: the top of
  * the first setup page and the welcome card.

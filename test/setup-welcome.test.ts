@@ -1,12 +1,18 @@
 import { container } from '@sapphire/framework';
-import { Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  Collection,
+  Events,
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+} from 'discord.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../src/client.js';
 import { closeDatabase } from '../src/db/index.js';
 import { markGuildDeparted } from '../src/features/guilds/index.js';
 import { botPermissionBits, inviteUrl, permissionAreas } from '../src/features/install/index.js';
-import { welcomeDelayMs, welcomeGuild } from '../src/features/setup/index.js';
-import { cardText } from './support/card.js';
+import { welcomeControls, welcomeDelayMs, welcomeGuild } from '../src/features/setup/index.js';
+import { cardButtons, cardText } from './support/card.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 
@@ -21,6 +27,8 @@ interface WorldOptions {
   channelBits?: bigint | null;
   /** Whether the bot is still in the server when the welcome runs. */
   present?: boolean;
+  /** Who the audit log says added the bot; null when it cannot be read. */
+  adder?: string | null;
 }
 
 function world({
@@ -28,6 +36,7 @@ function world({
   bits = botPermissionBits,
   channelBits = PermissionsBitField.All,
   present = true,
+  adder = '21',
 }: WorldOptions = {}) {
   const member = (permissions: bigint) => ({
     id: 'me',
@@ -43,6 +52,15 @@ function world({
     name: 'Test Server',
     ownerId,
     available: true,
+    fetchAuditLogs: vi.fn(async (_options: unknown) => {
+      if (adder === null) throw new Error('Missing Permissions');
+      return {
+        entries: new Collection([
+          ['2', { targetId: 'other-bot', executorId: '99' }],
+          ['1', { targetId: 'me', executorId: adder }],
+        ]),
+      };
+    }),
     systemChannel:
       channelBits === null
         ? null
@@ -80,7 +98,7 @@ afterEach(() => {
 });
 
 describe('setup welcome', () => {
-  it('posts in the system channel when it can, pinging nobody, after reading its role', async () => {
+  it('posts in the system channel when it can, pinging only who added it, after reading its role', async () => {
     const w = world();
     expect(await welcomeGuild(w.guild as never)).toBe('channel');
     expect(w.guild.members.fetchMe).toHaveBeenCalledExactlyOnceWith({ force: true });
@@ -89,15 +107,41 @@ describe('setup welcome', () => {
     const sent = w.send.mock.calls[0]?.[0];
     expect(sent).toMatchObject({
       flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { parse: [] },
+      allowedMentions: { parse: [], users: ['21'] },
+      files: [{ name: 'welcome.png' }],
     });
     const text = cardText(sent);
-    expect(text).toContain('Thanks for adding Tincazz');
-    expect(text).toContain('`/setup`');
+    expect(text).toMatch(/^<@21>\n## 👋 Hey, I'm Tincazz/);
+    expect(text).toContain('Only members with **Manage Server**');
     expect(text).toContain('`/help`');
-    expect(text).toContain('I have every permission Tincazz uses');
+    // Nothing is missing, so nothing is said about permissions.
+    expect(text).not.toContain('permissions');
     expect(text).not.toContain(inviteUrl(appId));
-    expect(text).not.toMatch(/<@|@everyone|@here/);
+    expect(cardButtons(sent)).toEqual([welcomeControls.quick, welcomeControls.more]);
+    expect(JSON.stringify(sent)).toContain(welcomeControls.use);
+    expect(JSON.stringify(sent)).toContain('attachment://welcome.png');
+  });
+
+  it.each([
+    ['the audit log cannot be read', { adder: null }],
+    ['it lacks View Audit Log', { bits: botPermissionBits & ~PermissionFlagsBits.ViewAuditLog }],
+  ])('pings nobody when %s', async (_case, options) => {
+    const w = world(options);
+    expect(await welcomeGuild(w.guild as never)).toBe('channel');
+    const sent = w.send.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({ allowedMentions: { parse: [], users: [] } });
+    expect(cardText(sent)).not.toContain('<@');
+  });
+
+  it('leaves the banner out where it cannot attach files', async () => {
+    const w = world({
+      channelBits: PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages,
+    });
+    expect(await welcomeGuild(w.guild as never)).toBe('channel');
+    const sent = w.send.mock.calls[0]?.[0];
+    expect(sent).not.toHaveProperty('files');
+    expect(JSON.stringify(sent)).not.toContain('attachment://');
+    expect(cardButtons(sent)).toHaveLength(2);
   });
 
   it('lists what missing permissions block, with the invite link that grants them', async () => {
@@ -124,6 +168,9 @@ describe('setup welcome', () => {
     const text = cardText(sent);
     expect(text).toContain('Tincazz was added to Test Server');
     expect(text).toContain('`/setup`');
+    // Setup needs the server, so a DM has nothing to press.
+    expect(cardButtons(sent)).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('wel:1:');
   });
 
   it('DMs the owner when the channel post fails, and logs when neither works', async () => {

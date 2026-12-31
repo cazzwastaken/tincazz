@@ -160,7 +160,8 @@ src/
   preconditions/  `BotInServer.ts`: global, refuses non-utility commands without the bot
   interaction-handlers/  * component and modal handlers
   listeners/      * Discord and Sapphire event listeners
-assets/           `fonts/` (OFL), `petpet/` hand sprites, `effects/` CC0 overlay sheets
+assets/           `fonts/` (OFL), `petpet/` hand sprites, `effects/` CC0 overlay sheets,
+                  `onboarding/` the welcome banner
 drizzle/          generated SQL migrations, committed and shipped in the image
 scripts/          what `pnpm test:changed`, `db:generate` and `db:regenerate` run, and the nightly
                   fuzz report; run by tsx, never shipped

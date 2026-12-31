@@ -18,9 +18,14 @@ import {
 } from '../features/settings/log-settings.js';
 import {
   appealsChannelTypes,
+  applyQuickSetup,
   applySetupAppeals,
   createSetupTicketPanel,
   decodeSetupId,
+  presetDraft,
+  quickChannelTypes,
+  quickFeatures,
+  quickPresets,
   type SetupControl,
   type SetupState,
   setupCard,
@@ -80,7 +85,9 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
       message.author.id !== interaction.applicationId ||
       message.channelId !== interaction.channelId ||
       !message.flags.has(MessageFlags.Ephemeral) ||
-      original?.type !== InteractionType.ApplicationCommand ||
+      // Opened by `/setup`, or by a press on the welcome.
+      (original?.type !== InteractionType.ApplicationCommand &&
+        original?.type !== InteractionType.MessageComponent) ||
       original.id !== control.originId ||
       original.user.id !== user.id ||
       original.originalResponseMessageId !== null
@@ -139,6 +146,44 @@ export class SetupComponentsHandler extends ServerInteractionHandler {
         case 'mode':
           state.page = 'messages';
           notice = await updateMessageLogging(context, value);
+          break;
+        case 'qkUse': {
+          state.page = 'quick';
+          const preset = quickPresets.find((choice) => choice === value);
+          state.quick = preset ? { ...action.draft, ...presetDraft(preset) } : action.draft;
+          if (!preset) notice = { ok: false, text: 'Pick what this server is for.' };
+          break;
+        }
+        case 'qkPick':
+          state.page = 'quick';
+          state.quick = {
+            ...action.draft,
+            features: quickFeatures.filter((feature) => values.includes(feature)),
+          };
+          break;
+        case 'qkLog':
+        case 'qkAi': {
+          state.page = 'quick';
+          const channelId = setupChannelChoice(guild, value, quickChannelTypes);
+          if (values.length > 0 && !channelId) {
+            state.quick = action.draft;
+            notice = { ok: false, text: invalidLogChannel };
+          } else {
+            // An emptied select goes back to its default.
+            state.quick = {
+              ...action.draft,
+              [action.kind === 'qkLog' ? 'logChannelId' : 'aiChannelId']: channelId,
+            };
+          }
+          break;
+        }
+        case 'qkGo':
+          state.page = 'quick';
+          notice = await applyQuickSetup(context, action.draft, (message) =>
+            this.container.logger.warn(message),
+          );
+          // What failed stays ticked; what is on now leaves the list.
+          state.quick = notice.ok ? { ...action.draft, features: [] } : action.draft;
           break;
         case 'group': {
           const group = setupGroups.find((choice) => choice === value);

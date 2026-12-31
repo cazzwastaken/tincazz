@@ -27,7 +27,13 @@ import {
   messageLogsMode,
   setLogChannel,
 } from '../src/features/settings/store.js';
-import { decodeSetupId, type SetupAction } from '../src/features/setup/index.js';
+import {
+  decodeSetupId,
+  quickPresets,
+  type SetupAction,
+  setupControls,
+  welcomeControls,
+} from '../src/features/setup/index.js';
 import { testDatabase } from './support/db.js';
 import { testEnv } from './support/env.js';
 import { makeButton, makeChatInput, makeMe } from './support/interaction.js';
@@ -102,7 +108,7 @@ afterEach(() => {
   closeDatabase(container.db);
 });
 
-async function open(guild: TestGuild, permissions: bigint = manage) {
+async function openQuick(guild: TestGuild, permissions: bigint = manage) {
   const interaction = makeChatInput(client, {
     commandName: 'setup',
     userId: actorId,
@@ -112,6 +118,13 @@ async function open(guild: TestGuild, permissions: bigint = manage) {
   client.emit(Events.InteractionCreate, interaction as never);
   await vi.waitFor(() => expect(interaction.reply).toHaveBeenCalledOnce());
   return { card: (interaction.reply.mock.calls as unknown as [[Reply]])[0][0] };
+}
+
+/** Opens `/setup` and moves on to its logs page; a refusal has nowhere to go. */
+async function open(guild: TestGuild, permissions: bigint = manage) {
+  const { card } = await openQuick(guild, permissions);
+  if (controls(card).length === 0) return { card };
+  return { card: (await press(guild, customId(card, 'page', 'logs'))).card };
 }
 
 function controls(card: Reply) {
@@ -146,6 +159,8 @@ interface PressOptions {
   authorId?: string;
   guild?: TestGuild | null;
   duringDefer?: () => void;
+  /** Opened from the welcome instead of `/setup`. */
+  fromWelcome?: boolean;
 }
 
 async function press(
@@ -155,7 +170,8 @@ async function press(
   options: PressOptions = {},
 ) {
   const action = decodeSetupId(id)?.action.kind;
-  const button = action === 'page' || action === 'apply';
+  const control = action && setupControls[action];
+  const button = control === 'button';
   const base = makeButton(client, {
     customId: id,
     userId: options.who ?? actorId,
@@ -171,8 +187,8 @@ async function press(
     memberPermissions: new PermissionsBitField(options.permissions ?? manage),
     isMessageComponent: () => true,
     isButton: () => button,
-    isStringSelectMenu: () => !button && action !== 'channel',
-    isChannelSelectMenu: () => action === 'channel',
+    isStringSelectMenu: () => control === 'string',
+    isChannelSelectMenu: () => control === 'channel',
     isRoleSelectMenu: () => false,
     isAnySelectMenu: () => !button,
     values,
@@ -183,7 +199,9 @@ async function press(
       channelId: base.channelId,
       flags: new MessageFlagsBitField(options.ephemeral === false ? 0 : MessageFlags.Ephemeral),
       interactionMetadata: {
-        type: InteractionType.ApplicationCommand,
+        type: options.fromWelcome
+          ? InteractionType.MessageComponent
+          : InteractionType.ApplicationCommand,
         id: options.originalId ?? '42',
         user: { id: actorId },
         originalResponseMessageId: null,
@@ -229,8 +247,8 @@ describe('/setup', () => {
   it('opens privately, and selection, navigation, finishing and reopening are read-only', async () => {
     const channel = fakeChannel('50');
     const guild = fakeGuild([channel]);
+    expect((await openQuick(guild)).card.flags & MessageFlags.Ephemeral).toBeTruthy();
     const { card } = await open(guild);
-    expect(card.flags & MessageFlags.Ephemeral).toBeTruthy();
     expect(JSON.stringify(card)).toContain('Setup · 1. Logs');
     expect(JSON.stringify(card)).toContain('I have every permission Tincazz uses');
     const selected = await selectChannel(guild, card, '50');
@@ -560,5 +578,63 @@ describe('/setup', () => {
     expect(community).toContain('`/settings aichat set`');
     expect(community).toContain('This bot has no API key, so AI chat never answers');
     expect(rows()).toEqual(before);
+  });
+
+  it('opens on the quick page, whose choices write nothing until Turn on', async () => {
+    const channel = fakeChannel('50');
+    const guild = fakeGuild([channel]);
+    client.channels.cache.set(channel.id, channel as never);
+    let { card } = await openQuick(guild);
+    expect(JSON.stringify(card)).toContain('Quick setup');
+    ({ card } = await press(guild, customId(card, 'qkUse'), ['support']));
+    ({ card } = await press(guild, customId(card, 'qkPick'), ['logs', 'joins']));
+    const bad = await press(guild, customId(card, 'qkLog'), ['51']);
+    expect(JSON.stringify(bad.card)).toContain('Pick a text or announcement channel');
+    ({ card } = await press(guild, customId(card, 'qkLog'), ['50']));
+    expect(rows()).toEqual([]);
+    expect(channel.send).not.toHaveBeenCalled();
+    const done = await press(guild, customId(card, 'qkGo'), [], { fromWelcome: true });
+    expect(destinations()).toEqual(['50', '50', '50']);
+    const text = JSON.stringify(done.card);
+    expect(text).toContain('🟢 Join and leave log');
+    expect(text).toContain('/tickets setup');
+  });
+});
+
+describe('welcome controls', () => {
+  async function pressWelcome(id: string, values: string[] = [], permissions = manage) {
+    const base = makeButton(client, { customId: id, userId: actorId });
+    const interaction = {
+      ...base,
+      guild: fakeGuild(),
+      memberPermissions: new PermissionsBitField(permissions),
+      isButton: () => values.length === 0,
+      isStringSelectMenu: () => values.length > 0,
+      values,
+    };
+    const handler = client.stores.get('interaction-handlers').get('welcome-components');
+    const parsed = await handler?.parse(interaction as never);
+    if (!parsed?.isSome()) return undefined;
+    await handler?.run(interaction as never, parsed.unwrap() as never);
+    return base.reply.mock.calls[0]?.[0] as Reply | undefined;
+  }
+
+  it('open a private setup card for whoever pressed, and refuse without Manage Server', async () => {
+    const quick = await pressWelcome(welcomeControls.quick);
+    expect((quick?.flags ?? 0) & MessageFlags.Ephemeral).toBeTruthy();
+    expect(JSON.stringify(quick)).toContain('Quick setup');
+    expect(JSON.stringify(await pressWelcome(welcomeControls.more))).toContain('Setup · 1. Logs');
+    for (const preset of quickPresets) {
+      const card = await pressWelcome(welcomeControls.use, [preset]);
+      if (!card) throw new Error('No card');
+      const action = decodeSetupId(customId(card, 'qkGo'))?.action;
+      expect(action).toMatchObject({ kind: 'qkGo', draft: { preset } });
+    }
+    const denied = await pressWelcome(welcomeControls.quick, [], 0n);
+    expect(JSON.stringify(denied)).toContain('Manage Server');
+    if (denied) expect(controls(denied)).toEqual([]);
+    expect(await pressWelcome('wel:2:quick')).toBeUndefined();
+    expect(await pressWelcome(welcomeControls.use, ['bogus'])).toBeUndefined();
+    expect(rows()).toEqual([]);
   });
 });

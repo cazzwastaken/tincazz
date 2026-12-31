@@ -32,6 +32,7 @@ import { appealsChannelTypes, ticketPanelChannelTypes } from './apply.js';
 import {
   type AppealsDraft,
   encodeSetupId,
+  type QuickDraft,
   type SetupGroup,
   type SetupOrigin,
   type SetupPage,
@@ -40,6 +41,7 @@ import {
   type TicketsDraft,
 } from './custom-ids.js';
 import { type BotStanding, botStanding, permissionLines } from './preflight.js';
+import { quickCard } from './quick.js';
 
 export const setupNeedsManageServer = 'You need the Manage Server permission to use `/setup`.';
 export const setupNeedsServer = 'Run `/setup` in a server where Tincazz is available.';
@@ -47,6 +49,8 @@ export const setupNeedsServer = 'Run `/setup` in a server where Tincazz is avail
 export interface SetupState {
   page: SetupPage;
   draft?: { route: LogRoute; channelId?: string };
+  /** The quick page's choices; none: nothing chosen yet. */
+  quick?: QuickDraft;
   /** The tickets page's quick start choices; none: nothing chosen yet. */
   tickets?: TicketsDraft;
   /** The moderation page's appeals choices; none: the current settings. */
@@ -85,7 +89,7 @@ const actionButton = (origin: SetupOrigin, page: SetupPage, label: string, style
     .setLabel(label)
     .setStyle(style);
 
-function navigation(origin: SetupOrigin, page: Exclude<SetupPage, 'done'>) {
+function navigation(origin: SetupOrigin, page: Exclude<SetupPage, 'quick' | 'done'>) {
   const index = setupPages.indexOf(page);
   const row = new ActionRowBuilder<ButtonBuilder>();
   const back = setupPages[index - 1];
@@ -649,7 +653,7 @@ function finishCard(view: SettingsView, { permissions }: BotStanding) {
     ...(permissions ? [] : ["I couldn't read my own permissions in this server"]),
     ...(missing.length > 0
       ? [
-          `Missing bot permissions: ${missing.map(({ name }) => `**${name}**`).join(', ')}. The first page of \`/setup\` shows what they block`,
+          `Missing bot permissions: ${missing.map(({ name }) => `**${name}**`).join(', ')}. **More options** in \`/setup\` shows what they block`,
         ]
       : []),
     ...settingsSections.flatMap((section) => section.problems(view)),
@@ -694,14 +698,16 @@ export function setupCard(
     includeCoverage: page === 'done' || (page === 'messages' && !notice?.ok),
   });
   // Bot permissions and role position are read again on every render.
-  if (page === 'done') return finishCard(view, botStanding(guild, guild.members.me));
+  const standing = botStanding(guild, guild.members.me);
+  if (page === 'done') return finishCard(view, standing);
+  if (page === 'quick') return quickCard(view, guild, origin, standing, state.quick, notice);
   const body =
     page === 'logs'
       ? logsCard(
           view,
           origin,
           draft,
-          permissionLines(botStanding(guild, guild.members.me), guild.client.application.id),
+          permissionLines(standing, guild.client.application.id),
           notice,
         )
       : page === 'messages'

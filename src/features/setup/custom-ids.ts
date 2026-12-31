@@ -4,7 +4,7 @@ import type { LogRoute } from '../settings/log-settings.js';
 
 export const setupRoutes = ['all', ...logKinds] as const;
 export const setupGroups = ['moderation', 'protection', 'members', 'community', 'tickets'] as const;
-export const setupPages = ['logs', 'messages', ...setupGroups, 'done'] as const;
+export const setupPages = ['quick', 'logs', 'messages', ...setupGroups, 'done'] as const;
 export type SetupGroup = (typeof setupGroups)[number];
 export type SetupPage = (typeof setupPages)[number];
 
@@ -26,11 +26,36 @@ export interface AppealsDraft {
   roleId?: string;
 }
 
+/** What the quick page can turn on, in the order it lists them. */
+export const quickFeatures = ['ai', 'lookups', 'logs', 'joins', 'deleted'] as const;
+export type QuickFeature = (typeof quickFeatures)[number];
+export const quickPresets = ['friends', 'community', 'creator', 'support'] as const;
+export type QuickPreset = (typeof quickPresets)[number];
+
+/** The quick page's choices: the kind of server, what to turn on and where. */
+export interface QuickDraft {
+  preset?: QuickPreset;
+  features: QuickFeature[];
+  /** None: the log channel in use, or a new one. */
+  logChannelId?: string;
+  /** None: every channel. */
+  aiChannelId?: string;
+}
+
+/** The welcome's controls. Anyone may press them on a public card, so they carry no choices. */
+export const welcomeControls = {
+  use: 'wel:1:use',
+  quick: 'wel:1:quick',
+  more: 'wel:1:more',
+} as const;
+
 export type SetupAction =
   | { kind: 'page'; page: SetupPage }
   | { kind: 'channel'; route: LogRoute }
   | { kind: 'apply'; route: LogRoute; channelId: string }
   | { kind: 'route' | 'mode' | 'group' }
+  // The quick page's server kind, features, log channel and AI channel, then its Turn on button.
+  | { kind: (typeof quickKinds)[number]; draft: QuickDraft }
   // The tickets page's channel, staff role and mode selects, then its Create button.
   | { kind: 'tkPanel' | 'tkStaff' | 'tkMode'; draft: TicketsDraft }
   | { kind: 'tkCreate'; draft: Required<TicketsDraft> }
@@ -46,15 +71,20 @@ export const setupControls = {
   apply: 'button',
   tkCreate: 'button',
   apApply: 'button',
+  qkGo: 'button',
   channel: 'channel',
   tkPanel: 'channel',
   apChannel: 'channel',
+  qkLog: 'channel',
+  qkAi: 'channel',
   tkStaff: 'role',
   apPing: 'role',
   route: 'string',
   mode: 'string',
   group: 'string',
   tkMode: 'string',
+  qkUse: 'string',
+  qkPick: 'string',
 } as const satisfies Record<SetupKind, 'button' | 'channel' | 'role' | 'string'>;
 
 export const setupSnowflake = /^\d{1,20}$/;
@@ -66,6 +96,15 @@ export interface SetupControl extends SetupOrigin {
 /** One letter per ticket mode, so a full tickets draft fits in a custom ID. */
 const modeCodes = { thread: 't', channel: 'c' } as const satisfies Record<TicketMode, string>;
 
+/** One letter per server kind and one base 32 digit for the features, for the same reason. */
+const presetCodes = {
+  friends: 'f',
+  community: 'c',
+  creator: 'r',
+  support: 's',
+} as const satisfies Record<QuickPreset, string>;
+
+const quickKinds = ['qkUse', 'qkPick', 'qkLog', 'qkAi', 'qkGo'] as const;
 const ticketKinds = ['tkPanel', 'tkStaff', 'tkMode', 'tkCreate'] as const;
 const appealKinds = ['apChannel', 'apPing', 'apApply'] as const;
 
@@ -91,6 +130,18 @@ export function encodeSetupId({ actorId, originId }: SetupOrigin, action: SetupA
     case 'apApply': {
       const { channelId = '', roleId = '' } = action.draft;
       return `${prefix}:${channelId}:${roleId}`;
+    }
+    case 'qkUse':
+    case 'qkPick':
+    case 'qkLog':
+    case 'qkAi':
+    case 'qkGo': {
+      const { preset, features, logChannelId = '', aiChannelId = '' } = action.draft;
+      const mask = quickFeatures.reduce(
+        (bits, feature, i) => (features.includes(feature) ? bits | (1 << i) : bits),
+        0,
+      );
+      return `${prefix}:${preset ? presetCodes[preset] : ''}:${mask.toString(32)}:${logChannelId}:${aiChannelId}`;
     }
     default:
       return prefix;
@@ -136,6 +187,27 @@ function decodeAppealsAction(
   if (channel.id) return { kind, draft: { channelId: channel.id, ...chosen({}, role) } };
 }
 
+function decodeQuickAction(
+  kind: (typeof quickKinds)[number],
+  [code, digit, logId, aiId, ...extra]: string[],
+): SetupAction | undefined {
+  const preset = quickPresets.find((value) => presetCodes[value] === code);
+  const log = optionalId(logId);
+  const ai = optionalId(aiId);
+  if ((!preset && code !== '') || !digit || !/^[0-9a-v]$/.test(digit)) return;
+  if (!log || !ai || extra.length) return;
+  const mask = Number.parseInt(digit, 32);
+  return {
+    kind,
+    draft: {
+      ...(preset ? { preset } : {}),
+      features: quickFeatures.filter((_, i) => mask & (1 << i)),
+      ...(log.id ? { logChannelId: log.id } : {}),
+      ...(ai.id ? { aiChannelId: ai.id } : {}),
+    },
+  };
+}
+
 /** The logs, message logging and navigation controls. */
 function decodeLogsAction(
   kind: string | undefined,
@@ -166,10 +238,13 @@ export function decodeSetupId(id: string): SetupControl | undefined {
   const origin = { actorId, originId };
   const ticketKind = ticketKinds.find((value) => value === kind);
   const appealKind = appealKinds.find((value) => value === kind);
-  const action = ticketKind
-    ? decodeTicketsAction(ticketKind, args)
-    : appealKind
-      ? decodeAppealsAction(appealKind, args)
-      : decodeLogsAction(kind, args);
+  const quickKind = quickKinds.find((value) => value === kind);
+  const action = quickKind
+    ? decodeQuickAction(quickKind, args)
+    : ticketKind
+      ? decodeTicketsAction(ticketKind, args)
+      : appealKind
+        ? decodeAppealsAction(appealKind, args)
+        : decodeLogsAction(kind, args);
   return action ? { ...origin, action } : undefined;
 }

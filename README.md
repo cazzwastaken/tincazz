@@ -131,11 +131,13 @@ global rate limit keep the cost bounded. See [AI chat](docs/ai-chat.md).
 
 ### Server setup
 
-- `/setup`: a private guided setup for staff with Manage Server. It starts with the bot
-  permissions Tincazz is missing and where its role sits, then sets log channels and message
-  logging, shows the optional features and the bot permissions they need, turns on ban appeals and
+- `/setup`: a private guided setup for staff with Manage Server. Its first page turns on AI chat,
+  staff logs and the join and deleted message logs in one press, and can create a private log
+  channel. **More options** shows the bot permissions Tincazz is missing and where its role sits,
+  then sets log channels and message logging, shows the optional features and the bot permissions they need, turns on ban appeals and
   creates a ticket panel right in the card, and ends with a summary of what is on and what needs
-  attention. A server that adds Tincazz gets a short welcome pointing to it. See
+  attention. A server that adds Tincazz gets a welcome card with a menu and
+  buttons that open it. See
   [server setup](docs/moderation.md#guided-server-setup).
 - `/settings`: the server's command prefix (`prefix set|clear`), three log channels (mod, config, economy), opt-in
   [message logs](docs/moderation.md#message-logging-and-privacy) of edits and deletions, join
@@ -282,9 +284,10 @@ For a server admin adding a Tincazz someone already runs. To run your own, start
    Untick the ones for features you won't use. Discord only lets a bot deny a permission in a
    channel (as `/lock` does) when it has that permission itself.
 
-2. **Run `/setup`** with Manage Server. When Tincazz joins, it posts a short welcome in the
-   server's system channel (or DMs the owner when it can't post there) with any permission it is
-   missing. `/setup` starts with the same check, then sets the log destinations (one staff-only
+2. **Run `/setup`** with Manage Server. When Tincazz joins, it posts a welcome in the
+   server's system channel with buttons that open it (or DMs the owner when it can't post there).
+   Its first page turns on AI chat and staff logs in one press. **More options** shows any
+   permission the bot is missing, then sets the log destinations (one staff-only
    channel for all logs, or one per log) and message logging, shows the optional features with the
    command for each (ban appeals and a ticket panel can be turned on in the card), and ends with a
    summary of what is on and what needs attention. See

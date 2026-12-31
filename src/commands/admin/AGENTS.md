@@ -8,7 +8,8 @@
 - `/raid` (`pause`, `resume`, `status`, `ban`): Manage Server, plus Ban Members for `ban`; slash
   only, since a pasted list doesn't belong in a channel. Logic in `src/features/raid/` (see its
   AGENTS.md).
-- `/setup`: private guided setup for Manage Server: the bot's missing permissions, log
+- `/setup`: private guided setup for Manage Server: a quick page that turns on AI chat and logs in
+  one press, then the bot's missing permissions, log
   destinations, message logging, then optional settings and the commands that configure them
   (ban appeals and a ticket panel can be applied in the card), and a finish summary.
 - `/settings` (Manage Server): the server's command prefix (`prefix set|clear`, slash only so a
