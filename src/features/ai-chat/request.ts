@@ -3,6 +3,8 @@ import { defang } from './channel-context.js';
 import {
   aiChat,
   conciseInstruction,
+  lookupInstruction,
+  lookupsFailedInstruction,
   searchFailedInstruction,
   searchInstruction,
   searchRequestedInstruction,
@@ -12,6 +14,14 @@ import {
 } from './config.js';
 import type { Usage } from './cost.js';
 import type { Turn } from './history.js';
+import {
+  readToolCalls,
+  type ToolCall,
+  type ToolDefinition,
+  type ToolRound,
+  toolCallSchema,
+  toolMessages,
+} from './tools.js';
 
 /** Everything that shapes one prompt besides the question itself. */
 export interface PromptInput {
@@ -43,6 +53,14 @@ export interface PromptInput {
   commands?: string;
   /** The server staff's own instructions for how the bot behaves there. */
   serverPrompt?: string;
+  /** What the model may call (`server-lookups.ts`). */
+  tools?: readonly ToolDefinition[];
+  /** The calls already made for this question, with their results. */
+  toolRounds?: readonly ToolRound[];
+  /** No more calls: the model must answer with what it has. */
+  toolsDone?: boolean;
+  /** The provider refused the lookups. */
+  lookupsFailed?: boolean;
 }
 
 export const chatUrl = `${aiChat.baseUrl}/chat/completions`;
@@ -62,6 +80,8 @@ export function systemMessage(input: PromptInput = {}): string {
     input.searchFailed ? searchFailedInstruction : undefined,
     input.offerSearch ? searchInstruction : undefined,
     input.offerSearch && input.searchRequested ? searchRequestedInstruction : undefined,
+    input.tools ? lookupInstruction : undefined,
+    input.lookupsFailed ? lookupsFailedInstruction : undefined,
     input.scene,
   ]
     .filter((part): part is string => part !== undefined && part !== '')
@@ -104,7 +124,12 @@ export function buildRequestBody(
           input.images ?? [],
         ),
       },
+      ...toolMessages(input.toolRounds ?? []),
     ],
+    // The definitions stay in the last call too: its messages refer to them.
+    ...(input.tools
+      ? { tools: input.tools, tool_choice: input.toolsDone ? ('none' as const) : ('auto' as const) }
+      : {}),
     max_tokens: aiChat.maxTokens,
     stream,
     // A stream reports what it cost only when asked to, in its last chunk.
@@ -128,6 +153,10 @@ export function promptBytes(question: string, input: PromptInput = {}): number {
   for (const turn of input.history ?? []) {
     bytes += Buffer.byteLength(turn.question, 'utf8') + Buffer.byteLength(turn.answer, 'utf8');
     bytes += 2 * perMessageBytes;
+  }
+  if (input.tools) bytes += Buffer.byteLength(JSON.stringify(input.tools), 'utf8');
+  if (input.toolRounds?.length) {
+    bytes += Buffer.byteLength(JSON.stringify(toolMessages(input.toolRounds)), 'utf8');
   }
   // The system message and the question carry their own role framing too.
   return bytes + 2 * perMessageBytes;
@@ -156,7 +185,10 @@ const responseSchema = z.object({
   choices: z
     .array(
       z.object({
-        message: z.object({ content: z.string().nullish() }),
+        message: z.object({
+          content: z.string().nullish(),
+          tool_calls: z.array(toolCallSchema).nullish(),
+        }),
         finish_reason: z.string().nullish(),
       }),
     )
@@ -166,6 +198,8 @@ const responseSchema = z.object({
 
 export interface ParsedResponse {
   content: string;
+  /** What the model asks to have looked up before it answers. */
+  toolCalls?: ToolCall[];
   /** The answer stopped at the token cap, so it ends mid-thought. */
   truncated: boolean;
   /** The provider's finish reason, e.g. `stop` or `length`. */
@@ -178,8 +212,10 @@ export function parseResponse(json: unknown): ParsedResponse | undefined {
   const result = responseSchema.safeParse(json);
   if (!result.success) return undefined;
   const { choices, usage } = result.data;
+  const toolCalls = readToolCalls(choices[0]?.message.tool_calls);
   return {
     content: choices[0]?.message.content ?? '',
+    ...(toolCalls.length > 0 ? { toolCalls } : {}),
     truncated: choices[0]?.finish_reason === 'length',
     ...(choices[0]?.finish_reason ? { finishReason: choices[0].finish_reason } : {}),
     usage: usage ? readUsage(usage) : undefined,

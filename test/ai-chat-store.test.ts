@@ -10,6 +10,7 @@ import {
   aiChatChannels,
   aiChatEnabled,
   aiChatPrompt,
+  aiChatServerInfo,
   aiChatTakesMention,
   cleanServerPrompt,
   clearAiChatBypassRoleIf,
@@ -20,6 +21,7 @@ import {
   setAiChatChannelContext,
   setAiChatEnabled,
   setAiChatPrompt,
+  setAiChatServerInfo,
 } from '../src/features/ai-chat/index.js';
 import { testDatabase } from './support/db.js';
 
@@ -180,6 +182,26 @@ describe('server instructions', () => {
     const { purgeGuild } = await import('../src/features/guilds/index.js');
     purgeGuild(db, 'g');
     expect(aiChatPrompt(db, 'g')).toBeUndefined();
+  });
+});
+
+describe('server lookups setting', () => {
+  it('is off by default, per server, and reports the previous state', () => {
+    expect(aiChatServerInfo(db, 'g')).toBe(false);
+    expect(setAiChatServerInfo(db, 'g', true, 1)).toBe(false);
+    expect(setAiChatServerInfo(db, 'g', true, 2)).toBe(true);
+    expect(aiChatServerInfo(db, 'g')).toBe(true);
+    expect(aiChatServerInfo(db, 'other')).toBe(false);
+    expect(setAiChatServerInfo(db, 'g', false, 3)).toBe(true);
+    expect(aiChatServerInfo(db, 'g')).toBe(false);
+  });
+
+  it('is independent of the channel context switch', () => {
+    setAiChatServerInfo(db, 'g', true, 1);
+    expect(aiChatChannelContext(db, 'g')).toBe(false);
+    setAiChatChannelContext(db, 'g', true, 2);
+    setAiChatChannelContext(db, 'g', false, 3);
+    expect(aiChatServerInfo(db, 'g')).toBe(true);
   });
 });
 

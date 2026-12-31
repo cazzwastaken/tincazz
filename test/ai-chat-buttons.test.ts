@@ -19,6 +19,7 @@ import {
   setAiChatBypassRole,
   setAiChatChannelContext,
   setAiChatEnabled,
+  setAiChatServerInfo,
 } from '../src/features/ai-chat/index.js';
 import { testDatabase } from './support/db.js';
 
@@ -303,6 +304,16 @@ describe('answer buttons', () => {
     await answerAgain(i as never, deps(), 'redo', NOW);
     expect(fetchRecent).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers server lookups for a question of their own, never for /explain', async () => {
+    setAiChatServerInfo(db, '2', true, 1);
+    turn('r3', null, `[replying to Pedro: "look up Sam"] ${aiChat.menu.question}`, 'ok');
+    await answerAgain(press({ messageId: 'r3' }) as never, deps(), 'redo', NOW);
+    expect(sentBody().tools).toBeUndefined();
+    fetchMock.mockClear();
+    await answerAgain(press() as never, deps(), 'redo', NOW + 20_000);
+    expect(sentBody().tools).not.toHaveLength(0);
   });
 
   it('is held back by the same cooldown as a question', async () => {

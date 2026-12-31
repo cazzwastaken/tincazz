@@ -14,7 +14,7 @@
 - `/settings` (Manage Server): the server's command prefix (`prefix set|clear`, slash only so a
   bad prefix can't lock staff out), config, mod and economy log channels, message logging, the join and leave log, moderation
   DMs, warning escalation rules, ban appeals (`appeals set|clear`), join auto-roles, always-roles,
-  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
+  the gamba jackpot role, game channels, AI chat (`aichat set|add|remove|context|serverinfo|prompt|bypass`), the honeypot (`honeypot set|clear|rename|rotate`), the join gate
   (`gate set|age|clear`, also Manage Roles), the Hall of Fame channel, threshold and allowed
   channels (`halloffame set|threshold|allow|disallow|clear`), and giveaways (`giveaways set|clear|block|unblock|blocked`: the manager role, the
   default ping role, winner DMs and the server's blocklist); `show` lists every setting and its

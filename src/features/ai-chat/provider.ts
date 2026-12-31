@@ -9,6 +9,7 @@ import {
   parseResponse,
 } from './request.js';
 import { readStream } from './stream.js';
+import type { ToolCall } from './tools.js';
 
 /**
  * What came back from one call. `http` and `network` (no response at all) were not billed, so
@@ -18,6 +19,8 @@ import { readStream } from './stream.js';
  */
 export type AskResult =
   | { kind: 'answer'; text: string; usage: Usage | undefined }
+  /** The model wants these looked up before it answers. Only while the prompt still offers it. */
+  | { kind: 'tools'; calls: ToolCall[]; usage: Usage | undefined }
   /** No text: `truncated` when the model stopped at the token cap (all of it went on reasoning). */
   | { kind: 'empty'; usage: Usage | undefined; truncated?: true }
   | { kind: 'http'; status: number }
@@ -131,6 +134,9 @@ export async function askModel(options: AskOptions): Promise<AskResult> {
       diag.contentChars = parsed.content.length;
       const finish = token(parsed.finishReason);
       if (finish) diag.finishReason = finish;
+    }
+    if (parsed.toolCalls && prompt?.tools && !prompt.toolsDone) {
+      return { kind: 'tools', calls: parsed.toolCalls, usage: parsed.usage };
     }
     const cleaned = cleanAnswer(parsed.content);
     // Mark an answer cut at the token cap instead of posting it as if it were finished.

@@ -15,6 +15,7 @@ import {
   aiChatChannelContext,
   aiChatChannels,
   aiChatEnabled,
+  aiChatServerInfo,
 } from '../src/features/ai-chat/index.js';
 import { beginQuarantine } from '../src/features/antinuke/store.js';
 import {
@@ -797,6 +798,25 @@ describe('/settings aichat', () => {
     expect(denied.text).toContain(settingsNeedsManageServer);
   });
 
+  it('turns server lookups on and off, logs it and shows it on the card', async () => {
+    const log = logAt('config', '60');
+    const on = await run('aichat', 'serverinfo', { enabled: true });
+    expect(on.text).toContain('sent to the AI provider');
+    expect(on.text).toContain('Warnings, timeouts and bans are never read');
+    expect(aiChatServerInfo(container.db, '2')).toBe(true);
+    expect((await run('aichat', 'serverinfo', { enabled: true })).text).toContain('already on');
+    const show = await run(undefined, 'show', { section: 'community' });
+    expect(show.text).toContain('**AI chat looks up the server:** on');
+    const denied = await run('aichat', 'serverinfo', { enabled: false }, { permissions: 0n });
+    expect(denied.text).toContain(settingsNeedsManageServer);
+    expect(aiChatServerInfo(container.db, '2')).toBe(true);
+    expect((await run('aichat', 'serverinfo', { enabled: false })).text).toContain('no longer');
+    expect(aiChatServerInfo(container.db, '2')).toBe(false);
+    const sent = JSON.stringify(log.send.mock.calls);
+    expect(sent).toContain('server lookups turned on');
+    expect(sent).toContain('server lookups turned off');
+  });
+
   it('warns on the card when it is on but the bot has no API key', async () => {
     await run('aichat', 'set', { enabled: true });
     const show = await run(undefined, 'show', { section: 'community' });
@@ -1553,6 +1573,7 @@ describe('/settings show names only real commands', () => {
         enabled: true,
         channels: ['1'],
         channelContext: false,
+        serverInfo: false,
         promptLength: 0,
         available: false,
       },

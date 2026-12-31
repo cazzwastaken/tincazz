@@ -51,6 +51,9 @@ decision by the owner. The other rows are settled.
 - **No fallback between log routes**, and routine success stays quiet.
 - **Message logging and AI chat are off until a server turns them on**; reading recent channel
   messages for AI chat is a separate opt-in.
+- **AI chat's server lookups are a separate opt-in and never show moderation history**, not even to
+  staff: the answer is posted where everyone reads it. `/history` shows it privately. Online status
+  is left out too, since it would need Discord's Presence intent.
 - **AI chat has one built-in content rule**; persona, tone and topics belong to each server's own
   instructions ([AI chat](ai-chat.md)).
 - **A role is on one [role panel](role-panels.md) only**, so a second panel can't get around an

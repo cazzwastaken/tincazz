@@ -53,6 +53,8 @@ Lost on restart, never written to disk by the bot:
   it was sent or last edited (checked hourly), when newer ones replace it, or when the bot restarts.
 - A message picked with "Caption message" while it waits for its text (15 minutes).
 - Deletions from log channels waiting for a summary alert: counts, authors and a few messages' text.
+- The member list of a server where AI chat may look up the server, for 5 minutes after a question
+  needed it.
 - Cooldowns, rate limits and anti-nuke counts.
 - Images being processed.
 
@@ -80,9 +82,13 @@ there, whatever the bot's database does:
   third-party AI provider (Refuseless) your question; earlier turns of the conversation; the
   server, channel, your display name and user ID and the time; the server's instructions; the
   message you replied to or ran `/explain` on, with its author, even if someone else wrote it; text
-  files and pictures attached to either; and, if the server enabled it, the 25 messages before a
-  question about the conversation, written by other members. The provider's own terms decide what
-  it does with them. See [AI chat](ai-chat.md).
+  files and pictures attached to either; if the server enabled it, the 25 messages before a
+  question about the conversation, written by other members; and, if the server enabled server
+  lookups, what the model looked up to answer: facts about the server, its roles and channels, and
+  the names, IDs, roles, join and account dates and coin and game stats of other members. Warnings,
+  timeouts, bans and staff notes are never looked up. Lookup results are not stored, but the answer
+  is, for 6 hours; the member list is kept in memory for 5 minutes. The provider's own terms decide
+  what it does with them. See [AI chat](ai-chat.md#server-lookups).
 - **Web search** (when the operator set it up): search queries, which may come from your question
   or the conversation, go to the operator's SearXNG instance, which asks public search engines from
   the server's address. Pages linked in a question or found by the search are opened from that

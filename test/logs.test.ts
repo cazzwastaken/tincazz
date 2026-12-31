@@ -313,6 +313,14 @@ it('renders economy, configuration and moderation log details', () => {
       ['<@1>', 'channel context turned off'],
     ],
     [
+      { type: 'ai_chat_server_info_toggled', actorId: '1', enabled: true },
+      ['<@1>', 'server lookups turned on'],
+    ],
+    [
+      { type: 'ai_chat_server_info_toggled', actorId: '1', enabled: false },
+      ['<@1>', 'server lookups turned off'],
+    ],
+    [
       { type: 'autorole_failed', userId: '1', failures: [{ roleId: '77', reason: 'hierarchy' }] },
       ['<@1>', '<@&77>', 'hierarchy'],
     ],

@@ -55,6 +55,8 @@ export async function answerAgain(
     // The gates read what the person wrote, not the excerpt of someone else's message in front of it.
     gateQuestion: ownWords(turn.question),
     viaInteraction: true,
+    // `/explain` asks in the bot's words about someone else's message, also when regenerated.
+    noLookups: action !== 'redo' || ownWords(turn.question) === aiChat.menu.question,
     // Regenerate starts from the turns before this one; Shorter needs this answer in front of it.
     historyId: action === 'redo' ? turn.parentId : turn.replyId,
     store: { parentId: turn.parentId, question: turn.question },

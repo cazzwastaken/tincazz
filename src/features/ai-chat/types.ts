@@ -120,6 +120,8 @@ export interface AnswerOptions {
   store?: { parentId: string | null; question?: string };
   /** A failure is not posted: the answer being replaced stays as it is. */
   keepOnFailure?: boolean;
+  /** Never look anything up in the server: the question is about the bot's own answer. */
+  noLookups?: boolean;
   /** The reply goes through an interaction, so the channel permissions of the bot do not apply. */
   viaInteraction?: boolean;
 }

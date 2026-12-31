@@ -236,3 +236,32 @@ export function setAiChatChannelContext(
     .run();
   return previous;
 }
+
+/** Whether the model may look up the server's members, roles, channels and coin stats (off by default). */
+export function aiChatServerInfo(db: DbOrTx, guildId: string): boolean {
+  const row = db
+    .select({ on: guildSettings.aiChatServerInfo })
+    .from(guildSettings)
+    .where(eq(guildSettings.guildId, guildId))
+    .get();
+  return row?.on ?? false;
+}
+
+/** Turns server lookups on or off for a server and returns the previous state. */
+export function setAiChatServerInfo(
+  db: DbOrTx,
+  guildId: string,
+  enabled: boolean,
+  now: number,
+): boolean {
+  const previous = aiChatServerInfo(db, guildId);
+  if (previous === enabled) return previous;
+  db.insert(guildSettings)
+    .values({ guildId, aiChatServerInfo: enabled, updatedAt: now })
+    .onConflictDoUpdate({
+      target: guildSettings.guildId,
+      set: { aiChatServerInfo: enabled, updatedAt: now },
+    })
+    .run();
+  return previous;
+}
