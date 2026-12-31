@@ -25,6 +25,13 @@ vi.mock('../src/features/logs/send.js', async (importOriginal) => ({
   logEconomy: vi.fn(async () => undefined),
 }));
 
+// Always the first entrant left: a random pick sometimes finds the one eligible entrant below before
+// the draw has to list the members.
+vi.mock('node:crypto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:crypto')>()),
+  randomInt: () => 0,
+}));
+
 const minute = 60_000;
 const now = Date.UTC(2026, 9, 15);
 
